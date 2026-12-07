@@ -59,8 +59,9 @@ More character detail comes later.
    - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
    - Later: light the Lantern model's glass, campfires with flicker, lights on the player (a carried lantern), a light grid if there are hundreds of lights.
 4. **Environment looks** (in progress, 2026-12-07; the user's order)
-   - Better trees: done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p).
-   - Next: terrain erosion on the GPU (valleys, ridges, sediment, material masks; bake-time only), then bloom + exposure + grading.
+   - Better trees: first pass done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p). The user wants to come back to trees later (more realistic crowns, cheaper broadleaf crowns, wind sway).
+   - Terrain erosion: done. 2M GPU droplets on a 1024² grid at bake time (about 30 ms); carved channels, sediment-filled valleys, wear-driven materials. No per-frame cost.
+   - Next: bloom + exposure + grading.
    - Then: ground detail (flowers, bushes, better rocks, paths), water (shore foam, depth color), atmosphere (valley fog, light shafts).
 5. **Gameplay**
    - Saving and loading game state.

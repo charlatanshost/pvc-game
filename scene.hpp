@@ -539,6 +539,8 @@ static inline V3 vlerp(V3 a, V3 b, float t) { return a + (b - a) * t; }
 // grass cover 0..1 at p (see grassAmount below; n1, n2: terrainAlbedo's noises)
 static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
   float a = tsmooth(0.8f, 0.9f, n.y);
+  sycl::float2 wr = terrainWear(tv, p.x, p.z);
+  a *= 1.f - 0.7f * tsmooth(2.5f, 8.f, wr.y() + 1.5f * n1) - 0.6f * tsmooth(2.f, 8.f, wr.x());  // fans and gullies: thin grass
   a *= tsmooth(tv.water + 1.2f, tv.water + 2.6f, p.y + 0.6f * n1);
   a *= 1.f - tsmooth(80.f, 95.f, p.y + 12.f * n1);
   a *= 1.f - 0.85f * tsmooth(0.25f, 0.6f, n2 + 0.3f * n1);
@@ -551,7 +553,12 @@ static inline V3 terrainAlbedo(V3 p) {
   V3 c = vlerp(V3{0.09f, 0.19f, 0.04f}, V3{0.23f, 0.29f, 0.07f}, sycl::clamp(0.5f + 0.6f * n1 + 0.5f * n3, 0.f, 1.f));
   c = vlerp(c, V3{0.26f, 0.2f, 0.13f}, tsmooth(0.25f, 0.6f, n2 + 0.3f * n1) * 0.6f);  // dirt patches
   float slope = 1.f - n.y;
-  c = vlerp(c, V3{0.33f, 0.31f, 0.29f} * (0.85f + 0.3f * n2), tsmooth(0.15f, 0.3f, slope + 0.05f * n1));  // rock on steep slopes
+  // erosion: gullies expose darker, wetter rock; sediment fans are gravel and silt
+  sycl::float2 wr = terrainWear(tv, p.x, p.z);
+  float gully = tsmooth(1.f, 8.f, wr.x()), fan = tsmooth(2.5f, 8.f, wr.y() + 1.5f * n1 + 0.5f * n2);
+  c = vlerp(c, V3{0.32f, 0.28f, 0.21f} * (0.9f + 0.2f * n2), 0.6f * fan);
+  c = vlerp(c, V3{0.33f, 0.31f, 0.29f} * (0.85f + 0.3f * n2), tsmooth(0.15f, 0.3f, slope + 0.05f * n1 + 0.12f * gully));  // rock on steep slopes
+  c = c * (1.f - 0.35f * gully * tsmooth(0.1f, 0.3f, slope));  // channel streaks down the rock
   // seen from afar, grass looks like a darker green: blend toward it so the ground
   // matches the blades near the camera (and soil between blades is shaded)
   c = vlerp(c, V3{0.1f, 0.17f, 0.04f}, 0.6f * grassCover(tv, p, n, n1, n2));

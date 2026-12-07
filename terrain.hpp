@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3, kObjBirch = 4 };
@@ -38,6 +39,8 @@ struct TerrainView {
   float ocell; int on;           // object cell size and cells per side
   float top, water;              // highest point of terrain + objects; sea level
   float floorY, _p0;             // height outside the island
+  const sycl::half2 *wear;       // erosion map (wres^2 over the island): x = depth eroded, y = sediment deposited (m)
+  int wres; float wcell;         // its samples per side and spacing (null wear = none)
 };
 
 // ---- noise (used by the bake and for surface detail) --------------------------
@@ -130,6 +133,17 @@ static inline V3 terrainNormalAt(const TerrainView &tv, float x, float z) {
   sycl::float2 gr = (a * (1.f - u) + b * u) * (1.f - v) + (c * (1.f - u) + d * u) * v;
   return norm(V3{-gr.x(), 1.f, -gr.y()});
 }
+// Erosion at (x, z): {eroded depth, deposited sediment} in meters (bilinear).
+static inline sycl::float2 terrainWear(const TerrainView &tv, float x, float z) {
+  if (!tv.wear) return {0.f, 0.f};
+  float fx = sycl::clamp((x - tv.x0) / tv.wcell, 0.f, tv.wres - 1.001f);
+  float fz = sycl::clamp((z - tv.z0) / tv.wcell, 0.f, tv.wres - 1.001f);
+  int i = int(fx), j = int(fz);
+  float u = fx - i, v = fz - j;
+  const sycl::half2 *r0 = tv.wear + size_t(j) * tv.wres + i;
+  auto f2 = [](sycl::half2 a) { return sycl::float2{float(a.x()), float(a.y())}; };
+  return (f2(r0[0]) * (1.f - u) + f2(r0[1]) * u) * (1.f - v) + (f2(r0[tv.wres]) * (1.f - u) + f2(r0[tv.wres + 1]) * u) * v;
+}
 // Lower bound on the distance to terrain and objects from the coarse max tiles (0 = no information).
 static inline float terrainCoarse(const TerrainView &tv, V3 p) {
 #ifdef PVC_NO_COARSE
@@ -155,6 +169,109 @@ static inline int objectCellIndex(const TerrainView &tv, V3 p) {
 // how far each object type reaches above its base, per unit size
 static inline float objectTop(int type, float s) {
   return type == kObjPine ? 8.9f * s : type == kObjOak ? 6.5f * s : type == kObjBirch ? 8.9f * s : type == kObjRock ? 0.7f * s : -1e30f;
+}
+
+// ---- hydraulic erosion (bake time) ----------------------------------------------
+// Droplet erosion (after Beyer 2015) on a coarse grid over the island, fully
+// parallel: one work-item per raindrop. A drop runs downhill with some inertia,
+// picks up sediment while it is faster/steeper than its carrying capacity
+// (eroding a 3x3 brush) and drops it where the slope eases. Drops of one batch
+// share the grid through float atomics; batches run one after another so later
+// drops follow the channels earlier ones carved. Result: the height change
+// (added to the fine heightfield, bilinearly) and a wear map for the materials.
+struct ErosionParams {
+  int res = 1024;            // grid samples per side (2 m over the 2 km island)
+  int drops = 1 << 21;       // total raindrops
+  int batches = 32;
+  int steps = 96;            // max lifetime per drop
+  float inertia = 0.15f, capacity = 1.2f, minSlope = 0.02f, erode = 0.06f, deposit = 0.25f;
+  float evaporate = 0.012f, gravity = 4.f, maxSpeed = 3.f;
+};
+struct ErosionResult { float *delta = nullptr; sycl::half2 *wear = nullptr; int res = 0; float cell = 0.f; };
+inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float z0, float size, float half, float floorY,
+                                 float water, const ErosionParams &P) {
+  const int E = P.res;
+  const float ec = size / (E - 1);  // grid spacing in meters
+  const size_t n = size_t(E) * E;
+  float *H = sycl::malloc_device<float>(n, q), *H0 = sycl::malloc_device<float>(n, q);
+  float *ero = sycl::malloc_device<float>(n, q), *dep = sycl::malloc_device<float>(n, q);
+  q.memset(ero, 0, sizeof(float) * n); q.memset(dep, 0, sizeof(float) * n);
+  q.parallel_for(sycl::range<2>(E, E), [=](sycl::id<2> id) {
+    int j = int(id[0]), i = int(id[1]);
+    float h = islandHeight(x0 + i * ec, z0 + j * ec, seed, half, floorY);
+    H[size_t(j) * E + i] = h; H0[size_t(j) * E + i] = h;
+  });
+  const int perBatch = P.drops / P.batches;
+  for (int b = 0; b < P.batches; ++b) {
+    q.parallel_for(sycl::range<1>(perBatch), [=](sycl::id<1> id) {
+      using AR = sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>;
+      auto add = [&](float *a, int i, int j, float v) { AR(a[size_t(j) * E + i]).fetch_add(v); };
+      auto at = [&](int i, int j) { return H[size_t(j) * E + i]; };
+      uint32_t r = thash(uint32_t(id[0]) * 0x9e3779b9u ^ thash(uint32_t(b) + seed * 7919u));
+      float px = 2.f + hashUnit(r) * (E - 5), pz = 2.f + hashUnit(thash(r)) * (E - 5);
+      float dx = 0.f, dz = 0.f, speed = 1.f, wat = 1.f, sed = 0.f;
+      for (int s = 0; s < P.steps; ++s) {
+        int i = int(px), j = int(pz);
+        float u = px - i, v = pz - j;
+        float h00 = at(i, j), h10 = at(i + 1, j), h01 = at(i, j + 1), h11 = at(i + 1, j + 1);
+        float h = tmix(tmix(h00, h10, u), tmix(h01, h11, u), v);
+        if (h < water - 0.5f) break;  // reached the sea: what it carries is lost offshore
+        float gx = tmix(h10 - h00, h11 - h01, v), gz = tmix(h01 - h00, h11 - h10, u);
+        dx = dx * P.inertia - gx * (1.f - P.inertia);
+        dz = dz * P.inertia - gz * (1.f - P.inertia);
+        float l = sycl::sqrt(dx * dx + dz * dz);
+        if (l < 1e-6f) break;  // flat: stop
+        dx /= l; dz /= l;
+        float nx = px + dx, nz = pz + dz;
+        if (nx < 1.f || nz < 1.f || nx > E - 3.f || nz > E - 3.f) break;
+        int ni = int(nx), nj = int(nz); float nu = nx - ni, nv = nz - nj;
+        float nh = tmix(tmix(at(ni, nj), at(ni + 1, nj), nu), tmix(at(ni, nj + 1), at(ni + 1, nj + 1), nu), nv);
+        float dh = nh - h;  // meters; < 0 downhill
+        float cap = sycl::fmax(-dh, P.minSlope) * speed * wat * P.capacity;
+        if (sed > cap || dh > 0.f) {
+          // drop sediment at the old position (bilinear); uphill: fill the pit, at most dh
+          float amt = dh > 0.f ? sycl::fmin(dh, sed) : (sed - cap) * P.deposit;
+          sed -= amt;
+          add(H, i, j, amt * (1 - u) * (1 - v)); add(H, i + 1, j, amt * u * (1 - v));
+          add(H, i, j + 1, amt * (1 - u) * v); add(H, i + 1, j + 1, amt * u * v);
+          add(dep, i, j, amt);
+        } else {
+          // erode a 3x3 brush around the old position, never deeper than the drop's fall
+          float amt = sycl::fmin((cap - sed) * P.erode, -dh);
+          amt = sycl::fmin(amt, sycl::fmax(h - (water + 0.4f), 0.f));  // don't dig new ponds below sea level
+          const float w[3] = {0.5f, 1.f, 0.5f};
+          for (int bj = -1; bj <= 1; ++bj)
+            for (int bi = -1; bi <= 1; ++bi) add(H, i + bi, j + bj, -amt * w[bi + 1] * w[bj + 1] * 0.25f);
+          add(ero, i, j, amt);
+          sed += amt;
+        }
+        speed = sycl::fmin(sycl::sqrt(sycl::fmax(speed * speed - dh * P.gravity, 0.f)), P.maxSpeed);
+        wat *= 1.f - P.evaporate;
+        px = nx; pz = nz;
+      }
+    });
+  }
+  // results: height change, and a wear map (blurred 3x3 so it reads as areas, not drop tracks)
+  ErosionResult R;
+  R.res = E; R.cell = ec;
+  R.delta = H0;  // reuse: delta = H - H0
+  R.wear = sycl::malloc_device<sycl::half2>(n, q);
+  sycl::half2 *wear = R.wear;
+  q.parallel_for(sycl::range<2>(E, E), [=](sycl::id<2> id) {
+    int j = int(id[0]), i = int(id[1]);
+    size_t k = size_t(j) * E + i;
+    float e = 0.f, d = 0.f;
+    for (int b = -1; b <= 1; ++b)
+      for (int a = -1; a <= 1; ++a) {
+        size_t kk = size_t(sycl::clamp(j + b, 0, E - 1)) * E + sycl::clamp(i + a, 0, E - 1);
+        e += ero[kk]; d += dep[kk];
+      }
+    wear[k] = sycl::half2{sycl::half(sycl::fmin(e / 9.f, 60000.f)), sycl::half(sycl::fmin(d / 9.f, 60000.f))};
+  });
+  q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> k) { H0[k] = H[k] - H0[k]; });
+  q.wait();
+  sycl::free(H, q); sycl::free(ero, q); sycl::free(dep, q);
+  return R;
 }
 
 // ---- the bake -----------------------------------------------------------------
@@ -184,10 +301,26 @@ class Terrain {
     int nClear = int(clear.size());
     float x0 = -half, z0 = -half;
     float *h = h_; sycl::half2 *g = g_;
-    // 1. heights
+    // 0. erosion on a coarse grid (PVC_EROSION=0 turns it off)
+    const char *eEnv = getenv("PVC_EROSION");
+    ErosionParams EP;
+    if (eEnv) EP.drops = int(atof(eEnv) * (1 << 20));
+    auto te = std::chrono::steady_clock::now();
+    if (EP.drops > 0) er_ = erodeIsland(q, seed, x0, z0, (res - 1) * cell, half, floorY, water, EP);
+    float erodeMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - te).count();
+    const float *edelta = er_.delta; const int E = er_.res; const float ec = er_.cell;
+    // 1. heights (+ the erosion's change, bilinear)
     q.parallel_for(sycl::range<2>(res, res), [=](sycl::id<2> id) {
       int j = int(id[0]), i = int(id[1]);
-      h[size_t(j) * res + i] = islandHeight(x0 + i * cell, z0 + j * cell, seed, half, floorY);
+      float x = x0 + i * cell, z = z0 + j * cell;
+      float hh = islandHeight(x, z, seed, half, floorY);
+      if (edelta) {
+        float fx = sycl::clamp((x - x0) / ec, 0.f, E - 1.001f), fz = sycl::clamp((z - z0) / ec, 0.f, E - 1.001f);
+        int a = int(fx), c = int(fz); float u = fx - a, v = fz - c;
+        const float *r0 = edelta + size_t(c) * E + a;
+        hh += tmix(tmix(r0[0], r0[1], u), tmix(r0[E], r0[E + 1], u), v);
+      }
+      h[size_t(j) * res + i] = hh;
     });
     // 2. gradients (central differences)
     q.parallel_for(sycl::range<2>(res, res), [=](sycl::id<2> id) {
@@ -317,7 +450,16 @@ class Terrain {
     q.memcpy(hc.data(), cells_, sizeof(TerrainCell) * hc.size()).wait();
     int nObj[5] = {};
     for (auto &c : hc) nObj[c.type]++;
-    view = TerrainView{h_, g_, max1_, max2_, slope1_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f};
+    view = TerrainView{h_, g_, max1_, max2_, slope1_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f,
+                       er_.wear, er_.res, er_.cell};
+    if (er_.delta) {  // a few numbers to tune the erosion by
+      std::vector<float> dl(size_t(er_.res) * er_.res);
+      q.memcpy(dl.data(), er_.delta, sizeof(float) * dl.size()).wait();
+      float mn = 0.f, mx = 0.f; double moved = 0.0;
+      for (float d : dl) { mn = std::min(mn, d); mx = std::max(mx, d); moved += std::fabs(d); }
+      printf("Erosion: %d drops on %d^2 (%.1f m cells) in %.0f ms; carved up to %.1f m, deposited up to %.1f m, mean change %.2f m\n",
+             EP.drops, er_.res, er_.cell, erodeMs, -mn, mx, moved / dl.size());
+    }
     res_ = res; cell_ = cell; x0_ = x0; z0_ = z0;
     printf("Terrain: %dx%d samples (%.0f m island), %d pines, %d oaks, %d birches, %d rocks, highest point %.0f m, baked in %.0f ms\n",
            res, res, res * cell, nObj[1], nObj[2], nObj[4], nObj[3], top,
@@ -326,6 +468,8 @@ class Terrain {
   ~Terrain() {
     q_.wait();
     for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)cells_}) sycl::free(p, q_);
+    if (er_.delta) sycl::free(er_.delta, q_);
+    if (er_.wear) sycl::free(er_.wear, q_);
   }
   // bilinear height, same as the GPU's terrainH
   float heightAt(float x, float z) const {
@@ -341,5 +485,6 @@ class Terrain {
   float *h_, *raw1_, *max1_, *raw2_, *max2_, *rawS_, *slope1_;
   sycl::half2 *g_;
   TerrainCell *cells_;
+  ErosionResult er_;
   int res_; float cell_, x0_, z0_;
 };

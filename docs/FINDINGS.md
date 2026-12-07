@@ -247,6 +247,11 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Step counts rose only 5%; the cost is per step. Marking `objectSDF` noinline made it far worse (14.9 → 19.6 ms: calls are expensive in SIMD code); `#pragma unroll 1` changed nothing.
 - Cheap wins: one hash per cluster split into 10-bit fields instead of three hashes; leaf bumps faded out by 50 m (bumps cost about 1.1 ms when kept to 70 m).
 
+**Terrain erosion (bake time)**
+- 2M droplets x up to 96 steps on a 1024² grid, float atomics on PVC: about 32 ms (1M drops: 14 ms). Whole terrain bake 48 → 79 ms. No per-frame cost (720p start view 14.9 ms with or without).
+- First tuning (capacity 3, erode 0.25, max speed 6) carved up to 205 m: spires, and pits below sea level that filled with water in the meadow. Final: capacity 1.2, erode 0.06, max speed 3, no erosion below sea level + 0.4 m: up to 56 m carved, 23 m deposited, mean change 1.4 m.
+- Deposits cover most flat land thinly; tinting all of it made the meadows drab. Only thick sediment (2.5–8 m) is shown as gravel fans.
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.
