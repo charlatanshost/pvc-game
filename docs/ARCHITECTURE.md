@@ -107,7 +107,13 @@ A scene file with a `terrain` line sets `WorldState::open`, and `sceneSolid()` t
 
 **Baked at startup on the PVC** (`Terrain`, about 50 ms):
 - **Heightfield:** 4096² samples at 0.5 m, a 2 km island. `islandHeight()` combines domain-warped fBm for continents and hills with ridged noise for mountains, flattens the start, and sinks the edges into the sea. The gradient is stored too (half2), for smooth normals.
-- **Objects:** one per 8 m cell (pine, oak, rock, or none), chosen from a forest-density noise, height and slope. Each is jittered, but stays `kObjMargin` inside its cell. Points in `clear` (the start, the orbs) are kept free.
+- **Objects:** one per 8 m cell (pine, oak, birch, rock, or none), chosen from a forest-density noise, height and slope. Each is jittered (±0.6 m), but stays `kObjMargin` inside its cell, so crowns may reach at most about 2.4 m from the trunk. Points in `clear` (the start, the orbs) are kept free.
+- **Tree shapes** (`objectSDF` in scene.hpp), all varied per tree by its hash:
+  - Pine: trunk plus 5 stacked capped cones with drooping, ragged skirts, smooth-unioned. A bounding cone skips the tiers when a point isn't near the foliage.
+  - Oak: trunk, branches (only evaluated below the crown's middle, where they can be seen), and a crown of a core plus 6 clusters (radius, height, distance from hash; directions turned by the tree's yaw).
+  - Birch: slender leaning trunk with white bark and dark marks, a tall crown of 5 upright clusters.
+  - Leafy bumps (`leafy()`): two octaves of sine products, added only near the surface and faded out between 25 and 50 m from the camera.
+  - Colors: per-tree hue, lighter outer tips, about 1 in 9 broadleaf trees in autumn colors.
 - **Coarse max tiles:** for 16 m and 128 m tiles, the highest terrain or object top in the 3x3 tiles around each tile.
 
 **Distance (`openSolid`)** is all O(1) grid lookups, the same work for every lane:

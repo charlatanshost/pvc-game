@@ -326,8 +326,12 @@ static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
   bool hit = false;
   for (int k = 0; k < w.nLamps; ++k) {
     const PointLight &L = w.lights[k];
+    // Both tests go via the point of closest approach: the textbook b^2 - c form
+    // cancels catastrophically for rays from hundreds of meters away (false hits).
     V3 oc = ro - L.pos;
-    float b = dot(oc, rd), h = b * b - (dot(oc, oc) - L.radius * L.radius);
+    float b = dot(oc, rd);
+    V3 cp = oc - rd * b;  // closest point to the bulb's center, relative to it
+    float h = L.radius * L.radius - dot(cp, cp);
     if (h > 0.f) {
       float th = -b - sycl::sqrt(h);
       if (th > 0.f && th < tBest) { tBest = th; mat = 14; n = norm(oc + rd * th); hit = true; }
@@ -335,9 +339,11 @@ static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
     if (L.postY < L.pos.y) {
       float a = rd.x * rd.x + rd.z * rd.z;
       if (a > 1e-8f) {
-        float bb = oc.x * rd.x + oc.z * rd.z, hh = bb * bb - a * (oc.x * oc.x + oc.z * oc.z - kLampPostR * kLampPostR);
+        float t0 = -(oc.x * rd.x + oc.z * rd.z) / a;
+        float cx = oc.x + rd.x * t0, cz = oc.z + rd.z * t0;
+        float hh = (kLampPostR * kLampPostR - cx * cx - cz * cz) / a;
         if (hh > 0.f) {
-          float tc = (-bb - sycl::sqrt(hh)) / a, y = ro.y + rd.y * tc;
+          float tc = t0 - sycl::sqrt(hh), y = ro.y + rd.y * tc;
           if (tc > 0.f && tc < tBest && y > L.postY && y < L.pos.y - L.radius * 0.5f) {
             tBest = tc; mat = 15; n = norm(V3{oc.x + rd.x * tc, 0.f, oc.z + rd.z * tc}); hit = true;
           }
@@ -356,22 +362,109 @@ static inline int nearestLamp(const WorldState &w, V3 p) {
 
 // ---- open world: terrain, trees and rocks, water --------------------------------
 // material ids: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock
+// Capped cone along y: base radius r1 at y = -h, top radius r2 at y = +h (exact).
+static inline float sdCappedCone(V3 p, float h, float r1, float r2) {
+  float qx = sycl::sqrt(p.x * p.x + p.z * p.z), qy = p.y;
+  float k2x = r2 - r1, k2y = 2.f * h;
+  float cax = qx - sycl::fmin(qx, qy < 0.f ? r1 : r2), cay = sycl::fabs(qy) - h;
+  float t = sycl::clamp(((r2 - qx) * k2x + (h - qy) * k2y) / (k2x * k2x + k2y * k2y), 0.f, 1.f);
+  float cbx = qx - r2 + k2x * t, cby = qy - h + k2y * t;
+  float sg = (cbx < 0.f && cay < 0.f) ? -1.f : 1.f;
+  return sg * sycl::sqrt(sycl::fmin(cax * cax + cay * cay, cbx * cbx + cby * cby));
+}
+// Leafy surface detail: two octaves of cheap sine bumps, |value| <= amp. The bumps
+// steepen the field, so they are only added (at a reduced step) near the surface;
+// further out the base distance minus amp is a safe bound.
+static inline float leafy(float d, V3 r, float f, float amp) {
+  if (d > amp * 1.5f || amp <= 0.f) return d - amp;
+  float a = sycl::sin(r.x * f) * sycl::sin(r.y * f * 1.13f + 1.f) * sycl::sin(r.z * f + 2.f);
+  float g = f * 2.7f;
+  float b = sycl::sin((0.8f * r.x + 0.6f * r.z) * g + 0.5f) * sycl::sin(r.y * g) * sycl::sin((0.8f * r.z - 0.6f * r.x) * g + 1.7f);
+  return (d + amp * (0.72f * a + 0.28f * b)) * 0.55f;
+}
+// cluster layout around a crown: 6 fixed directions, the tree's random yaw turns them
+constexpr float kClusterC[6] = {1.f, 0.5f, -0.5f, -1.f, -0.5f, 0.5f};
+constexpr float kClusterS[6] = {0.f, 0.866f, 0.866f, 0.f, -0.866f, -0.866f};
+
 static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
   V3 q = p - V3{c.x, c.y, c.z};
   const float s = c.size;
+  const uint32_t h = c.hash;
+  // leaf bumps fade out with distance from the camera (sub-pixel there, and costly:
+  // near-surface steps shrink inside the bump band)
+  const float lod = 1.f - tsmooth(25.f, 50.f, len(p - gWorld.get().sky.cam));
   if (c.type == kObjPine) {
-    float trunk = sdRoundCone(q, {0, -0.5f, 0}, {0, 2.2f * s, 0}, 0.22f * s, 0.1f * s);
-    float fol = sdRoundCone(q, {0, 1.7f * s, 0}, {0, 8.f * s, 0}, 1.75f * s, 0.06f * s);
+    // a trunk and 5 stacked tiers of drooping, ragged branch skirts
+    float trunk = sdRoundCone(q, {0, -0.5f, 0}, {0, 7.6f * s, 0}, 0.22f * s, 0.05f * s);
+    // Bounding cone around all tiers (with droop and bumps): convex and containing every
+    // tier's end circles, so away from the foliage it's a safe, cheap distance.
+    float env = sdCappedCone(q - V3{0, 4.95f * s, 0}, 3.95f * s, 2.2f * s, 0.3f * s);
+    if (env > 0.25f * s) { mat = env < trunk ? 11 : 10; return sycl::fmin(trunk, env); }
+    const float yb = 1.4f * s, th = 1.2f * s, span = 2.1f * th;
+    float rxz = sycl::sqrt(q.x * q.x + q.z * q.z);
+    int i0 = sycl::clamp(int(sycl::floor((q.y - yb) / th)), 0, 4);
+    float fol = 1e30f;
+    // this tier, the one below (its cone reaches up here) and the one above (its drooping edge hangs down here)
+#pragma unroll 1
+    for (int i = sycl::max(i0 - 1, 0); i <= sycl::min(i0 + 1, 4); ++i) {
+      float R = (1.95f - 0.33f * i) * s;
+      // Skirt edges hang down. The droop stops growing past the skirt's edge: a
+      // droop that keeps growing outside makes the field arbitrarily steep there,
+      // and rays then step through the thin top tiers (the sand behind showed through).
+      float rr = sycl::fmin(rxz, R) / R;
+      V3 lq{q.x, q.y - (yb + i * th + 0.5f * span) + 0.18f * R * rr * rr, q.z};
+      // smooth union: a sharp crease under each skirt is a narrow wedge that rays
+      // creep into with ever smaller steps until they run out (drawn as sky)
+      fol = smin(fol, sdCappedCone(lq, 0.5f * span, R, 0.04f * s), 0.3f * s);
+    }
+    fol = leafy(fol * 0.94f, q, 3.6f / s, 0.16f * s * lod);  // 0.94: the droop's slope is at most 0.36
     mat = fol < trunk ? 11 : 10;
     return sycl::fmin(trunk, fol);
   }
-  float ang = hashUnit(c.hash) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
+  float ang = hashUnit(h) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
   V3 r{ca * q.x - sa * q.z, q.y, sa * q.x + ca * q.z};
   if (c.type == kObjOak) {
-    float trunk = sdRoundCone(r, {0, -0.5f, 0}, {0.2f * s, 3.f * s, 0}, 0.3f * s, 0.17f * s);
-    float crown = smin(len(r - V3{0, 4.4f * s, 0}) - 2.f * s, len(r - V3{0.6f * s, 3.7f * s, 0.25f * s}) - 1.35f * s, 0.8f * s);
-    float is = 3.f / s;
-    crown = 0.75f * (crown + 0.12f * s * sycl::sin(r.x * is) * sycl::sin(r.y * is) * sycl::sin(r.z * is));
+    // trunk, three branches, and a crown of 6 clusters around a core (sizes per tree)
+    const V3 T{0.12f * s, 2.9f * s, 0}, C{0, 4.3f * s, 0};
+    float trunk = sdRoundCone(r, {0, -0.5f, 0}, T, 0.3f * s, 0.15f * s);
+    float bound = len(r - C) - 2.6f * s;  // every cluster (with bumps) is inside this
+    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; return sycl::fmin(trunk, bound); }
+    float crown = len(r - (C + V3{0, 0.25f * s, 0})) - 1.4f * s;
+    float wood = trunk;
+#pragma unroll 1
+    for (int k = 0; k < 6; ++k) {
+      uint32_t hk = thash(h + uint32_t(k) * 0x9e3779b9u);  // one hash, three 10-bit numbers
+      const float u10 = 1.f / 1023.f;
+      float rho = (0.8f + 0.35f * u10 * float(hk & 1023u)) * s, y = (-0.6f + 1.2f * u10 * float((hk >> 10) & 1023u)) * s;
+      float rad = (0.75f + 0.3f * u10 * float((hk >> 20) & 1023u)) * s;
+      V3 P = C + V3{kClusterC[k] * rho, y, kClusterS[k] * rho};
+      crown = smin(crown, len(r - P) - rad, 0.55f * s);
+      // branches end inside the crown; above its middle they are buried in leaves
+      if ((k & 1) && r.y < C.y - 0.2f * s)
+        wood = sycl::fmin(wood, sdRoundCone(r, T, T + (P - T) * 0.8f, 0.12f * s, 0.04f * s));
+    }
+    crown = leafy(crown, r, 2.4f / s, 0.2f * s * lod);
+    mat = crown < wood ? 11 : 10;
+    return sycl::fmin(wood, crown);
+  }
+  if (c.type == kObjBirch) {
+    // slender leaning trunk; tall, airy crown of 5 small upright clusters
+    const V3 top{0.25f * s, 7.f * s, 0};
+    float trunk = sdRoundCone(r, {0, -0.5f, 0}, top, 0.16f * s, 0.05f * s);
+    const V3 C{0.15f * s, 5.7f * s, 0};
+    float bound = len(r - C) - 2.5f * s;
+    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; return sycl::fmin(trunk, bound); }
+    float crown = 1e30f;
+#pragma unroll 1
+    for (int k = 0; k < 5; ++k) {
+      uint32_t hk = thash(h + uint32_t(k) * 0x85ebca6bu);
+      const float u10 = 1.f / 1023.f;
+      float y = (3.9f + 0.75f * k + 0.3f * u10 * float(hk & 1023u)) * s;
+      float rho = (0.3f + 0.4f * u10 * float((hk >> 10) & 1023u)) * s, rad = (0.95f - 0.06f * k) * s;
+      V3 P = r - V3{0.25f * s * y / (7.f * s) + kClusterC[k] * rho, y, kClusterS[k] * rho};
+      crown = smin(crown, len(V3{P.x, P.y * 0.7f, P.z}) * 0.7f - rad * 0.7f, 0.5f * s);  // stretched upward
+    }
+    crown = leafy(crown, r, 3.6f / s, 0.16f * s * lod);
     mat = crown < trunk ? 11 : 10;
     return sycl::fmin(trunk, crown);
   }
@@ -427,7 +520,10 @@ static inline float openSolid(const TerrainView &tv, V3 p, int &mat) {
   float d = sycl::fmax(sycl::fmin(dh * 0.95f * sycl::rsqrt(1.f + G * G), tv.t1), dh * 0.5f);
   int om; float od = objectsDistance(tv, p, om);
   if (od < d) { d = od; mat = om; }
-  return sycl::fmax(d, b);
+  // b bounds the distance from outside only: inside an object (d < 0) it would clamp
+  // the field to a flat 0, whose gradient (the normal) is NaN. Distant hits land a few
+  // cm inside objects (the hit tolerance grows with distance), so this mattered.
+  return d < 0.f ? d : sycl::fmax(d, b);
 }
 static inline V3 waterNormal(V3 p, float t) {
   float gx = 0.f, gz = 0.f;
@@ -466,15 +562,31 @@ static inline V3 terrainAlbedo(V3 p) {
   return c;
 }
 static inline V3 objectAlbedo(int mat, V3 p) {
-  if (mat == 10) return {0.22f, 0.15f, 0.09f};
   if (mat == 12) return V3{0.38f, 0.36f, 0.33f} * (0.8f + 0.25f * gnoise(p.x * 1.5f + p.y, p.z * 1.5f, 5u));
   const TerrainView &tv = gWorld.get().terrain;
   int k = objectCellIndex(tv, p);
-  uint32_t h = k >= 0 ? tv.cells[k].hash : 0u;
-  bool pine = k >= 0 && tv.cells[k].type == kObjPine;
-  float v = hashUnit(thash(h));
-  V3 c = pine ? vlerp(V3{0.05f, 0.13f, 0.05f}, V3{0.09f, 0.18f, 0.06f}, v) : vlerp(V3{0.13f, 0.24f, 0.05f}, V3{0.26f, 0.3f, 0.06f}, v);
-  return c * (0.85f + 0.3f * gnoise(p.x * 2.f, p.y * 2.f + p.z, 9u));
+  TerrainCell c = k >= 0 ? tv.cells[k] : TerrainCell{p.x, p.y, p.z, 0.f, kObjOak, 1.f, 0u, 0.f};
+  float v = hashUnit(thash(c.hash)), hy = (p.y - c.y) / c.size;
+  float nz = gnoise(p.x * 2.f, p.y * 2.f + p.z, 9u);
+  if (mat == 10) {
+    if (c.type == kObjBirch) {  // white bark with dark horizontal marks, darker at the foot
+      float mark = tsmooth(0.55f, 0.8f, gnoise(p.x * 3.f + p.z * 3.f, p.y * 9.f, 13u) + 0.3f * nz);
+      V3 b = vlerp(V3{0.72f, 0.7f, 0.66f}, V3{0.08f, 0.07f, 0.06f}, mark);
+      return vlerp(V3{0.18f, 0.15f, 0.12f}, b, tsmooth(0.f, 0.8f, hy));
+    }
+    return V3{0.22f, 0.15f, 0.09f} * (0.8f + 0.3f * nz);
+  }
+  V3 col;
+  if (c.type == kObjPine) col = vlerp(V3{0.04f, 0.11f, 0.05f}, V3{0.08f, 0.17f, 0.07f}, v);
+  else if (c.type == kObjBirch) col = vlerp(V3{0.2f, 0.32f, 0.07f}, V3{0.32f, 0.38f, 0.08f}, v);
+  else col = vlerp(V3{0.12f, 0.23f, 0.05f}, V3{0.24f, 0.29f, 0.06f}, v);
+  // about 1 in 9 broadleaf trees is turning: golden to rust
+  float aut = hashUnit(thash(c.hash ^ 0xa511e9b3u));
+  if (c.type != kObjPine && aut < 0.11f) col = vlerp(V3{0.55f, 0.36f, 0.06f}, V3{0.5f, 0.16f, 0.04f}, aut * 9.f);
+  // sunlit outer tips are lighter and yellower than the inside of the crown
+  float tip = tsmooth(-0.2f, 0.6f, nz + 0.35f * gnoise(p.x * 6.f, p.z * 6.f + p.y * 6.f, 10u));
+  col = col * (0.8f + 0.35f * tip) + V3{0.025f, 0.03f, 0.f} * tip;
+  return col * (0.9f + 0.12f * tsmooth(2.f, 7.f, hy));
 }
 
 // ---- Grass (open world) -----------------------------------------------------
@@ -668,7 +780,7 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
   float w = PVC_OMEGA, prevH = 0.f, step = 0.f;
   for (int i = 0; i < steps; ++i) {
     V3 p = ro + rd * d;
-    if (p.y > top) break;
+    if (p.y > top) { mat = -1; return d; }
     float h = scene(p, t, mat);
     if (stepsTaken) ++*stepsTaken;
     if (w > 1.f && sycl::fabs(h) + prevH < step) {
@@ -680,8 +792,11 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
     if (h < sycl::clamp(0.0005f * d, 0.0002f, 0.3f)) return d;
     prevH = h; step = h * w;
     d += step;
-    if (d > maxd) break;
+    if (d > maxd) { mat = -1; return d; }
   }
+  // Out of steps while creeping along a surface (grazing rays, concave creases):
+  // call it a hit rather than letting the sky show through the object.
+  if (prevH < 0.004f * d + 0.01f) return d;
   mat = -1;
   return d;
 }
@@ -876,6 +991,8 @@ struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; float sha
 // Lights that next-event estimation samples are pure emitters: a diffuse bounce
 // that happens to hit one must not add its light again.
 static inline bool isSampledLight(int mat) { return (mat == 3 || mat == 6 || mat == 14) && gWorld.get().nLights > 0; }
+// Orbs and the red sphere only emit. Lamp bulbs also reflect (frosted glass, dark by day).
+static inline bool endsPath(int mat) { return mat == 3 || mat == 6; }
 static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o) {
   o.wantShadow = false;
   o.specular = false;
@@ -1020,7 +1137,7 @@ static inline V3 tracePath(const MeshView &mesh, V3 ro, V3 rd, float t, Rng &rng
     SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
     if (hit.mat == 8) applyWater(s, rd, n);
     if (spec || bounce == 0 || !isSampledLight(hit.mat)) rad = rad + mul(thr, s.emissive);
-    if (isSampledLight(hit.mat)) break;  // sampled lights are pure light sources
+    if (endsPath(hit.mat)) break;  // pure light sources
     ro = p + n * 0.003f;
     ScatterOut so;
     bool alive = scatter(s, p, rd, n, t, thr, rng, so);

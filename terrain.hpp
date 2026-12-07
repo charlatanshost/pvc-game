@@ -21,7 +21,7 @@
 #include <cstdio>
 #include <vector>
 
-enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3 };
+enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3, kObjBirch = 4 };
 // emptyR: Chebyshev distance (in cells) to the nearest cell with an object (0 = this one; capped)
 struct TerrainCell { float x, y, z, top; int type; float size; uint32_t hash; float emptyR; };
 constexpr int kEmptySearch = 6;
@@ -154,7 +154,7 @@ static inline int objectCellIndex(const TerrainView &tv, V3 p) {
 }
 // how far each object type reaches above its base, per unit size
 static inline float objectTop(int type, float s) {
-  return type == kObjPine ? 8.1f * s : type == kObjOak ? 6.5f * s : type == kObjRock ? 0.7f * s : -1e30f;
+  return type == kObjPine ? 8.9f * s : type == kObjOak ? 6.5f * s : type == kObjBirch ? 8.9f * s : type == kObjRock ? 0.7f * s : -1e30f;
 }
 
 // ---- the bake -----------------------------------------------------------------
@@ -201,7 +201,7 @@ class Terrain {
     q.parallel_for(sycl::range<2>(on, on), [=](sycl::id<2> id) {
       int cj = int(id[0]), ci = int(id[1]);
       uint32_t hh = thash2(ci, cj, seed ^ 0x5bd1e995u);
-      float jit = 1.0f;
+      float jit = 0.6f;  // + kObjMargin + the widest crown (2.4 * 1.15 m) must fit in half a cell
       float px = x0 + (ci + 0.5f) * ocell + (hashUnit(hh) * 2.f - 1.f) * jit;
       float pz = z0 + (cj + 0.5f) * ocell + (hashUnit(thash(hh)) * 2.f - 1.f) * jit;
       uint32_t h2 = thash(hh ^ 0x9e3779b9u), h3 = thash(h2);
@@ -219,7 +219,7 @@ class Terrain {
         float pTree = tsmooth(-0.12f, 0.22f, forest) * 0.8f + 0.04f;
         pTree *= 1.f - tsmooth(70.f, 115.f, hg);
         if (r1 < pTree) {
-          type = (hg > 45.f || forest > 0.1f) ? kObjPine : kObjOak;
+          type = (hg > 45.f || forest > 0.1f) ? kObjPine : hashUnit(thash(h3 ^ 0x51u)) < 0.35f ? kObjBirch : kObjOak;
           size = 0.75f + 0.4f * r2;
         }
       }
@@ -315,12 +315,12 @@ class Terrain {
     for (float v : m2) top = std::max(top, v);
     std::vector<TerrainCell> hc(size_t(on) * on);
     q.memcpy(hc.data(), cells_, sizeof(TerrainCell) * hc.size()).wait();
-    int nObj[4] = {};
+    int nObj[5] = {};
     for (auto &c : hc) nObj[c.type]++;
     view = TerrainView{h_, g_, max1_, max2_, slope1_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f};
     res_ = res; cell_ = cell; x0_ = x0; z0_ = z0;
-    printf("Terrain: %dx%d samples (%.0f m island), %d pines, %d oaks, %d rocks, highest point %.0f m, baked in %.0f ms\n",
-           res, res, res * cell, nObj[1], nObj[2], nObj[3], top,
+    printf("Terrain: %dx%d samples (%.0f m island), %d pines, %d oaks, %d birches, %d rocks, highest point %.0f m, baked in %.0f ms\n",
+           res, res, res * cell, nObj[1], nObj[2], nObj[4], nObj[3], top,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
   ~Terrain() {

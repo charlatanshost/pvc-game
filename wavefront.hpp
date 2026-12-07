@@ -306,7 +306,7 @@ class WavefrontPT {
           }
           // sampled lights were already counted by the previous bounce's shadow ray
           if (bounce == 0 || specA[pid] || !isSampledLight(mat)) add(mul(thr, sp.emissive));
-          if (!isSampledLight(mat)) {  // lights are pure emitters: the path ends there
+          if (!endsPath(mat)) {  // orbs and the red sphere are pure emitters: the path ends there
             newO = p + nn * off;
             ScatterOut scat;
             alive = scatter(sp, p, rd, nn, t, thr, r, scat);

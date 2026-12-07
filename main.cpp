@@ -225,6 +225,7 @@ int main(int argc, char **argv) {
     marchLimits.shadowSteps = 160; marchLimits.shadowRange = 400.f;
     marchLimits.offset = 0.01f;
   }
+  if (const char *e = getenv("PVC_STEPS")) marchLimits.primarySteps = atoi(e);  // experiments
   // Path tracer + denoiser run at the internal resolution; with a render scale
   // below 1 the upscaler reconstructs the window resolution (U toggles).
   // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.

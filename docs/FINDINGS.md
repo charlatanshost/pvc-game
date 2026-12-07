@@ -242,6 +242,17 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - One shadow ray per bounce, choosing between the sun and the lights, keeps the shadow queue the same size. Daytime noise is unchanged because lamps are off and orbs only win near themselves.
 - In rain, the glossy wet coat reflects orbs and lamps as blurred discs on the ground. That's correct, not a bug.
 
+**Trees (720p, free camera at the start)**
+- Tiered pines, clustered oaks and birches: 12.06 → 14.86 ms. A/B builds put about 2.1 ms on the broadleaf crowns (6 clusters + core + branches per step near a crown), little on the pines (bounding cone).
+- Step counts rose only 5%; the cost is per step. Marking `objectSDF` noinline made it far worse (14.9 → 19.6 ms: calls are expensive in SIMD code); `#pragma unroll 1` changed nothing.
+- Cheap wins: one hash per cluster split into 10-bit fields instead of three hashes; leaf bumps faded out by 50 m (bumps cost about 1.1 ms when kept to 70 m).
+
+**Holes in trees: three bugs found on the way**
+- *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
+- *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.
+- *The real white specks:* `openSolid` returned `fmax(d, coarseBound)`. The coarse bound only holds outside objects, so a hit that lands slightly inside a tree (the hit tolerance is 25 cm at 500 m) got a flat 0 field, a zero gradient and a NaN normal. The NaN bounce then reached `fmin(NaN, 20)` = 20: pure white. Fix: keep negative distances. Debugging tip: under `-ffast-math` NaN checks are unreliable; `syclex::printf` of the values was what found it.
+- *Ray-cylinder precision:* the `b^2 - c` form gave false lamp-post hits for rays from hundreds of meters away. Solve via the point of closest approach instead.
+
 **NaN normals and the denoiser (bug, fixed)**
 - Symptom: large black areas in some views (e.g. `PVC_CAM=0,30,0,30,25`) from frame 2 on, only with the denoiser on.
 - Cause: a NaN normal in the G-buffer (likely an SDF gradient of length 0). It makes the wavelet weights of every neighbor NaN, and 5 passes spread that over large regions.

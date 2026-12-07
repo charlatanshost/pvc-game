@@ -34,7 +34,7 @@
 
 **Open world** (`./play.sh open`)
 - 2 km procedural island: a GPU-baked heightfield with mountains, lakes, beaches and snow.
-- About 7,000 pines, oaks and rocks on an O(1) jittered cell grid.
+- About 7,000 pines, oaks, birches and rocks on an O(1) jittered cell grid; tiered pines, clustered oak crowns, autumn trees.
 - Coarse max tiles for long empty-space steps.
 - Water with Fresnel reflections and ripples.
 - Physically based sky table, recomputed per frame; day/night cycle with sun, moon and stars, fog.
@@ -58,13 +58,17 @@ More character detail comes later.
 3. **Night lighting** (done)
    - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
    - Later: light the Lantern model's glass, campfires with flicker, lights on the player (a carried lantern), a light grid if there are hundreds of lights.
-4. **Gameplay**
+4. **Environment looks** (in progress, 2026-12-07; the user's order)
+   - Better trees: done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p).
+   - Next: terrain erosion on the GPU (valleys, ridges, sediment, material masks; bake-time only), then bloom + exposure + grading.
+   - Then: ground detail (flowers, bushes, better rocks, paths), water (shore foam, depth color), atmosphere (valley fog, light shafts).
+5. **Gameplay**
    - Saving and loading game state.
    - Points of interest and a compass to the orbs.
    - NPCs: random SDF characters, a village of them animated on the GPU.
-5. **Character detail, more** (later, at the user's request)
+6. **Character detail, more** (later, at the user's request)
    - Finer face and hands, more clothing, accessories, expressions.
-6. **Imported skinned glTF characters (realistic look)**
+7. **Imported skinned glTF characters (realistic look)**
    - Alongside the SDF characters, not replacing them: SDF for stylized or custom characters, skinned meshes for realistic ones.
    - **Loading:** glTF skins (joints, inverse bind matrices, JOINTS_0/WEIGHTS_0), animation clips (keyframes, interpolation), morph targets.
    - **Per frame:**
@@ -79,11 +83,11 @@ More character detail comes later.
      - What's possible depends on how the art was made.
    - **Assets needed:** rigged, animated characters (made in Blender, or free sources such as Mixamo-rigged models), exported as glTF.
    - **Watch for:** the denoiser needs motion vectors for moving characters, or their history is rejected and they stay noisy.
-7. **Scenes, next steps**
+8. **Scenes, next steps**
    - Embree instancing, so model copies don't duplicate triangles.
    - Moving models.
    - An in-game placement/editor mode that writes the scene file.
-8. **Bigger worlds**
+9. **Bigger worlds**
    - Stream heightfield tiles around the player (a clipmap) instead of one fixed 2 km grid. The bake is fast enough (about 50 ms for 16M samples) to regenerate tiles on the fly.
    - Caves and overhangs: a sparse 3D SDF brick layer on top of the heightfield.
    - More tree species.
