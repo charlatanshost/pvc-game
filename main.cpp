@@ -353,6 +353,11 @@ int main(int argc, char **argv) {
   // The player character: K randomizes it, V switches first/third person.
   CharacterParams charParams;
   if (loadCharacter(charParams, charPath)) printf("Character: loaded %s\n", charPath.c_str());
+  if (const char *cs = getenv("PVC_CHAR_SEED")) {  // test views
+    charParams = randomCharacter(uint32_t(atoi(cs)) * 2654435761u);
+    printf("Character: seed %s sex %.2f age %.0f height %.2f hair %d facial %d\n", cs, charParams.sex, charParams.age, charParams.height,
+           charParams.hairStyle, charParams.facialHair);
+  }
   CharacterAnim charAnim;
   bool thirdPerson = true;
   uint32_t charSeed = 1;
@@ -533,7 +538,7 @@ int main(int argc, char **argv) {
         custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
         if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
         float z = custZoom * custZoom * (3.f - 2.f * custZoom);
-        float dist = (0.8f + 1.05f * charParams.height) * (1.f - z) + (0.55f + 0.2f * charParams.headSize) * z, pitch = -0.06f;
+        float dist = (0.8f + 1.05f * charParams.height) * (1.f - z) + (0.34f + 0.12f * charParams.headSize) * z, pitch = -0.06f;
         V3 target = g.pos + V3{0, charParams.height * (0.52f * (1.f - z) + 0.93f * z), 0};
         V3 f{std::sin(custCamYaw) * std::cos(pitch), std::sin(pitch), std::cos(custCamYaw) * std::cos(pitch)};
         V3 rgt{std::cos(custCamYaw), 0, -std::sin(custCamYaw)};

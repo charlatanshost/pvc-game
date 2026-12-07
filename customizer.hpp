@@ -79,6 +79,8 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       y += row + u;
     }
     if (tab == kTabBody) {
+      sliderRow(20, "SEX M-F", c.sex, 0.f, 1.f);
+      sliderRow(21, "AGE", c.age, 18.f, 85.f);
       sliderRow(1, "HEIGHT", c.height, 1.45f, 2.05f);
       sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
       sliderRow(3, "SHOULDER", c.shoulders, 0.8f, 1.25f);

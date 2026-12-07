@@ -21,7 +21,7 @@
 // the rest are derived from them (see partColors in character.hpp).
 enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartEyes,
                 kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth, kNumParts };
-enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4 };
+enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4, kPrimEllipsoid = 5 };
 // CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
 // `split` along a round cone's axis (0 at a, 1 at b), for sleeves and waistlines;
 // bit 16 = carve (subtracted from the body instead of added: the mouth).
@@ -31,11 +31,13 @@ struct CharPrim {
   V3 b; float rb;   //   kept where dot(p - a, b) >= rb (b = unit plane normal).
                     // torus: center a, unit axis b, radii ra (ring) rb (tube).
                     // cylinder: center a, unit axis b, radius ra, half length rb.
+                    // ellipsoid: center a, radii b (axis-aligned in character space), ra = largest radius.
   int type, part;
   float k;          // smooth-union radius with the rest of the body (0 = hard edge)
   float split;      // see `part` (may be past 1: the cone's rounded end; 1e9 = none)
+  V3 cn; float co;  // optional clip plane: keep where dot(p - a, cn) >= co (cn = 0: none). Hairlines, beards, lids.
 };
-constexpr int kMaxCharPrims = 128;
+constexpr int kMaxCharPrims = 160;
 // What the renderer sees of the character: an axis-aligned grid in character
 // space, re-baked from the primitives on the GPU every frame (see
 // character.hpp), plus the primitives themselves for exact normals and colors
@@ -50,6 +52,8 @@ struct CharacterSDF {
   const CharPrim *prims;       // character space
   const sycl::float4 *bounds;  // per primitive: bounding sphere (center, radius), character space
   V3 colors[kNumParts];
+  V3 head; float headR;        // skull center and head unit (character space), for skin coloring
+  float browX, browW, browF, _p3;  // painted brows (head units): inner eye x, half height (0: none), femininity
 };
 constexpr float kCharClamp = 0.25f;
 
@@ -159,9 +163,15 @@ static inline float smin(float a, float b, float k) {
   float h = sycl::fmax(k - sycl::fabs(a - b), 0.f) / k;
   return sycl::fmin(a, b) - h * h * k * 0.25f;
 }
-static inline float charPrimDist(const CharPrim &c, V3 p) {
+static inline float charPrimShape(const CharPrim &c, V3 p) {
   if (c.type == kPrimSphere) return len(p - c.a) - c.ra;
   if (c.type == kPrimCap) return sycl::fmax(len(p - c.a) - c.ra, c.rb - dot(p - c.a, c.b));
+  if (c.type == kPrimEllipsoid) {  // approximate (Quilez): exact on the surface, a bound nearby
+    V3 q = p - c.a;
+    V3 a{q.x / c.b.x, q.y / c.b.y, q.z / c.b.z}, b{a.x / c.b.x, a.y / c.b.y, a.z / c.b.z};
+    float k0 = len(a), k1 = sycl::fmax(len(b), 1e-6f);
+    return k0 * (k0 - 1.f) / k1;
+  }
   if (c.type == kPrimTorus || c.type == kPrimCyl) {
     V3 q = p - c.a;
     float h = dot(q, c.b), r = len(q - c.b * h);
@@ -171,6 +181,11 @@ static inline float charPrimDist(const CharPrim &c, V3 p) {
     return sycl::fmin(sycl::fmax(dx, dy), 0.f) + sycl::sqrt(ox * ox + oy * oy);
   }
   return sdRoundCone(p, c.a, c.b, c.ra, c.rb);
+}
+static inline float charPrimDist(const CharPrim &c, V3 p) {
+  float d = charPrimShape(c, p);
+  if (c.cn.x != 0.f || c.cn.y != 0.f || c.cn.z != 0.f) d = sycl::fmax(d, c.co - dot(p - c.a, c.cn));
+  return d;
 }
 static inline int charPrimPart(const CharPrim &c, V3 p) {
   int a = c.part & 255, b = (c.part >> kPartSplit) & 255;
@@ -262,10 +277,48 @@ static inline V3 characterNormal(V3 p) {
   V3 n = norm(k0 * D(k0 * e) + k1 * D(k1 * e) + k2 * D(k2 * e) + k3 * D(k3 * e));
   return {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};  // back to world
 }
-static inline V3 characterColor(V3 p) {
+static inline int characterPart(V3 p) {
   const CharacterSDF &ch = gWorld.get().character;
   int part; characterNear(ch.prims, ch.bounds, ch.count, characterLocal(ch, p), part, 0.03f);
-  return ch.colors[part];
+  return part;
+}
+// Part color with a little life in it: skin is redder on the cheeks, nose, ears
+// and lips and a touch darker around the eyes; hair gets strand streaks; cloth a weave.
+static inline V3 characterColor(V3 p, int *partOut = nullptr) {
+  const CharacterSDF &ch = gWorld.get().character;
+  V3 q = characterLocal(ch, p);
+  int part; characterNear(ch.prims, ch.bounds, ch.count, q, part, 0.03f);
+  if (partOut) *partOut = part;
+  V3 c = ch.colors[part];
+  const float hr = ch.headR;
+  if (part == kPartSkin && hr > 0.f) {
+    V3 h = (q - ch.head) * (1.f / hr);  // head units
+    auto blob = [&](float x, float y, float z, float r) {
+      V3 d = V3{sycl::fabs(h.x) - x, h.y - y, h.z - z};
+      return sycl::exp(-dot(d, d) / (r * r));
+    };
+    float flush = 0.55f * blob(0.42f, -0.25f, 0.55f, 0.28f) + 0.5f * blob(0.f, -0.32f, 0.95f, 0.2f) + 0.45f * blob(0.78f, -0.08f, -0.08f, 0.25f);
+    float shade = 0.5f * blob(0.31f, 0.05f, 0.7f, 0.16f);  // around the eyes
+    c = mul(c, V3{1.f + 0.06f * flush, 1.f - 0.1f * flush, 1.f - 0.08f * flush}) * (1.f - 0.2f * shade);
+    c = c * (0.96f + 0.08f * gnoise(q.x * 90.f + q.z * 40.f, q.y * 90.f, 31u));  // pores and blotches, very faint
+    // eyebrows, painted: an arch that tapers outward, with hair strands along it. (Modeled
+    // brows blended with the brow ridge into dark wedges: hit points take the nearest shape's color.)
+    float bt = (sycl::fabs(h.x) - ch.browX) * 3.f;  // 0 inner end .. 1 outer end
+    if (ch.browW > 0.f && h.z > 0.3f && bt > -0.1f && bt < 1.1f) {
+      float yc = 0.215f + (0.1f + 0.04f * ch.browF) * bt * (1.f - bt) - 0.03f * bt;
+      float w = ch.browW * (1.f - 0.55f * bt);
+      float m = sycl::smoothstep(-0.1f, 0.08f, bt) * sycl::smoothstep(1.1f, 0.85f, bt) * sycl::smoothstep(w, 0.4f * w, sycl::fabs(h.y - yc));
+      float hairs = gnoise(h.x * 70.f, (h.y - 0.4f * sycl::fabs(h.x)) * 260.f, 36u);
+      m *= sycl::clamp(0.7f + 0.6f * hairs, 0.f, 1.f);
+      c = c + (ch.colors[kPartHair] * 0.55f - c) * (0.92f * m);  // (brows read darker than scalp hair)
+    }
+  } else if (part == kPartHair) {
+    float st = gnoise(q.x * 260.f + q.z * 180.f, q.y * 22.f, 33u) + 0.5f * gnoise(q.x * 600.f - q.z * 420.f, q.y * 50.f, 34u);
+    c = c * (0.78f + 0.3f * sycl::clamp(0.5f + 0.5f * st, 0.f, 1.f));
+  } else if (part == kPartShirt || part == kPartPants) {
+    c = c * (0.94f + 0.06f * gnoise(q.x * 300.f + q.y * 300.f, q.z * 300.f - q.y * 300.f, 35u));
+  }
+  return c;
 }
 
 // ---- collectible orbs: a 5x5 lattice ------------------------------------------
@@ -1110,6 +1163,14 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
   if (mat == 14) { const WorldState &w = gWorld.get(); s.emissive = w.lights[nearestLamp(w, p)].emit * w.sky.lamps; }
   if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
+  if (mat == 7) {  // character: wet eyes (catch lights), slightly glossy lips, a soft sheen on skin and hair
+    // (a second lookup: merging it with the color's made the shade kernel slower, 2.1 -> 3.2 ms)
+    int part = characterPart(p);
+    if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.08f; s.roughness = 0.02f; }
+    else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
+    else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
+    else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
+  }
   return s;
 }
 

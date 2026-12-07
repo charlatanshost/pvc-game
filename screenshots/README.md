@@ -42,4 +42,4 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | File | What |
 |---|---|
 | customizer_1_body.png … customizer_4_clothes.png | the four customizer tabs (`PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0..3`) |
-| example_faces.png, example_outfits.png | four example characters showing hair styles, beards, hats, glasses and outfits (`PVC_CHARACTER=file`) |
+| example_faces.png, example_outfits.png | six random characters (`PVC_CHAR_SEED` 1, 2, 5, 6, 7, 8): faces, then full outfits |

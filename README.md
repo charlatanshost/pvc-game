@@ -84,7 +84,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 **Character customizer (Tab):**
 Four tabs:
-- **BODY:** height, build, shoulders, hips, belly, arms, legs, head size; skin tone.
+- **BODY:** sex (male to female), age, height, build, shoulders, hips, belly, arms, legs, head size; skin tone.
 - **FACE:** eye size and spacing, brows, nose, ears, mouth width, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
 - **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap); glasses (round, shades); an accent color for hats, frames and hoodie strings.
 - **CLOTHES:** top (tee, long sleeves, tank, hoodie), bottom (pants, shorts, skirt), shoes (sneakers, boots, barefoot), each with its color.
@@ -124,6 +124,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
+| `PVC_CHAR_SEED` | unset | number: use a random character from this seed (repeatable) instead of the saved one |
+| `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |

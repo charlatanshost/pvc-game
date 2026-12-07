@@ -27,6 +27,8 @@ enum GlassesStyle { kGlassesNone, kGlassesRound, kGlassesShades, kNumGlasses };
 
 struct CharacterParams {
   // body
+  float sex = 0.f;         // 0 male .. 1 female (shoulders, hips, chest, jaw, brow, limbs)
+  float age = 30.f;        // years, 18 .. 85 (grey hair, posture, eyelids)
   float height = 1.75f;    // meters
   float build = 1.f;       // body width (0.75 slim .. 1.35 broad)
   float shoulders = 1.f;   // 0.8 .. 1.25
@@ -66,9 +68,13 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   const V3 skin = cp.colors[kPartSkin];
   out[kPartWhite] = {0.82f, 0.82f, 0.8f};
   out[kPartPupil] = {0.01f, 0.01f, 0.012f};
-  out[kPartLips] = mul(skin, V3{0.86f, 0.58f, 0.58f});
+  out[kPartLips] = mul(skin, V3{0.93f, 0.8f, 0.78f} + V3{0.f, -0.06f, -0.05f} * cp.sex);
   out[kPartMouth] = mul(skin, V3{0.35f, 0.15f, 0.15f});
   out[kPartSole] = cp.shoes == kShoeSneaker ? V3{0.85f, 0.85f, 0.83f} : V3{0.06f, 0.05f, 0.05f};
+  // hair greys with age (from about 40, mostly grey by 70)
+  float grey = std::fmin(std::fmax((cp.age - 38.f) / 32.f, 0.f), 1.f);
+  grey = grey * grey * (3.f - 2.f * grey);
+  out[kPartHair] = out[kPartHair] + (V3{0.62f, 0.61f, 0.6f} - out[kPartHair]) * (0.85f * grey);
 }
 
 struct CharacterAnim {
@@ -94,265 +100,358 @@ struct CharacterAnim {
   }
 };
 
+// A believable random person: sex and age first, then body, coloring and clothes
+// that go with them (natural skin, hair and eye colors; everyday clothing colors).
 inline CharacterParams randomCharacter(uint32_t seed) {
   std::mt19937 rng(seed);
   auto u = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+  auto gauss = [&](float m, float sd) { return std::normal_distribution<float>(m, sd)(rng); };
   auto pick = [&](int n) { return std::min(int(u(0.f, float(n))), n - 1); };
+  auto clampf = [](float x, float a, float b) { return std::fmin(std::fmax(x, a), b); };
+  auto lerp3 = [](V3 a, V3 b, float t) { return a + (b - a) * t; };
+  // weighted choice: weights for options 0..n-1
+  auto choose = [&](std::initializer_list<float> wts) {
+    float tot = 0.f; for (float x : wts) tot += x;
+    float r = u(0.f, tot); int i = 0;
+    for (float x : wts) { if ((r -= x) < 0.f) return i; ++i; }
+    return i - 1;
+  };
   CharacterParams c;
-  c.height = u(1.55f, 1.95f); c.build = u(0.8f, 1.3f); c.belly = u(0.f, 1.f) < 0.6f ? 0.f : u(0.2f, 1.f);
-  c.shoulders = u(0.85f, 1.2f); c.hips = u(0.85f, 1.2f);
-  c.headSize = u(0.85f, 1.2f); c.armLength = u(0.9f, 1.1f); c.legLength = u(0.9f, 1.1f);
-  c.eyeSize = u(0.8f, 1.25f); c.eyeSpacing = u(0.88f, 1.12f); c.brows = u(0.5f, 1.5f);
-  c.noseSize = u(0.6f, 1.6f); c.earSize = u(0.6f, 1.6f); c.mouthWidth = u(0.8f, 1.2f); c.smile = u(-0.2f, 0.9f);
-  c.jaw = u(0.85f, 1.2f); c.chin = u(0.7f, 1.3f);
-  c.hairStyle = pick(kNumHair);
-  c.facialHair = u(0.f, 1.f) < 0.65f ? kFaceNone : 1 + pick(kNumFace - 1);
-  c.hat = u(0.f, 1.f) < 0.75f ? kHatNone : 1 + pick(kNumHat - 1);
-  c.glasses = u(0.f, 1.f) < 0.7f ? kGlassesNone : 1 + pick(kNumGlasses - 1);
-  c.top = pick(kNumTop); c.bottom = pick(kNumBottom); c.shoes = u(0.f, 1.f) < 0.9f ? pick(2) : kShoeBare;
-  const V3 skins[] = {{0.95f, 0.75f, 0.62f}, {0.80f, 0.56f, 0.42f}, {0.58f, 0.38f, 0.25f}, {0.36f, 0.22f, 0.14f}, {0.22f, 0.13f, 0.08f}};
-  const V3 hairs[] = {{0.05f, 0.04f, 0.03f}, {0.20f, 0.12f, 0.07f}, {0.55f, 0.35f, 0.15f}, {0.85f, 0.70f, 0.40f}, {0.60f, 0.15f, 0.08f}, {0.75f, 0.75f, 0.78f}, {0.25f, 0.45f, 0.90f}};
-  const V3 irises[] = {{0.20f, 0.10f, 0.04f}, {0.35f, 0.20f, 0.08f}, {0.10f, 0.30f, 0.60f}, {0.15f, 0.40f, 0.20f}, {0.45f, 0.45f, 0.50f}};
-  c.colors[kPartSkin] = skins[pick(5)];
-  c.colors[kPartHair] = hairs[pick(7)];
-  c.colors[kPartEyes] = irises[pick(5)];
-  c.colors[kPartShirt] = {u(0.05f, 0.9f), u(0.05f, 0.9f), u(0.05f, 0.9f)};
-  c.colors[kPartPants] = {u(0.05f, 0.5f), u(0.05f, 0.5f), u(0.05f, 0.6f)};
-  c.colors[kPartShoes] = {u(0.05f, 0.6f), u(0.05f, 0.4f), u(0.05f, 0.3f)};
-  c.colors[kPartAccent] = {u(0.02f, 0.8f), u(0.02f, 0.6f), u(0.02f, 0.6f)};
+  const bool female = u(0.f, 1.f) < 0.5f;
+  c.sex = female ? u(0.8f, 1.f) : u(0.f, 0.2f);
+  c.age = 18.f + 62.f * std::pow(u(0.f, 1.f), 1.5f);
+  const float old = clampf((c.age - 35.f) / 45.f, 0.f, 1.f);
+  // body (sizes relative to the sex's average; the build code already applies the sex differences)
+  c.height = clampf(female ? gauss(1.63f, 0.065f) : gauss(1.76f, 0.07f), 1.48f, 2.0f) - 0.03f * old;
+  c.build = clampf(gauss(1.f, 0.1f) + 0.05f * old, 0.8f, 1.3f);
+  c.belly = u(0.f, 1.f) < 0.25f + 0.4f * old ? u(0.15f, 0.4f + 0.6f * old) : 0.f;
+  c.shoulders = clampf(gauss(1.f, 0.06f), 0.85f, 1.2f); c.hips = clampf(gauss(1.f, 0.06f), 0.85f, 1.2f);
+  c.headSize = clampf(gauss(1.f, 0.035f), 0.9f, 1.1f);
+  c.armLength = clampf(gauss(1.f, 0.03f), 0.92f, 1.08f); c.legLength = clampf(gauss(1.f, 0.035f), 0.92f, 1.08f);
+  // face
+  c.eyeSize = clampf(gauss(1.f, 0.07f), 0.85f, 1.15f); c.eyeSpacing = clampf(gauss(1.f, 0.04f), 0.9f, 1.1f);
+  c.brows = clampf(gauss(female ? 0.85f : 1.1f, 0.15f), 0.5f, 1.5f);
+  c.noseSize = clampf(gauss(female ? 0.92f : 1.05f, 0.12f), 0.7f, 1.4f); c.earSize = clampf(gauss(1.f, 0.08f), 0.8f, 1.25f);
+  c.mouthWidth = clampf(gauss(1.f, 0.06f), 0.85f, 1.15f); c.smile = clampf(gauss(0.25f, 0.2f), -0.2f, 0.7f);
+  c.jaw = clampf(gauss(1.f, 0.06f), 0.88f, 1.15f); c.chin = clampf(gauss(1.f, 0.1f), 0.8f, 1.25f);
+  // coloring: skin tone t from light to dark; hair and eyes follow it
+  const float t = std::pow(u(0.f, 1.f), 1.2f);
+  const V3 skinRamp[6] = {{0.93f, 0.76f, 0.65f}, {0.86f, 0.65f, 0.53f}, {0.75f, 0.53f, 0.40f},
+                          {0.60f, 0.41f, 0.29f}, {0.43f, 0.28f, 0.19f}, {0.27f, 0.17f, 0.11f}};
+  float sk = t * 5.f; int si = std::min(int(sk), 4);
+  V3 skin = lerp3(skinRamp[si], skinRamp[si + 1], sk - si);
+  skin = mul(skin, V3{u(0.97f, 1.03f), u(0.97f, 1.03f), u(0.95f, 1.05f)});
+  c.colors[kPartSkin] = skin;
+  const V3 hairs[8] = {{0.03f, 0.025f, 0.02f}, {0.09f, 0.055f, 0.035f}, {0.2f, 0.12f, 0.065f}, {0.38f, 0.25f, 0.14f},
+                       {0.55f, 0.42f, 0.25f}, {0.74f, 0.6f, 0.38f}, {0.45f, 0.16f, 0.06f}, {0.3f, 0.1f, 0.05f}};
+  int hi = t > 0.55f ? choose({6.f, 3.f, 0.6f, 0.f, 0.f, 0.f, 0.f, 0.f})
+                     : choose({1.5f, 3.f, 3.f, 2.f, 1.2f, 1.f + 1.f * (0.3f - t), 0.4f, 0.4f});
+  c.colors[kPartHair] = mul(hairs[hi], V3{u(0.92f, 1.08f), u(0.92f, 1.08f), u(0.92f, 1.08f)});
+  const V3 irises[6] = {{0.12f, 0.06f, 0.03f}, {0.28f, 0.15f, 0.06f}, {0.35f, 0.3f, 0.12f}, {0.2f, 0.35f, 0.25f},
+                        {0.2f, 0.32f, 0.5f}, {0.4f, 0.45f, 0.52f}};
+  int ii = t > 0.5f ? choose({7.f, 2.f, 0.3f, 0.f, 0.f, 0.f}) : choose({2.f, 2.5f, 1.2f, 1.f, 1.6f, 0.8f});
+  c.colors[kPartEyes] = irises[ii];
+  // hair style, facial hair (men), accessories
+  const bool afroOk = t > 0.6f;
+  if (female) c.hairStyle = choose({0.02f, 1.5f, 4.f, 1.f, 1.6f, afroOk ? 1.f : 0.05f, 0.05f, 0.15f});
+  else c.hairStyle = choose({0.3f + 2.5f * old, 5.f, 0.3f, 0.1f, 0.15f, afroOk ? 0.8f : 0.03f, 0.08f, 2.f});
+  c.facialHair = female ? kFaceNone : choose({4.f, 1.f + old, 2.5f, 1.f});
+  c.hat = choose({8.f, 1.f, 1.2f});
+  c.glasses = choose({6.f - 3.f * old, 1.5f + 3.f * old, 0.8f});
+  // clothes: everyday colors
+  const V3 tops[12] = {{0.85f, 0.85f, 0.83f}, {0.06f, 0.06f, 0.07f}, {0.45f, 0.45f, 0.46f}, {0.1f, 0.14f, 0.3f},
+                       {0.28f, 0.32f, 0.18f}, {0.4f, 0.1f, 0.12f}, {0.7f, 0.55f, 0.2f}, {0.45f, 0.6f, 0.78f},
+                       {0.12f, 0.3f, 0.2f}, {0.72f, 0.66f, 0.55f}, {0.62f, 0.22f, 0.18f}, {0.6f, 0.4f, 0.5f}};
+  const V3 pants[7] = {{0.12f, 0.17f, 0.3f}, {0.2f, 0.26f, 0.4f}, {0.05f, 0.05f, 0.06f}, {0.5f, 0.44f, 0.3f},
+                       {0.28f, 0.28f, 0.3f}, {0.08f, 0.1f, 0.18f}, {0.25f, 0.27f, 0.17f}};
+  const V3 shoes[5] = {{0.85f, 0.85f, 0.83f}, {0.05f, 0.05f, 0.05f}, {0.3f, 0.17f, 0.08f}, {0.35f, 0.35f, 0.37f}, {0.5f, 0.35f, 0.2f}};
+  auto jitter = [&](V3 v) { return mul(v, V3{u(0.9f, 1.1f), u(0.9f, 1.1f), u(0.9f, 1.1f)}); };
+  c.top = female ? choose({3.f, 2.f, 1.5f, 1.5f}) : choose({4.f, 2.f, 0.6f, 1.5f});
+  c.bottom = female ? choose({3.f, 1.f, 1.5f}) : choose({5.f, 1.2f, 0.f});
+  c.shoes = choose({5.f, 2.f, 0.25f});
+  c.colors[kPartShirt] = jitter(tops[pick(12)]);
+  c.colors[kPartPants] = jitter(pants[pick(7)]);
+  c.colors[kPartShoes] = jitter(shoes[pick(5)]);
+  c.colors[kPartAccent] = jitter(choose({3.f, 1.f, 1.f, 1.f}) == 0 ? V3{0.04f, 0.04f, 0.045f} : tops[pick(12)]);
   return c;
 }
 
 // The posed character in character space: x right, y up, z forward, feet at the origin.
-struct CharPose { CharPrim prims[kMaxCharPrims]; int count = 0; };
+struct CharPose { CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browF = 0.f; };
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
 // carve only cuts what was added before it.
 inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, CharPose &out) {
   const float s = cp.height / 1.75f, w = cp.build, L = cp.legLength, A = cp.armLength;
+  const float f = std::fmin(std::fmax(cp.sex, 0.f), 1.f);                  // 0 male .. 1 female
+  const float old = std::fmin(std::fmax((cp.age - 35.f) / 45.f, 0.f), 1.f);  // 0 up to 35 .. 1 at 80
+  auto mixf = [](float a, float b, float t) { return a + (b - a) * t; };
   int n = 0;
-  auto add = [&](int type, int part, V3 a, float ra, V3 b, float rb, float k) {
-    if (n >= kMaxCharPrims) return;
+  auto add = [&](int type, int part, V3 a, float ra, V3 b, float rb, float k) -> CharPrim * {
+    if (n >= kMaxCharPrims) return nullptr;
     CharPrim &c = out.prims[n++];
     c.type = type; c.part = part; c.k = k; c.split = 1e9f;
     c.a = a; c.ra = ra; c.b = b; c.rb = rb;  // cap/torus/cylinder: b is a unit normal or axis
+    c.cn = {0, 0, 0}; c.co = 0.f;
+    return &c;
   };
-  auto cone = [&](int part, V3 a, float ra, V3 b, float rb, float k) { add(kPrimRoundCone, part, a, ra, b, rb, k); };
+  auto cone = [&](int part, V3 a, float ra, V3 b, float rb, float k) { return add(kPrimRoundCone, part, a, ra, b, rb, k); };
   // a cone that changes from part p0 to p1 at fraction t along its axis
   auto cone2 = [&](int p0, int p1, float t, V3 a, float ra, V3 b, float rb, float k) {
-    cone(p0 | (p1 << kPartSplit), a, ra, b, rb, k);
-    if (n > 0) out.prims[n - 1].split = t;
+    CharPrim *c = cone(p0 | (p1 << kPartSplit), a, ra, b, rb, k);
+    if (c) c->split = t;
+    return c;
   };
-  auto ball = [&](int part, V3 c, float r, float k) { add(kPrimSphere, part, c, r, c, 0.f, k); };
-  auto cap = [&](int part, V3 c, float r, V3 nrm, float off, float k) { add(kPrimCap, part, c, r, norm(nrm), off, k); };
+  auto ball = [&](int part, V3 c, float r, float k) { return add(kPrimSphere, part, c, r, c, 0.f, k); };
+  auto cap = [&](int part, V3 c, float r, V3 nrm, float off, float k) { return add(kPrimCap, part, c, r, norm(nrm), off, k); };
+  auto ell = [&](int part, V3 c, V3 r, float k) { return add(kPrimEllipsoid, part, c, std::fmax(r.x, std::fmax(r.y, r.z)), r, 0.f, k); };
+  // keep only the side of a plane through point `at` facing `nrm`
+  auto clip = [&](CharPrim *c, V3 nrm, V3 at) { if (c) { c->cn = norm(nrm); c->co = dot(at - c->a, c->cn); } };
 
   // ---- animation
   const float amt = an.amount * (1.f - an.air);
   const float sw = std::sin(an.phase) * 0.55f * amt;              // leg swing
-  const float breathe = 0.006f * std::sin(an.time * 2.2f);
+  const float breathe = 0.004f * std::sin(an.time * 2.2f);
   const float bob = 0.035f * amt * std::fabs(std::cos(an.phase)) * s;
   const float tuck = 0.9f * an.air;                                // knees up in the air
   const float bt = std::fmod(an.time, 3.7f);                       // blink every 3.7 s, 0.16 s long
   const float blink = bt < 0.16f ? std::sin(bt / 0.16f * 3.14159265f) : 0.f;
 
-  // ---- legs (thigh, shin, foot), hips at the pelvis
-  const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.09f * s;
+  // ---- legs: thigh, knee, shin with a calf, foot. Proportions of an adult (1.75 m: hip joint at 0.91 m).
+  const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.085f * s;
   const float hipY = thigh + shin + ankleH - 0.02f * s + bob;
-  const float hp = cp.hips;
+  const float hp = cp.hips * (1.f + 0.1f * f);
   const int thighPart = cp.bottom == kBottomPants ? kPartPants : cp.bottom == kBottomSkirt ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
   const int shinPart = cp.bottom == kBottomPants ? kPartPants : kPartSkin;
+  const float legR = mixf(1.f, 0.95f, f) * std::sqrt(w);
   float kneeY = 0.f;
   for (int side = -1; side <= 1; side += 2) {
     float swing = side * sw + 0.35f * an.air;                       // hip pitch (forward +)
-    float knee = 0.12f + tuck + 0.9f * amt * std::fmax(0.f, std::sin(an.phase * side + 1.3f) * side * side);
-    V3 hip{side * 0.095f * w * hp * s, hipY, 0};
+    float knee = 0.1f + tuck + 0.9f * amt * std::fmax(0.f, std::sin(an.phase * side + 1.3f) * side * side);
+    V3 hip{side * (0.088f + 0.012f * f) * w * hp * s, hipY, 0};
     V3 kn = hip + V3{0, -std::cos(swing), std::sin(swing)} * thigh;
     kneeY = kn.y;
     float sa = swing - knee;
-    V3 shinDir{0, -std::cos(sa), std::sin(sa)};
+    V3 shinDir{0, -std::cos(sa), std::sin(sa)}, back{0, -std::sin(sa), -std::cos(sa)};
     V3 ank = kn + shinDir * shin;
     V3 fwd{0, -std::sin(sa) * 0.3f, std::cos(sa)};                  // foot points forward, follows the shin a little
-    V3 heel = ank + V3{0, -0.035f * s, -0.035f * s}, toe = ank + V3{0, -0.06f * s, 0} + fwd * 0.16f * s;
-    if (thighPart >> kPartSplit) cone2(kPartPants, kPartSkin, 0.45f, hip, 0.085f * w * s, kn, 0.062f * s, 0.04f);
-    else cone(thighPart, hip, 0.085f * w * s, kn, 0.062f * s, 0.04f);
-    cone(shinPart, kn, 0.06f * s, ank, 0.045f * s, 0.03f);
+    V3 heel = ank + V3{0, -0.035f * s, -0.04f * s}, toe = ank + V3{0, -0.058f * s, 0} + fwd * (0.17f - 0.015f * f) * s;
+    if (thighPart >> kPartSplit) cone2(kPartPants, kPartSkin, 0.4f, hip, 0.082f * legR * s, kn, 0.05f * legR * s, 0.04f);
+    else cone(thighPart, hip, 0.082f * legR * s, kn, 0.05f * legR * s, 0.04f);
+    ball(shinPart, kn + V3{0, 0, 0.018f * s}, 0.042f * legR * s, 0.025f);                                   // knee
+    cone(shinPart, kn, 0.046f * legR * s, ank, 0.03f * s, 0.025f);                                       // shin
+    cone(shinPart, kn + shinDir * (0.07f * s) + back * (0.02f * s), 0.05f * legR * s,
+         kn + shinDir * (0.26f * s) + back * (0.008f * s), 0.034f * legR * s, 0.03f);                     // calf
     if (cp.shoes == kShoeBare) {
-      cone(kPartSkin, heel + V3{0, 0.01f * s, 0}, 0.04f * s, toe + V3{0, 0.005f * s, 0}, 0.03f * s, 0.02f);
+      cone(kPartSkin, heel + V3{0, 0.012f * s, 0}, 0.034f * s, toe + V3{0, 0.006f * s, 0}, 0.028f * s, 0.02f);
     } else {
-      if (cp.shoes == kShoeBoot) cone(kPartShoes, ank, 0.055f * s, ank - shinDir * (0.17f * s), 0.06f * s, 0.01f);
-      cone(kPartShoes, heel + V3{0, 0.012f * s, 0}, 0.048f * s, toe + V3{0, 0.008f * s, 0}, 0.04f * s, 0.02f);
-      cone(kPartSole, heel - V3{0, 0.012f * s, 0}, 0.047f * s, toe - V3{0, 0.004f * s, -0.008f * s}, 0.042f * s, 0.004f);
+      if (cp.shoes == kShoeBoot) cone(kPartShoes, ank, 0.048f * s, ank - shinDir * (0.16f * s), 0.05f * s, 0.01f);
+      cone(kPartShoes, heel + V3{0, 0.014f * s, 0}, 0.044f * s, toe + V3{0, 0.01f * s, 0}, 0.038f * s, 0.02f);
+      cone(kPartSole, heel - V3{0, 0.012f * s, 0}, 0.044f * s, toe - V3{0, 0.004f * s, -0.008f * s}, 0.04f * s, 0.004f);
     }
   }
 
-  // ---- torso: two side lobes (wider than deep) that change from pants to shirt at the waist
-  const float pelvisY = hipY + 0.06f * s, chestY = hipY + 0.42f * s + breathe, shoulderY = hipY + 0.50f * s;
-  const float waistY = hipY + 0.12f * s;
-  const float shX = 0.19f * w * cp.shoulders * s;
-  const int lowerTorso = kPartPants;
-  for (int side = -1; side <= 1; side += 2)
-    cone2(lowerTorso, kPartShirt, (waistY - pelvisY) / (chestY - pelvisY), V3{side * 0.07f * w * hp * s, pelvisY, 0}, 0.11f * w * s,
-          V3{side * 0.09f * w * s, chestY, 0}, 0.115f * w * s, 0.08f);
-  // pelvis: its rounded top reaches up into the shirt, so it switches at the waist too
-  cone2(kPartPants, kPartShirt, (waistY - hipY) / (pelvisY + 0.01f * s - hipY), V3{0, hipY, 0}, 0.13f * w * hp * s,
-        V3{0, pelvisY + 0.01f * s, 0}, 0.135f * w * hp * s, 0.06f);
-  // shoulders: a bar between the shoulder joints
-  cone(kPartShirt, V3{-shX * 0.8f, shoulderY - 0.02f * s, -0.01f * s}, 0.06f * w * s, V3{shX * 0.8f, shoulderY - 0.02f * s, -0.01f * s},
-       0.06f * w * s, 0.07f);
+  // ---- torso: pelvis, belly, ribcage (ellipsoids); shoulders, chest, buttocks
+  const float pelvisY = hipY + 0.045f * s, waistY = hipY + 0.19f * s, chestY = hipY + 0.37f * s + breathe;
+  const float shoulderY = hipY + (0.525f - 0.008f * old) * s;
+  const float shX = (0.195f - 0.025f * f) * w * cp.shoulders * s;
+  const float chestW = (0.155f - 0.018f * f) * w * cp.shoulders * s;
+  ell(kPartPants, V3{0, pelvisY, -0.008f * s}, V3{0.152f * w * hp, 0.105f, 0.1f * std::sqrt(w)} * s, 0.05f);
+  ell(kPartShirt, V3{0, waistY, 0.f}, V3{(0.128f - 0.014f * f) * w * (1.f + 0.25f * cp.belly), 0.12f, 0.092f * std::sqrt(w) + 0.03f * cp.belly} * s, 0.06f);
+  ell(kPartShirt, V3{0, chestY, -0.005f * s}, V3{chestW / s, 0.155f, (0.1f - 0.008f * f) * std::sqrt(w)} * s, 0.06f);
+  for (int side = -1; side <= 1; side += 2) {
+    ball(kPartPants, V3{side * 0.062f * w * hp * s, hipY - 0.015f * s, -0.062f * s}, (0.072f + 0.012f * f) * std::sqrt(w * hp) * s, 0.04f);  // buttocks
+    if (f > 0.35f) {  // breasts (under the shirt)
+      float br = (0.042f + 0.016f * w) * std::sqrt((f - 0.35f) / 0.65f) * s;
+      ball(kPartShirt, V3{side * 0.068f * w * s, chestY - 0.045f * s, 0.075f * std::sqrt(w) * s - 0.2f * br}, br, 0.045f);
+    } else {          // pectorals
+      ell(kPartShirt, V3{side * 0.07f * w * s, chestY + 0.01f * s, 0.06f * std::sqrt(w) * s}, V3{0.07f, 0.055f, 0.03f} * (w * s), 0.03f);
+    }
+  }
   if (cp.belly > 0.01f)
-    ball(kPartShirt, V3{0, pelvisY + 0.13f * s, 0.03f * s + 0.06f * cp.belly * s}, (0.09f + 0.07f * cp.belly) * w * s, 0.12f);
+    ball(kPartShirt, V3{0, waistY - 0.03f * s, 0.035f * s + 0.05f * cp.belly * s}, (0.07f + 0.07f * cp.belly) * w * s, 0.1f);
   if (cp.bottom == kBottomSkirt)
-    cone2(kPartShirt, kPartPants, 0.f, V3{0, waistY - 0.01f * s, 0}, 0.135f * w * hp * s, V3{0, kneeY + 0.06f * s, 0.01f * s},
-          0.2f * w * hp * s, 0.03f);  // (its rounded top shows the shirt: clean waistline)
+    clip(cone2(kPartShirt, kPartPants, 0.f, V3{0, waistY - 0.05f * s, 0}, 0.13f * w * hp * s, V3{0, kneeY + 0.06f * s, 0.01f * s},
+          0.19f * w * hp * s, 0.03f), V3{0, 1, 0}, V3{0, kneeY + 0.07f * s, 0});  // flat hem; (its rounded top shows the shirt: clean waistline)
+  // shoulders: deltoids at the joints and the trapezius slope up to the neck
+  const int shoulderPart = cp.top == kTopTank ? kPartSkin : kPartShirt;
+  for (int side = -1; side <= 1; side += 2) {
+    ball(shoulderPart, V3{side * shX, shoulderY - 0.022f * s, -0.005f * s}, (0.048f - 0.007f * f) * std::sqrt(w) * s, 0.04f);
+    cone(cp.top == kTopTank ? kPartShirt : kPartShirt, V3{side * 0.045f * s, shoulderY + 0.045f * s, -0.02f * s}, 0.042f * s,
+         V3{side * shX * 0.82f, shoulderY + 0.005f * s, -0.01f * s}, 0.04f * std::sqrt(w) * s, 0.05f);
+  }
   // collar, or a hood lying on the back
   if (cp.top == kTopHoodie) {
-    ball(kPartShirt, V3{0, shoulderY + 0.035f * s, -0.075f * s}, 0.085f * s, 0.05f);
+    ball(kPartShirt, V3{0, shoulderY + 0.03f * s, -0.085f * s}, 0.085f * s, 0.05f);
     for (int side = -1; side <= 1; side += 2)  // drawstrings
-      cone(kPartAccent, V3{side * 0.03f * s, shoulderY + 0.01f * s, 0.085f * w * s}, 0.006f * s,
-           V3{side * 0.033f * s, shoulderY - 0.13f * s, 0.105f * w * s}, 0.006f * s, 0.004f);
-  } else {
-    add(kPrimTorus, kPartShirt, V3{0, shoulderY + 0.01f * s, 0.005f * s}, 0.05f * s, norm(V3{0, 1, 0.25f}), 0.012f * s, 0.015f);
-  }
+      cone(kPartAccent, V3{side * 0.03f * s, shoulderY + 0.01f * s, 0.075f * w * s}, 0.005f * s,
+           V3{side * 0.033f * s, shoulderY - 0.13f * s, 0.1f * w * s}, 0.005f * s, 0.004f);
+  }  // (otherwise the neckline is simply where the skin of the neck meets the shirt)
 
   // ---- arms, swinging opposite to the legs
-  const float upper = 0.29f * A * s, fore = 0.26f * A * s;
+  const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w);
+  const float hs = s * (1.f - 0.08f * f);  // hand size
   for (int side = -1; side <= 1; side += 2) {
     float swing = -side * sw * 0.8f - 0.6f * an.air;
-    float spread = 0.12f + 0.5f * an.air;                           // arms out when jumping
-    V3 sh{side * shX, shoulderY, 0};
+    float spread = 0.1f + 0.5f * an.air;                            // arms out when jumping
+    V3 sh{side * shX, shoulderY - 0.02f * s, 0};
     V3 dir1 = norm(V3{side * spread, -std::cos(swing), std::sin(swing)});
     V3 el = sh + dir1 * upper;
-    float bend = 0.25f + 0.35f * amt;
+    float bend = 0.22f + 0.35f * amt;
     V3 dir2 = norm(V3{side * spread * 0.5f, -std::cos(swing + bend), std::sin(swing + bend)});
     V3 wr = el + dir2 * fore;
-    if (cp.top == kTopTank) cone(kPartSkin, sh, 0.055f * w * s, el, 0.046f * s, 0.05f);
-    else if (cp.top == kTopTee) cone2(kPartShirt, kPartSkin, 0.5f, sh, 0.06f * w * s, el, 0.048f * s, 0.05f);
-    else cone(kPartShirt, sh, 0.06f * w * s, el, 0.048f * s, 0.05f);
+    if (cp.top == kTopTank) cone(kPartSkin, sh, 0.047f * armR * s, el, 0.036f * armR * s, 0.04f);
+    else if (cp.top == kTopTee) cone2(kPartShirt, kPartSkin, 0.45f, sh, 0.052f * armR * s, el, 0.038f * armR * s, 0.04f);
+    else cone(kPartShirt, sh, 0.052f * armR * s, el, 0.04f * armR * s, 0.04f);
     bool sleeve = cp.top == kTopLong || cp.top == kTopHoodie;
-    if (sleeve) cone2(kPartShirt, kPartSkin, 0.97f, el, 0.047f * s, wr, 0.038f * s, 0.02f);
-    else cone(kPartSkin, el, 0.045f * s, wr, 0.035f * s, 0.02f);
-    // hand: a flat palm (3 cones side by side), 4 slightly curled fingers and a thumb
-    V3 f = dir2, across = norm(cross(V3{1, 0, 0}, f)), inward = cross(f, across) * float(-side);
-    for (int k = -1; k <= 1; ++k)
-      cone(kPartSkin, wr + f * (0.012f * s) + across * (k * 0.02f * s), 0.016f * s, wr + f * (0.07f * s) + across * (k * 0.022f * s),
-           0.014f * s, 0.012f);
-    const float flen[4] = {0.062f, 0.072f, 0.068f, 0.054f}, curl = 0.35f + 0.25f * an.air;
-    for (int k = 0; k < 4; ++k) {
-      V3 base = wr + f * (0.075f * s) + across * ((k - 1.5f) * 0.0185f * s);
-      V3 d1 = f * std::cos(curl) + inward * std::sin(curl), d2 = f * std::cos(curl * 2.2f) + inward * std::sin(curl * 2.2f);
-      V3 mid = base + d1 * (flen[k] * 0.55f * s);
-      cone(kPartSkin, base, 0.0088f * s, mid, 0.0082f * s, 0.006f);
-      cone(kPartSkin, mid, 0.0082f * s, mid + d2 * (flen[k] * 0.45f * s), 0.0072f * s, 0.003f);
+    // forearm: thick below the elbow, thin at the wrist
+    if (sleeve) cone2(kPartShirt, kPartSkin, 0.97f, el, 0.042f * armR * s, wr, 0.031f * s, 0.02f);
+    else {
+      cone(kPartSkin, el, 0.036f * armR * s, wr, 0.026f * s, 0.02f);
+      cone(kPartSkin, el + dir2 * (0.05f * s), 0.04f * armR * s, el + dir2 * (0.15f * s), 0.032f * armR * s, 0.025f);
     }
-    V3 tb = wr + f * (0.03f * s) - across * (0.032f * s) + inward * (0.008f * s);
-    cone(kPartSkin, tb, 0.011f * s, tb + f * (0.04f * s) - across * (0.018f * s) + inward * (0.022f * s), 0.0085f * s, 0.01f);
+    // hand: a flat palm (3 cones side by side), 4 slightly curled fingers and a thumb
+    V3 fd = dir2, across = norm(cross(V3{1, 0, 0}, fd)), inward = cross(fd, across) * float(-side);
+    for (int k = -1; k <= 1; ++k)
+      cone(kPartSkin, wr + fd * (0.012f * hs) + across * (k * 0.019f * hs), 0.014f * hs, wr + fd * (0.07f * hs) + across * (k * 0.021f * hs),
+           0.012f * hs, 0.01f);
+    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air;
+    for (int k = 0; k < 4; ++k) {
+      V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
+      V3 d1 = fd * std::cos(curl) + inward * std::sin(curl), d2 = fd * std::cos(curl * 2.2f) + inward * std::sin(curl * 2.2f);
+      V3 mid = base + d1 * (flen[k] * 0.55f * hs);
+      cone(kPartSkin, base, 0.0082f * hs, mid, 0.0075f * hs, 0.005f);
+      cone(kPartSkin, mid, 0.0075f * hs, mid + d2 * (flen[k] * 0.45f * hs), 0.0064f * hs, 0.003f);
+    }
+    V3 tb = wr + fd * (0.03f * hs) - across * (0.03f * hs) + inward * (0.008f * hs);
+    cone(kPartSkin, tb, 0.0105f * hs, tb + fd * (0.04f * hs) - across * (0.016f * hs) + inward * (0.02f * hs), 0.008f * hs, 0.008f);
   }
 
-  // ---- neck and head (head space: x right, y up, z forward, from the skull center)
-  const float hr = 0.105f * cp.headSize * s;
-  V3 neck0{0, shoulderY - 0.02f * s, 0}, head{0, shoulderY + 0.09f * s + hr, 0.01f * s};
-  auto H = [&](float x, float y, float z) { return head + V3{x, y, z} * hr; };  // head-relative, in head radii
-  auto surfZ = [&](float x, float y) { return std::sqrt(std::fmax(1.f - x * x - y * y, 0.f)); };  // skull front at (x, y)
-  cone(kPartSkin, neck0, 0.055f * s, H(0, -0.6f, 0), 0.05f * s, 0.04f);
-  ball(kPartSkin, head, hr, 0.03f);
-  for (int side = -1; side <= 1; side += 2)  // jaw: two lobes, as wide as the jaw slider
-    ball(kPartSkin, H(side * 0.17f * cp.jaw, -0.45f, 0.2f), hr * 0.62f, 0.02f);
-  ball(kPartSkin, H(0, -0.74f, 0.52f), hr * 0.2f * cp.chin, 0.025f);  // chin
-  // (blend radii are in meters: at the face's scale they must stay ~1-2 cm, or the
-  //  blend swells the face and buries the eyes and lips)
-  // nose
-  float ns = cp.noseSize;
-  cone(kPartSkin, H(0, -0.05f, 0.85f), hr * 0.16f, H(0, -0.32f, 0.95f + 0.25f * ns), hr * 0.13f * std::sqrt(ns), 0.02f);
-  // ears
+  // ---- neck and head. Head units: hr = 0.1 m for a 1.75 m adult, origin at the skull's center,
+  // x right, y up, z forward. Chin at y -0.95, eyes at +0.05, crown at +1.03: about 1/7.5 of the height.
+  const float hr = 0.1f * cp.headSize * (1.f - 0.04f * f) * s;
+  const V3 head{0, shoulderY + 0.205f * s - 0.012f * old * s, 0.012f * s + 0.01f * old * s};
+  auto H = [&](float x, float y, float z) { return head + V3{x, y, z} * hr; };
+  const float jw = cp.jaw * (1.08f - 0.1f * f);  // jaw width: wider and squarer in men
+  cone(kPartSkin, V3{0, shoulderY - 0.02f * s, -0.015f * s}, (0.057f - 0.009f * f) * std::sqrt(w) * s, H(0, -0.62f, -0.2f), 0.048f * s * (1.f - 0.1f * f), 0.03f);
+  ell(kPartSkin, H(0, 0.18f, -0.08f), V3{0.76f, 0.86f, 0.96f} * hr, 0.03f);                   // cranium
+  ell(kPartSkin, H(0, -0.3f, 0.22f), V3{0.6f * jw, 0.62f, 0.6f} * hr, 0.03f);                 // face: cheeks, upper jaw
+  for (int side = -1; side <= 1; side += 2) {
+    cone(kPartSkin, H(side * 0.58f * jw, -0.3f, -0.1f), 0.16f * hr, H(side * 0.24f * jw, -0.86f, 0.48f), 0.12f * hr, 0.03f);  // jaw
+    ball(kPartSkin, H(side * 0.43f, -0.1f, 0.5f), 0.17f * hr, 0.03f);                                                         // cheekbone
+    cone(kPartSkin, H(side * 0.05f, 0.24f, 0.8f), (0.09f + 0.03f * (1.f - f)) * hr,
+         H(side * 0.48f, 0.27f, 0.6f), (0.07f + 0.02f * (1.f - f)) * hr, 0.03f);                                            // brow ridge
+  }
+  ball(kPartSkin, H(0, -0.88f, 0.58f), (0.15f + 0.03f * (1.f - f)) * cp.chin * hr, 0.025f);                                // chin
+  // nose: bridge from between the eyes, rounded tip, nostril wings
+  const float ns = cp.noseSize;
+  cone(kPartSkin, H(0, 0.12f, 0.8f), 0.06f * hr, H(0, -0.29f, 0.9f + 0.12f * ns), 0.075f * std::sqrt(ns) * hr, 0.012f);
+  for (int side = -1; side <= 1; side += 2) ball(kPartSkin, H(side * 0.1f * std::sqrt(ns), -0.33f, 0.78f), 0.07f * hr, 0.015f);
+  // ears: flat ovals at the sides, from brow to nose height
   for (int side = -1; side <= 1; side += 2)
-    cone(kPartSkin, H(side * 0.92f, -0.05f, -0.05f), hr * 0.17f * cp.earSize, H(side * (1.0f + 0.12f * cp.earSize), 0.12f * cp.earSize, -0.1f),
-         hr * 0.12f * cp.earSize, 0.015f);
-  // beard / mustache (before the lips and the mouth carve, so the mouth stays open)
-  const float mw = 0.23f * cp.mouthWidth, my = -0.44f, mz = surfZ(0.f, my), sm = 0.07f * cp.smile;
+    ell(kPartSkin, H(side * 0.76f, -0.08f, -0.1f), V3{0.06f, 0.24f, 0.14f} * (hr * cp.earSize), 0.012f);
+  // eye sockets: carved into everything so far
+  const float ex = 0.31f * cp.eyeSpacing, ey = 0.05f, er = 0.12f * cp.eyeSize * (1.f + 0.05f * f);
+  for (int side = -1; side <= 1; side += 2) ball(kPartSkin | kCarve, H(side * ex, ey + 0.01f, 0.84f), 0.17f * hr, 0.02f);
+
+  // where the face surface is: march straight back from in front of the head (head units)
+  auto faceZ = [&](float x, float y) {
+    float z = 1.6f; int part;
+    for (int i = 0; i < 48; ++i) {
+      float d = characterAnalytic(out.prims, n, H(x, y, z), part) / hr;
+      if (d < 0.002f) break;
+      z -= d;
+    }
+    return z;
+  };
+
+  // beard and mustache (before the lips and the mouth carve, so the mouth stays open)
+  const float my = -0.56f, mw = 0.21f * cp.mouthWidth, sm = 0.06f * cp.smile;
+  const float lz = faceZ(0.f, my), cz = faceZ(mw, my + sm);
   if (cp.facialHair == kFaceBeard)
-    cap(kPartHair, H(0, -0.42f, 0.2f), hr * 0.71f * std::sqrt(cp.jaw), V3{0, -1, -0.38f}, -0.13f * hr, 0.03f);
-  if (cp.facialHair == kFaceGoatee) ball(kPartHair, H(0, -0.76f, 0.62f), hr * 0.17f * cp.chin + 0.04f * hr, 0.03f);
+    clip(ell(kPartHair, H(0, -0.42f, 0.2f), V3{0.66f * jw, 0.62f, 0.62f} * hr, 0.02f), V3{0, -1, -0.15f}, H(0, my + 0.05f, 0));
+  if (cp.facialHair == kFaceGoatee) ball(kPartHair, H(0, -0.82f, 0.62f), (0.15f * cp.chin + 0.05f) * hr, 0.02f);
   if (cp.facialHair != kFaceNone)
     for (int side = -1; side <= 1; side += 2)
-      cone(kPartHair, H(0, my + 0.11f, mz + 0.03f), hr * 0.05f, H(side * (mw + 0.03f), my + 0.04f + sm * 0.5f, surfZ(mw, my) - 0.02f), hr * 0.035f, 0.02f);
+      cone(kPartHair, H(0, my + 0.1f, lz + 0.01f), 0.045f * hr, H(side * (mw + 0.02f), my + 0.02f + 0.5f * sm, cz - 0.03f), 0.03f * hr, 0.015f);
   // lips, then the mouth line carved between them (corners follow the smile)
-  // the lower face is two jaw spheres: its surface depth at x (head radii)
-  // (or the skull, whichever is further forward)
-  auto faceZ = [&](float x) {
-    float dx = std::fabs(x) - 0.17f * cp.jaw;
-    return std::fmax(0.2f + std::sqrt(std::fmax(0.3844f - dx * dx, 0.f)), surfZ(x, my));
-  };
-  const float lz = faceZ(0.f);
+  const float lipF = 1.f + 0.25f * f;
   for (int side = -1; side <= 1; side += 2) {
-    V3 corner = H(side * mw, my + sm, faceZ(mw) - 0.005f);
-    cone(kPartLips, H(0, my + 0.04f, lz + 0.015f), hr * 0.045f, corner, hr * 0.02f, 0.012f);
-    cone(kPartLips, H(0, my - 0.045f, lz + 0.01f), hr * 0.052f, corner, hr * 0.02f, 0.012f);
+    V3 corner = H(side * mw, my + sm, cz - 0.02f);
+    cone(kPartLips, H(0, my + 0.03f, lz - 0.012f), 0.028f * lipF * hr, corner, 0.01f * hr, 0.008f);
+    cone(kPartLips, H(0, my - 0.035f, lz - 0.02f), 0.035f * lipF * hr, corner, 0.01f * hr, 0.008f);
   }
   for (int side = -1; side <= 1; side += 2)
-    cone(kPartMouth | kCarve, H(0, my, lz + 0.1f), hr * 0.016f, H(side * mw * 1.02f, my + sm, faceZ(mw) + 0.03f), hr * 0.009f, 0.005f);
-  // eyes: white, iris, pupil (hard edges), an upper lid that blinks, brows
-  const float er = 0.15f * cp.eyeSize, ex = 0.36f * cp.eyeSpacing, ey = 0.1f;
+    cone(kPartMouth | kCarve, H(0, my, lz + 0.06f), 0.012f * hr, H(side * mw * 1.02f, my + sm, cz + 0.03f), 0.007f * hr, 0.004f);
+  // eyes in their sockets: white, iris, pupil (hard edges); upper lid (blinks) and lower lid
+  // (brows are painted in characterColor)
   for (int side = -1; side <= 1; side += 2) {
-    float ez = surfZ(ex, ey) - 0.4f * er;  // the white bulges out of the skull by 0.6 radii
-    V3 e = H(side * ex, ey, ez);
-    V3 gaze = norm(V3{side * 0.05f, -0.03f, 1.f});
+    V3 e = H(side * ex, ey, 0.66f);
+    V3 gaze = norm(V3{side * 0.04f, -0.02f, 1.f});
     ball(kPartWhite, e, er * hr, 0.f);
-    float ir = 0.55f * er, pr = 0.5f * ir;
-    ball(kPartEyes, e + gaze * ((er + 0.1f * er - ir) * hr), ir * hr, 0.f);
-    ball(kPartPupil, e + gaze * ((er + 0.13f * er - pr) * hr), pr * hr, 0.f);
-    float open = 0.6f - 1.7f * blink;                               // lid plane height (in eye radii)
-    cap(kPartSkin, e, er * 1.13f * hr, V3{0, 1, 0.3f}, open * er * hr, 0.008f);
-    if (cp.brows > 0.05f) {
-      float bx0 = ex - 0.75f * er, bx1 = ex + 1.1f * er, by0 = ey + 1.6f * er, by1 = ey + 1.45f * er;
-      cone(kPartHair, H(side * bx0, by0, surfZ(bx0, by0) - 0.01f), hr * 0.032f * cp.brows,
-           H(side * bx1, by1, surfZ(bx1, by1) - 0.015f), hr * 0.022f * cp.brows, 0.012f);
-    }
+    float ir = 0.5f * er, pr = 0.42f * ir;
+    ball(kPartEyes, e + gaze * ((er + 0.08f * er - ir) * hr), ir * hr, 0.f);
+    ball(kPartPupil, e + gaze * ((er + 0.1f * er - pr) * hr), pr * hr, 0.f);
+    float open = 0.26f - 1.35f * blink - 0.08f * old;                // upper lid plane height (eye radii)
+    // (lids barely blend: a blend radius near the eye's size would swell them over the eyeball)
+    cap(kPartSkin, e, er * 1.12f * hr, V3{0, 1, 0.35f}, open * er * hr, 0.002f);
+    cap(kPartSkin, e, er * 1.08f * hr, V3{0, -1, 0.25f}, 0.47f * er * hr, 0.002f);
   }
-  // hair
-  const int hs = cp.hairStyle;
-  if (hs != kHairNone) {
-    // a slightly larger head sphere, cut by a plane tilted so it covers the top and back
-    V3 c = H(0, 0.06f, -0.04f);
-    if (hs == kHairBuzz || hs == kHairMohawk) cap(kPartHair, c, hr * 1.03f, V3{0, 0.8f, -0.6f}, -0.25f * hr, 0.005f);
-    else if (hs == kHairAfro) cap(kPartHair, H(0, 0.25f, -0.12f), hr * 1.42f, V3{0, 0.6f, -0.8f}, -0.33f * hr, 0.03f);
-    else cap(kPartHair, c, hr * 1.1f, V3{0, 0.8f, -0.6f}, -0.2f * hr, 0.01f);
-    if (hs == kHairLong) {  // down the back to the shoulders, and locks at the sides
-      cone(kPartHair, H(0, 0, -0.45f), hr * 0.85f, V3{0, shoulderY - 0.02f * s, -hr * 0.65f}, hr * 0.55f, 0.04f);
+  // hair: the cranium grown a little, cut by a tilted plane: the hairline runs from the
+  // forehead down past the temples to the nape
+  const int hs2 = cp.hairStyle;
+  const V3 crC = H(0, 0.18f, -0.08f), crR = V3{0.76f, 0.86f, 0.96f} * hr;
+  const V3 hairN{0, 1, -0.55f};
+  if (hs2 != kHairNone) {
+    float g = hs2 == kHairBuzz || hs2 == kHairMohawk ? 1.02f : hs2 == kHairAfro ? 1.38f : hs2 == kHairShort ? 1.045f : 1.065f;
+    // Shifted back and up, the shell sinks into the forehead at the front: hair thins out to
+    // nothing at the hairline instead of ending in a ledge (the helmet look), thick at the crown.
+    V3 c = hs2 == kHairAfro ? H(0, 0.3f, -0.12f) : crC + V3{0, 0.04f, -0.07f - 0.4f * (g - 1.f)} * hr;
+    if (hs2 == kHairMohawk) {
+      cone(kPartHair, H(0, 0.85f, 0.5f), 0.1f * hr, H(0, 1.25f, -0.1f), 0.13f * hr, 0.03f);
+      cone(kPartHair, H(0, 1.25f, -0.1f), 0.13f * hr, H(0, 0.6f, -0.95f), 0.1f * hr, 0.03f);
+      g = 1.012f;
+    }
+    clip(ell(kPartHair, c, crR * g, 0.006f), hairN, H(0, hs2 == kHairAfro ? 0.42f : 0.48f, 0.9f));
+    if (hs2 == kHairLong) {  // down the back to the shoulder blades, and locks framing the face
+      clip(ell(kPartHair, H(0, -0.25f, -0.45f), V3{0.82f, 1.1f, 0.62f} * hr, 0.03f), V3{0, 0, -1}, H(0, 0, -0.1f));
+      cone(kPartHair, H(0, -0.6f, -0.55f), 0.62f * hr, V3{0, shoulderY - 0.1f * s, -0.075f * s}, 0.5f * hr, 0.04f);
       for (int side = -1; side <= 1; side += 2)
-        cone(kPartHair, H(side * 0.85f, 0.1f, -0.12f), hr * 0.3f, H(side * 0.8f, -1.35f, -0.3f), hr * 0.2f, 0.05f);
+        cone(kPartHair, H(side * 0.8f, 0.25f, -0.12f), 0.2f * hr, H(side * 0.78f, -1.3f, -0.42f), 0.12f * hr, 0.03f);
     }
-    if (hs == kHairBun) ball(kPartHair, H(0, 0.85f, -0.65f), hr * 0.42f, 0.03f);
-    if (hs == kHairPony) {
-      ball(kPartHair, H(0, 0.15f, -1.05f), hr * 0.17f, 0.03f);
-      cone(kPartHair, H(0, 0.05f, -1.12f), hr * 0.2f, H(0, -1.3f, -1.3f), hr * 0.09f, 0.02f);
-    }
-    if (hs == kHairMohawk) {
-      cone(kPartHair, H(0, 0.8f, 0.55f), hr * 0.13f, H(0, 1.28f, -0.1f), hr * 0.16f, 0.04f);
-      cone(kPartHair, H(0, 1.28f, -0.1f), hr * 0.16f, H(0, 0.55f, -1.0f), hr * 0.12f, 0.04f);
+    if (hs2 == kHairBun) ball(kPartHair, H(0, 0.72f, -0.82f), 0.3f * hr, 0.02f);
+    if (hs2 == kHairPony) {
+      ball(kPartHair, H(0, 0.2f, -1.02f), 0.14f * hr, 0.02f);
+      cone(kPartHair, H(0, 0.08f, -1.08f), 0.16f * hr, H(0, -1.4f, -1.22f), 0.07f * hr, 0.02f);
     }
   }
   // hats and glasses (accent color)
   if (cp.hat == kHatBeanie) {
-    cap(kPartAccent, H(0, 0.12f, -0.03f), hr * 1.13f, V3{0, 1, -0.25f}, 0.f, 0.01f);
-    ball(kPartAccent, H(0, 1.3f, -0.25f), hr * 0.2f, 0.02f);
+    clip(ell(kPartAccent, crC + V3{0, 0.04f, 0} * hr, crR * 1.13f, 0.008f), V3{0, 1, -0.25f}, H(0, 0.38f, 0.9f));
+    ball(kPartAccent, H(0, 1.22f, -0.2f), 0.17f * hr, 0.02f);
   } else if (cp.hat == kHatCap) {
-    cap(kPartAccent, H(0, 0.08f, -0.02f), hr * 1.1f, V3{0, 1, -0.12f}, 0.17f * hr, 0.01f);  // crown, above the brows
-    add(kPrimCyl, kPartAccent, H(0, 0.37f, 0.95f), hr * 0.7f, norm(V3{0, 1, 0.18f}), hr * 0.05f, 0.01f);  // brim, at the crown's edge
+    clip(ell(kPartAccent, crC + V3{0, 0.03f, 0} * hr, crR * 1.1f, 0.008f), V3{0, 1, -0.12f}, H(0, 0.45f, 0.9f));
+    add(kPrimCyl, kPartAccent, H(0, 0.48f, 1.02f), 0.55f * hr, norm(V3{0, 1, 0.18f}), 0.04f * hr, 0.01f);  // brim
   }
   if (cp.glasses != kGlassesNone) {
-    // in front of the face across the whole frame (the face comes forward toward the nose)
-    const float gr = er * 1.45f, gz = surfZ(std::fmax(ex - gr, 0.f), ey) + 0.11f;
+    // in front of the face across the whole frame
+    const float gr = 0.2f, gz = std::fmax(faceZ(ex + gr * 0.9f, ey), faceZ(ex, ey - gr)) + 0.11f;  // (a gap under a voxel fuses the frame with the skin)
     for (int side = -1; side <= 1; side += 2) {
       V3 g = H(side * ex, ey, gz);
-      // (chunky on purpose: anything much thinner than the 8 mm bake voxels breaks up)
-      add(kPrimTorus, kPartAccent, g, gr * hr, V3{0, 0, 1}, 0.04f * hr, 0.f);
-      if (cp.glasses == kGlassesShades) add(kPrimCyl, kPartPupil, g, gr * hr, V3{0, 0, 1}, 0.03f * hr, 0.f);
-      cone(kPartAccent, H(side * (ex + gr), ey, gz), 0.035f * hr, H(side * 0.97f, ey + 0.02f, -0.15f), 0.03f * hr, 0.005f);
+      // (chunky on purpose: anything much thinner than the 6 mm bake voxels breaks up into beads)
+      add(kPrimTorus, kPartAccent, g, gr * hr, V3{0, 0, 1}, 0.036f * hr, 0.f);
+      if (cp.glasses == kGlassesShades) add(kPrimCyl, kPartPupil, g, gr * hr, V3{0, 0, 1}, 0.035f * hr, 0.f);
+      // temple arms: out to the side of the head, then back to the ear (outside the skin all the way)
+      V3 hinge = H(side * 0.84f, ey + 0.02f, std::fmin(gz - 0.15f, 0.45f));
+      cone(kPartAccent, H(side * (ex + gr), ey, gz), 0.034f * hr, hinge, 0.038f * hr, 0.f);  // (as thin as the rim where they meet: no lump)
+      cone(kPartAccent, hinge, 0.038f * hr, H(side * 0.83f, ey + 0.03f, -0.12f), 0.034f * hr, 0.f);
     }
-    cone(kPartAccent, H(-(ex - gr), ey + 0.03f, gz), 0.035f * hr, H(ex - gr, ey + 0.03f, gz), 0.035f * hr, 0.f);
+    cone(kPartAccent, H(-(ex - gr), ey + 0.04f, gz), 0.034f * hr, H(ex - gr, ey + 0.04f, gz), 0.034f * hr, 0.f);
   }
 
   out.count = n;
+  out.head = head; out.headR = hr;
+  out.browX = ex - 0.15f; out.browW = cp.brows > 0.05f ? (0.07f - 0.006f * f) * cp.brows : 0.f; out.browF = f;
 }
 
 // Per-frame GPU bake of the posed character into its distance grid.
@@ -384,7 +483,7 @@ class CharacterBaker {
       if (c.type == kPrimTorus || c.type == kPrimCyl) { float e = c.ra + c.rb; lo = vmin(lo, c.a - V3{e, e, e}); hi = vmax(hi, c.a + V3{e, e, e}); }
     }
 #ifndef PVC_CHAR_VOXEL
-#define PVC_CHAR_VOXEL 0.008f
+#define PVC_CHAR_VOXEL 0.006f
 #endif
     float voxel = PVC_CHAR_VOXEL;  // fine enough for fingers, lips and brows
     const float pad = 0.03f;
@@ -429,6 +528,8 @@ class CharacterBaker {
     out.nx = nx; out.ny = ny; out.nz = nz;
     out.grid = grid_; out.prims = prims_; out.bounds = bounds_;
     partColors(cp, out.colors);
+    out.head = pose.head; out.headR = pose.headR;
+    out.browX = pose.browX; out.browW = pose.browW; out.browF = pose.browF;
     return out;
   }
 
@@ -447,7 +548,7 @@ class CharacterBaker {
 struct CharKeyF { const char *k; float CharacterParams::*p; };
 struct CharKeyI { const char *k; int CharacterParams::*p; int n; };
 static const CharKeyF kCharFloats[] = {
-    {"height", &CharacterParams::height}, {"build", &CharacterParams::build}, {"shoulders", &CharacterParams::shoulders},
+    {"sex", &CharacterParams::sex}, {"age", &CharacterParams::age}, {"height", &CharacterParams::height}, {"build", &CharacterParams::build}, {"shoulders", &CharacterParams::shoulders},
     {"hips", &CharacterParams::hips}, {"belly", &CharacterParams::belly}, {"head", &CharacterParams::headSize},
     {"arms", &CharacterParams::armLength}, {"legs", &CharacterParams::legLength}, {"eyesize", &CharacterParams::eyeSize},
     {"eyespacing", &CharacterParams::eyeSpacing}, {"brows", &CharacterParams::brows}, {"nose", &CharacterParams::noseSize},

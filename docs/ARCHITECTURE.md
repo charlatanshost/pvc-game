@@ -263,20 +263,21 @@ Results:
 
 ## Character (character.hpp)
 
-The character is a list of up to 128 primitives (about 70 in use) in character space, smoothly blended (`smin`).
-- **Shapes:** round cones, spheres, caps (a sphere cut by a plane: hair, eyelids, hats), tori (glasses, collar) and cylinders (cap brim, lenses).
+The character is a list of up to 160 primitives (about 110 in use) in character space, smoothly blended (`smin`).
+- **Shapes:** round cones, spheres, caps (a sphere cut by a plane: eyelids), ellipsoids (cranium, face, torso, breasts, hair, hats), tori (glasses) and cylinders (cap brim, lenses).
+- **Clip planes:** any primitive can keep only one side of a plane (`CharPrim::cn/co`): hairlines, beards, hats.
 - **Carves:** a primitive with `kCarve` is subtracted instead of added. The mouth line is carved between the lips, and a carve only cuts what was added before it.
 - **Color switch:** a round cone can switch color at a fraction of its axis (`CharPrim::split`). This gives clean sleeve, short and waist lines; without it, the nearest-primitive rule made jagged boundaries.
 - **Colors:** each hit point takes the color of the primitive whose surface is closest (smallest |distance|, which also works on carved surfaces). `partColors` derives the eye whites, pupils, lips, mouth and soles from the chosen colors.
-- **Face:** built in head-radius units around the skull center. `surfZ`/`faceZ` give the face's depth, so the eyes, lips, brows and glasses sit on the actual surface.
+- **Face:** built in head-radius units around the skull center. `faceZ` marches the primitives emitted so far to find the face's depth, so the eyes, lips, brows and glasses sit on the actual surface. Brows are painted in `characterColor` (an arch in head units, `CharacterSDF::browX/browW`), not modeled.
 
 **Host side:**
-- **Parameters:** `CharacterParams` covers proportions, hair style and part colors.
+- **Parameters:** `CharacterParams` covers sex, age, proportions, hair style and part colors. `randomCharacter` draws plausible people (heights, skin tones, hair and eye colors, styles and everyday clothes weighted by sex and age).
 - **Animation:** `CharacterAnim` handles the walk phase, stride amount, facing, and airborne blend.
 - **Posing:** `buildCharacter` poses a small skeleton and emits the primitives.
 
 **GPU side, every frame (`CharacterBaker`):**
-- The primitives are baked into a tight 8 mm fp16 distance grid. Each voxel skips primitives whose bounding sphere can't affect a value clamped to `kCharClamp`.
+- The primitives are baked into a tight 6 mm fp16 distance grid (`PVC_CHAR_VOXEL`). Each voxel skips primitives whose bounding sphere can't affect a value clamped to `kCharClamp`.
 - Rays sample that grid: a box test plus 8 reads, no matter how many primitives there are.
 - The exact primitives are evaluated only at hit points, for normals and part colors (`characterNormal`, `characterColor`). They use `characterNear`, which skips primitives more than a few cm away, and a 4-sample tetrahedral gradient.
 - Details much thinner than a voxel (under about 7 mm) break up in the grid, so glasses frames and brims are chunky on purpose.

@@ -70,8 +70,11 @@ More character detail comes later.
    - Saving and loading game state: done (2026-12-07). F5/F9, saved on quit, continued at start; text file per scene.
    - Points of interest and a compass to the orbs: done. `poi` scene lines (7 landmarks on the island), discovered within 12 m.
    - NPCs: random SDF characters, a village of them animated on the GPU.
-6. **Character detail, more** (later, at the user's request)
-   - Finer face and hands, more clothing, accessories, expressions.
+6. **Character detail, more**
+   - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
+   - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.
+   - Still to do: less mannequin-like faces (skin detail, eyes), smoother glasses arms.
+   - Finer hands, more clothing, accessories, expressions.
 7. **Imported skinned glTF characters (realistic look)**
    - Alongside the SDF characters, not replacing them: SDF for stylized or custom characters, skinned meshes for realistic ones.
    - **Loading:** glTF skins (joints, inverse bind matrices, JOINTS_0/WEIGHTS_0), animation clips (keyframes, interpolation), morph targets.

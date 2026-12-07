@@ -151,8 +151,19 @@ Hence `template <bool Alpha>`, with the host choosing the kernel.
 
 **SDF character modeling notes**
 - **Blend radii (`k`) are absolute (meters).** A 6–8 cm blend that looks fine on the torso swells a face by about 2 cm and buries the eyes and lips. Keep face blends around 1–2 cm.
-- **Thin details:** anything thinner than about one bake voxel (8 mm) breaks up into specks. Glasses frames and brims must be at least about 8 mm thick.
+- **Thin details:** anything thinner than about one bake voxel (6 mm now, 8 mm before) breaks up into specks. Glasses frames and brims must be at least about 8 mm thick.
 - **Placement:** the face's front is the skull sphere, not the jaw. Place the eyes, lips and glasses from the skull's surface depth (`surfZ`), or they end up inside the head.
+- **Realistic upgrade (2026-12-07):** ellipsoid primitives (cranium, face, pelvis, chest, breasts, beard) with optional clip planes, a 6 mm voxel, sex/age-driven proportions and colors.
+  - Cost: game view 720p went from 18.78 to 19.27 ms; shade from 1.84 to 2.11 ms. The 6 mm voxel is about 0.15 ms of that versus 8 mm.
+  - Eyelids need tiny blends (k about 2 mm): an 8 mm blend swelled the lids over the eyeballs and hid the eyes.
+  - Color comes from the nearest primitive, so a shape just under the skin tints a wide patch around it. Brows as thin cones in the skin still came out as dark wedges where the brow ridge blends. They are now painted in `characterColor` (an arch in head units with hair noise): free in shade time, and they always look like brows.
+  - Glasses arms must run outside the head (via a hinge) or they paint stripes on it. The frame needs a gap of more than a voxel (about 1 cm) in front of the face, or it fuses with the skin and smears dark patches.
+  - Tubes only 1–2 voxels thick ripple into beads (trilinear interpolation of the grid); the arms are about 7 mm thick, and where they meet the rim they start as thin as the rim, so there is no lump.
+  - Hairline: a hair shell shifted back and up sinks into the forehead, so the hair thins out to nothing at the front instead of ending in a ledge (the helmet look).
+  - Skirt: a clip plane gives a flat hem instead of the round cone's bulb.
+  - The polish (painted brows, glasses, hairline, skirt) measured the same: 19.27 ms, shade 2.11 ms.
+  - Merging the part lookup into the color lookup made shade slower (2.1 to 3.2 ms; register pressure under -ffast-math). Two separate lookups are faster.
+  - Remaining rough spots: faces still look a bit like mannequins (smooth skin, glassy eyes), and glasses arms ripple slightly.
 - **Bug pattern:** "no second color" was stored as part 0 (skin), and the split test ran past the cone's end, which showed skin at the top of the pelvis. Use an explicit sentinel (split = 1e9).
 
 **Default scene file by resolution** (path tracing, 1 spp, denoiser, character, after the work-group fix below)
