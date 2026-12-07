@@ -127,6 +127,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_POST` | `1` | `0` starts with bloom, auto exposure and grading off (X toggles) |
 | `PVC_AUTOEXPO` | `1` | `0`: bloom and grading but a fixed exposure |
 | `PVC_EROSION` | `2` | open world: raindrops for terrain erosion, in millions (`0` = none) |
+| `PVC_ATMO` | `1` | open world: `0` turns off valley fog and light shafts |
+| `PVC_VALLEYFOG` | `1` | open world: scales the valley fog (morning mist is thickest around 6–9 h) |
+| `PVC_LIST_OBJ` | unset | open world: print the trees, bushes and rocks within 40 m of the origin (for aiming test views) |
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |

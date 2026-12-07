@@ -519,6 +519,25 @@ int main(int argc, char **argv) {
       if (getenv("PVC_CLOUDS")) wetness = rain;
       st.wet = wetness;
       st.fog *= 1.f + 5.f * rain;
+      // atmosphere: valley fog thickest around dawn, some at night and in rain; haze for light shafts
+      {
+        auto sm = [](float a, float b, float x) { float u = std::fmin(std::fmax((x - a) / (b - a), 0.f), 1.f); return u * u * (3 - 2 * u); };
+        float morning = sm(4.5f, 6.5f, hour) * (1.f - sm(8.5f, 11.f, hour));
+        static const float vScale = getenv("PVC_VALLEYFOG") ? atof(getenv("PVC_VALLEYFOG")) : 1.f;
+        static const bool atmoOn = !(getenv("PVC_ATMO") && atoi(getenv("PVC_ATMO")) == 0);
+        st.valley = atmoOn ? vScale * (0.002f + 0.016f * morning + 0.006f * st.night + 0.01f * rain) : 0.f;
+        st.shaft = atmoOn ? 0.0025f * (1.f + 1.5f * morning + 2.f * rain) : 0.f;
+        if (wf) {
+          wf->atmosphere = atmoOn;
+          V3 L = st.lightDir;
+          V3 U = std::fabs(L.y) > 0.98f ? V3{1, 0, 0} : norm(cross(V3{0, 1, 0}, L));
+          V3 Vv = cross(L, U);
+          float tex = 2.f * kShadowR / kShadowN;
+          float cu = std::round(dot(cam.pos, U) / tex) * tex, cv = std::round(dot(cam.pos, Vv) / tex) * tex;
+          st.shMap = wf->sunShadowMap(); st.shN = kShadowN; st.shTexel = tex;
+          st.shU = U; st.shV = Vv; st.shC = U * cu + Vv * cv + L * dot(cam.pos, L);
+        }
+      }
       skyLut->update(st.sunDir, st.moonDir);
       q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
       exposure = st.exposure; night = st.night;

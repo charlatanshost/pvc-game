@@ -268,6 +268,12 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Foam is a diffuse white layer mixed into the mirror (metallic = 1 − foam): a line at the waterline plus bands moving shoreward (`sin(depth*9 + time*1.6)`), broken up by noise.
 - `play.sh` rebuilds when sources changed; with a `timeout` around it, a profile run can be killed mid-build and print nothing. Run `./build.sh` first.
 
+**Atmosphere: valley fog and light shafts**
+- Fog pass between sdfHit and shade on camera rays: 12 jittered samples in the first 90 m (valley fog + thin haze, sun visibility from the shadow map), analytic exponential height fog beyond. It adds in-scattered light and dims the throughput, so shade needs no changes. The old aerial haze moved into the same pass.
+- Sun shadow map: 512² texels over 200 m around the camera, orthographic along the light, one SDF march per texel from where its ray enters the world's top (at most 600 m away). Center snapped to whole texels so shafts don't crawl as the camera moves.
+- Cost at 720p: start view 14.92 → 15.69 ms (sunShadow 0.53, fog 0.33, shade −0.06 for the haze it no longer does); dawn valley view 18.17 → 18.79 ms.
+- *Bug: fog in the denoiser.* Fog light added to the radiance was divided by the surface albedo (demodulation), filtered, and multiplied back. Where the albedo is textured (leaf tips, dirt patches) the fog came back with that pattern: purple blotches and zebra stripes on trees. Fix: the fog pass also writes its light to a G-buffer `fog` channel; the denoiser subtracts it before demodulating and adds it back after remodulating, unfiltered. Its sample noise is then smoothed by the upscaler's history.
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.

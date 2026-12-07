@@ -24,6 +24,7 @@
 // Every pixel owns exactly one path per sample, so radiance needs no atomics.
 #pragma once
 #include "scene.hpp"
+#include "atmosphere.hpp"
 #include "embree_backend.hpp"
 #include "denoise.hpp"
 #include <algorithm>
@@ -69,13 +70,14 @@ class WavefrontPT {
     shC_ = sycl::malloc_device<V3>(n_, q_);
     shT_ = sycl::malloc_device<float>(n_, q_);
     radiance = sycl::malloc_device<V3>(n_, q_);
+    shMap_ = sycl::malloc_device<float>(size_t(kShadowN) * kShadowN, q_);
     counts_ = sycl::malloc_device<int>(kMaxSpp * kCntStride, q_);  // see rayCnt()/shCnt()
   }
   ~WavefrontPT() {
     q_.wait();
     for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
     for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
-                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_})
+                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_})
       sycl::free(p, q_);
   }
 
@@ -97,6 +99,8 @@ class WavefrontPT {
     sycl::event first = rec(0, q_.memset(radiance, 0, sizeof(V3) * n_));
     // every (sample, bounce) has its own queue counters, so one memset resets them all
     rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride * spp));
+    if (gb.fog) rec(2, q_.memset(gb.fog, 0, sizeof(V3) * n_));
+    if (atmosphere) bakeSunShadow(t);
     for (int s = 0; s < spp; ++s) {
       generate(cam, pcg(seed ^ (0x9E3779B9u * uint32_t(s + 1))), rayCnt(s, 0), s == 0 ? jitter : sycl::float2{-1.f, -1.f});
       for (int b = 0; b < kMaxBounces; ++b) {
@@ -107,6 +111,7 @@ class WavefrontPT {
 #endif
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
+        if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
         shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), t, mesh, (s == 0 && b == 0) ? gb : GBufferView{});
 #ifdef PVC_HAVE_EMBREE
         if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
@@ -119,6 +124,8 @@ class WavefrontPT {
   }
 
   V3 *radiance = nullptr;
+  bool atmosphere = false;  // open world: valley fog + light shafts (sky.valley / sky.shaft)
+  const float *sunShadowMap() const { return shMap_; }
 
 #ifdef PVC_HAVE_EMBREE
   // Hardware-RT mesh backend; used instead of our BVH while useEmbree is set.
@@ -129,13 +136,13 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf"};
-    double ms[8] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow"};
+    double ms[10] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
     printf("  stages per frame:");
-    for (int k = 0; k < 8; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    for (int k = 0; k < 10; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
   }
@@ -250,6 +257,59 @@ class WavefrontPT {
   }
 
   // `mesh` is only used for its materials, so it works with either mesh backend.
+  // Sun shadow map for the light shafts (see atmosphere.hpp). Each texel marches
+  // down along -lightDir from where its ray enters the top of the world.
+  void bakeSunShadow(float t) {
+    float *m = shMap_;
+    rec(9, q_.parallel_for(sycl::nd_range<2>({kShadowN, kShadowN}, {1, 256}), [=](sycl::nd_item<2> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
+      int j = int(it.get_global_id(0)), i = int(it.get_global_id(1));
+      const WorldState &w = gWorld.get();
+      const SkyState &sk = w.sky;
+      const V3 L = sk.lightDir;
+      float &out = m[size_t(j) * kShadowN + i];
+      if (L.y < 0.03f || sk.valley + sk.shaft <= 0.f) { out = -1e30f; return; }
+      V3 base = sk.shC + sk.shU * ((i + 0.5f - 0.5f * kShadowN) * sk.shTexel) + sk.shV * ((j + 0.5f - 0.5f * kShadowN) * sk.shTexel);
+      float s0 = sycl::clamp((w.terrain.top + 1.f - base.y) / L.y, 0.f, 600.f);  // far occluders beyond 600 m: ignored
+      V3 ro = base + L * s0;
+      int mat;
+      float dd = march(ro, L * -1.f, t, mat, 128, s0 + 120.f);
+      out = mat >= 0 ? dot(ro - L * dd - sk.shC, L) : -1e30f;
+    }));
+  }
+  // Valley fog and light shafts along camera rays (before shading, which then
+  // uses the dimmed throughput for whatever the ray hit).
+  void fog(int cur, const int *cnt, float t, V3 *fogOut) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *thrA = thr_, *rad = radiance;
+    float *ht = hitT_; int *hm = hitMat_, *pidQ = rayPid_[cur]; uint32_t *rngA = rng_;
+    size_t n = n_;
+    rec(8, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      const SkyState &sk = gWorld.get().sky;
+      int pid = pidQ[i];
+      V3 ro = o[i], rd = d[i];
+      V3 ins{0, 0, 0};
+      float T = 1.f;
+      if (sk.valley + sk.shaft > 0.f) {
+        Rng r{rngA[pid]};
+        T = fogAlong(ro, rd, hm[i] < 0 ? 4000.f : ht[i], r.next(), t, ins);
+        rngA[pid] = r.s;
+      }
+      // aerial perspective (moved here from shade when the atmosphere pass runs):
+      // haze toward hits, taking the horizon's color in that direction (grey under cloud)
+      if (hm[i] >= 0 && sk.fog > 0.f) {
+        float Th = sycl::exp(-sk.fog * ht[i]);
+        V3 hz = norm(V3{rd.x, 0.06f, rd.z});
+        ins = ins + cloudsAlong(ro, hz, skyColor(hz), 0.f, 0) * (T * (1.f - Th));
+        T *= Th;
+      }
+      V3 thr = thrA[pid];
+      rad[pid] = rad[pid] + mul(thr, ins);
+      if (fogOut) fogOut[pid] = fogOut[pid] + mul(thr, ins);
+      thrA[pid] = thr * T;
+    }));
+  }
+
   void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, float t, MeshView mesh, GBufferView gb) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
     sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
@@ -258,6 +318,7 @@ class WavefrontPT {
     V3 *thrA = thr_, *rad = radiance; uint32_t *rngA = rng_; int *specA = spec_;
     size_t n = n_;
     bool lastBounce = bounce == kMaxBounces - 1;
+    const bool hazeDone = atmosphere;  // the fog pass already applied the haze
     const float off = limits.offset;
     rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
@@ -298,7 +359,7 @@ class WavefrontPT {
           }
           // aerial perspective: fog between the camera and the first hit
           const SkyState &sk = gWorld.get().sky;
-          if (bounce == 0 && sk.fog > 0.f) {
+          if (bounce == 0 && sk.fog > 0.f && !hazeDone) {
             float T = sycl::exp(-sk.fog * ht[i]);
             V3 hz = norm(V3{rd.x, 0.06f, rd.z});  // fog takes the horizon's color in that direction
             add(mul(thr, cloudsAlong(o[i], hz, skyColor(hz), 0.f, 0)) * (1.f - T));  // grey under cloud
@@ -425,6 +486,7 @@ class WavefrontPT {
   sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index
   V3 *thr_; uint32_t *rng_;
   float *shT_;  // shadow rays: distance to the light (1e30 for the sun/moon)
+  float *shMap_;
   int *spec_;  // per path: last bounce was a mirror (or camera) ray, so sky hits include the sun disk
   V3 *shO_, *shD_, *shC_; int *shPid_;
   int *counts_;

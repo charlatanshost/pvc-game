@@ -27,6 +27,12 @@ struct SkyState {
   float cloudTime;             // seconds, for the cloud detail's slow churn
   float wet;                   // rain: 0 dry .. 1 soaked (darker, glossier ground)
   float lamps;                 // lamp brightness 0 (off, daytime) .. 1 (night)
+  // atmosphere (atmosphere.hpp): valley fog and light shafts
+  float valley;                // valley fog density at its base (per meter; 0 = none)
+  float shaft;                 // thin haze near the camera that shows light shafts (per meter)
+  const float *shMap;          // sun shadow map: per texel, the occluder's coordinate along lightDir (null = none)
+  int shN; float shTexel;      // texels per side, texel size (m)
+  V3 shC; V3 shU; V3 shV;      // map center (snapped to texels) and its axes (both perpendicular to lightDir)
 };
 
 // ---- clouds -------------------------------------------------------------------
