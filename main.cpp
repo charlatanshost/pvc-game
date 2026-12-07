@@ -126,7 +126,9 @@ int main(int argc, char **argv) {
       for (int j = -kOrbGrid / 2; j <= kOrbGrid / 2; ++j)
         clear.push_back({orbOrigin.x + orbSpacing * i, 4.f, orbOrigin.z + orbSpacing * j});
     int res = std::max(256, std::min(terrainEntry->res, 16384));
-    terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear);  // always a 2 km island
+    std::vector<std::vector<V3>> paths;
+    for (auto &e : entries) if (e.path) paths.push_back(e.points);
+    terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear, paths);  // always a 2 km island
   }
   World world(q, entries, bakeRes, terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr);
   const MaterialSet &materials = world.materials;

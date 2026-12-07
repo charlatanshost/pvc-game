@@ -163,6 +163,11 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   lamp  0   1.5    -4  0  2  1 0.2 0.1    # free-floating red light (no post; height is ignored)
   ```
 
+- **`path <x> <z> <x> <z> ...`:** a dirt footpath through these points (open world). It is pressed a little into the ground, has no grass, and trees, bushes and rocks keep a few meters away from it. Any number of paths; `assets/open.txt` has two leading from the start.
+  ```
+  path  0 -8   0.4 4   -0.3 16   0.6 28
+  ```
+
 The same file can appear any number of times; it is loaded and baked once.
 Edit the file and restart the game (no rebuild needed). To try a different scene, run `PVC_SCENE=myscene.txt ./play.sh`.
 

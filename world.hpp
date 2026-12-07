@@ -13,6 +13,7 @@
 //   lamp        <x> <y|ground> <z>  [height] [power] [r g b]
 //               a light bulb; with "ground" it stands on a post, `height` (default 2.4 m)
 //               above the ground. Lamps come on at dusk. Default color: warm white.
+//   path        <x> <z>  <x> <z> ...   a dirt footpath through these points (open world)
 // x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
 // y may be "ground": on the terrain at x z.
 // size: its largest dimension (0 or omitted: keep the file's own units).
@@ -42,6 +43,8 @@ struct SceneEntry {
   bool yIsCenter = false;  // legacy placement: pos.y is the model's center
   bool onGround = false;   // y was "ground"
   bool terrain = false;    // a "terrain" line (seed in `seed`, samples in `res`)
+  bool path = false;       // a "path" line: points in `points` (x, z)
+  std::vector<V3> points;
   bool lamp = false;       // a "lamp" line: pos = bulb (y = height above ground if onGround), color, radius, post
   V3 color{1.f, 0.62f, 0.3f}; float radius = 0.12f, power = 1.f;
   uint32_t seed = 1; int res = 4096;
@@ -64,6 +67,14 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
+    if (kind == "path") {
+      e.path = true;
+      float x, z;
+      while (ss >> x >> z) e.points.push_back(V3{x, 0.f, z});
+      if (e.points.size() < 2) { fprintf(stderr, "%s:%d: expected: path x z x z ...\n", path.c_str(), ln); continue; }
+      out.push_back(e);
+      continue;
+    }
     if (kind == "lamp") {
       // lamp <x> <y|ground> <z> [height] [power] [r g b]: a bulb on a post. With "ground",
       // the post stands on the terrain/floor and the bulb is `height` above it (default 2.4).
@@ -77,7 +88,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp' or 'terrain'\n", path.c_str(), ln); continue; }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path' or 'terrain'\n", path.c_str(), ln); continue; }
     e.traced = kind == "model";
     std::string ys;
     if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
@@ -117,13 +128,13 @@ class World {
       : q_(q), ground_(std::move(ground)) {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp) loadModel(e.file);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path) loadModel(e.file);
     uploadMaterials();
     // 2. bake each distinct model that is used and has solid triangles
     if (bakeRes >= 8)
       for (auto &[name, m] : models_) if (m.ok) bake(name, m, bakeRes);
     // 3. place the entries
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp) place(e);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path) place(e);
     // drawn instances first: scene() only loops over those
     std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
     state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));

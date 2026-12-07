@@ -22,7 +22,7 @@
 #include <cstdlib>
 #include <vector>
 
-enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3, kObjBirch = 4 };
+enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3, kObjBirch = 4, kObjBush = 5 };
 // emptyR: Chebyshev distance (in cells) to the nearest cell with an object (0 = this one; capped)
 struct TerrainCell { float x, y, z, top; int type; float size; uint32_t hash; float emptyR; };
 constexpr int kEmptySearch = 6;
@@ -41,7 +41,10 @@ struct TerrainView {
   float floorY, _p0;             // height outside the island
   const sycl::half2 *wear;       // erosion map (wres^2 over the island): x = depth eroded, y = sediment deposited (m)
   int wres; float wcell;         // its samples per side and spacing (null wear = none)
+  const sycl::half *path;        // distance to the nearest path (m, capped at 8), pres^2 over the island (null = no paths)
+  int pres; float pcell;
 };
+constexpr float kPathHalfWidth = 0.8f;
 
 // ---- noise (used by the bake and for surface detail) --------------------------
 static inline float tsmooth(float a, float b, float x) {
@@ -144,6 +147,16 @@ static inline sycl::float2 terrainWear(const TerrainView &tv, float x, float z) 
   auto f2 = [](sycl::half2 a) { return sycl::float2{float(a.x()), float(a.y())}; };
   return (f2(r0[0]) * (1.f - u) + f2(r0[1]) * u) * (1.f - v) + (f2(r0[tv.wres]) * (1.f - u) + f2(r0[tv.wres + 1]) * u) * v;
 }
+// Distance from (x, z) to the nearest path (8 = far / none).
+static inline float pathDist(const TerrainView &tv, float x, float z) {
+  if (!tv.path) return 8.f;
+  float fx = sycl::clamp((x - tv.x0) / tv.pcell, 0.f, tv.pres - 1.001f);
+  float fz = sycl::clamp((z - tv.z0) / tv.pcell, 0.f, tv.pres - 1.001f);
+  int i = int(fx), j = int(fz);
+  float u = fx - i, v = fz - j;
+  const sycl::half *r0 = tv.path + size_t(j) * tv.pres + i;
+  return tmix(tmix(float(r0[0]), float(r0[1]), u), tmix(float(r0[tv.pres]), float(r0[tv.pres + 1]), u), v);
+}
 // Lower bound on the distance to terrain and objects from the coarse max tiles (0 = no information).
 static inline float terrainCoarse(const TerrainView &tv, V3 p) {
 #ifdef PVC_NO_COARSE
@@ -168,7 +181,8 @@ static inline int objectCellIndex(const TerrainView &tv, V3 p) {
 }
 // how far each object type reaches above its base, per unit size
 static inline float objectTop(int type, float s) {
-  return type == kObjPine ? 8.9f * s : type == kObjOak ? 6.5f * s : type == kObjBirch ? 8.9f * s : type == kObjRock ? 0.7f * s : -1e30f;
+  return type == kObjPine ? 8.9f * s : type == kObjOak ? 6.5f * s : type == kObjBirch ? 8.9f * s : type == kObjRock ? 0.8f * s :
+         type == kObjBush ? 1.6f * s : -1e30f;
 }
 
 // ---- hydraulic erosion (bake time) ----------------------------------------------
@@ -280,8 +294,10 @@ class Terrain {
   TerrainView view{};
   std::vector<float> hostH;  // heights, for placing things on the ground from the host
 
-  // clear: xz points (with radius in .y) where no trees may grow (spawn, orbs)
-  Terrain(sycl::queue &q, uint32_t seed, int res, float cell, const std::vector<V3> &clear) : q_(q) {
+  // clear: xz points (with radius in .y) where no trees may grow (spawn, orbs).
+  // paths: polylines (x, z in each V3's x, z) drawn as sunken dirt tracks.
+  Terrain(sycl::queue &q, uint32_t seed, int res, float cell, const std::vector<V3> &clear,
+          const std::vector<std::vector<V3>> &paths = {}) : q_(q) {
     auto t0 = std::chrono::steady_clock::now();
     const float half = 0.5f * res * cell, floorY = -25.f, water = 0.f;
     const float t1 = 16.f, t2 = 128.f, ocell = 8.f;
@@ -301,6 +317,40 @@ class Terrain {
     int nClear = int(clear.size());
     float x0 = -half, z0 = -half;
     float *h = h_; sycl::half2 *g = g_;
+    // 0a. paths: distance to the nearest segment on a 1 m grid
+    std::vector<sycl::float4> segs;  // x0 z0 x1 z1
+    for (auto &pl : paths)
+      for (size_t k = 1; k < pl.size(); ++k) segs.push_back({pl[k - 1].x, pl[k - 1].z, pl[k].x, pl[k].z});
+    const int P = 2048; const float pc = (res - 1) * cell / (P - 1);
+    if (!segs.empty()) {
+      path_ = sycl::malloc_device<sycl::half>(size_t(P) * P, q);
+      sycl::float4 *sd = sycl::malloc_device<sycl::float4>(segs.size(), q);
+      q.memcpy(sd, segs.data(), sizeof(sycl::float4) * segs.size()).wait();
+      int ns = int(segs.size()); sycl::half *pm = path_;
+      q.parallel_for(sycl::range<2>(P, P), [=](sycl::id<2> id) {
+        int j = int(id[0]), i = int(id[1]);
+        float x = x0 + i * pc, z = z0 + j * pc, best = 64.f;
+        for (int k = 0; k < ns; ++k) {
+          sycl::float4 s = sd[k];
+          float ax = s.z() - s.x(), az = s.w() - s.y(), px = x - s.x(), pz = z - s.y();
+          float t = sycl::clamp((px * ax + pz * az) / sycl::fmax(ax * ax + az * az, 1e-6f), 0.f, 1.f);
+          float dx = px - ax * t, dz = pz - az * t;
+          best = sycl::fmin(best, dx * dx + dz * dz);
+        }
+        // wander a little so it doesn't look ruled: offset by low-frequency noise
+        float d = sycl::sqrt(best) + 0.35f * gnoise(x * 0.15f, z * 0.15f, 91u);
+        pm[size_t(j) * P + i] = sycl::half(sycl::fmin(sycl::fmax(d, 0.f), 8.f));
+      }).wait();
+      sycl::free(sd, q);
+    }
+    const sycl::half *pmap = path_;
+    auto pathAt = [=](float x, float z) {  // device lambda: bilinear path distance
+      if (!pmap) return 8.f;
+      float fx = sycl::clamp((x - x0) / pc, 0.f, P - 1.001f), fz = sycl::clamp((z - z0) / pc, 0.f, P - 1.001f);
+      int a = int(fx), c = int(fz); float u = fx - a, v = fz - c;
+      const sycl::half *r0 = pmap + size_t(c) * P + a;
+      return tmix(tmix(float(r0[0]), float(r0[1]), u), tmix(float(r0[P]), float(r0[P + 1]), u), v);
+    };
     // 0. erosion on a coarse grid (PVC_EROSION=0 turns it off)
     const char *eEnv = getenv("PVC_EROSION");
     ErosionParams EP;
@@ -320,6 +370,8 @@ class Terrain {
         const float *r0 = edelta + size_t(c) * E + a;
         hh += tmix(tmix(r0[0], r0[1], u), tmix(r0[E], r0[E + 1], u), v);
       }
+      // paths: a shallow trough, worn a little deeper in the middle
+      if (hh > water + 0.3f) hh -= 0.12f * (1.f - tsmooth(0.3f, kPathHalfWidth + 0.5f, pathAt(x, z)));
       h[size_t(j) * res + i] = hh;
     });
     // 2. gradients (central differences)
@@ -357,6 +409,12 @@ class Terrain {
         }
       }
       if (type == kObjNone && r3 < 0.05f && hg > water - 2.f) { type = kObjRock; size = 0.5f + r2; }
+      // bushes: scattered in meadows, more toward forest edges
+      else if (type == kObjNone && hg > water + 1.5f && slope < 0.6f && hg < 95.f &&
+               r3 < 0.05f + 0.06f + 0.2f * tsmooth(-0.3f, 0.1f, forest) * (1.f - tsmooth(0.1f, 0.3f, forest))) {
+        type = kObjBush; size = 0.55f + 0.6f * r2;
+      }
+      if (pathAt(px, pz) < kPathHalfWidth + 2.6f) type = kObjNone;  // keep paths clear
       for (int k = 0; k < nClear; ++k) {
         V3 c = clearDev[k];
         float dx = px - c.x, dz = pz - c.z;
@@ -448,10 +506,14 @@ class Terrain {
     for (float v : m2) top = std::max(top, v);
     std::vector<TerrainCell> hc(size_t(on) * on);
     q.memcpy(hc.data(), cells_, sizeof(TerrainCell) * hc.size()).wait();
-    int nObj[5] = {};
+    int nObj[6] = {};
     for (auto &c : hc) nObj[c.type]++;
+    if (getenv("PVC_LIST_OBJ"))  // test views: objects near the start
+      for (auto &c : hc)
+        if (c.type != kObjNone && c.x * c.x + c.z * c.z < 40.f * 40.f)
+          printf("obj type %d at %.1f %.1f %.1f size %.2f\n", c.type, c.x, c.y, c.z, c.size);
     view = TerrainView{h_, g_, max1_, max2_, slope1_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f,
-                       er_.wear, er_.res, er_.cell};
+                       er_.wear, er_.res, er_.cell, path_, P, pc};
     if (er_.delta) {  // a few numbers to tune the erosion by
       std::vector<float> dl(size_t(er_.res) * er_.res);
       q.memcpy(dl.data(), er_.delta, sizeof(float) * dl.size()).wait();
@@ -461,8 +523,8 @@ class Terrain {
              EP.drops, er_.res, er_.cell, erodeMs, -mn, mx, moved / dl.size());
     }
     res_ = res; cell_ = cell; x0_ = x0; z0_ = z0;
-    printf("Terrain: %dx%d samples (%.0f m island), %d pines, %d oaks, %d birches, %d rocks, highest point %.0f m, baked in %.0f ms\n",
-           res, res, res * cell, nObj[1], nObj[2], nObj[4], nObj[3], top,
+    printf("Terrain: %dx%d samples (%.0f m island), %d pines, %d oaks, %d birches, %d bushes, %d rocks, highest point %.0f m, baked in %.0f ms\n",
+           res, res, res * cell, nObj[1], nObj[2], nObj[4], nObj[5], nObj[3], top,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
   ~Terrain() {
@@ -470,6 +532,7 @@ class Terrain {
     for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)cells_}) sycl::free(p, q_);
     if (er_.delta) sycl::free(er_.delta, q_);
     if (er_.wear) sycl::free(er_.wear, q_);
+    if (path_) sycl::free(path_, q_);
   }
   // bilinear height, same as the GPU's terrainH
   float heightAt(float x, float z) const {
@@ -486,5 +549,6 @@ class Terrain {
   sycl::half2 *g_;
   TerrainCell *cells_;
   ErosionResult er_;
+  sycl::half *path_ = nullptr;
   int res_; float cell_, x0_, z0_;
 };

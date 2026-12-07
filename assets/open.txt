@@ -12,3 +12,7 @@ lamp   3.5 ground 22
 lamp  -3.5 ground 32
 lamp   3.5 ground 42
 lamp  -2.6 ground  6.4  1.9  0.6          # by the lantern model
+
+# footpaths: from the start along the lamps to the orbs, and a branch up toward the hills
+path   0 -8   0.4 4   -0.3 16   0.6 28   -0.2 40   0.5 52   0 64
+path   0.4 4   9 12   18 20   26 31   31 44   34 58

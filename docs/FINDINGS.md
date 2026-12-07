@@ -256,6 +256,12 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - About 0.3 ms at 720p (14.85 → 15.1 ms in the open world). The mips are small; the reduction plus a single-task kernel avoids a host round trip.
 - Tuning: a target of 0.22 brightened day scenes by 1.4x (washed out) and night by the full 2x. 0.16 keeps day at about 1.0; night is capped at 1.15x. The gallery comes out a stop darker than its old fixed exposure (factor 0.5), which removed its washed-out look.
 
+**Ground detail (flowers, bushes, rocks, paths)**
+- 720p start view: 15.1 → 14.85 ms, so no cost (paths clear a few trees near the start). Flower heads are one ray-sphere test on the first blade of flowering grass columns; bushes are 4 blobs behind a bounding sphere; rock facets are 5 plane cuts (`max` of distances keeps a valid bound).
+- Flower heads first leaned and swayed with their blade, out of the 11 cm grass column. The grass walk only tests blades rooted in the columns the ray crosses, so heads came out sliced in half. Flower stems now stand straight near the column center.
+- Path distance map: 2048² halfs (about 1 m), brute force over all segments at bake time; cheap for a few dozen segments. A grid of segments would be needed for hundreds.
+- `leafy` bumps keep the field's slope bounded only while amplitude × frequency stays at about 0.7 or below (bush: 0.1 × 7).
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.
@@ -284,6 +290,8 @@ PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=/tmp/x.ppm PVC_DUMP_AFTER=2 ./pvcgam
 PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_PROFILE=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=5 ./pvcgame
 # A/B experiment build without touching the main binary (quote paths: the project path has spaces)
 EXTRA_FLAGS="-DPVC_SDF_SG=16" OUT="/tmp/exp" ./build.sh
+# list trees, bushes and rocks within 40 m of the origin (to aim PVC_CAM at one)
+PVC_LIST_OBJ=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=1 ./play.sh open | grep ^obj
 # scripted physics check
 PVC_AUTOWALK=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=4 ./pvcgame | grep player
 ```

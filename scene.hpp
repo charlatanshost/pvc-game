@@ -423,6 +423,23 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
   }
   float ang = hashUnit(h) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
   V3 r{ca * q.x - sa * q.z, q.y, sa * q.x + ca * q.z};
+  if (c.type == kObjBush) {
+    // three leafy blobs on the ground, no visible wood
+    const V3 C{0, 0.6f * s, 0};
+    float bound = len(r - C) - 1.45f * s;
+    if (bound > 0.3f * s) { mat = 11; return bound; }
+    float d = 1e30f;
+#pragma unroll 1
+    for (int k = 0; k < 4; ++k) {
+      uint32_t hk = thash(h + uint32_t(k) * 0x27d4eb2fu);
+      const float u10 = 1.f / 1023.f;
+      float rho = (k == 0 ? 0.f : (0.4f + 0.3f * u10 * float(hk & 1023u))) * s, rad = (0.6f - 0.06f * k + 0.12f * u10 * float((hk >> 10) & 1023u)) * s;
+      V3 P = r - V3{kClusterC[2 * k % 6] * rho, (0.5f - 0.05f * k + 0.15f * u10 * float((hk >> 20) & 1023u)) * s, kClusterS[2 * k % 6] * rho};
+      d = smin(d, len(V3{P.x, P.y * 1.2f, P.z}) * 0.83f - rad * 0.83f, 0.25f * s);  // a little flattened
+    }
+    mat = 11;
+    return leafy(d, r, 7.f / s, 0.1f * s * lod);  // amp * freq <= 0.7 keeps the bound safe
+  }
   if (c.type == kObjOak) {
     // trunk, three branches, and a crown of 6 clusters around a core (sizes per tree)
     const V3 T{0.12f * s, 2.9f * s, 0}, C{0, 4.3f * s, 0};
@@ -470,12 +487,23 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
   }
   // rock: a bumpy ellipsoid, partly buried
   V3 cr = r - V3{0, -0.15f * s, 0};
-  V3 rad{1.3f * s, 0.75f * s, 1.0f * s};
+  V3 rad{1.3f * s, 0.9f * s, 1.0f * s};
   V3 a{cr.x / rad.x, cr.y / rad.y, cr.z / rad.z}, b{a.x / rad.x, a.y / rad.y, a.z / rad.z};
   float k0 = len(a), k1 = sycl::fmax(len(b), 1e-6f);
   float d = k0 * (k0 - 1.f) / k1;
+  // facets: cut by 5 random planes, each at 70-90% of the extent along its normal
+  // (max of distances stays a valid bound)
+#pragma unroll 1
+  for (int k = 0; k < 5; ++k) {
+    uint32_t hk = thash(h ^ (0x632be5abu * uint32_t(k + 1)));
+    float az = 6.2832f * hashUnit(hk), el = 0.15f + 1.2f * hashUnit(hk >> 8);  // mostly up and sideways
+    V3 nk{sycl::cos(az) * sycl::cos(el), sycl::sin(el), sycl::sin(az) * sycl::cos(el)};
+    float sup = sycl::sqrt(rad.x * rad.x * nk.x * nk.x + rad.y * rad.y * nk.y * nk.y + rad.z * rad.z * nk.z * nk.z);
+    d = sycl::fmax(d, dot(cr, nk) - sup * (0.7f + 0.2f * hashUnit(hk >> 16)));
+  }
   float is = 4.f / s;
-  d += 0.06f * s * sycl::sin(cr.x * is + 1.f) * sycl::sin(cr.y * is * 1.3f) * sycl::sin(cr.z * is + 2.f);
+  d += 0.05f * s * sycl::sin(cr.x * is + 1.f) * sycl::sin(cr.y * is * 1.3f) * sycl::sin(cr.z * is + 2.f);
+  d += 0.012f * s * sycl::sin(cr.x * is * 3.1f + cr.y * 2.f * is) * sycl::sin(cr.z * is * 2.9f - cr.y * is);  // small chips
   mat = 12;
   return d * 0.8f;
 }
@@ -544,6 +572,7 @@ static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, floa
   a *= tsmooth(tv.water + 1.2f, tv.water + 2.6f, p.y + 0.6f * n1);
   a *= 1.f - tsmooth(80.f, 95.f, p.y + 12.f * n1);
   a *= 1.f - 0.85f * tsmooth(0.25f, 0.6f, n2 + 0.3f * n1);
+  a *= tsmooth(kPathHalfWidth - 0.1f, kPathHalfWidth + 0.5f, pathDist(tv, p.x, p.z) + 0.25f * n2);  // trodden paths
   return a * (0.55f + 0.45f * tsmooth(-0.4f, 0.5f, n1));
 }
 static inline V3 terrainAlbedo(V3 p) {
@@ -562,6 +591,14 @@ static inline V3 terrainAlbedo(V3 p) {
   // seen from afar, grass looks like a darker green: blend toward it so the ground
   // matches the blades near the camera (and soil between blades is shaded)
   c = vlerp(c, V3{0.1f, 0.17f, 0.04f}, 0.6f * grassCover(tv, p, n, n1, n2));
+  // paths: packed brown earth, small pale stones in the middle
+  float pd = pathDist(tv, p.x, p.z);
+  if (pd < kPathHalfWidth + 0.8f) {
+    float pe = 1.f - tsmooth(kPathHalfWidth - 0.2f, kPathHalfWidth + 0.4f, pd + 0.2f * n2);
+    float pebble = tsmooth(0.6f, 0.8f, gnoise(p.x * 9.f, p.z * 9.f, 85u) + 0.3f * (1.f - tsmooth(0.f, 0.5f, pd)));
+    V3 dirt = vlerp(V3{0.17f, 0.12f, 0.075f}, V3{0.24f, 0.18f, 0.11f}, sycl::clamp(0.5f + 0.7f * n2 + 0.3f * n1, 0.f, 1.f));
+    c = vlerp(c, vlerp(dirt, V3{0.38f, 0.35f, 0.31f}, 0.7f * pebble), pe);
+  }
   float wl = tv.water;
   c = vlerp(c, V3{0.6f, 0.54f, 0.4f}, 1.f - tsmooth(wl + 0.8f, wl + 2.2f, p.y + 0.6f * n1));  // beaches
   c = vlerp(c, V3{0.85f, 0.87f, 0.9f}, tsmooth(100.f, 120.f, p.y + 12.f * n1) * (1.f - tsmooth(0.35f, 0.5f, slope)));  // snow
@@ -569,12 +606,20 @@ static inline V3 terrainAlbedo(V3 p) {
   return c;
 }
 static inline V3 objectAlbedo(int mat, V3 p) {
-  if (mat == 12) return V3{0.38f, 0.36f, 0.33f} * (0.8f + 0.25f * gnoise(p.x * 1.5f + p.y, p.z * 1.5f, 5u));
   const TerrainView &tv = gWorld.get().terrain;
   int k = objectCellIndex(tv, p);
   TerrainCell c = k >= 0 ? tv.cells[k] : TerrainCell{p.x, p.y, p.z, 0.f, kObjOak, 1.f, 0u, 0.f};
   float v = hashUnit(thash(c.hash)), hy = (p.y - c.y) / c.size;
   float nz = gnoise(p.x * 2.f, p.y * 2.f + p.z, 9u);
+  if (mat == 12) {  // grey stone, lichen speckles, moss on the upper side (none near the sea)
+    float g = gnoise(p.x * 3.f + p.y * 2.f, p.z * 3.f - p.y, 5u);
+    float g2 = gnoise(p.x * 11.f + p.z * 3.f, p.y * 11.f - p.z * 6.f, 7u);
+    V3 st = vlerp(V3{0.24f, 0.235f, 0.22f}, V3{0.33f, 0.31f, 0.27f}, v) * (0.65f + 0.3f * g + 0.25f * g2);
+    st = st * (1.f - 0.35f * tsmooth(0.f, 0.2f, 0.2f - hy));  // darker, damp foot
+    st = vlerp(st, V3{0.45f, 0.44f, 0.36f}, 0.45f * tsmooth(0.6f, 0.8f, gnoise(p.x * 7.f, p.z * 7.f + p.y * 7.f, 6u)));  // lichen
+    float moss = tsmooth(0.45f, 0.62f, hy + 0.12f * nz + 0.1f * g) * tsmooth(tv.water + 1.f, tv.water + 3.f, c.y);
+    return vlerp(st, V3{0.11f, 0.17f, 0.05f} * (0.8f + 0.4f * v), 0.85f * moss);
+  }
   if (mat == 10) {
     if (c.type == kObjBirch) {  // white bark with dark horizontal marks, darker at the foot
       float mark = tsmooth(0.55f, 0.8f, gnoise(p.x * 3.f + p.z * 3.f, p.y * 9.f, 13u) + 0.3f * nz);
@@ -585,6 +630,7 @@ static inline V3 objectAlbedo(int mat, V3 p) {
   }
   V3 col;
   if (c.type == kObjPine) col = vlerp(V3{0.04f, 0.11f, 0.05f}, V3{0.08f, 0.17f, 0.07f}, v);
+  else if (c.type == kObjBush) col = vlerp(V3{0.07f, 0.15f, 0.04f}, V3{0.15f, 0.22f, 0.05f}, v);
   else if (c.type == kObjBirch) col = vlerp(V3{0.2f, 0.32f, 0.07f}, V3{0.32f, 0.38f, 0.08f}, v);
   else col = vlerp(V3{0.12f, 0.23f, 0.05f}, V3{0.24f, 0.29f, 0.06f}, v);
   // about 1 in 9 broadleaf trees is turning: golden to rust
@@ -618,9 +664,13 @@ static inline float grassAt(const TerrainView &tv, const SkyState &sk, V3 p, V3 
   return fade > 0.f ? fade * grassAmount(tv, p, n) : 0.f;
 }
 
+// Share of flowering columns at (x, z): patches a few meters wide, most meadow has none.
+static inline float flowerPatch(float x, float z) {
+  return 0.6f * tsmooth(0.25f, 0.65f, gnoise(x * 0.35f, z * 0.35f, 83u) + 0.25f * gnoise(x * 1.7f, z * 1.7f, 84u));
+}
 // First blade hit on the ray o + d*t for t in [ta, tb], or false. amount from grassAt.
 static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float tb, float amount, float time,
-                              float &tHit, V3 &nHit) {
+                              float &tHit, V3 &nHit, bool &flower) {
   const float C = kGrassCell, inv = 1.f / C;
   V3 p = o + d * ta;
   int cx = int(sycl::floor(p.x * inv)), cz = int(sycl::floor(p.z * inv));
@@ -632,6 +682,7 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
   float best = tb, enter = ta;
   const float tMin = ta > 0.f ? ta - 0.02f : 0.012f;  // rays leaving a blade must not hit it again
   bool found = false;
+  flower = false;
   const float hScale = kGrassH * (0.45f + 0.55f * amount);
   for (int k = 0; k < kGrassMaxCells; ++k) {
     // a blade may lean out of its column: keep going a little past the first hit
@@ -641,12 +692,17 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
     for (int b = 0; b < kGrassBlades; ++b) {
       uint32_t h = thash(hc + uint32_t(b) * 0x9e3779b9u), h2 = thash(h), h3 = thash(h2);
       if (hashUnit(h3) > amount) continue;  // sparser grass
-      V3 B{(cx + 0.2f + 0.6f * hashUnit(h)) * C, gy, (cz + 0.2f + 0.6f * hashUnit(h2)) * C};
+      // flowers: in patches, the first blade of some columns is a straight stem with a head;
+      // it stays near its column's center so the head never leaves the column (the walk
+      // only tests blades rooted in the columns the ray crosses)
+      const bool isFlower = b == 0 && hashUnit(h >> 3) < flowerPatch((cx + 0.5f) * C, (cz + 0.5f) * C);
+      const float spread = isFlower ? 0.1f : 0.6f;
+      V3 B{(cx + 0.5f - 0.5f * spread + spread * hashUnit(h)) * C, gy, (cz + 0.5f - 0.5f * spread + spread * hashUnit(h2)) * C};
       float hb = hScale * (0.45f + 0.55f * hashUnit(h3 >> 7));
-      float ang = 6.2832f * hashUnit(h2 >> 5), lean = 0.22f * hb;
+      float ang = 6.2832f * hashUnit(h2 >> 5), lean = (isFlower ? 0.04f : 0.22f) * hb;
       // wind: gusts rolling across the field along +x+z
       float gust = 0.5f + 0.5f * sycl::sin(time * 1.3f - 0.35f * B.x - 0.2f * B.z);
-      float sway = (0.06f + 0.1f * gust) * hb + 0.02f * hb * sycl::sin(time * 4.1f + 9.f * hashUnit(h));
+      float sway = ((0.06f + 0.1f * gust) * hb + 0.02f * hb * sycl::sin(time * 4.1f + 9.f * hashUnit(h))) * (isFlower ? 0.25f : 1.f);
       V3 u{sycl::cos(ang) * lean + 0.8f * sway, hb, sycl::sin(ang) * lean + 0.6f * sway};
       V3 w0 = o - B;
       float bu = dot(d, u), cu = dot(u, u), dw = dot(d, w0), eu = dot(u, w0);
@@ -662,7 +718,22 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
         V3 side = diff - u * (dot(diff, u) / cu);
         V3 nn = norm(side * (1.f / sycl::fmax(r, 1e-5f)) + V3{0.f, 0.6f, 0.f});
         if (dot(nn, d) > 0.f) nn = nn - d * (2.f * dot(nn, d));
-        nHit = nn;
+        nHit = nn; flower = false;
+      }
+      if (isFlower) {
+        {
+          V3 T = B + u * 1.04f;
+          float fr = sycl::fmax(0.016f + 0.01f * hashUnit(h2 >> 9), 0.0012f * tr);
+          V3 oc = o - T;
+          float qb = dot(oc, d), qc = dot(oc, oc) - fr * fr, disc = qb * qb - qc;
+          if (disc > 0.f) {
+            float th = -qb - sycl::sqrt(disc);
+            if (th > tMin && th < best) {
+              best = th; found = true; flower = true;
+              nHit = (o + d * th - T) * (1.f / fr);
+            }
+          }
+        }
       }
     }
     // next column
@@ -675,7 +746,8 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
 // Grass hit for a ray that hit something at tHit (mat, normal nHit): checks the
 // stretch where the ray crosses the grass layer before a terrain hit, and the
 // stretch where it leaves the layer if it starts inside (bounce and shadow rays).
-static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float time, float &tHit, V3 &nHit) {
+static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float time, float &tHit, V3 &nHit, bool &flower) {
+  flower = false;
   const WorldState &w = gWorld.get();
   if (!w.open || w.sky.grassR <= 0.f) return false;
   const TerrainView &tv = w.terrain;
@@ -686,7 +758,7 @@ static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float ti
     float a = grassAt(tv, w.sky, o, n0);
     if (a > 0.f) {
       float tb = sycl::fmin(sycl::fmin(tEnd, 2.f), (kGrassH - (o.y - g0)) / sycl::fmax(d.y, 0.05f));
-      if (grassTrace(tv, o, d, 0.f, tb, a, time, tHit, nHit)) return true;
+      if (grassTrace(tv, o, d, 0.f, tb, a, time, tHit, nHit, flower)) return true;
     }
   }
   // ends on the ground: walk the layer just before the hit
@@ -695,7 +767,7 @@ static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float ti
     float a = grassAt(tv, w.sky, p, nEnd);
     if (a > 0.f) {
       float ta = sycl::fmax(sycl::fmax(tEnd - kGrassH / sycl::fmax(-dot(d, nEnd), 0.03f), tEnd - 4.f), 0.f);
-      return grassTrace(tv, o, d, ta, tEnd, a, time, tHit, nHit);
+      return grassTrace(tv, o, d, ta, tEnd, a, time, tHit, nHit, flower);
     }
   }
   return false;
@@ -710,6 +782,13 @@ static inline V3 grassAlbedo(V3 p) {
   return c * (0.35f + 0.65f * s);  // darker near the roots (cheap ambient occlusion)
 }
 
+// Flower heads (material 16): one color per small clump, from a meadow-flower palette.
+static inline V3 flowerAlbedo(V3 p) {
+  uint32_t h = thash(uint32_t(int(sycl::floor(p.x * 0.8f))) * 73856093u ^ uint32_t(int(sycl::floor(p.z * 0.8f))) * 19349663u ^ 0x2545u);
+  const V3 pal[5] = {{0.85f, 0.83f, 0.75f}, {0.85f, 0.65f, 0.08f}, {0.45f, 0.22f, 0.6f}, {0.75f, 0.2f, 0.25f}, {0.25f, 0.35f, 0.75f}};
+  V3 c = pal[h % 5u];
+  return c * (0.85f + 0.15f * hashUnit(h >> 4));
+}
 // Everything solid (what the player collides with). mat = material id.
 static inline float sceneSolid(V3 p, float t, int &mat) {
   const WorldState &w = gWorld.get();
@@ -825,6 +904,7 @@ static inline V3 albedoOf(int mat, V3 p) {
     case 9: return terrainAlbedo(p);
     case 10: case 11: case 12: return objectAlbedo(mat, p);
     case 13: return grassAlbedo(p);
+    case 16: return flowerAlbedo(p);
     case 14: return {1.f, 0.92f, 0.8f};
     case 15: return {0.06f, 0.055f, 0.05f};
     default: return {1.0f, 0.25f, 0.3f};
@@ -979,7 +1059,7 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
   // rain: wet ground, rock and bark get darker with a faint glossy coat
   const float wet = gWorld.get().sky.wet;
-  if (wet > 0.f && (mat == 9 || mat == 10 || mat == 12 || mat == 13)) {
+  if (wet > 0.f && (mat == 9 || mat == 10 || mat == 12 || mat == 13 || mat == 16)) {
     s.albedo = s.albedo * (1.f - 0.35f * wet);
     s.metallic = 0.12f * wet; s.roughness = 0.12f;
   }

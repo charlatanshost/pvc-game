@@ -24,6 +24,8 @@ All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pi
 | 16_eroded_valley.png / 16b_same_view_no_erosion.png | erosion on vs off: carved mountains, sediment-filled valley | `PVC_GAME=0 PVC_CAM=60,40,40,80,-12 PVC_TIME=10` (`PVC_EROSION=0` for 16b) |
 | 17_night_bloom.png | night with bloom on lamps and orbs, blue-shifted shadows | `PVC_GAME=0 PVC_TIME=22` |
 | 18_sunset_bloom.png | sunset glow with bloom and auto exposure | `PVC_GAME=0 PVC_CAM=0,6,0,-70,4 PVC_TIME=17.4` |
+| 19_paths_flowers.png | footpaths, flower patches, bushes and a mossy rock at the start | `PVC_GAME=0` |
+| 20_meadow_bush_flowers.png | close-up: a bush and flower heads in the grass | `PVC_GAME=0 PVC_CAM=-20.1,4.6,17.5,0,-20` |
 
 Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
 

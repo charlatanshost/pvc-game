@@ -238,8 +238,8 @@ class WavefrontPT {
 #endif
       if (mat >= 0 && dd < tMesh) {
         V3 n = sdfNormal(ro + rd * dd, t, mat);
-        float tg; V3 ng;
-        if (grassOnRay(ro, rd, dd, mat, n, t, tg, ng)) { dd = tg; mat = 13; n = ng; }
+        float tg; V3 ng; bool fl;
+        if (grassOnRay(ro, rd, dd, mat, n, t, tg, ng, fl)) { dd = tg; mat = fl ? 16 : 13; n = ng; }
         ht[i] = dd; hm[i] = mat; hn[i] = n;
       } else if (meshMat < 0) {
         hm[i] = -1;  // miss: sky
@@ -406,8 +406,8 @@ class WavefrontPT {
       march(so[i], sd[i], t, m, steps, range);
 #endif
       if (m < 0) {  // grass the ray starts in can still shade it
-        float tg; V3 ng;
-        if (grassOnRay(so[i], sd[i], sycl::fmin(2.f, tMax), -1, V3{0, 1, 0}, t, tg, ng)) m = 13;
+        float tg; V3 ng; bool fl;
+        if (grassOnRay(so[i], sd[i], sycl::fmin(2.f, tMax), -1, V3{0, 1, 0}, t, tg, ng, fl)) m = 13;
       }
       if (m < 0) {
         V3 c = sc[i];
