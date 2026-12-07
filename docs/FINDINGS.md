@@ -190,6 +190,8 @@ CPU per frame for 10 NPCs: GPU tick + readback 0.05 ms, posing + upload + one ba
 Lessons:
 - **Keep per-lane object choices out of `shade`.** Shading any of several characters (a per-pixel pointer into an array) instead of the one player made `shade` 1.5 ms slower, even with no NPC in view. Masking the material id or reordering `WorldState` didn't help. What fixed it was a separate small `chars` pass for character hits, with `surfaceOf<false>` compiling character code out of `shade`. `shade` went from 2.11 to 1.64 ms, plus 0.27 for `chars`: faster than before.
 - **Don't add rarely-hit objects to `scene()`.** NPCs in `scene()` cost 0.4 ms of `sdfHit` with zero NPCs: code in the march loop costs every step of every ray. As their own passes (`npcHit`, `shadowNpc`, like `lampsHit`) they cost nothing when absent.
+- **NPC routines run on the CPU, walking on the GPU** (2026-12-07). Routines started inside the GPU walking kernel. They moved to a host script (`NpcBrain`) that sends one small command per NPC per frame. The schedule, doors, greeting and talking are branchy and few, and easy to extend there. Collision probes need `collideDist`, which only exists on the GPU. The GPU validates host-picked targets once each (serial number) and reports unreachable ones back.
+- **Lead: `gameQ` work waits behind rendering.** In free-camera mode, the NPC kernel plus its readback blocks the CPU for 9–15 ms per frame. The small kernel queues behind the frame's rendering on the same compute engine, and the readback waits for both. In game mode the player tick (`gameTick` + readback) pays that wait first, so NPCs show 0.09 ms. This stall is probably part of why GPU busy is 93% rather than ~100%. Possible fixes: read back with one frame of latency (double-buffered bodies and commands), or put `gameQ` on another compute engine (CCS). Not measured yet.
 - **Cull per ray, not per step.** Testing the ray against each NPC's bounding sphere once and marching only the hits (a bitmask) cut shadowNpc from 0.59 to 0.24 ms. NPCs in deeper diffuse bounces (2–3) cost 0.5 ms for no visible change, so `npcHit` runs for camera rays and the first bounce only.
 - **Batch small GPU jobs.** One bake per NPC (2 uploads + 1 kernel each) cost about 1 ms of CPU in submissions for 10 NPCs; posing them in parallel didn't help. One upload and one kernel for all NPCs cut it to 0.3 ms.
 - `static_assert` caught the host struct for the combined `npcBound` + `npcs[]` upload having different padding than `WorldState` (fixed with `alignas(16)`).
@@ -398,6 +400,8 @@ PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_PROFILE=1 PVC_DUMP=/dev/null PVC_DUMP_AFT
 EXTRA_FLAGS="-DPVC_SDF_SG=16" OUT="/tmp/exp" ./build.sh
 # list trees, bushes and rocks within 40 m of the origin (to aim PVC_CAM at one)
 PVC_LIST_OBJ=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=1 ./play.sh open | grep ^obj
+# scripted conversation: press E every 45 frames and print the lines (start beside an NPC with a save, as in tests/golden/talk_save.txt)
+PVC_AUTOTALK=1 PVC_SAVE=/tmp/talk.txt PVC_PAUSE=1 PVC_DUMP=/dev/null PVC_DUMP_FRAMES=250 ./play.sh open | grep ^talk
 # scripted physics check
 PVC_AUTOWALK=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=4 ./pvcgame | grep player
 ```

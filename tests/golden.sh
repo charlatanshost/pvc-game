@@ -22,6 +22,7 @@ OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 mkdir -p tests/golden
 
 # name | environment (open world unless PVC_SCENE is given)
+# GOLDEN_SAVE=file starts from that saved game (a copy) instead of a new one
 VIEWS=(
   "gallery|PVC_SCENE=assets/scene.txt PVC_GAME=0"
   "meadow|PVC_GAME=0"
@@ -33,6 +34,7 @@ VIEWS=(
   "villagers|PVC_GAME=0 PVC_CAM=-15,5.2,17,-30,-4"
   "game_hud|PVC_TIME=9.5"
   "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
+  "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
 )
 
 fail=0; ran=0
@@ -42,8 +44,11 @@ for v in "${VIEWS[@]}"; do
   ran=$((ran + 1))
   img="$OUT/$name.ppm"
   # a scratch save file and a seeded character: never read or write the player's saves
+  rm -f "$OUT/save.txt"; newgame=PVC_NEWGAME=1
+  fixture=$(sed -n 's/.*GOLDEN_SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
+  if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=$FRAMES \
-       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" PVC_NEWGAME=1 PVC_CHAR_SEED=1 $envs \
+       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 $envs \
        timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
   fi

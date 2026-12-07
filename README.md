@@ -66,6 +66,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
+| E | talk to the villager in front of you (again for more) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -189,7 +190,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   poi  504 -432  High Peak
   ```
 
-- **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They walk on the ground and around obstacles and each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
+- **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They walk on the ground and around obstacles and each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Press E to talk: they introduce themselves and give hints about orbs and places. They keep a daily routine: out in the morning, gathered near the middle in the evening, home to bed at night. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
   ```
   npc  -18 24  10 12
   ```

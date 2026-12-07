@@ -31,6 +31,7 @@ static constexpr Glyph kFont[] = {
     {'J', {7, 2, 2, 2, 2, 18, 12}},     {'Q', {14, 17, 17, 17, 21, 18, 13}}, {'X', {17, 17, 10, 4, 10, 17, 17}},
     {'Z', {31, 1, 2, 4, 8, 16, 31}},    {'!', {4, 4, 4, 4, 4, 0, 4}},        {'=', {0, 0, 31, 0, 31, 0, 0}},
     {'[', {14, 8, 8, 8, 8, 8, 14}},     {']', {14, 2, 2, 2, 2, 2, 14}},      {'+', {0, 4, 4, 31, 4, 4, 0}},
+    {',', {0, 0, 0, 0, 12, 4, 8}},      {'?', {14, 17, 1, 2, 4, 0, 4}},      {'\'', {12, 4, 8, 0, 0, 0, 0}},
 };
 
 
@@ -39,6 +40,7 @@ struct FontTable { uint8_t rows[128][7]; };
 static inline FontTable makeFontTable() {
   FontTable f; memset(&f, 0, sizeof f);
   for (const Glyph &g : kFont) memcpy(f.rows[(int)g.c], g.rows, 7);
+  for (int c = 'a'; c <= 'z'; ++c) memcpy(f.rows[c], f.rows[c - 32], 7);  // capitals only: lowercase text shows as capitals
   return f;
 }
 

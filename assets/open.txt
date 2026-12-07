@@ -19,6 +19,9 @@ path   0.4 4   9 12   18 20   26 31   31 44   34 58
 
 # a village green beside the path: people wandering around (count, radius in m)
 npc  -18 24  10 12
+lamp -18 ground 21.5                     # the green's lamps: where they gather in the evening
+lamp -21 ground 26
+lamp -15 ground 26.5
 
 # points of interest: on the compass; walk within 12 m to discover them
 poi   504 -432  High Peak

@@ -1,26 +1,40 @@
 // NPCs: groups of random people ("npc" lines in scene files) who wander around
 // a spot, stop and face the player when they come close, and idle in between.
+// They keep a daily routine: out from their wake hour, gathering near the middle
+// of their green in the evening, home to their own door at bedtime and indoors
+// (not drawn) for the night. Press E near one to talk (npcSay).
 //
-// Movement runs on the GPU, one work-item per NPC, against the same collision
-// world as the player (terrain, rocks, trees, props): they walk on the ground,
-// steer around obstacles and each other, and keep out of the water. The host
-// reads the states back, poses each NPC (character.hpp) and the GPU bakes each
-// pose into its own distance grid, coarser with distance, every frame.
+// Split between CPU and GPU:
+// - The routine is a script on the CPU (NpcBrain, NpcCrowd::think): schedule,
+//   targets, doors, greeting and talking. Branchy decisions for a few NPCs.
+// - Walking runs on the GPU (npcWalk), one work-item per NPC, because it needs the
+//   collision world, which lives there (terrain, rocks, trees, props): they follow
+//   the ground, steer around obstacles and each other, and keep out of the water.
+//   It also checks each new target and reports back (NpcBody::targetOk, blocked).
+// The host reads the bodies back every frame, poses each NPC (character.hpp), and
+// the GPU bakes the poses into distance grids, coarser with distance.
 #pragma once
 #include "character.hpp"
 #include "game.hpp"
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 #include <tbb/parallel_for.h>
 
-struct NpcState {
-  V3 pos; float yaw;       // feet, facing (camera convention: atan2(dir.x, dir.z))
-  V3 home; float radius;   // wanders within radius of home
-  V3 target; float wait;   // walking to target; wait > 0: standing for that long
-  float walkSpeed, speed;  // preferred and current speed (m/s)
-  uint32_t rng; int greet; // greet: 1 while facing the player
+// What the brain tells the body each frame (host -> GPU).
+enum { kNpcStand = 0, kNpcWalk = 1, kNpcAppear = 2, kNpcHidden = 3 };
+struct NpcCmd {
+  V3 target; int mode;        // mode: stand, walk to target, appear at target (teleport), hidden (indoors)
+  V3 face; int faceOn;        // turn toward face (the player) while standing
+  float walkSpeed; uint32_t serial; int _p[2];  // serial: changes with every new target, so the GPU checks it once
+};
+// The body, moved on the GPU (GPU -> host every frame).
+struct NpcBody {
+  V3 pos; float yaw;          // feet, facing (camera convention: atan2(dir.x, dir.z))
+  V3 target; float speed;     // target as checked (y on the ground); current speed (m/s)
+  uint32_t serial; int targetOk, blocked, hidden;  // last target checked; reachable spot?; no free step this frame; indoors
 };
 
 static inline float npcRand(uint32_t &s) { s = pcg(s); return (s >> 8) * (1.f / 16777216.f); }
@@ -43,54 +57,42 @@ static inline bool npcFree(V3 p, float t) {
   return collideDist(p + V3{0, 0.9f, 0}, t) > 0.3f;
 }
 
-static inline sycl::event npcTick(sycl::queue &gq, NpcState *states, int n, V3 player, float dt, float t) {
+static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd *cmds, int n, float dt, float t) {
   return gq.parallel_for(sycl::nd_range<1>(32, 32), [=](sycl::nd_item<1> it) {
     int i = int(it.get_global_id(0));
     if (i >= n) return;
-    NpcState s = states[i];
-    // others, from before this step (reads only: every work-item writes just its own state)
+    NpcBody s = bodies[i];
+    const NpcCmd c = cmds[i];
+    s.hidden = c.mode == kNpcHidden;
+    if (s.hidden) { s.speed = 0.f; bodies[i] = s; return; }
+    if (c.serial != s.serial) {  // a new target: put it on the ground and check that one can stand there
+      s.serial = c.serial;
+      s.target = c.target;
+      s.target.y = npcGround(V3{c.target.x, c.target.y + 2.f, c.target.z}, t);
+      s.targetOk = npcFree(s.target, t) && sycl::fabs(s.target.y - s.pos.y) < 6.f;
+    }
+    if (c.mode == kNpcAppear) { s.pos = s.target; s.speed = 0.f; }
+    // others, from before this step (reads only: every work-item writes just its own body)
     V3 push{0, 0, 0};
     for (int j = 0; j < n; ++j) {
-      if (j == i) continue;
-      V3 d = s.pos - states[j].pos; d.y = 0.f;
+      if (j == i || bodies[j].hidden) continue;
+      V3 d = s.pos - bodies[j].pos; d.y = 0.f;
       float l2 = dot(d, d);
       if (l2 < 1.f && l2 > 1e-6f) push = push + d * ((1.f - sycl::sqrt(l2)) / sycl::sqrt(l2));
     }
-    V3 toP = player - s.pos; toP.y = 0.f;
-    float pd = len(toP);
     auto turnTo = [&](V3 dir, float rate) {
       float want = sycl::atan2(dir.x, dir.z), d = want - s.yaw;
       while (d > 3.14159265f) d -= 6.2831853f;
       while (d < -3.14159265f) d += 6.2831853f;
       s.yaw += d * sycl::fmin(1.f, dt * rate);
     };
-    auto newTarget = [&]() {
-      for (int k = 0; k < 6; ++k) {
-        float a = 6.2831853f * npcRand(s.rng), r = s.radius * sycl::sqrt(npcRand(s.rng));
-        V3 c = s.home + V3{sycl::cos(a) * r, 0, sycl::sin(a) * r};
-        c.y = npcGround(V3{c.x, s.pos.y + 2.f, c.z}, t);
-        if (npcFree(c, t) && sycl::fabs(c.y - s.pos.y) < 6.f) { s.target = c; return; }
-      }
-      s.target = s.pos;
-    };
     float want = 0.f;
     V3 dir{0, 0, 0};
-    // someone close by: stop and look at them for a while
-    if (pd < 2.2f && pd > 0.05f) {
-      if (!s.greet) { s.greet = 1; s.wait = sycl::fmax(s.wait, 2.f + 3.f * npcRand(s.rng)); }
-      turnTo(toP, 4.f);
-    } else if (s.greet && pd > 3.f) {
-      s.greet = 0;
-    }
-    if (s.wait > 0.f) {
-      s.wait -= dt;
-      if (s.wait <= 0.f && !s.greet) newTarget();
-    } else {
+    s.blocked = 0;
+    if (c.mode == kNpcWalk && s.targetOk) {
       dir = s.target - s.pos; dir.y = 0.f;
       float dist = len(dir);
-      if (dist < 0.4f) {
-        s.wait = 1.5f + 6.f * npcRand(s.rng);  // arrived: stand around
-      } else {
+      if (dist > 0.3f) {
         dir = dir * (1.f / dist);
         // steer: straight if free, else the first free direction turning either way
         const float ang[5] = {0.f, 0.6f, -0.6f, 1.3f, -1.3f};
@@ -102,10 +104,11 @@ static inline sycl::event npcTick(sycl::queue &gq, NpcState *states, int n, V3 p
           ahead.y = npcGround(V3{ahead.x, s.pos.y + 0.5f, ahead.z}, t);
           if (npcFree(ahead, t) && ahead.y - s.pos.y < 0.45f && ahead.y - s.pos.y > -1.f) { dir = dk; ok = true; }
         }
-        if (!ok) { s.wait = 0.5f + npcRand(s.rng); dir = {0, 0, 0}; }
-        else want = s.walkSpeed;
-      }
+        if (ok) want = c.walkSpeed;
+        else { s.blocked = 1; dir = {0, 0, 0}; }
+      } else dir = {0, 0, 0};
     }
+    if (c.faceOn) { V3 f = c.face - s.pos; f.y = 0.f; if (dot(f, f) > 0.01f) turnTo(f, 4.f); }
     // ease the speed (no instant starts and stops), separate from the crowd, follow the ground
     s.speed += (want - s.speed) * sycl::fmin(1.f, dt * 4.f);
     V3 vel = dir * s.speed + push * 1.5f;
@@ -113,9 +116,84 @@ static inline sycl::event npcTick(sycl::queue &gq, NpcState *states, int n, V3 p
     np.y = npcGround(V3{np.x, s.pos.y + 0.5f, np.z}, t);
     if (dt > 0.f && npcFree(np, t) && np.y - s.pos.y < 0.5f) s.pos = np;
     else if (dt > 0.f) s.pos.y = npcGround(s.pos + V3{0, 0.5f, 0}, t);
-    if (s.speed > 0.2f && !s.greet) turnTo(dir, 6.f);
-    states[i] = s;
+    if (s.speed > 0.2f && !c.faceOn && dot(dir, dir) > 0.f) turnTo(dir, 6.f);
+    bodies[i] = s;
   });
+}
+
+// The routine, on the CPU: one per NPC.
+enum { kNpcOut = 0, kNpcGoingHome = 1, kNpcIndoors = 2 };
+constexpr float kNpcHideDist = 25.f;  // they go in and come out only this far from the camera (no popping in view)
+struct NpcBrain {
+  V3 home; float radius;      // wanders within radius of home
+  V3 door; bool doorOk;       // their own spot on the edge of the green (tried until the GPU says it's reachable)
+  float wake, bed;            // hours they come out and go in
+  float walkSpeed;
+  int phase = kNpcOut;
+  float wait = 0.f;           // standing for this long
+  bool greet = false;         // has stopped for the player this visit
+  int fails = 0;              // targets in a row that couldn't be reached
+  V3 target; uint32_t serial = 0;
+  uint32_t rng;
+};
+
+// ---- talking -------------------------------------------------------------------
+// What an NPC says when the player presses E: line 0 greets, then hints and small
+// talk take turns. Everything they know comes in TalkInfo (filled by the game).
+struct TalkInfo {
+  const char *name; float age; int phase;  // phase: kNpcOut / kNpcGoingHome
+  int line, met;                           // which line (0 = greeting); met: talked before
+  float hour; int weather; bool rain;      // weather 0 clear .. 3 overcast
+  bool won; int orbsLeft;
+  float orbBearing, orbDist;               // nearest orb from the NPC (degrees, 0 = north); orbDist < 0: none left
+  const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
+};
+
+static inline const char *compassWord(float bearing) {
+  static const char *w[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+  int k = int(std::floor(std::fmod(bearing + 360.f + 22.5f, 360.f) / 45.f)) & 7;
+  return w[k];
+}
+static inline std::string roundDist(float d) {  // "about 120 m", rounded the way people say it
+  int r = d < 50.f ? int(d / 5.f + 0.5f) * 5 : d < 300.f ? int(d / 10.f + 0.5f) * 10 : int(d / 50.f + 0.5f) * 50;
+  return "about " + std::to_string(std::max(r, 5)) + " m";
+}
+
+static inline std::string npcSay(const TalkInfo &t) {
+  char b[200];
+  const int kind = t.line == 0 ? 0 : 1 + (t.line - 1) % 3;  // 0 greet, 1 orb hint, 2 place hint, 3 small talk
+  const uint32_t pick = pcg(uint32_t(t.line) * 977u + uint32_t(t.name[0]) * 131u + uint32_t(t.age));
+  auto one = [&](std::initializer_list<const char *> l) { return *(l.begin() + pick % l.size()); };
+  if (kind == 0) {
+    if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
+    const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
+    snprintf(b, sizeof b, "%s I'm %s.%s", g, t.name, t.phase == kNpcGoingHome ? " I was just heading home." : " Nice to meet you.");
+    return b;
+  }
+  if (kind == 1) {
+    if (t.won) return "You found every orb! The whole village is talking about it.";
+    if (t.orbDist < 0.f) return "I haven't seen any glowing things lately.";
+    if (t.orbDist < 25.f) { snprintf(b, sizeof b, "There's a glowing orb close by, just to the %s!", compassWord(t.orbBearing)); return b; }
+    snprintf(b, sizeof b, one({"I saw something glowing to the %s, %s from here.", "There's an orb out to the %s, %s away. %d still out there, they say.",
+                               "Look %s. There's a light out there, %s off."}),
+             compassWord(t.orbBearing), roundDist(t.orbDist).c_str(), t.orbsLeft);
+    return b;
+  }
+  if (kind == 2) {
+    if (!t.poiName) return "You've seen every place I know of. Well travelled!";
+    snprintf(b, sizeof b, one({"Have you been to %s? It's to the %s, %s.", "You should see %s, %s of here, %s.", "%s is worth the walk: %s, %s."}),
+             t.poiName, compassWord(t.poiBearing), roundDist(t.poiDist).c_str());
+    return b;
+  }
+  if (t.phase == kNpcGoingHome) return one({"It's getting late. I'm off to bed.", "Time I was home. Goodnight!"});
+  if (t.rain) return one({"This rain! My boots will never dry.", "Wet enough for you?"});
+  if (t.weather == 3) return "Looks like rain's coming.";
+  if (t.hour >= 20.f || t.hour < 5.f) return "I love the lamps along the path at night.";
+  if (t.hour >= 17.f) return "We all meet here on the green in the evenings.";
+  if (t.hour < 9.f) return one({"I'm up with the sun every day.", "Morning mist on the lake. Best time of day."});
+  if (t.age > 60.f) return one({"When I was young, nobody ever found those orbs either.", "My knees don't like the hills anymore."});
+  if (t.age < 30.f) return one({"I'm going to climb High Peak one day.", "Nothing ever happens here. Except you, I suppose."});
+  return one({"Lovely day for a walk.", "The trees are turning on the hill already."});
 }
 
 // A group from an "npc" line.
@@ -125,34 +203,52 @@ class NpcCrowd {
  public:
   NpcCrowd(sycl::queue &q, sycl::queue &gq, const std::vector<NpcGroup> &groups, const std::function<float(float, float)> &ground,
            uint32_t seed)
-      : q_(q), gq_(gq) {
-    std::vector<NpcState> init;
+      : q_(q), gq_(gq), ground_(ground) {
+    std::vector<NpcBody> init;
     uint32_t r = seed * 747796405u + 1u;
     auto rnd = [&]() { r = r * 747796405u + 2891336453u; return float((r >> 8) & 0xffffff) / 16777216.f; };
     for (const NpcGroup &g : groups)
       for (int k = 0; k < g.count && int(init.size()) < kMaxNpcs; ++k) {
-        NpcState s{};
+        NpcBody s{};
+        NpcBrain b{};
         float a = 6.2831853f * rnd(), d = g.radius * std::sqrt(rnd()) * 0.8f;
         s.pos = g.home + V3{std::cos(a) * d, 0, std::sin(a) * d};
-        s.pos.y = ground ? ground(s.pos.x, s.pos.z) : g.home.y;
-        s.home = g.home; s.home.y = s.pos.y; s.radius = g.radius;
-        s.target = s.pos; s.wait = 4.f * rnd();
+        s.pos.y = groundAt(s.pos.x, s.pos.z, g.home.y);
+        b.home = g.home; b.home.y = s.pos.y; b.radius = g.radius;
+        s.target = b.target = s.pos; b.wait = 4.f * rnd();
         s.yaw = 6.2831853f * rnd();
-        s.rng = uint32_t(rnd() * 4294967040.f) | 1u;
+        s.serial = b.serial = 0; s.targetOk = 1;
+        b.rng = uint32_t(rnd() * 4294967040.f) | 1u;
         Npc npc;
         npc.params = randomCharacter((seed + 7919u * uint32_t(init.size() + 1)) * 2654435761u);
-        s.walkSpeed = 1.1f + 0.35f * rnd() - 0.25f * std::fmax(npc.params.age - 55.f, 0.f) / 25.f;
+        // routine: early birds and night owls; the old turn in a little earlier
+        b.wake = 5.5f + 3.f * rnd();
+        b.bed = 20.f + 3.5f * rnd() - std::fmax(npc.params.age - 50.f, 0.f) / 35.f;
+        static const char *kWomen[] = {"Mara", "Elin", "Rosa", "Ida", "Nora", "Hanne", "Lucia", "Greta", "Tova", "Agnes", "Maud", "Signe"};
+        static const char *kMen[] = {"Tomas", "Erik", "Bram", "Olav", "Pieter", "Anton", "Jonas", "Emil", "Hugo", "Leif", "Arne", "Felix"};
+        const bool woman = npc.params.sex > 0.5f;
+        int pickN = int(rnd() * 12.f) % 12;
+        for (int k = 0; k < 12; ++k) {  // no two with the same name
+          const char *nm = (woman ? kWomen : kMen)[(pickN + k) % 12];
+          if (std::none_of(npcs_.begin(), npcs_.end(), [&](const Npc &o) { return o.name == nm; })) { npc.name = nm; break; }
+        }
+        b.walkSpeed = 1.1f + 0.35f * rnd() - 0.25f * std::fmax(npc.params.age - 55.f, 0.f) / 25.f;
+        pickDoor(b);
         npc.anim.yaw = s.yaw;
         npc.anim.time = 10.f * rnd();  // breathing and blinking out of step
         npcs_.push_back(std::move(npc));
+        brains_.push_back(b);
         init.push_back(s);
       }
     n_ = int(init.size());
     if (!n_) return;
-    dev_ = sycl::malloc_device<NpcState>(n_, gq_);
-    host_ = sycl::malloc_host<NpcState>(n_, gq_);
-    gq_.memcpy(dev_, init.data(), sizeof(NpcState) * n_).wait();
+    dev_ = sycl::malloc_device<NpcBody>(n_, gq_);
+    host_ = sycl::malloc_host<NpcBody>(n_, gq_);
+    cmdDev_ = sycl::malloc_device<NpcCmd>(n_, gq_);
+    cmdHost_ = sycl::malloc_host<NpcCmd>(n_, gq_);
+    gq_.memcpy(dev_, init.data(), sizeof(NpcBody) * n_).wait();
     std::copy(init.begin(), init.end(), host_);
+    for (int i = 0; i < n_; ++i) cmdHost_[i] = NpcCmd{init[i].pos, kNpcStand, init[i].pos, 0, brains_[i].walkSpeed, 0u, {0, 0}};
     grids_ = sycl::malloc_device<sycl::half>(kGridVoxels * n_, q_);
     upDev_ = sycl::malloc_device<Upload>(1, q_);
     upHost_ = sycl::malloc_host<Upload>(kRing, q_);
@@ -161,16 +257,23 @@ class NpcCrowd {
   ~NpcCrowd() {
     if (!dev_) return;
     gq_.wait(); q_.wait();
-    sycl::free(dev_, gq_); sycl::free(host_, gq_);
+    sycl::free(dev_, gq_); sycl::free(host_, gq_); sycl::free(cmdDev_, gq_); sycl::free(cmdHost_, gq_);
     for (void *p : {(void *)grids_, (void *)upDev_, (void *)upHost_, (void *)worldHost_}) sycl::free(p, q_);
   }
   int count() const { return n_; }
 
-  // Move everyone (GPU) and read the states back. dt 0: frozen (paused, customizer).
-  void tick(float dt, V3 player, float tAnim) {
+  // One step: the brains decide (CPU), the bodies walk (GPU), and the bodies are
+  // read back. dt 0: frozen (paused, customizer).
+  // hour: time of day; talking: NPC in a conversation with the player (-1 none).
+  void tick(float dt, V3 player, V3 cam, float tAnim, float hour, int talking = -1) {
     if (!n_) return;
-    npcTick(gq_, dev_, n_, player, std::fmin(dt, 0.05f), tAnim);
-    gq_.memcpy(host_, dev_, sizeof(NpcState) * n_).wait();
+    dt = std::fmin(dt, 0.05f);
+    if (dt > 0.f)
+      for (int i = 0; i < n_; ++i) think(i, dt, player, cam, hour, i == talking);
+    gq_.memcpy(cmdDev_, cmdHost_, sizeof(NpcCmd) * n_);
+    npcWalk(gq_, dev_, cmdDev_, n_, dt, tAnim);
+    gq_.memcpy(host_, dev_, sizeof(NpcBody) * n_).wait();
+    for (int i = 0; i < n_; ++i) if (cmdHost_[i].mode == kNpcAppear) cmdHost_[i].mode = kNpcStand;  // once
   }
 
   // Pose the NPCs worth drawing (nearest first), bake them all in one kernel, and
@@ -182,13 +285,13 @@ class NpcCrowd {
     WorldPart &wp = worldHost_[slot];
     std::vector<std::pair<float, int>> order;
     for (int i = 0; i < n_; ++i) {
-      const NpcState &s = host_[i];
+      const NpcBody &s = host_[i];
       Npc &npc = npcs_[i];
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       npc.anim.update(dt, s.speed, dir, true);
       npc.anim.yaw = s.yaw;  // the GPU turns them (also toward the player)
       float d = len(s.pos - cam);
-      if (d < kDrawDist) order.push_back({d, i});
+      if (d < kDrawDist && !s.hidden) order.push_back({d, i});
     }
     std::sort(order.begin(), order.end());
     const int m = int(order.size());
@@ -202,7 +305,7 @@ class NpcCrowd {
       CharGridPlan g = planCharGrid(npc.pose, voxel, up.bounds + k * kMaxCharPrims, kGridVoxels);
       std::copy(npc.pose.prims, npc.pose.prims + npc.pose.count, up.prims + k * kMaxCharPrims);
       up.jobs[k] = {g.lo, g.voxel, g.nx, g.ny, g.nz, npc.pose.count, 0};
-      const NpcState &s = host_[i];
+      const NpcBody &s = host_[i];
       wp.chars[k] = charSDF(g, npc.pose, npc.params, s.yaw, s.pos, true, grids_ + size_t(k) * kGridVoxels,
                             upDev_->prims + k * kMaxCharPrims, upDev_->bounds + k * kMaxCharPrims);
     });
@@ -240,9 +343,96 @@ class NpcCrowd {
     lastVoxels_ = total; drawn_ = m;
   }
   long lastVoxels() const { return lastVoxels_; }
+  const NpcBody &body(int i) const { return host_[i]; }
+  const NpcBrain &brain(int i) const { return brains_[i]; }
+  const char *name(int i) const { return npcs_[i].name.c_str(); }
+  float age(int i) const { return npcs_[i].params.age; }
+  // the nearest NPC out of doors within maxDist of p (-1: nobody)
+  int nearest(V3 p, float maxDist) const {
+    int best = -1; float bd = maxDist;
+    for (int i = 0; i < n_; ++i) {
+      if (host_[i].hidden) continue;
+      V3 d = host_[i].pos - p; d.y *= 0.5f;
+      float l = len(d);
+      if (l < bd) { bd = l; best = i; }
+    }
+    return best;
+  }
+  int indoors() const { int k = 0; for (int i = 0; i < n_; ++i) k += brains_[i].phase == kNpcIndoors; return k; }
   int drawn() const { return drawn_; }
 
  private:
+  float groundAt(float x, float z, float fallback) const { return ground_ ? ground_(x, z) : fallback; }
+  void pickDoor(NpcBrain &b) {  // a spot on the edge of their green; the GPU says whether it's reachable
+    float a = 6.2831853f * npcRand(b.rng), r = b.radius * (0.85f + 0.25f * npcRand(b.rng));
+    b.door = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
+    b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
+    b.doorOk = false;
+  }
+  void setTarget(NpcBrain &b, V3 p) { b.target = p; ++b.serial; }
+  void newTarget(NpcBrain &b, bool evening) {
+    if (b.phase == kNpcGoingHome) { setTarget(b, b.door); return; }
+    const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
+    float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
+    V3 c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
+    c.y = groundAt(c.x, c.z, b.home.y);
+    setTarget(b, c);
+  }
+
+  // The routine of NPC i for one step. Writes its command for the GPU.
+  void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
+    NpcBrain &b = brains_[i];
+    const NpcBody &s = host_[i];
+    NpcCmd &c = cmdHost_[i];
+    const bool night = hour >= b.bed || hour < b.wake;
+    const bool evening = !night && hour >= b.bed - 2.5f;
+    const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
+    c.walkSpeed = b.walkSpeed; c.faceOn = 0; c.face = player;
+    if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
+      c.mode = kNpcHidden;
+      if (!night && len(cam - b.door) > kNpcHideDist) {
+        b.phase = kNpcOut; b.wait = 1.f; b.greet = false;
+        setTarget(b, b.door); c.mode = kNpcAppear;
+      }
+      c.target = b.target; c.serial = b.serial;
+      return;
+    }
+    if (night && b.phase == kNpcOut) { b.phase = kNpcGoingHome; setTarget(b, b.door); b.wait = std::fmin(b.wait, 0.5f); }
+    if (!night && b.phase == kNpcGoingHome) { b.phase = kNpcOut; b.wait = 0.5f; }
+    // the GPU found the target unreachable: another one (or another door)
+    if (checked && !s.targetOk) {
+      if (b.target.x == b.door.x && b.target.z == b.door.z) pickDoor(b);
+      if (++b.fails > 8) { setTarget(b, s.pos); b.fails = 0; }  // nowhere to go: stay put a while
+      else newTarget(b, evening);
+    } else if (checked && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
+    // someone close by: stop and look at them for a while (once per visit), longer while talking
+    V3 toP = player - s.pos; toP.y = 0.f;
+    const float pd = len(toP);
+    if (pd < 2.2f && !b.greet) { b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng)); }
+    else if (b.greet && pd > 3.f) b.greet = false;
+    if (talking) b.wait = std::fmax(b.wait, 0.5f);
+    c.faceOn = b.greet && b.wait > 0.f;
+    if (b.wait > 0.f) {
+      b.wait -= dt;
+      if (b.wait <= 0.f) newTarget(b, evening);
+      c.mode = kNpcStand;
+    } else {
+      V3 d = b.target - s.pos; d.y = 0.f;
+      if (checked && len(d) < 0.4f) {
+        b.fails = 0;
+        if (b.phase == kNpcGoingHome) {
+          if (len(cam - s.pos) > kNpcHideDist) b.phase = kNpcIndoors;  // home: in through the door
+          else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
+        } else b.wait = 1.5f + 6.f * npcRand(b.rng);                    // arrived: stand around
+        c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
+      } else if (s.blocked) {
+        b.wait = 0.5f + npcRand(b.rng);  // stuck: pause, then try somewhere else
+        c.mode = kNpcStand;
+      } else c.mode = kNpcWalk;
+    }
+    c.target = b.target; c.serial = b.serial;
+  }
+
   static constexpr float kDrawDist = 120.f;
   static constexpr size_t kGridVoxels = size_t(4) << 20;  // per NPC (8 MB of fp16)
   static constexpr int kRing = 8;                          // host copies stay alive until their async uploads have run
@@ -251,13 +441,17 @@ class NpcCrowd {
   struct WorldPart { NpcBound nb; CharacterSDF chars[kMaxNpcs]; };
   static_assert(offsetof(WorldState, npcs) - offsetof(WorldState, npcBound) == offsetof(WorldPart, chars), "WorldPart must match WorldState");
   struct Npc {
+    std::string name;
     CharacterParams params;
     CharacterAnim anim;
     CharPose pose;
   };
   sycl::queue &q_, &gq_;
   std::vector<Npc> npcs_;
-  NpcState *dev_ = nullptr, *host_ = nullptr;
+  std::vector<NpcBrain> brains_;
+  std::function<float(float, float)> ground_;
+  NpcBody *dev_ = nullptr, *host_ = nullptr;
+  NpcCmd *cmdDev_ = nullptr, *cmdHost_ = nullptr;
   sycl::half *grids_ = nullptr;
   Upload *upDev_ = nullptr, *upHost_ = nullptr;
   WorldPart *worldHost_ = nullptr;

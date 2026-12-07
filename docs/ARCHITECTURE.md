@@ -299,13 +299,18 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 
 ## NPCs (npc.hpp)
 
-- **Spawning:** `npc` lines in the scene file give groups (home, count, radius). Each NPC gets `randomCharacter` from its own seed and a walking speed (slower when old).
-- **Movement (GPU, `npcTick` on `gameQ`):** one work-item per NPC, against `collideDist` like the player.
-  - Pick a target in the home disk that is dry and not inside anything, walk to it, then stand for 1.5–7.5 s.
+- **Spawning:** `npc` lines in the scene file give groups (home, count, radius). Each NPC gets `randomCharacter` from its own seed, a name, a walking speed (slower when old), a wake hour (5:30–8:30) and a bedtime (20:00–23:30, earlier when old).
+- **The routine (CPU, `NpcBrain`, `NpcCrowd::think`):** decides what each NPC does and writes an `NpcCmd` (stand, walk to a target, appear, hidden; face the player) for the GPU.
+  - Day: pick a spot in the home disk, walk there, stand for 1.5–7.5 s. Evening (the last 2.5 h before bed): spots within 35% of the radius, near the green's lamps.
+  - Bedtime: walk to their own door (a spot on the edge of the green), then go indoors: not drawn, not collided with. In the morning they come out of the door. Both happen only while the camera is more than 25 m away, so nobody pops in or out in view.
+  - Within 2.2 m of the player: stop and face them for 2–5 s; in a conversation, stay until it ends.
+  - Targets are picked on the host (height from the terrain). The GPU checks each new target once (`serial`) and reports `targetOk`; an unreachable target or door is replaced next frame, and `blocked` (no free step) makes them pause and choose again.
+  - Why the split: decisions are branchy, few and easy to script on the CPU; walking needs `collideDist`, which only exists on the GPU.
+- **Walking (GPU, `npcWalk` on `gameQ`):** one work-item per NPC, against `collideDist` like the player.
   - Each step probes 0.7 m ahead (straight, then ±35°, then ±75°) for ground that is free, dry and not too steep, and pushes away from NPCs closer than 1 m.
   - Ground height comes from a short downward march.
-  - Within 2.2 m of the player an NPC stops and turns to face them for 2–5 s.
-  - The host reads the states back each frame (0.05 ms) and the player's physics (`stepPlayer`) pushes the player out of each NPC.
+  - The host reads the bodies back each frame, and the player's physics (`stepPlayer`) pushes the player out of each drawn NPC.
+- **Talking (main.cpp, `npcSay`):** E near an NPC (2.6 m) starts a conversation; each E gives the next line: a greeting with their name, then in turn a hint to the nearest orb (compass direction and distance from them), a tip about the nearest undiscovered point of interest, and small talk that depends on the hour, weather, their age and whether they're heading home. Walking 3.5 m away or 9 s of silence ends it. The box is drawn by the HUD.
 - **Posing (host):** `CharacterAnim` gets each NPC's speed and the GPU's facing. `buildCharacter` runs for all drawn NPCs in parallel (TBB).
 - **Bake (GPU, one launch):** one pinned upload holds every pose's primitives, bounds and a job table. One kernel covers all NPCs' voxels (work-item → NPC by voxel range) into fixed 8 MB grid slots. The voxel grows with camera distance (6 mm up to 3 m, then up to 3.6 cm); NPCs beyond 120 m are not drawn.
 - **Rendering:** `WorldState::npcBound` (a sphere around all drawn NPCs, nearest first) plus `npcs[]` (one `CharacterSDF` each).

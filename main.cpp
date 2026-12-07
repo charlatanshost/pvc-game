@@ -349,7 +349,10 @@ int main(int argc, char **argv) {
   gameStart.camPos = spawn; gameStart.alive = (1u << kOrbs) - 1;
   gameQ.memcpy(gameDev, &gameStart, sizeof(GameState)).wait();
   *gameHost = gameStart;
-  bool fly = false, jumpPressed = false, restart = false, shiftDown = false;
+  bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
+  // talking to NPCs (E): who is in the conversation, what they said, for how much longer
+  int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
+  std::vector<int> talkCount;  // lines heard from each NPC (0 = never met)
   // UI (HUD, customizer): drawn by a GPU kernel from a per-frame draw list
   UiRenderer uiRenderer(q);
   // F3 (or PVC_GRAPH=1): frame-time graph, top right. Its own draw list, so the
@@ -496,6 +499,7 @@ int main(int argc, char **argv) {
         if (down && ks == XK_F5 && saveOn) saveGame();
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
+        if (down && ks == XK_e) talkPressed = true;
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -603,7 +607,55 @@ int main(int argc, char **argv) {
       float ndt = (animPaused || customizing) ? 0.f : dt;  // frozen when paused (repeatable test views)
       static const bool prof = getenv("PVC_PROFILE") != nullptr;
       auto c0 = std::chrono::steady_clock::now();
-      crowd->tick(ndt, game ? gameHost->pos : cam.pos, tAnim);
+      if (game && !customizing) {
+        // talking: E with someone in reach starts or continues a conversation; walking off ends it
+        const V3 me = gameHost->pos;
+        nearNpc = crowd->nearest(me, 2.6f);
+        static const bool autoTalk = getenv("PVC_AUTOTALK") != nullptr;  // test: press E every 45 frames, print the lines
+        static int talkFrames = 0;
+        if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
+        if (autoTalk && talkFrames == 1)
+          for (int i = 0; i < crowd->count(); ++i)
+            printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
+                   crowd->body(i).pos.y, crowd->body(i).pos.z, crowd->brain(i).wake, crowd->brain(i).bed);
+        if (talkCount.size() != size_t(crowd->count())) talkCount.assign(crowd->count(), 0);
+        if (talkPressed && nearNpc >= 0) {
+          const bool fresh = talkT <= 0.f || nearNpc != talkNpc;  // a new conversation starts with hello
+          talkNpc = nearNpc;
+          talkLine = fresh ? 0 : talkLine + 1;
+          const NpcBody &ns = crowd->body(talkNpc);
+          TalkInfo ti{};
+          ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.phase = crowd->brain(talkNpc).phase;
+          ti.line = talkLine;
+          ti.met = talkCount[talkNpc] > 0;
+          ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f;
+          ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
+          ti.orbDist = -1.f;
+          auto bearing = [&](V3 p) { return std::atan2(p.x - ns.pos.x, p.z - ns.pos.z) * 57.29578f; };
+          auto flat = [&](V3 p) { float dx = p.x - ns.pos.x, dz = p.z - ns.pos.z; return std::sqrt(dx * dx + dz * dz); };
+          for (int k = 0; k < kOrbs; ++k) {
+            if (!(gameHost->alive >> k & 1u)) continue;
+            int oi = k / kOrbGrid - kOrbGrid / 2, oj = k % kOrbGrid - kOrbGrid / 2;
+            V3 op{orbOrigin.x + orbSpacing * oi, 0.f, orbOrigin.z + orbSpacing * oj};
+            if (ti.orbDist < 0.f || flat(op) < ti.orbDist) { ti.orbDist = flat(op); ti.orbBearing = bearing(op); }
+          }
+          for (size_t k = 0; k < pois.size(); ++k)
+            if (!(discovered >> k & 1u) && (!ti.poiName || flat(pois[k].p) < ti.poiDist)) {
+              ti.poiName = pois[k].name.c_str(); ti.poiDist = flat(pois[k].p); ti.poiBearing = bearing(pois[k].p);
+            }
+          talkText = npcSay(ti);
+          ++talkCount[talkNpc];
+          talkT = 9.f;
+          if (autoTalk) printf("talk %s (line %d): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
+        }
+        if (talkNpc >= 0) {
+          V3 d = crowd->body(talkNpc).pos - me; d.y = 0.f;
+          talkT -= dt;
+          if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; }
+        }
+      }
+      talkPressed = false;
+      crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
       auto c1 = std::chrono::steady_clock::now();
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
@@ -611,7 +663,7 @@ int main(int argc, char **argv) {
       static double tickMs = 0, bakeMs = 0; static int nFrames = 0;
       tickMs += std::chrono::duration<double, std::milli>(c1 - c0).count();
       bakeMs += std::chrono::duration<double, std::milli>(c2 - c1).count();
-      if (prof && ++nFrames % 120 == 0) { printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms\n", tickMs / 120, bakeMs / 120); tickMs = bakeMs = 0; }
+      if (prof && ++nFrames % 120 == 0) { printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms; %d drawn, %d indoors, hour %.2f\n", tickMs / 120, bakeMs / 120, crowd->drawn(), crowd->indoors(), hour); tickMs = bakeMs = 0; }
     }
 
     // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering
@@ -831,6 +883,33 @@ int main(int argc, char **argv) {
             L.rect(cx - tw2 / 2 - 3 * u, ly + u, tw2 + 6 * u, 10 * u, 0x000000, 170);
             L.text(cx - tw2 / 2, ly + 2 * u + u / 2, u, toast.c_str(), 0xffffff);
           }
+        }
+        // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0)) {
+          std::vector<std::string> lines;
+          uint32_t col = 0xffffff;
+          if (talkNpc >= 0) {
+            const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
+            lines.push_back(std::string(crowd->name(talkNpc)) + ":");
+            std::string cur, word;
+            for (size_t k = 0; k <= talkText.size(); ++k) {  // word wrap
+              char c = k < talkText.size() ? talkText[k] : ' ';
+              if (c != ' ') { word += c; continue; }
+              if (!cur.empty() && int(cur.size() + 1 + word.size()) > maxC) { lines.push_back(cur); cur.clear(); }
+              cur += (cur.empty() ? "" : " ") + word; word.clear();
+            }
+            if (!cur.empty()) lines.push_back(cur);
+          } else {
+            lines.push_back(talkCount.size() > size_t(nearNpc) && talkCount[nearNpc] ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK");
+            col = 0xc8ffe0;
+          }
+          int tw = 0;
+          for (auto &l : lines) tw = std::max(tw, UiList::textWidth(l.c_str(), u));
+          const int lh = 10 * u, bh = int(lines.size()) * lh + 3 * u, bx = W / 2 - tw / 2 - 4 * u,
+                    by = std::min(int(H * 0.72f), H - 12 - 2 * 9 * u - 4 * u - bh);  // above the controls
+          L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
+          for (size_t k = 0; k < lines.size(); ++k)
+            L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), talkNpc >= 0 && k == 0 ? 0xffd040 : col);
         }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;
