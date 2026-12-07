@@ -287,7 +287,7 @@ class WavefrontPT {
           V3 p = o[i] + rd * ht[i], nn = hn[i];
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
           SurfaceProps sp = surfaceOf(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
-          if (mat == 8) applyWater(sp, rd, nn);
+          if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gb.pos) {
             // One NaN normal would poison its neighbors' filter weights in every
             // denoiser pass (spreading black areas), so store a safe one. Under

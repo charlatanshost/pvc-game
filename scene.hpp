@@ -1044,13 +1044,56 @@ static inline float cloudShadow(V3 p, V3 L) {
   float c = cloudCov(sk, q.x, q.z);
   return 1.f - 0.88f * tsmooth(0.03f, 0.45f, c);
 }
-// Water: a Fresnel mirror over a dark, slightly lit body. Needs the view direction.
-static inline void applyWater(SurfaceProps &s, V3 rd, V3 n) {
+// Water: a Fresnel mirror over the light coming up out of the water (emissive).
+// In the open world that light depends on depth: one refracted ray to the bottom
+// (no marching: the bottom is the heightfield), lit by the sun through the water
+// and by the sky, absorbed on the way (red first), blending into the deep body
+// color. Shore foam: white diffuse bands rolling in where the water is shallow.
+static inline V3 waterBody(const SkyState &sk) { return V3{0.004f, 0.014f, 0.016f} * sk.lightCol.y; }
+static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, float time) {
+  const WorldState &w = gWorld.get();
+  const SkyState &sk = w.sky;
   float c = sycl::clamp(-dot(rd, n), 0.f, 1.f), m = 1.f - c;
   float F = 0.02f + 0.98f * m * m * m * m * m;
-  s.albedo = V3{0.9f, 0.95f, 1.f} * F;
-  s.metallic = 1.f; s.roughness = 0.015f;
-  s.emissive = V3{0.004f, 0.014f, 0.016f} * ((1.f - F) * gWorld.get().sky.lightCol.y);
+  V3 body = waterBody(sk);
+  float foam = 0.f;
+  if (w.open && rd.y < 0.f) {
+    const TerrainView &tv = w.terrain;
+    float d0 = tv.water - terrainH(tv, p.x, p.z);  // depth below this point
+    if (d0 > 0.f && d0 < 14.f) {
+      // refract (eta 1/1.33) through a calmed wave normal
+      V3 nr = norm(V3{0.4f * n.x, 1.f, 0.4f * n.z});
+      const float eta = 0.75f;
+      float ci = -dot(rd, nr), k = sycl::fmax(1.f - eta * eta * (1.f - ci * ci), 0.f);
+      V3 tr = rd * eta + nr * (eta * ci - sycl::sqrt(k));
+      float iy = 1.f / sycl::fmax(-tr.y, 0.15f);
+      float tb = d0 * iy;
+      V3 b = p + tr * tb;
+      tb = 0.5f * (tb + sycl::fmax(tv.water - terrainH(tv, b.x, b.z), 0.f) * iy);  // one refinement
+      b = p + tr * tb;
+      float db = sycl::fmax(p.y - b.y, 0.f);
+      const V3 sig{0.42f, 0.075f, 0.055f};  // absorption per meter
+      V3 L = sk.lightDir;
+      float lit = sycl::fmax(L.y, 0.f), pl = db / sycl::fmax(L.y, 0.2f);
+      V3 Tv{sycl::exp(-sig.x * tb), sycl::exp(-sig.y * tb), sycl::exp(-sig.z * tb)};
+      V3 Tl{sycl::exp(-sig.x * pl), sycl::exp(-sig.y * pl), sycl::exp(-sig.z * pl)};
+      // sunlight on the bottom: a soft caustic shimmer
+      float ca = 0.75f + 0.5f * gnoise(b.x * 1.7f + time * 0.4f, b.z * 1.7f - time * 0.3f, 61u) * tsmooth(0.f, 0.6f, db);
+      V3 E = mul(sk.lightCol * (lit * ca * cloudShadow(b, L)), Tl) + skyColor(V3{0.f, 1.f, 0.f}) * 0.8f;
+      V3 bottom = mul(terrainAlbedo(b), E);
+      body = mul(bottom, Tv) + mul(body, V3{1.f, 1.f, 1.f} - Tv);
+    }
+    // foam: a line at the shore and bands rolling in, broken up by noise
+    if (d0 > -0.2f && d0 < 0.9f) {
+      float br = gnoise(p.x * 1.3f + time * 0.15f, p.z * 1.3f, 62u) + 0.5f * gnoise(p.x * 5.f, p.z * 5.f - time * 0.3f, 63u);
+      float band = tsmooth(0.55f, 0.85f, 0.5f + 0.5f * sycl::sin(d0 * 9.f + time * 1.6f + 2.f * br));
+      foam = sycl::fmax(1.f - tsmooth(0.02f, 0.14f, d0 + 0.05f * br), band * (1.f - tsmooth(0.15f, 0.9f, d0)));
+      foam *= tsmooth(-0.6f, 0.1f, br + 0.3f);
+    }
+  }
+  s.albedo = vlerp(V3{0.9f, 0.95f, 1.f} * F, V3{0.82f, 0.86f, 0.88f}, foam);
+  s.metallic = 1.f - foam; s.roughness = 0.015f;
+  s.emissive = body * ((1.f - F) * (1.f - foam));
 }
 
 // Surface properties for any hit: built-in SDF materials or a mesh material.
@@ -1202,7 +1245,7 @@ static inline V3 shadeRaymarch(const MeshView &mesh, V3 ro, V3 rd, float t) {
   V3 p = ro + rd * d, n = hit.n;
   V3 L = gWorld.get().sky.lightDir;
   SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
-  if (hit.mat == 8) applyWater(s, rd, n);
+  if (hit.mat == 8) applyWater(s, p, rd, n, t);
   float diff = sycl::fmax(dot(n, L), 0.f) * softShadow(mesh, p + n * 0.002f, L, t);
   V3 h = norm(L - rd);
   float spec = sycl::pow(sycl::fmax(dot(n, h), 0.f), 48.f) * diff;
@@ -1222,7 +1265,7 @@ static inline V3 tracePath(const MeshView &mesh, V3 ro, V3 rd, float t, Rng &rng
     if (hit.mat < 0) { rad = rad + mul(thr, skyColor(rd) + (spec ? skyDirect(rd) : V3{0, 0, 0})); break; }
     V3 p = ro + rd * hit.t, n = hit.n;
     SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
-    if (hit.mat == 8) applyWater(s, rd, n);
+    if (hit.mat == 8) applyWater(s, p, rd, n, t);
     if (spec || bounce == 0 || !isSampledLight(hit.mat)) rad = rad + mul(thr, s.emissive);
     if (endsPath(hit.mat)) break;  // pure light sources
     ro = p + n * 0.003f;

@@ -63,7 +63,8 @@ More character detail comes later.
    - Terrain erosion: done. 2M GPU droplets on a 1024² grid at bake time (about 30 ms); carved channels, sediment-filled valleys, wear-driven materials. No per-frame cost.
    - Bloom, auto exposure, grading: done (post.hpp, about 0.3 ms).
    - Ground detail: done. Flower patches in the grass, bushes, faceted mossy rocks, and `path` lines in scene files (sunken dirt tracks kept clear of trees). No measurable frame cost.
-   - Next: water (shore foam, depth color), then atmosphere (valley fog, light shafts).
+   - Water: done. Depth color (the bottom seen through the water, absorbed red-first, with a caustic shimmer) and shore foam rolling in. About +0.1 ms.
+   - Next: atmosphere (valley fog, light shafts).
 5. **Gameplay**
    - Saving and loading game state.
    - Points of interest and a compass to the orbs.

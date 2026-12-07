@@ -262,6 +262,12 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Path distance map: 2048² halfs (about 1 m), brute force over all segments at bake time; cheap for a few dozen segments. A grid of segments would be needed for hundreds.
 - `leafy` bumps keep the field's slope bounded only while amplitude × frequency stays at about 0.7 or below (bush: 0.1 × 7).
 
+**Water: depth color and shore foam**
+- No marching under water: one refracted ray per water hit, intersected with the heightfield by a single refinement step (depth at the entry point, then at the estimated bottom point). The bottom is lit by sun (through the water, with a noise caustic shimmer and cloud shadow) and sky, and absorbed per meter (0.42, 0.075, 0.055): sand at the edge, teal in a few meters, the old deep color beyond.
+- Cost: start view 14.84 → 14.95 ms; an aerial view over the shore 16.59 → 16.72 ms (shade +0.13 ms). The extra terrain lookups and `terrainAlbedo` only run on water hits.
+- Foam is a diffuse white layer mixed into the mirror (metallic = 1 − foam): a line at the waterline plus bands moving shoreward (`sin(depth*9 + time*1.6)`), broken up by noise.
+- `play.sh` rebuilds when sources changed; with a `timeout` around it, a profile run can be killed mid-build and print nothing. Run `./build.sh` first.
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.

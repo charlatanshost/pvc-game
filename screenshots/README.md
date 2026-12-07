@@ -26,6 +26,8 @@ All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pi
 | 18_sunset_bloom.png | sunset glow with bloom and auto exposure | `PVC_GAME=0 PVC_CAM=0,6,0,-70,4 PVC_TIME=17.4` |
 | 19_paths_flowers.png | footpaths, flower patches, bushes and a mossy rock at the start | `PVC_GAME=0` |
 | 20_meadow_bush_flowers.png | close-up: a bush and flower heads in the grass | `PVC_GAME=0 PVC_CAM=-20.1,4.6,17.5,0,-20` |
+| 21_shallow_water_foam.png | shallow water over sand, depth color, shore foam (from above) | `PVC_GAME=0 PVC_CAM=10,22,45,0,-40` |
+| 22_shore_sunset.png | the beach and lake at sunset | `PVC_GAME=0 PVC_CAM=0,4,58,0,-12 PVC_TIME=17.4` |
 
 Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
 
