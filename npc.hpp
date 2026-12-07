@@ -16,6 +16,7 @@
 #pragma once
 #include "character.hpp"
 #include "game.hpp"
+#include "dialogue.hpp"
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -137,65 +138,6 @@ struct NpcBrain {
   uint32_t rng;
 };
 
-// ---- talking -------------------------------------------------------------------
-// What an NPC says when the player presses E: line 0 greets, then hints and small
-// talk take turns. Everything they know comes in TalkInfo (filled by the game).
-struct TalkInfo {
-  const char *name; float age; int phase;  // phase: kNpcOut / kNpcGoingHome
-  int line, met;                           // which line (0 = greeting); met: talked before
-  float hour; int weather; bool rain;      // weather 0 clear .. 3 overcast
-  bool won; int orbsLeft;
-  float orbBearing, orbDist;               // nearest orb from the NPC (degrees, 0 = north); orbDist < 0: none left
-  const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
-};
-
-static inline const char *compassWord(float bearing) {
-  static const char *w[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
-  int k = int(std::floor(std::fmod(bearing + 360.f + 22.5f, 360.f) / 45.f)) & 7;
-  return w[k];
-}
-static inline std::string roundDist(float d) {  // "about 120 m", rounded the way people say it
-  int r = d < 50.f ? int(d / 5.f + 0.5f) * 5 : d < 300.f ? int(d / 10.f + 0.5f) * 10 : int(d / 50.f + 0.5f) * 50;
-  return "about " + std::to_string(std::max(r, 5)) + " m";
-}
-
-static inline std::string npcSay(const TalkInfo &t) {
-  char b[200];
-  const int kind = t.line == 0 ? 0 : 1 + (t.line - 1) % 3;  // 0 greet, 1 orb hint, 2 place hint, 3 small talk
-  const uint32_t pick = pcg(uint32_t(t.line) * 977u + uint32_t(t.name[0]) * 131u + uint32_t(t.age));
-  auto one = [&](std::initializer_list<const char *> l) { return *(l.begin() + pick % l.size()); };
-  if (kind == 0) {
-    if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
-    const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
-    snprintf(b, sizeof b, "%s I'm %s.%s", g, t.name, t.phase == kNpcGoingHome ? " I was just heading home." : " Nice to meet you.");
-    return b;
-  }
-  if (kind == 1) {
-    if (t.won) return "You found every orb! The whole village is talking about it.";
-    if (t.orbDist < 0.f) return "I haven't seen any glowing things lately.";
-    if (t.orbDist < 25.f) { snprintf(b, sizeof b, "There's a glowing orb close by, just to the %s!", compassWord(t.orbBearing)); return b; }
-    snprintf(b, sizeof b, one({"I saw something glowing to the %s, %s from here.", "There's an orb out to the %s, %s away. %d still out there, they say.",
-                               "Look %s. There's a light out there, %s off."}),
-             compassWord(t.orbBearing), roundDist(t.orbDist).c_str(), t.orbsLeft);
-    return b;
-  }
-  if (kind == 2) {
-    if (!t.poiName) return "You've seen every place I know of. Well travelled!";
-    snprintf(b, sizeof b, one({"Have you been to %s? It's to the %s, %s.", "You should see %s, %s of here, %s.", "%s is worth the walk: %s, %s."}),
-             t.poiName, compassWord(t.poiBearing), roundDist(t.poiDist).c_str());
-    return b;
-  }
-  if (t.phase == kNpcGoingHome) return one({"It's getting late. I'm off to bed.", "Time I was home. Goodnight!"});
-  if (t.rain) return one({"This rain! My boots will never dry.", "Wet enough for you?"});
-  if (t.weather == 3) return "Looks like rain's coming.";
-  if (t.hour >= 20.f || t.hour < 5.f) return "I love the lamps along the path at night.";
-  if (t.hour >= 17.f) return "We all meet here on the green in the evenings.";
-  if (t.hour < 9.f) return one({"I'm up with the sun every day.", "Morning mist on the lake. Best time of day."});
-  if (t.age > 60.f) return one({"When I was young, nobody ever found those orbs either.", "My knees don't like the hills anymore."});
-  if (t.age < 30.f) return one({"I'm going to climb High Peak one day.", "Nothing ever happens here. Except you, I suppose."});
-  return one({"Lovely day for a walk.", "The trees are turning on the hill already."});
-}
-
 // A group from an "npc" line.
 struct NpcGroup { V3 home; int count; float radius; };
 
@@ -203,7 +145,7 @@ class NpcCrowd {
  public:
   NpcCrowd(sycl::queue &q, sycl::queue &gq, const std::vector<NpcGroup> &groups, const std::function<float(float, float)> &ground,
            uint32_t seed)
-      : q_(q), gq_(gq), ground_(ground) {
+      : q_(q), gq_(gq), ground_(ground), seed_(seed) {
     std::vector<NpcBody> init;
     uint32_t r = seed * 747796405u + 1u;
     auto rnd = [&]() { r = r * 747796405u + 2891336453u; return float((r >> 8) & 0xffffff) / 16777216.f; };
@@ -347,6 +289,7 @@ class NpcCrowd {
   const NpcBrain &brain(int i) const { return brains_[i]; }
   const char *name(int i) const { return npcs_[i].name.c_str(); }
   float age(int i) const { return npcs_[i].params.age; }
+  const char *trait(int i) const { return npcTrait(talkHash(uint32_t(i) * 7919u + seed_)); }
   // the nearest NPC out of doors within maxDist of p (-1: nobody)
   int nearest(V3 p, float maxDist) const {
     int best = -1; float bd = maxDist;
@@ -450,6 +393,7 @@ class NpcCrowd {
   std::vector<Npc> npcs_;
   std::vector<NpcBrain> brains_;
   std::function<float(float, float)> ground_;
+  uint32_t seed_ = 0;
   NpcBody *dev_ = nullptr, *host_ = nullptr;
   NpcCmd *cmdDev_ = nullptr, *cmdHost_ = nullptr;
   sycl::half *grids_ = nullptr;

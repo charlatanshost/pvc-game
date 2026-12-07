@@ -127,6 +127,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_BEAUTY` | off | number of frames: accumulate that many at native resolution (no denoiser, paused) and save `beauty.ppm` (or `PVC_DUMP`) |
 | `PVC_GRAPH` | off | `1` starts with the frame-time graph on (F3) |
 | `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
+| `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
+| `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
+| `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
@@ -239,7 +242,21 @@ Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
 | `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
 | `cutout_test.glb` | alpha cutout test, generated |
 
-## Testing
+## Talking villagers (optional language model)
+
+Villagers can phrase their lines with a language model running on the CPU:
+PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit model
+(1.16 GB, Apache-2.0), run by [llama.cpp](https://github.com/ggml-org/llama.cpp).
+
+```bash
+./setup_llm.sh   # builds llama.cpp in third_party/, downloads the model
+./build.sh       # links it in when third_party/llama.cpp-build exists
+```
+
+- A reply takes about 1 s; the villager shows "..." meanwhile. Frame rate is unaffected: it runs on CPU threads, not the GPU.
+- The game still decides what each line is about and supplies the facts. The model only puts them in the villager's own words and personality. A reply that gets a direction or distance wrong is replaced by the written line.
+- Without the setup, or with `PVC_LLM=0`, villagers use their written lines.
+
 
 ```bash
 tests/golden.sh            # render 10 fixed views and compare with tests/golden/ (about 20 s)

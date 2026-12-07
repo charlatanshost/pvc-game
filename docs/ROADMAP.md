@@ -71,6 +71,8 @@ More character detail comes later.
    - Points of interest and a compass to the orbs: done. `poi` scene lines (7 landmarks on the island), discovered within 12 m.
    - NPCs: done (2026-12-07). `npc` scene lines; random characters who wander, avoid obstacles and each other, and stop to face the player; moved on the GPU, baked in one batched kernel, ray-traced in their own passes. About +0.75 ms for 10 in view.
    - NPC talking and daily routines: done (2026-12-07). E to talk: names, greetings, hints toward orbs and undiscovered places, small talk by time, weather and age. Routines: wake and bed hours, evening gatherings under the green's lamps, home to their door and indoors at night. The routine is a CPU script; walking stays on the GPU.
+   - Villagers' lines from a language model: done (2026-12-07). Bonsai 8B (1-bit) on the CPU via llama.cpp, about 1 s per line, no frame cost; the game supplies the facts and checks the replies (README: "Talking villagers").
+   - Dialogue, next: let the player type a question; give villagers memory of earlier conversations; gossip between villagers (they share what the player did).
    - NPCs, next: houses to go into (now they vanish at their door when nobody's looking), more of them with cheaper far LODs (re-bake far ones every few frames), remembering what they told you, simple errands (fetch quests).
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.

@@ -10,6 +10,11 @@
 /third_party/embree-4.4.1-src/
 /third_party/embree-build/
 
+# NPC dialogue model: llama.cpp built locally and the model file (see README)
+/third_party/llama.cpp-src/
+/third_party/llama.cpp-build/
+/third_party/models/
+
 # saved games (per player)
 /saves/game_*.txt
 

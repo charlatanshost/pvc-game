@@ -370,6 +370,24 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 
 **Frame-time graph (F3):** it has its own draw list and kernel. The UI kernel loops over every rectangle for each pixel in its list's bounding box. With 120 bars in the HUD list, that box would have stretched from the stats (top left) to the graph (top right), across the whole screen.
 
+**Dialogue model on the CPU** (2026-12-07; 56-core Xeon with AVX-512, llama.cpp CPU backend).
+
+| Model | File | Prompt read (32 threads) | Generation (32 threads) | Quality for villager lines |
+|---|---|---|---|---|
+| BitNet b1.58 2B4T (ternary, bitnet.cpp fork) | 1.19 GB | 399 tokens/s | 23 tokens/s (flat from 16 threads) | poor: echoes the prompt, copies examples, gets directions wrong |
+| Bonsai 8B (1-bit Q1_0, mainline llama.cpp) | 1.16 GB | 110 tokens/s | 34 tokens/s | good: 15–16 of 16 test lines pass the fact checks, in character |
+
+- **Use the CPU, not the PVC.** Rendering keeps the PVC 85–93% busy, and Level Zero can't prioritize the frame over another job. On the CPU the model costs no frame time: 22.3 ms with conversations running vs 23.1 ms with the model off, which is noise.
+- **Generation stops scaling at about 16–32 threads.** Generation is bound by memory and synchronization, so 24 threads (`PVC_LLM_THREADS`) is about as fast as 56. Prompt reading keeps scaling.
+- **Cache the fixed prompt.** The instructions and examples are about 450 tokens, which takes about 4 s to read. Keeping them in the cache (`llama_memory_seq_rm` after the common prefix) leaves about 60 new tokens per line, so replies take 0.7–1.5 s. A warm-up prompt at load means the first conversation is fast too.
+- **Gotchas:**
+  - BitNet's GGUF chat template is broken (an end token right after the assistant tag).
+  - Its `<|eot_id|>` isn't flagged as end-of-generation, so the model rambled until we stopped at that text or a newline.
+  - Bonsai is a Qwen3 model: an empty `<think>` block in the assistant turn switches reasoning off.
+  - oneAPI's clang identifies as IntelLLVM, which bitnet.cpp's CMake rejects; GCC works for llama.cpp.
+- **Never trust a small model with facts.** The game picks the topic and gives the facts; the model only words them. `npcCheck` caught a missing direction ("North Cape" contains "north", so place names are removed before checking) and "a few hundred meters" for an orb 23 m away.
+- Try prompts outside the game with `tests/llm_try.sh`: 16 situations, the model's line next to the written one, and pass/fail.
+
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

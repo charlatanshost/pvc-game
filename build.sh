@@ -14,6 +14,13 @@ if [ -f "$EMB/lib/libembree4.so" ]; then
   FLAGS+=(-DPVC_HAVE_EMBREE -I"$EMB/include" -Xclang -fsycl-allow-func-ptr)
   LIBS+=("$EMB/lib/libembree4_sycl.a" "$EMB/lib/libembree4.so" -Wl,-rpath,"$EMB/lib")
 fi
+# Optional: NPC dialogue from a language model on the CPU (llm.hpp), if llama.cpp is built in
+# third_party/llama.cpp-build (see README: "Talking villagers").
+LLM="$PWD/third_party/llama.cpp-build/bin"
+if [ -f "$LLM/libllama.so" ]; then
+  FLAGS+=(-DPVC_HAVE_LLM -I"$PWD/third_party/llama.cpp-src/include" -I"$PWD/third_party/llama.cpp-src/ggml/include")
+  LIBS+=(-L"$LLM" -lllama -Wl,-rpath,"$LLM")
+fi
 # host-only asset libraries (glTF parser, PNG/JPEG decoder), compiled once
 if [ ! -f build/assets_impl.o ] || [ assets_impl.cpp -nt build/assets_impl.o ]; then
   mkdir -p build && icpx -O2 "${INC[@]}" -c assets_impl.cpp -o build/assets_impl.o

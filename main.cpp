@@ -28,6 +28,7 @@ using namespace sycl;
 #include "savegame.hpp"
 #include "character.hpp"
 #include "npc.hpp"
+#include "llm.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
 #include "upscale.hpp"
@@ -353,6 +354,13 @@ int main(int argc, char **argv) {
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
   std::vector<int> talkCount;  // lines heard from each NPC (0 = never met)
+  // Optional: villagers' lines from a 1-bit language model on the CPU (llm.hpp, dialogue.hpp).
+  // PVC_LLM=0 turns it off; PVC_LLM_MODEL picks the file. Without it, the hand-written lines.
+  std::unique_ptr<DialogueLLM> llm;
+  TalkInfo talkInfo{};
+  int talkReq = 0;                     // model request in flight (0 none): the box shows "..."
+  std::chrono::steady_clock::time_point talkAsked;
+  std::string talkFallback;            // the hand-written line, if the model is late or its reply fails the checks
   // UI (HUD, customizer): drawn by a GPU kernel from a per-frame draw list
   UiRenderer uiRenderer(q);
   // F3 (or PVC_GRAPH=1): frame-time graph, top right. Its own draw list, so the
@@ -400,6 +408,17 @@ int main(int argc, char **argv) {
       printf("NPCs: %d\n", crowd->count());
     }
   }
+#ifdef PVC_HAVE_LLM
+  if (crowd && crowd->count() > 0 && game && !(getenv("PVC_LLM") && atoi(getenv("PVC_LLM")) == 0)) {
+    std::string path = getenv("PVC_LLM_MODEL") ? getenv("PVC_LLM_MODEL") : "third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf";
+    if (FILE *f = fopen(path.c_str(), "rb")) {
+      fclose(f);
+      TalkInfo w{}; w.name = "Ann"; w.age = 40; w.trait = npcTrait(0); w.hour = 12.f;
+      llm = std::make_unique<DialogueLLM>(path, getenv("PVC_LLM_THREADS") ? atoi(getenv("PVC_LLM_THREADS")) : 24, npcPrompt(w));
+      printf("Dialogue model: %s (loading on a CPU thread)\n", path.c_str());
+    } else printf("Dialogue model: %s not found, villagers use their written lines\n", path.c_str());
+  }
+#endif
 
   Camera cam{openWorld ? spawn + V3{0.f, 1.7f, 0.f} : V3{0.f, 0.5f, -8.f}, 0.f, game ? -0.25f : 0.f}, lastCam = cam;
   // PVC_CAM=x,y,z,yaw,pitch (degrees): start pose of the free camera (with PVC_GAME=0), for test views
@@ -619,13 +638,14 @@ int main(int argc, char **argv) {
             printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
                    crowd->body(i).pos.y, crowd->body(i).pos.z, crowd->brain(i).wake, crowd->brain(i).bed);
         if (talkCount.size() != size_t(crowd->count())) talkCount.assign(crowd->count(), 0);
-        if (talkPressed && nearNpc >= 0) {
+        if (talkPressed && nearNpc >= 0 && !talkReq) {
           const bool fresh = talkT <= 0.f || nearNpc != talkNpc;  // a new conversation starts with hello
           talkNpc = nearNpc;
           talkLine = fresh ? 0 : talkLine + 1;
           const NpcBody &ns = crowd->body(talkNpc);
           TalkInfo ti{};
-          ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.phase = crowd->brain(talkNpc).phase;
+          ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
+          ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
           ti.line = talkLine;
           ti.met = talkCount[talkNpc] > 0;
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f;
@@ -643,15 +663,37 @@ int main(int argc, char **argv) {
             if (!(discovered >> k & 1u) && (!ti.poiName || flat(pois[k].p) < ti.poiDist)) {
               ti.poiName = pois[k].name.c_str(); ti.poiDist = flat(pois[k].p); ti.poiBearing = bearing(pois[k].p);
             }
-          talkText = npcSay(ti);
+          talkInfo = ti;
+          talkFallback = npcSay(ti);
           ++talkCount[talkNpc];
           talkT = 9.f;
-          if (autoTalk) printf("talk %s (line %d): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
+          if (llm && llm->ready()) {
+            talkReq = llm->ask(npcPrompt(ti), 60, talkHash(frameCounter));
+            talkAsked = std::chrono::steady_clock::now();
+            talkText = "...";
+          } else {
+            talkText = talkFallback;
+            if (autoTalk) printf("talk %s (line %d, written): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
+          }
+        }
+        if (talkReq) {  // the model's answer: shown if it passes the checks, else the written line
+          std::string reply;
+          float waited = std::chrono::duration<float>(std::chrono::steady_clock::now() - talkAsked).count();
+          if (llm->poll(talkReq, reply)) {
+            std::string c = npcClean(reply, talkInfo.name);
+            bool ok = npcCheck(talkInfo, c);
+            talkText = ok ? c : talkFallback;
+            talkReq = 0; talkT = 9.f;
+            if (autoTalk) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
+          } else if (waited > 5.f) {
+            talkText = talkFallback; talkReq = 0; talkT = 9.f;  // too slow: its answer is dropped
+            if (autoTalk) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
+          } else talkT = std::max(talkT, 9.f);
         }
         if (talkNpc >= 0) {
           V3 d = crowd->body(talkNpc).pos - me; d.y = 0.f;
           talkT -= dt;
-          if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; }
+          if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; }
         }
       }
       talkPressed = false;

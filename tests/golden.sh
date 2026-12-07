@@ -43,12 +43,13 @@ for v in "${VIEWS[@]}"; do
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
   ran=$((ran + 1))
   img="$OUT/$name.ppm"
-  # a scratch save file and a seeded character: never read or write the player's saves
+  # a scratch save file and a seeded character: never read or write the player's saves;
+  # written dialogue lines (the language model's timing and wording vary)
   rm -f "$OUT/save.txt"; newgame=PVC_NEWGAME=1
   fixture=$(sed -n 's/.*GOLDEN_SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=$FRAMES \
-       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 $envs \
+       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 $envs \
        timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
   fi

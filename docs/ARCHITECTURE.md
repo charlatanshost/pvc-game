@@ -55,6 +55,8 @@ Three in-order SYCL queues on the PVC:
 | `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation, per-frame GPU bake |
+| `dialogue.hpp` | What NPCs say: facts (`TalkInfo`), written lines (`npcSay`), the language model's prompt (`npcPrompt`) and reply checks (`npcClean`, `npcCheck`) |
+| `llm.hpp` | `DialogueLLM`: optional language model (llama.cpp) on a CPU worker thread, prompt prefix cache |
 | `npc.hpp` | NPCs: GPU movement (`npcTick`), host posing, one batched GPU bake for all of them (`NpcCrowd`) |
 | `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
 | `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
@@ -311,6 +313,10 @@ The bake is enqueued on `q`, so it is ordered with rendering.
   - Ground height comes from a short downward march.
   - The host reads the bodies back each frame, and the player's physics (`stepPlayer`) pushes the player out of each drawn NPC.
 - **Talking (main.cpp, `npcSay`):** E near an NPC (2.6 m) starts a conversation; each E gives the next line: a greeting with their name, then in turn a hint to the nearest orb (compass direction and distance from them), a tip about the nearest undiscovered point of interest, and small talk that depends on the hour, weather, their age and whether they're heading home. Walking 3.5 m away or 9 s of silence ends it. The box is drawn by the HUD.
+- **Language model (optional, `llm.hpp`):** with `PVC_HAVE_LLM`, the line is asked of Bonsai 8B (1-bit) on a CPU worker thread; the box shows "..." for about 1 s.
+  - The game chooses the topic and the facts; the prompt (`npcPrompt`, Qwen3 chat format, thinking off) has fixed instructions and four examples, then the villager (name, age, personality, time, weather) and the task.
+  - The fixed part stays in the model's cache: only the last turn (about 60 tokens) is read per line. A warm-up prompt at load fills it.
+  - `npcCheck` rejects replies with a different direction, a missing place name or hint, wrong numbers, or distance words that don't fit ("a few hundred meters" for 20 m); those, and replies later than 5 s, show the written line instead.
 - **Posing (host):** `CharacterAnim` gets each NPC's speed and the GPU's facing. `buildCharacter` runs for all drawn NPCs in parallel (TBB).
 - **Bake (GPU, one launch):** one pinned upload holds every pose's primitives, bounds and a job table. One kernel covers all NPCs' voxels (work-item → NPC by voxel range) into fixed 8 MB grid slots. The voxel grows with camera distance (6 mm up to 3 m, then up to 3.6 cm); NPCs beyond 120 m are not drawn.
 - **Rendering:** `WorldState::npcBound` (a sphere around all drawn NPCs, nearest first) plus `npcs[]` (one `CharacterSDF` each).
