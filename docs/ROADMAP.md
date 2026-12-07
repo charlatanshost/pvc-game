@@ -67,8 +67,8 @@ More character detail comes later.
    - Atmosphere: done. Valley fog (morning mist, some at night and in rain) and light shafts from a per-frame sun shadow map. About +0.7 ms at 720p.
    - Environment looks are complete for now; trees will be revisited later.
 5. **Gameplay**
-   - Saving and loading game state.
-   - Points of interest and a compass to the orbs.
+   - Saving and loading game state: done (2026-12-07). F5/F9, saved on quit, continued at start; text file per scene.
+   - Points of interest and a compass to the orbs: done. `poi` scene lines (7 landmarks on the island), discovered within 12 m.
    - NPCs: random SDF characters, a village of them animated on the GPU.
 6. **Character detail, more** (later, at the user's request)
    - Finer face and hands, more clothing, accessories, expressions.

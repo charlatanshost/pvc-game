@@ -10,6 +10,9 @@
 /third_party/embree-4.4.1-src/
 /third_party/embree-build/
 
+# saved games (per player)
+/saves/game_*.txt
+
 # editor / local
 .vscode/
 .claude/settings.local.json

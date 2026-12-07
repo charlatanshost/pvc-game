@@ -274,6 +274,11 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Cost at 720p: start view 14.92 → 15.69 ms (sunShadow 0.53, fog 0.33, shade −0.06 for the haze it no longer does); dawn valley view 18.17 → 18.79 ms.
 - *Bug: fog in the denoiser.* Fog light added to the radiance was divided by the surface albedo (demodulation), filtered, and multiplied back. Where the albedo is textured (leaf tips, dirt patches) the fog came back with that pattern: purple blotches and zebra stripes on trees. Fix: the fog pass also writes its light to a G-buffer `fog` channel; the denoiser subtracts it before demodulating and adds it back after remodulating, unfiltered. Its sample noise is then smoothed by the upscaler's history.
 
+**Saves and the HUD**
+- Saves are written to a temporary file and renamed, so a crash mid-write never leaves a broken save. Test runs (`PVC_DUMP`) never read or write saves unless `PVC_SAVE` names a file, so tests can't overwrite the player's game. Checked: a run that walked 39 m and collected an orb, then a second run, resumed at the same spot with the same orbs.
+- UI text runs hold at most 80 characters (`UiText::s`); the longer help line was silently cut. Controls now take two lines at the bottom left.
+- `PVC_LIST_OBJ=1` also prints the summit and a 64 m height map of the island (heights above sea level), used to place the points of interest.
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.

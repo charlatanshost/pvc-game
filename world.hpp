@@ -14,6 +14,7 @@
 //               a light bulb; with "ground" it stands on a post, `height` (default 2.4 m)
 //               above the ground. Lamps come on at dusk. Default color: warm white.
 //   path        <x> <z>  <x> <z> ...   a dirt footpath through these points (open world)
+//   poi         <x> <z>  <name ...>    a point of interest: shown on the compass, "discovered" nearby
 // x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
 // y may be "ground": on the terrain at x z.
 // size: its largest dimension (0 or omitted: keep the file's own units).
@@ -25,6 +26,7 @@
 #include "gltf.hpp"
 #include "scene.hpp"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -43,6 +45,7 @@ struct SceneEntry {
   bool yIsCenter = false;  // legacy placement: pos.y is the model's center
   bool onGround = false;   // y was "ground"
   bool terrain = false;    // a "terrain" line (seed in `seed`, samples in `res`)
+  bool poi = false;        // a "poi" line: pos.x, pos.z and its name in `file`
   bool path = false;       // a "path" line: points in `points` (x, z)
   std::vector<V3> points;
   bool lamp = false;       // a "lamp" line: pos = bulb (y = height above ground if onGround), color, radius, post
@@ -67,6 +70,16 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
+    if (kind == "poi") {
+      e.poi = true;
+      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: poi x z name\n", path.c_str(), ln); continue; }
+      std::string word;
+      while (ss >> word) e.file += (e.file.empty() ? "" : " ") + word;
+      for (char &c : e.file) c = char(toupper((unsigned char)c));
+      if (e.file.empty()) e.file = "PLACE";
+      out.push_back(e);
+      continue;
+    }
     if (kind == "path") {
       e.path = true;
       float x, z;
@@ -88,7 +101,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path' or 'terrain'\n", path.c_str(), ln); continue; }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi' or 'terrain'\n", path.c_str(), ln); continue; }
     e.traced = kind == "model";
     std::string ys;
     if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
@@ -128,13 +141,13 @@ class World {
       : q_(q), ground_(std::move(ground)) {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path) loadModel(e.file);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi) loadModel(e.file);
     uploadMaterials();
     // 2. bake each distinct model that is used and has solid triangles
     if (bakeRes >= 8)
       for (auto &[name, m] : models_) if (m.ok) bake(name, m, bakeRes);
     // 3. place the entries
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path) place(e);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi) place(e);
     // drawn instances first: scene() only loops over those
     std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
     state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));

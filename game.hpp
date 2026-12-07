@@ -17,6 +17,8 @@ struct GameState {
   int won;
   float time;        // seconds since start (stops when won)
   V3 camPos;         // third-person camera, pulled in so it never ends up inside walls
+  uint32_t alive;    // orbs not yet collected (bit per orb; mirrors WorldState::orbAlive)
+  int _pad;
 };
 
 struct GameInput {
@@ -135,6 +137,7 @@ static inline sycl::event gameTick(sycl::queue &gq, GameState *state, GameInput 
         state->collected += n;
         if (state->collected >= kOrbs) state->won = 1;
       }
+      if (lid == 0) state->alive = w.orbAlive;
     });
   });
 }

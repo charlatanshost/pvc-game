@@ -25,6 +25,7 @@ using namespace sycl;
 #include "gltf.hpp"
 #include "wavefront.hpp"
 #include "game.hpp"
+#include "savegame.hpp"
 #include "character.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
@@ -132,6 +133,22 @@ int main(int argc, char **argv) {
   }
   World world(q, entries, bakeRes, terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr);
   const MaterialSet &materials = world.materials;
+  // points of interest (poi lines): on the compass, "discovered" when the player comes close
+  if (terrain && getenv("PVC_LIST_OBJ")) {  // test aid: a coarse height map (rows: z, columns: x, every 64 m) and the summit
+    float best = -1e30f; V3 top{};
+    for (float z = -960.f; z <= 960.f; z += 4.f)
+      for (float x = -960.f; x <= 960.f; x += 4.f) { float hh = terrain->heightAt(x, z); if (hh > best) { best = hh; top = {x, hh, z}; } }
+    printf("summit %.0f %.0f height %.0f\n", top.x, top.z, top.y);
+    for (float z = -960.f; z <= 960.f; z += 64.f) {
+      printf("z %5.0f:", z);
+      for (float x = -960.f; x <= 960.f; x += 64.f) printf("%4.0f", terrain->heightAt(x, z) - terrain->view.water);
+      printf("\n");
+    }
+  }
+  struct Poi { V3 p; std::string name; };
+  std::vector<Poi> pois;
+  for (auto &e : entries)
+    if (e.poi && pois.size() < 32) pois.push_back({V3{e.pos.x, terrain ? terrain->heightAt(e.pos.x, e.pos.z) : -1.f, e.pos.z}, e.file});
   MeshHost meshHost;
   meshHost.tris = world.tracedTris;
   const bool haveMesh = !meshHost.tris.empty();
@@ -316,7 +333,8 @@ int main(int argc, char **argv) {
   GameState *gameDev = malloc_device<GameState>(1, gameQ);
   GameState *gameHost = malloc_host<GameState>(1, gameQ);
   const V3 spawn = openWorld ? V3{0.f, terrain->heightAt(0.f, 0.f) + 0.1f, 0.f} : V3{0.f, -1.f, -10.5f};
-  const GameState gameStart{spawn, {0, 0, 0}, 1, 0, 0, 0.f};
+  GameState gameStart{spawn, {0, 0, 0}, 1, 0, 0, 0.f};
+  gameStart.camPos = spawn; gameStart.alive = (1u << kOrbs) - 1;
   gameQ.memcpy(gameDev, &gameStart, sizeof(GameState)).wait();
   *gameHost = gameStart;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false;
@@ -357,6 +375,34 @@ int main(int argc, char **argv) {
     custZoom = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
   }
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; custCamYaw = cam.yaw; custStatus = "DRAG THE CHARACTER TO TURN IT"; }  // game: look slightly down at the character
+  // saved games (savegame.hpp): F5 saves, F9 loads; saved on exit, loaded at start (PVC_NEWGAME=1: fresh)
+  // PVC_SAVE=path: use that file instead (also in test runs, which otherwise never touch saves)
+  const bool saveOn = game && (!getenv("PVC_DUMP") || getenv("PVC_SAVE"));
+  const std::string savePath = getenv("PVC_SAVE") ? getenv("PVC_SAVE") : saveGamePath();
+  uint32_t discovered = 0;          // points of interest found (bit per poi)
+  std::string toast; float toastT = 0.f;  // short message under the compass
+  auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
+  auto saveGame = [&]() {
+    SaveData d;
+    d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
+    d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered;
+    bool ok = writeSave(d, savePath);
+    say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
+    return ok;
+  };
+  auto loadGame = [&](bool quiet) {
+    SaveData d;
+    if (!readSave(d, savePath)) { if (!quiet) say("NO SAVED GAME"); return false; }
+    d.g.alive &= (1u << kOrbs) - 1; d.g.camPos = d.g.pos;
+    gameQ.memcpy(gameDev, &d.g, sizeof(GameState)).wait();
+    gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
+    *gameHost = d.g;
+    hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
+    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered;
+    say("GAME LOADED");
+    return true;
+  };
+  if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   bool keys[256] = {};
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
@@ -410,6 +456,8 @@ int main(int argc, char **argv) {
         }
         if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);
         if (down && ks == XK_r) restart = true;
+        if (down && ks == XK_F5 && saveOn) saveGame();
+        if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
@@ -446,6 +494,7 @@ int main(int argc, char **argv) {
       if (restart) {
         restart = false;
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
+        discovered = 0;
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
       }
@@ -466,6 +515,12 @@ int main(int argc, char **argv) {
       gameTick(gameQ, gameDev, in);
       gameQ.memcpy(gameHost, gameDev, sizeof(GameState)).wait();
       cam.pos = gameHost->camPos;
+      // points of interest within 12 m are discovered
+      for (size_t k = 0; k < pois.size(); ++k) {
+        float dx = gameHost->pos.x - pois[k].p.x, dz = gameHost->pos.z - pois[k].p.z;
+        if (!(discovered >> k & 1u) && dx * dx + dz * dz < 144.f) { discovered |= 1u << k; say("DISCOVERED: " + pois[k].name, 4.f); }
+      }
+      toastT -= dt;
       // animate + pose the character, upload in order with this frame's rendering
       const GameState &g = *gameHost;
       float hs = std::sqrt(g.vel.x * g.vel.x + g.vel.z * g.vel.z);
@@ -645,18 +700,81 @@ int main(int argc, char **argv) {
           custStatus = saveCharacter(charParams, charPath) ? "SAVED TO SAVES/CHARACTER.TXT" : "COULD NOT SAVE!";
         if (cr.done) { customizing = false; resetAccum = true; }
       } else {
-        char l0[96], l1[96];
+        char l0[96], l1[96], l2[96];
         char clock[32] = "";
         if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s", g.collected, kOrbs, g.time, clock, fly ? "   FLY" : "");
         snprintf(l1, sizeof l1, "%s", g.won ? "ALL ORBS FOUND!  R = PLAY AGAIN"
-                                    : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  [ ] TIME  G WEATHER  TAB CHARACTER"
+                                    : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  F FLY  V VIEW  TAB CHARACTER"
                                                 : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
+        snprintf(l2, sizeof l2, "%s", openWorld ? "[ ] TIME  G WEATHER  F5 SAVE  F9 LOAD  R NEW GAME" : "F5 SAVE  F9 LOAD  R NEW GAME");
         const int u = uiUnit;
-        int tw = std::max(UiList::textWidth(l0, u), UiList::textWidth(l1, u));
-        L.rect(12, 12, tw + 4 * u, 2 * 9 * u + 2 * u, 0x000000, 150);
+        // stats top left; controls bottom left (the compass takes the top center)
+        L.rect(12, 12, UiList::textWidth(l0, u) + 4 * u, 9 * u + 2 * u, 0x000000, 150);
         L.text(12 + 2 * u, 12 + 2 * u, u, l0);
-        L.text(12 + 2 * u, 12 + 2 * u + 9 * u, u, l1);
+        int tw = std::max(UiList::textWidth(l1, u), UiList::textWidth(l2, u)), by = H - 12 - 2 * 9 * u - 2 * u;
+        L.rect(12, by, tw + 4 * u, 2 * 9 * u + 2 * u, 0x000000, 110);
+        L.text(12 + 2 * u, by + 2 * u, u, l1, g.won ? 0xffd040 : 0xd8d8d8);
+        L.text(12 + 2 * u, by + 2 * u + 9 * u, u, l2, 0xd8d8d8);
+        // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
+        {
+          const int cw = 150 * u, chh = 10 * u, cx = W / 2, cy = 12;
+          L.rect(cx - cw / 2, cy, cw, chh, 0x000000, 150);
+          L.rect(cx - u / 2, cy, std::max(u / 2, 1) + u / 2, chh, 0xffffff, 120);  // center line
+          const float head = cam.yaw * 57.29578f;
+          auto rel = [&](float b) { return std::fmod(b - head + 900.f, 360.f) - 180.f; };
+          auto xOf = [&](float r) { return cx + int(r / 90.f * (cw / 2)); };
+          auto bearingTo = [&](V3 p) { return std::atan2(p.x - g.pos.x, p.z - g.pos.z) * 57.29578f; };
+          for (int b = 0; b < 360; b += 15) {
+            float r = rel(float(b));
+            if (std::fabs(r) > 86.f) continue;
+            const char *lab = b == 0 ? "N" : b == 90 ? "E" : b == 180 ? "S" : b == 270 ? "W" : nullptr;
+            if (lab) L.text(xOf(r) - 2 * u, cy + 2 * u, u, lab, b == 0 ? 0xff6a50 : 0xffffff);
+            else L.rect(xOf(r), cy + (b % 45 ? 6 : 4) * u, std::max(u / 2, 1), (b % 45 ? 2 : 4) * u, 0xb0b0b0);
+          }
+          // orbs still out there: green ticks; the nearest one is bigger
+          int nearest = -1; float nd = 1e30f; V3 np{};
+          for (int k = 0; k < kOrbs; ++k) {
+            if (!(g.alive >> k & 1u)) continue;
+            int i = k / kOrbGrid - kOrbGrid / 2, j = k % kOrbGrid - kOrbGrid / 2;
+            V3 p{orbOrigin.x + orbSpacing * i, 0.f, orbOrigin.z + orbSpacing * j};
+            float dx = p.x - g.pos.x, dz = p.z - g.pos.z, d = std::sqrt(dx * dx + dz * dz);
+            if (d < nd) { nd = d; nearest = k; np = p; }
+            float r = rel(bearingTo(p));
+            if (std::fabs(r) < 88.f) L.rect(xOf(r) - u / 2, cy + chh - 3 * u, u, 2 * u, 0x50ffb0);
+          }
+          // points of interest: yellow once discovered, grey before
+          const Poi *ahead = nullptr; float aheadR = 10.f;
+          for (size_t k = 0; k < pois.size(); ++k) {
+            float r = rel(bearingTo(pois[k].p));
+            if (std::fabs(r) > 88.f) continue;
+            bool found = discovered >> k & 1u;
+            L.rect(xOf(r) - u, cy + u, 2 * u, 2 * u, found ? 0xffd040 : 0x9a9a9a);
+            if (std::fabs(r) < aheadR) { aheadR = std::fabs(r); ahead = &pois[k]; }
+          }
+          char info[96] = "";
+          if (nearest >= 0) {
+            float r = rel(bearingTo(np));
+            if (std::fabs(r) < 88.f) L.rect(xOf(r) - u, cy + chh - 4 * u, 2 * u, 3 * u, 0x50ffb0);
+            snprintf(info, sizeof info, "NEAREST ORB %d M", int(nd + 0.5f));
+          }
+          if (ahead) {
+            float dx = ahead->p.x - g.pos.x, dz = ahead->p.z - g.pos.z;
+            snprintf(info, sizeof info, "%s  %d M", ahead->name.c_str(), int(std::sqrt(dx * dx + dz * dz) + 0.5f));
+          }
+          int ly = cy + chh + 2 * u;
+          if (info[0]) {
+            int iw = UiList::textWidth(info, u);
+            L.rect(cx - iw / 2 - 2 * u, ly, iw + 4 * u, 9 * u, 0x000000, 120);
+            L.text(cx - iw / 2, ly + u, u, info, ahead ? 0xffd040 : 0xc8ffe0);
+            ly += 10 * u;
+          }
+          if (toastT > 0.f && !toast.empty()) {
+            int tw2 = UiList::textWidth(toast.c_str(), u);
+            L.rect(cx - tw2 / 2 - 3 * u, ly + u, tw2 + 6 * u, 10 * u, 0x000000, 170);
+            L.text(cx - tw2 / 2, ly + 2 * u + u / 2, u, toast.c_str(), 0xffffff);
+          }
+        }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;
           L.rect(cx - 9, cy - 1, 6, 2, 0xffffff); L.rect(cx + 3, cy - 1, 6, 2, 0xffffff);
@@ -757,6 +875,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (saveOn) { saveGame(); printf("Game: saved %s\n", savePath.c_str()); }
   q.wait();
   copyQ.wait();
   display.reset();  // join the display thread before tearing down Vulkan

@@ -65,7 +65,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | V | third / first person |
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
-| R | restart the round (all orbs back, timer reset) |
+| R | new game: all orbs back, timer and discoveries reset |
+| F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
 | N | denoiser on/off |
 | U | temporal upscaling on/off (compare with native) |
@@ -77,7 +78,9 @@ Pick a window that fits your screen (the title bar needs some room too).
 | O | path tracer: wavefront / legacy megakernel |
 | T | pause/resume animation (paused + denoiser = converges to a clean image) |
 | = / - | more / fewer samples per pixel (default 1) |
-| Esc | quit |
+| Esc | quit (saves the game) |
+
+**HUD:** stats top left, controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
 
 **Character customizer (Tab):**
 Four tabs:
@@ -121,6 +124,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
+| `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
+| `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
 | `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
 | `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
@@ -169,6 +174,11 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
 - **`path <x> <z> <x> <z> ...`:** a dirt footpath through these points (open world). It is pressed a little into the ground, has no grass, and trees, bushes and rocks keep a few meters away from it. Any number of paths; `assets/open.txt` has two leading from the start.
   ```
   path  0 -8   0.4 4   -0.3 16   0.6 28
+  ```
+
+- **`poi <x> <z> <name>`:** a point of interest: a landmark on the compass, discovered when the player walks within 12 m. Up to 32. `assets/open.txt` marks the island's peaks, a cape and a lake.
+  ```
+  poi  504 -432  High Peak
   ```
 
 The same file can appear any number of times; it is loaded and baked once.
