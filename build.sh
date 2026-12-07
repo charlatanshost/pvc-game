@@ -1,0 +1,25 @@
+#!/bin/bash
+# Build for Intel Data Center GPU Max (PVC) with AOT compilation.
+# Uses Embree (hardware ray tracing) if third_party/embree is installed.
+set -e
+cd "$(dirname "$0")"
+source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1
+EMB="$PWD/third_party/embree"
+INC=(-I"$PWD/third_party/cgltf" -I"$PWD/third_party/stb")
+# spir64_gen + "-device pvc": same AOT target as intel_gpu_pvc, but in the form
+# Embree's prebuilt device library (libembree4_sycl.a) links against.
+FLAGS=(-fsycl -fsycl-targets=spir64_gen -Xsycl-target-backend=spir64_gen "-device pvc" -O3 -ffast-math "${INC[@]}")
+LIBS=(-lX11 -ltbb -lvulkan)
+if [ -f "$EMB/lib/libembree4.so" ]; then
+  FLAGS+=(-DPVC_HAVE_EMBREE -I"$EMB/include" -Xclang -fsycl-allow-func-ptr)
+  LIBS+=("$EMB/lib/libembree4_sycl.a" "$EMB/lib/libembree4.so" -Wl,-rpath,"$EMB/lib")
+fi
+# host-only asset libraries (glTF parser, PNG/JPEG decoder), compiled once
+if [ ! -f build/assets_impl.o ] || [ assets_impl.cpp -nt build/assets_impl.o ]; then
+  mkdir -p build && icpx -O2 "${INC[@]}" -c assets_impl.cpp -o build/assets_impl.o
+fi
+# Optional: EXTRA_FLAGS="-DFOO=1" OUT=/path/binary ./build.sh  (for experiments)
+OUT="${OUT:-pvcgame}"
+read -ra EXTRA <<< "${EXTRA_FLAGS:-}"
+icpx "${FLAGS[@]}" "${EXTRA[@]}" main.cpp build/assets_impl.o -o "$OUT" "${LIBS[@]}" 2>&1 | grep -v 'Undefined function intel_' || true
+test -x "$OUT"

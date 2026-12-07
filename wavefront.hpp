@@ -1,0 +1,423 @@
+// Wavefront path tracer.
+//
+// The megakernel path tracer runs one long, branchy kernel per pixel. On the
+// Max 1100 that leaves SIMD lanes idle: a lane whose path ended (sky hit,
+// light hit, Russian roulette) sits masked off until the longest path in its
+// 16-wide group finishes, and mesh, SDF and shading code all compete for one
+// instruction cache.
+//
+// Here every bounce is split into small kernels, each doing one kind of work
+// over a dense queue:
+//
+//   generate      camera rays for every pixel           -> ray queue A
+//   per bounce:
+//     meshHit     closest hit vs triangle BVH           (skipped if no mesh)
+//     sdfHit      SDF march, stops at the mesh hit
+//     shade       materials; emits a shadow ray (sun NEE) and, if the
+//                 path survives, a continuation ray     -> shadow queue, queue B
+//     shadowMesh  any-hit vs BVH; kills blocked shadow rays
+//     shadowSdf   SDF occlusion; adds unblocked light to the pixel
+//   swap A/B
+//
+// Survivors are compacted with one atomic per sub-group (sub-group prefix sum),
+// so later bounces launch only as many busy lanes as there are live paths.
+// Every pixel owns exactly one path per sample, so radiance needs no atomics.
+#pragma once
+#include "scene.hpp"
+#include "embree_backend.hpp"
+#include "denoise.hpp"
+#include <algorithm>
+#include <vector>
+
+#ifndef PVC_SDF_SG
+#define PVC_SDF_SG 32
+#endif
+#ifndef PVC_MESH_SG
+#define PVC_MESH_SG 16
+#endif
+
+// How far and how many steps each kind of ray marches. The open world needs
+// much longer rays than the gallery (see main.cpp).
+struct MarchLimits {
+  int primarySteps = 160; float primaryRange = 120.f;
+  int bounceSteps = 96; float bounceRange = 60.f;
+  int shadowSteps = 96; float shadowRange = 40.f;
+  float offset = 0.003f;  // new rays start this far off the surface
+};
+
+class WavefrontPT {
+ public:
+  MarchLimits limits;
+  WavefrontPT(sycl::queue &q, int w, int h) : q_(q), w_(w), h_(h), n_(size_t(w) * h) {
+    profile_ = q_.has_property<sycl::property::queue::enable_profiling>();
+    for (int k = 0; k < 2; ++k) {
+      rayO_[k] = sycl::malloc_device<V3>(n_, q_);
+      rayD_[k] = sycl::malloc_device<V3>(n_, q_);
+      rayPid_[k] = sycl::malloc_device<int>(n_, q_);
+    }
+    hitT_ = sycl::malloc_device<float>(n_, q_);
+    hitMat_ = sycl::malloc_device<int>(n_, q_);
+    hitN_ = sycl::malloc_device<V3>(n_, q_);
+    hitUV_ = sycl::malloc_device<sycl::float2>(n_, q_);
+    hitMM_ = sycl::malloc_device<int>(n_, q_);
+    thr_ = sycl::malloc_device<V3>(n_, q_);
+    rng_ = sycl::malloc_device<uint32_t>(n_, q_);
+    spec_ = sycl::malloc_device<int>(n_, q_);
+    shO_ = sycl::malloc_device<V3>(n_, q_);
+    shD_ = sycl::malloc_device<V3>(n_, q_);
+    shPid_ = sycl::malloc_device<int>(n_, q_);
+    shC_ = sycl::malloc_device<V3>(n_, q_);
+    radiance = sycl::malloc_device<V3>(n_, q_);
+    counts_ = sycl::malloc_device<int>(kMaxSpp * kCntStride, q_);  // see rayCnt()/shCnt()
+  }
+  ~WavefrontPT() {
+    q_.wait();
+    for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
+    for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
+                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)radiance, (void *)counts_})
+      sycl::free(p, q_);
+  }
+
+  // Renders `spp` samples per pixel. Afterwards `radiance[pixel]` holds the
+  // SUM of the samples (divide by spp). All work is enqueued; nothing blocks.
+  // Returns the first enqueued event (for GPU timing).
+  // If gb.pos is set, the first sample's primary hits fill that G-buffer (for the denoiser).
+  // jitter: fixed sub-pixel offset of sample 0's camera rays (for the upscaler);
+  // x < 0 = random per pixel (antialiasing by accumulation).
+  sycl::event render(const Camera &cam, float t, const MeshView &mesh, int spp, uint32_t seed, GBufferView gb = {},
+                     sycl::float2 jitter = {-1.f, -1.f}) {
+    spp = std::min(spp, kMaxSpp);
+#ifdef PVC_HAVE_EMBREE
+    const bool useRT = useEmbree && rt_.valid;
+    const bool hasMesh = useRT || mesh.valid;
+#else
+    const bool hasMesh = mesh.valid;
+#endif
+    sycl::event first = rec(0, q_.memset(radiance, 0, sizeof(V3) * n_));
+    // every (sample, bounce) has its own queue counters, so one memset resets them all
+    rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride * spp));
+    for (int s = 0; s < spp; ++s) {
+      generate(cam, pcg(seed ^ (0x9E3779B9u * uint32_t(s + 1))), rayCnt(s, 0), s == 0 ? jitter : sycl::float2{-1.f, -1.f});
+      for (int b = 0; b < kMaxBounces; ++b) {
+        int cur = b & 1, nxt = cur ^ 1;
+        const int *cnt = rayCnt(s, b);
+#ifdef PVC_HAVE_EMBREE
+        if (useRT) meshHitRT(cur, cnt, rt_); else
+#endif
+        if (mesh.valid) meshHit(cur, cnt, mesh);
+        sdfHit(cur, cnt, t, b, hasMesh);
+        shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), mesh, (s == 0 && b == 0) ? gb : GBufferView{});
+#ifdef PVC_HAVE_EMBREE
+        if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
+#endif
+        if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
+        shadowSdf(shCnt(s, b), t);
+      }
+    }
+    return first;
+  }
+
+  V3 *radiance = nullptr;
+
+#ifdef PVC_HAVE_EMBREE
+  // Hardware-RT mesh backend; used instead of our BVH while useEmbree is set.
+  void setEmbree(EmbreeView v) { rt_ = v; }
+  bool useEmbree = false;
+#endif
+
+  // Per-stage GPU timing (only when the queue has profiling enabled).
+  void printStageTimes(int frames) {
+    if (!profile_ || evs_.empty()) return;
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf"};
+    double ms[8] = {};
+    for (auto &[st, e] : evs_)
+      ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
+                 e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
+    printf("  stages per frame:");
+    for (int k = 0; k < 8; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    printf("\n");
+    evs_.clear();
+  }
+
+ private:
+  bool profile_ = false;
+  std::vector<std::pair<int, sycl::event>> evs_;
+  sycl::event rec(int stage, sycl::event e) { if (profile_) evs_.push_back({stage, e}); return e; }
+
+  static constexpr int WG = 256;
+  static constexpr int kMaxSpp = 64;
+  static constexpr int kCntStride = 2 * kMaxBounces + 1;  // ray queues 0..kMaxBounces, shadow queues 0..kMaxBounces-1
+  int *rayCnt(int s, int b) const { return counts_ + s * kCntStride + b; }
+  int *shCnt(int s, int b) const { return counts_ + s * kCntStride + kMaxBounces + 1 + b; }
+  sycl::nd_range<1> launch(size_t wg = WG) const { return {((n_ + wg - 1) / wg) * wg, wg}; }
+
+  // Work-group-aggregated queue append: a prefix sum over the whole work-group,
+  // then ONE atomic per group. Per-sub-group atomics (one per 16 lanes) were
+  // ~130k same-address atomics per launch at 1080p and made `shade` take 10 ms.
+  // Group size 256: with materials/textures the shade kernel got bigger, and
+  // 1024-wide groups then cost occupancy (shade 1.87 -> 1.36 ms on the helmet).
+  // Must be reached by every work-item of the group.
+#ifndef PVC_WG_SHADE
+#define PVC_WG_SHADE 256
+#endif
+  static constexpr int WG_SHADE = PVC_WG_SHADE;
+  static inline int wgAppend(sycl::group<1> g, bool want, int *counter) {
+    int w = want ? 1 : 0;
+    int off = sycl::exclusive_scan_over_group(g, w, sycl::plus<int>());
+    int tot = sycl::reduce_over_group(g, w, sycl::plus<int>());
+    int base = 0;
+    if (g.leader() && tot > 0)
+      base = sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device,
+                              sycl::access::address_space::global_space>(*counter).fetch_add(tot);
+    base = sycl::group_broadcast(g, base, 0);
+    return want ? base + off : -1;
+  }
+
+  void generate(const Camera &cam, uint32_t seed, int *cnt, sycl::float2 jitter) {
+    V3 *o = rayO_[0], *d = rayD_[0], *thr = thr_; int *pid = rayPid_[0], *spec = spec_; uint32_t *rng = rng_;
+    int w = w_, h = h_; size_t n = n_;
+    rec(1, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n) return;
+      if (i == 0) *cnt = int(n);
+      int x = int(i % w), y = int(i / w);
+      Rng r{pcg(uint32_t(i) ^ seed)};
+      float jx = r.next(), jy = r.next();
+      if (jitter.x() >= 0.f) { jx = jitter.x(); jy = jitter.y(); }
+      o[i] = cam.pos;
+      d[i] = primaryDir(cam, x + jx, y + jy, w, h);
+      pid[i] = int(i);
+      thr[i] = V3{1, 1, 1};
+      spec[i] = 1;  // camera rays see the sun disk directly
+      rng[i] = r.s;
+    }));
+  }
+
+  void meshHit(int cur, const int *cnt, MeshView mesh) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
+    size_t n = n_;
+    rec(3, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_MESH_SG)]] {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      float tm = 1e30f; MeshHitInfo mh;
+      V3 rd = d[i];
+      if (traceMeshInline(mesh, o[i], rd, tm, mh, false)) {
+        ht[i] = tm; hm[i] = 4; hn[i] = dot(mh.n, rd) > 0.f ? -mh.n : mh.n;
+        huv[i] = {mh.tu, mh.tv}; hmm[i] = mh.mat;
+      } else {
+        ht[i] = 1e30f; hm[i] = -1;
+      }
+    }));
+  }
+
+  void sdfHit(int cur, const int *cnt, float t, int bounce, bool hasMesh) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    size_t n = n_;
+    int steps = bounce == 0 ? limits.primarySteps : limits.bounceSteps;
+    float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
+    rec(4, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      float tMesh = hasMesh ? ht[i] : 1e30f;
+      int meshMat = hasMesh ? hm[i] : -1;
+      V3 ro = o[i], rd = d[i];
+      int mat;
+#ifdef PVC_STEPSTATS
+      int taken = 0;
+      float dd = march(ro, rd, t, mat, steps, sycl::fmin(range, tMesh), &taken);
+      {
+        auto &st = gStepStats.get();
+        int k = bounce == 0 ? 0 : 1;
+        sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(const_cast<unsigned long long &>(st[2 * k])), r(const_cast<unsigned long long &>(st[2 * k + 1]));
+        a.fetch_add(taken); r.fetch_add(1);
+      }
+#else
+      float dd = march(ro, rd, t, mat, steps, sycl::fmin(range, tMesh));
+#endif
+      if (mat >= 0 && dd < tMesh) {
+        V3 n = sdfNormal(ro + rd * dd, t, mat);
+        float tg; V3 ng;
+        if (grassOnRay(ro, rd, dd, mat, n, t, tg, ng)) { dd = tg; mat = 13; n = ng; }
+        ht[i] = dd; hm[i] = mat; hn[i] = n;
+      } else if (meshMat < 0) {
+        hm[i] = -1;  // miss: sky
+      }  // else keep the mesh hit written by meshHit
+    }));
+  }
+
+  // `mesh` is only used for its materials, so it works with either mesh backend.
+  void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, MeshView mesh, GBufferView gb) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
+    sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
+    V3 *no = rayO_[nxt], *nd = rayD_[nxt]; int *npid = rayPid_[nxt];
+    V3 *so = shO_, *sd = shD_, *sc = shC_; int *spid = shPid_;
+    V3 *thrA = thr_, *rad = radiance; uint32_t *rngA = rng_; int *specA = spec_;
+    size_t n = n_;
+    bool lastBounce = bounce == kMaxBounces - 1;
+    const float off = limits.offset;
+    rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      bool active = i < n && int(i) < *cnt;
+      bool wantShadow = false, alive = false;
+      V3 shadowDir{0, 0, 0}, shadowC{0, 0, 0}, newO{0, 0, 0}, newD{0, 0, 0};
+      int pid = 0;
+      if (active) {
+        pid = pidQ[i];
+        V3 thr = thrA[pid];
+        Rng r{rngA[pid]};
+        int mat = hm[i];
+        V3 rd = d[i];
+        auto add = [&](V3 c) {
+          rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
+        };
+        if (mat < 0) {
+          // clouds: marched for camera and mirror rays, a cheap cover lookup for diffuse bounces
+          bool full = specA[pid] != 0;
+          float T;
+          V3 c = cloudsAlong(o[i], rd, skyColor(rd), r.next(), full ? 32 : 0, &T);
+          if (full) c = c + skyDirect(rd) * (T * T * T);  // stars and disks fade fast behind cloud
+          add(mul(thr, c));
+          if (gb.pos) { gb.z[pid] = -1.f; gb.alb[pid] = V3{1, 1, 1}; gb.gloss[pid] = 0.f; }
+        } else {
+          V3 p = o[i] + rd * ht[i], nn = hn[i];
+          sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
+          SurfaceProps sp = surfaceOf(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
+          if (mat == 8) applyWater(sp, rd, nn);
+          if (gb.pos) {
+            // One NaN normal would poison its neighbors' filter weights in every
+            // denoiser pass (spreading black areas), so store a safe one. Under
+            // -ffast-math a compare is the reliable test: NaN fails it at run time.
+            bool okN = dot(nn, nn) > 0.5f;
+            gb.pos[pid] = p; gb.n[pid] = okN ? nn : V3{0, 1, 0}; gb.z[pid] = ht[i];
+            gb.alb[pid] = sp.albedo; gb.gloss[pid] = sp.metallic * (1.f - sp.roughness);
+          }
+          // aerial perspective: fog between the camera and the first hit
+          const SkyState &sk = gWorld.get().sky;
+          if (bounce == 0 && sk.fog > 0.f) {
+            float T = sycl::exp(-sk.fog * ht[i]);
+            V3 hz = norm(V3{rd.x, 0.06f, rd.z});  // fog takes the horizon's color in that direction
+            add(mul(thr, cloudsAlong(o[i], hz, skyColor(hz), 0.f, 0)) * (1.f - T));  // grey under cloud
+            thr = thr * T;
+          }
+          add(mul(thr, sp.emissive));
+          if (mat != 3 && mat != 6) {  // the red sphere and orbs are pure light sources: path ends there
+            newO = p + nn * off;
+            ScatterOut scat;
+            alive = scatter(sp, rd, nn, thr, r, scat);
+            newD = scat.dir;
+            wantShadow = scat.wantShadow; shadowDir = scat.shadowDir; shadowC = scat.shadowC * cloudShadow(p, scat.shadowDir);
+            specA[pid] = scat.specular ? 1 : 0;
+          }
+          if (alive && bounce >= 1) {
+            float pr = sycl::fmin(sycl::fmax(thr.x, sycl::fmax(thr.y, thr.z)), 0.95f);
+            if (r.next() > pr) alive = false;
+            else thr = thr * (1.f / pr);
+          }
+          if (lastBounce) alive = false;
+        }
+        thrA[pid] = thr;
+        rngA[pid] = r.s;
+      }
+      auto g = it.get_group();
+      int sSlot = wgAppend(g, wantShadow, shadowCnt);
+      if (sSlot >= 0) { so[sSlot] = newO; sd[sSlot] = shadowDir; sc[sSlot] = shadowC; spid[sSlot] = pid; }
+      int rSlot = wgAppend(g, alive, nextCnt);
+      if (rSlot >= 0) { no[rSlot] = newO; nd[rSlot] = newD; npid[rSlot] = pid; }
+    }));
+  }
+
+#ifdef PVC_HAVE_EMBREE
+  // Same as meshHit / shadowMesh, but traversal runs on the hardware RT units.
+  // kEmbreeFeatures (triangles only) is a compile-time constant, so Embree's
+  // traversal code is specialized without needing a specialization constant.
+  void meshHitRT(int cur, const int *cnt, EmbreeView rt) {
+    if (rt.hasAlpha) meshHitRTT<true>(cur, cnt, rt); else meshHitRTT<false>(cur, cnt, rt);
+  }
+  template <bool Alpha> void meshHitRTT(int cur, const int *cnt, EmbreeView rt) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
+    size_t n = n_; auto range = launch();
+    rec(3, q_.parallel_for(range, [=](sycl::nd_item<1> it) {
+        size_t i = it.get_global_id(0);
+        if (i >= n || int(i) >= *cnt) return;
+        float tm; MeshHitInfo mh; V3 rd = d[i];
+        if (embreeClosest<Alpha>(rt, o[i], rd, 1e30f, tm, mh)) {
+          ht[i] = tm; hm[i] = 4; hn[i] = dot(mh.n, rd) > 0.f ? -mh.n : mh.n;
+          huv[i] = {mh.tu, mh.tv}; hmm[i] = mh.mat;
+        } else {
+          ht[i] = 1e30f; hm[i] = -1;
+        }
+    }));
+  }
+
+  void shadowMeshRT(const int *cnt, EmbreeView rt) {
+    if (rt.hasAlpha) shadowMeshRTT<true>(cnt, rt); else shadowMeshRTT<false>(cnt, rt);
+  }
+  template <bool Alpha> void shadowMeshRTT(const int *cnt, EmbreeView rt) {
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_;
+    size_t n = n_; auto range = launch();
+    rec(6, q_.parallel_for(range, [=](sycl::nd_item<1> it) {
+        size_t i = it.get_global_id(0);
+        if (i >= n || int(i) >= *cnt) return;
+        if (embreeOccluded<Alpha>(rt, so[i], sd[i], 40.f)) spid[i] = -1;  // blocked
+    }));
+  }
+  EmbreeView rt_{};
+#endif
+
+  void shadowMesh(const int *cnt, MeshView mesh) {
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_;
+    size_t n = n_;
+    rec(6, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_MESH_SG)]] {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      float tm = 40.f; MeshHitInfo mh;
+      if (traceMeshInline(mesh, so[i], sd[i], tm, mh, true)) spid[i] = -1;  // blocked
+    }));
+  }
+
+  void shadowSdf(const int *cnt, float t) {
+    V3 *so = shO_, *sd = shD_, *sc = shC_, *rad = radiance; int *spid = shPid_;
+    size_t n = n_;
+    int steps = limits.shadowSteps; float range = limits.shadowRange;
+    rec(7, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      int pid = spid[i];
+      if (pid < 0) return;
+      int m;
+#ifdef PVC_STEPSTATS
+      int taken = 0;
+      march(so[i], sd[i], t, m, steps, range, &taken);
+      {
+        auto &st = gStepStats.get();
+        sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(const_cast<unsigned long long &>(st[4])), r(const_cast<unsigned long long &>(st[5]));
+        a.fetch_add(taken); r.fetch_add(1);
+      }
+#else
+      march(so[i], sd[i], t, m, steps, range);
+#endif
+      if (m < 0) {  // grass the ray starts in can still shade it
+        float tg; V3 ng;
+        if (grassOnRay(so[i], sd[i], 2.f, -1, V3{0, 1, 0}, t, tg, ng)) m = 13;
+      }
+      if (m < 0) {
+        V3 c = sc[i];
+        rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
+      }
+    }));
+  }
+
+  sycl::queue &q_;
+  int w_, h_;
+  size_t n_;
+  V3 *rayO_[2], *rayD_[2];
+  int *rayPid_[2];
+  float *hitT_; int *hitMat_; V3 *hitN_;
+  sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index
+  V3 *thr_; uint32_t *rng_;
+  int *spec_;  // per path: last bounce was a mirror (or camera) ray, so sky hits include the sun disk
+  V3 *shO_, *shD_, *shC_; int *shPid_;
+  int *counts_;
+};

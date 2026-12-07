@@ -1,0 +1,216 @@
+// PVC compute-rendered prototype: SDF raymarcher runs as a SYCL kernel on the
+// Intel Data Center GPU Max; frames are copied to host and presented via X11
+// (the X server itself runs on the display GPU).
+//
+// Controls: WASD move, mouse-drag look, Space/C up/down, Esc quit.
+
+#include <sycl/sycl.hpp>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace sycl;
+
+struct V3 { float x, y, z; };
+static inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+static inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static inline V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+static inline V3 mul(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
+static inline float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline float len(V3 a) { return sycl::sqrt(dot(a, a)); }
+static inline V3 norm(V3 a) { return a * sycl::rsqrt(dot(a, a)); }
+static inline V3 cross(V3 a, V3 b) {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+struct Camera { V3 pos; float yaw, pitch; };
+
+// ---- scene -----------------------------------------------------------------
+static inline float sdBox(V3 p, V3 b) {
+  V3 q{sycl::fabs(p.x) - b.x, sycl::fabs(p.y) - b.y, sycl::fabs(p.z) - b.z};
+  V3 m{sycl::fmax(q.x, 0.f), sycl::fmax(q.y, 0.f), sycl::fmax(q.z, 0.f)};
+  return len(m) + sycl::fmin(sycl::fmax(q.x, sycl::fmax(q.y, q.z)), 0.f);
+}
+
+// returns distance; mat = material id
+static inline float scene(V3 p, float t, int &mat) {
+  float d = p.y + 1.0f;  // ground plane
+  mat = 0;
+  // repeated pillars
+  V3 q{sycl::fmod(sycl::fabs(p.x), 6.f) - 3.f, p.y, sycl::fmod(sycl::fabs(p.z), 6.f) - 3.f};
+  float pil = sdBox(q, {0.4f, 2.5f, 0.4f});
+  if (pil < d) { d = pil; mat = 1; }
+  // bobbing spheres
+  V3 c{0.f, 0.5f + 0.5f * sycl::sin(t * 1.5f), 0.f};
+  float s = len(p - c) - 1.0f;
+  if (s < d) { d = s; mat = 2; }
+  V3 c2{3.f * sycl::cos(t), 0.2f, 3.f * sycl::sin(t)};
+  float s2 = len(p - c2) - 0.6f;
+  if (s2 < d) { d = s2; mat = 3; }
+  return d;
+}
+
+static inline V3 normalAt(V3 p, float t) {
+  int m; const float e = 0.001f;
+  return norm(V3{scene(p + V3{e, 0, 0}, t, m) - scene(p - V3{e, 0, 0}, t, m),
+                 scene(p + V3{0, e, 0}, t, m) - scene(p - V3{0, e, 0}, t, m),
+                 scene(p + V3{0, 0, e}, t, m) - scene(p - V3{0, 0, e}, t, m)});
+}
+
+static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd) {
+  float d = 0.f;
+  for (int i = 0; i < steps; ++i) {
+    float h = scene(ro + rd * d, t, mat);
+    if (h < 0.0005f * d) return d;
+    d += h;
+    if (d > maxd) break;
+  }
+  mat = -1;
+  return d;
+}
+
+static inline float softShadow(V3 ro, V3 rd, float t) {
+  float res = 1.f, d = 0.02f; int m;
+  for (int i = 0; i < 48 && d < 30.f; ++i) {
+    float h = scene(ro + rd * d, t, m);
+    if (h < 0.0005f) return 0.f;
+    res = sycl::fmin(res, 12.f * h / d);
+    d += sycl::clamp(h, 0.02f, 1.0f);
+  }
+  return res;
+}
+
+static inline V3 shade(V3 ro, V3 rd, float t) {
+  V3 sky = V3{0.55f, 0.7f, 0.95f} * (1.f - 0.5f * rd.y);
+  int mat;
+  float d = march(ro, rd, t, mat, 160, 120.f);
+  if (mat < 0) return sky;
+  V3 p = ro + rd * d, n = normalAt(p, t);
+  V3 L = norm(V3{0.6f, 0.8f, -0.4f});
+  V3 albedo;
+  switch (mat) {
+    case 0: { int cx = (int)sycl::floor(p.x), cz = (int)sycl::floor(p.z);
+              albedo = ((cx + cz) & 1) ? V3{0.8f, 0.8f, 0.8f} : V3{0.3f, 0.3f, 0.35f}; break; }
+    case 1: albedo = {0.9f, 0.55f, 0.3f}; break;
+    case 2: albedo = {0.2f, 0.6f, 1.0f}; break;
+    default: albedo = {1.0f, 0.25f, 0.3f}; break;
+  }
+  float diff = sycl::fmax(dot(n, L), 0.f) * softShadow(p + n * 0.002f, L, t);
+  V3 h = norm(L - rd);
+  float spec = sycl::pow(sycl::fmax(dot(n, h), 0.f), 48.f) * diff;
+  float amb = 0.5f + 0.5f * n.y;
+  V3 col = mul(albedo, V3{1.f, 0.95f, 0.85f} * diff + V3{0.15f, 0.2f, 0.3f} * amb) + V3{1, 1, 1} * (spec * 0.5f);
+  float fog = 1.f - sycl::exp(-0.0008f * d * d);
+  return col * (1.f - fog) + sky * fog;
+}
+
+// ---- main ------------------------------------------------------------------
+int main(int argc, char **argv) {
+  int W = argc > 2 ? atoi(argv[1]) : 1280;
+  int H = argc > 2 ? atoi(argv[2]) : 720;
+
+  queue q{gpu_selector_v, property::queue::in_order{}};
+  printf("Rendering on: %s\n", q.get_device().get_info<info::device::name>().c_str());
+
+  Display *dpy = XOpenDisplay(nullptr);
+  if (!dpy) { fprintf(stderr, "no X display\n"); return 1; }
+  int scr = DefaultScreen(dpy);
+  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), 0, 0, W, H, 0, 0, 0);
+  XStoreName(dpy, win, "PVC compute renderer");
+  XSelectInput(dpy, win, KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
+                         PointerMotionMask | StructureNotifyMask);
+  Atom wmDelete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+  XSetWMProtocols(dpy, win, &wmDelete, 1);
+  XMapWindow(dpy, win);
+  GC gc = DefaultGC(dpy, scr);
+
+  // two device buffers + two pinned host buffers -> render N+1 while copying/presenting N
+  uint32_t *dev[2] = {malloc_device<uint32_t>(W * H, q), malloc_device<uint32_t>(W * H, q)};
+  uint32_t *host[2] = {malloc_host<uint32_t>(W * H, q), malloc_host<uint32_t>(W * H, q)};
+  XImage *img[2];
+  for (int i = 0; i < 2; ++i)
+    img[i] = XCreateImage(dpy, DefaultVisual(dpy, scr), DefaultDepth(dpy, scr), ZPixmap, 0,
+                          (char *)host[i], W, H, 32, 0);
+
+  Camera cam{{0.f, 0.5f, -8.f}, 0.f, 0.f};
+  bool keys[256] = {};
+  bool dragging = false; int lastX = 0, lastY = 0;
+  auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
+  int frames = 0;
+  event done[2];
+  int cur = 0;
+  bool running = true, first = true;
+
+  while (running) {
+    while (XPending(dpy)) {
+      XEvent e; XNextEvent(dpy, &e);
+      if (e.type == KeyPress || e.type == KeyRelease) {
+        KeySym ks = XLookupKeysym(&e.xkey, 0);
+        if (ks == XK_Escape) running = false;
+        if (ks < 256) keys[ks] = (e.type == KeyPress);
+      } else if (e.type == ButtonPress) { dragging = true; lastX = e.xbutton.x; lastY = e.xbutton.y; }
+      else if (e.type == ButtonRelease) dragging = false;
+      else if (e.type == MotionNotify && dragging) {
+        cam.yaw += (e.xmotion.x - lastX) * 0.005f;
+        cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (e.xmotion.y - lastY) * 0.005f));
+        lastX = e.xmotion.x; lastY = e.xmotion.y;
+      } else if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == wmDelete) running = false;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    float dt = std::chrono::duration<float>(now - tPrev).count(); tPrev = now;
+    float t = std::chrono::duration<float>(now - t0).count();
+
+    V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
+    float sp = 5.f * dt;
+    if (keys['w']) cam.pos = cam.pos + fwd * sp;
+    if (keys['s']) cam.pos = cam.pos - fwd * sp;
+    if (keys['d']) cam.pos = cam.pos + right * sp;
+    if (keys['a']) cam.pos = cam.pos - right * sp;
+    if (keys[' ']) cam.pos.y += sp;
+    if (keys['c']) cam.pos.y -= sp;
+
+    // launch render of this frame into dev[cur], then async copy to host[cur]
+    Camera c = cam; int w = W, h = H; uint32_t *out = dev[cur];
+    q.parallel_for(range<2>(H, W), [=](item<2> it) {
+      int y = it.get_id(0), x = it.get_id(1);
+      float u = (2.f * x - w) / h, v = (h - 2.f * y) / h;
+      float cp = sycl::cos(c.pitch);
+      V3 f{sycl::sin(c.yaw) * cp, sycl::sin(c.pitch), sycl::cos(c.yaw) * cp};
+      V3 r = norm(cross(V3{0, 1, 0}, f)), up = cross(f, r);
+      V3 rd = norm(f * 1.5f + r * u + up * v);
+      V3 col = shade(c.pos, rd, t);
+      // gamma
+      col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
+             sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
+      out[y * w + x] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
+    });
+    done[cur] = q.memcpy(host[cur], dev[cur], sizeof(uint32_t) * W * H);
+
+    // present the previous frame while this one renders
+    int prev = cur ^ 1;
+    if (!first) {
+      done[prev].wait();
+      XPutImage(dpy, win, gc, img[prev], 0, 0, 0, 0, W, H);
+      XFlush(dpy);
+    }
+    first = false;
+    cur = prev;
+
+    if (++frames, std::chrono::duration<float>(now - tFps).count() > 1.f) {
+      char title[128];
+      snprintf(title, sizeof title, "PVC compute renderer  %dx%d  %.1f fps", W, H,
+               frames / std::chrono::duration<float>(now - tFps).count());
+      XStoreName(dpy, win, title);
+      frames = 0; tFps = now;
+    }
+  }
+
+  q.wait();
+  for (int i = 0; i < 2; ++i) { img[i]->data = nullptr; XDestroyImage(img[i]); free(dev[i], q); free(host[i], q); }
+  XCloseDisplay(dpy);
+}

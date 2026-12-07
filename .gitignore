@@ -1,0 +1,15 @@
+# build outputs
+/pvcgame
+/pvcgame_*
+/build/
+*.o
+*.ppm
+
+# Embree: built from source locally (see docs/FINDINGS.md); too large to commit
+/third_party/embree/
+/third_party/embree-4.4.1-src/
+/third_party/embree-build/
+
+# editor / local
+.vscode/
+.claude/settings.local.json

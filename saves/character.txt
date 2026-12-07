@@ -1,0 +1,32 @@
+# character (written by the customizer)
+height 1.784
+build 0.987
+shoulders 1.000
+hips 1.000
+belly 0.000
+head 1.066
+arms 1.006
+legs 1.070
+eyesize 1.037
+eyespacing 1.028
+brows 0.985
+nose 1.000
+ears 1.000
+mouth 1.000
+smile 0.350
+jaw 0.961
+chin 1.355
+hair 1
+facialhair 2
+hat 2
+glasses 0
+top 0
+bottom 0
+shoes 0
+skin 0.6600 0.4400 0.3000
+shirt 0.1500 0.3500 0.7500
+pants 0.1800 0.1800 0.2200
+shoecolor 0.4500 0.2500 0.1200
+haircolor 0.2000 0.1200 0.0700
+eyes 0.0400 0.0400 0.0500
+accent 0.0300 0.0300 0.0400

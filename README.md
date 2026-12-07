@@ -1,0 +1,201 @@
+# PVC compute-rendered game
+
+A game engine whose entire renderer is SYCL compute kernels on an **Intel Data
+Center GPU Max 1100** (a compute-only card with no display, Vulkan or OpenGL).
+Frames are handed to the **RTX 5070**, which only displays them.
+
+What it does today:
+- **Rendering:** real-time path tracing at 1 sample per pixel, with a denoiser.
+- **World:** made of signed distance fields (SDF), plus triangle meshes traced by our own BVH or by the card's hardware ray-tracing units through Embree.
+- **Models:** glTF models with textures, normal maps and alpha cutouts. Models are also baked into SDFs on the GPU.
+- **Game:** GPU physics, collectible orbs, a HUD, and a customizable, animated SDF player character.
+- **Open world:** a procedural 2 km island with forests, lakes and mountains, a day/night cycle under a physically based sky, grass, volumetric clouds and rain.
+
+Pictures: [screenshots/](screenshots/) (open world: [screenshots/open_world/](screenshots/open_world/)).
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works,
+[docs/FINDINGS.md](docs/FINDINGS.md) for measurements and lessons learned, and
+[docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
+
+## Run it
+
+```bash
+./play.sh              # builds if needed (about a minute), then starts, path traced, 1280x720
+./play.sh 960 720      # choose the window size (width height)
+./play.sh open         # the open world: a 2 km island (any size works too: ./play.sh open 1760 940)
+```
+
+`play.sh` is `./build.sh` plus `PVC_MODE=pt ./pvcgame [width height]`. You
+can also run those yourself after `source /opt/intel/oneapi/setvars.sh`.
+
+Pick a window that fits your screen (the title bar needs some room too).
+
+**Temporal upscaling** is on automatically for windows above about 1.3 megapixels:
+- The path tracer renders at 67% of the window's width and height. The upscaler rebuilds full resolution over several frames from sub-pixel-jittered samples, then sharpens lightly.
+- It looks nearly identical to native and smooths jagged edges, at about half the cost.
+- Press U to compare with native.
+- `PVC_RENDER_SCALE=0.5` is faster; `PVC_RENDER_SCALE=1` turns it off.
+
+| Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
+|---|---|---|---|
+| `1280 720` | 98 fps | (native by default) | |
+| `1760 940` (fits a 1920x995 screen) | 62 fps | 110 fps | 157 fps |
+| `1920 1080` | 51 fps | 94 fps | 136 fps |
+| `2560 1440` | 30 fps | 59 fps | 92 fps |
+| `3840 2160` | under 15 fps | 28 fps | 47 fps |
+
+## The open world
+
+`./play.sh open` loads [assets/open.txt](assets/open.txt): a procedural 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU at startup (about 50 ms).
+- **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
+- **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
+- **Speed:** about 80–90 fps at 1280x720 or 1760x940 (upscaled), about 78 fps at 1920x1080 (upscaled).
+- **Seed:** change `terrain 7` in the file for a different island.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W A S D | walk (the character turns to face where it goes) |
+| Mouse drag | orbit the camera (look around, in first person) |
+| Space | jump (in fly mode: up) |
+| C | down (fly mode) |
+| Shift | run (open world); fly fast (40 m/s) in fly mode |
+| F | fly mode on/off |
+| V | third / first person |
+| Tab | character customizer (game pauses) |
+| K | random new look for the character |
+| R | restart the round (all orbs back, timer reset) |
+| P | path tracing / fast raymarch preview |
+| N | denoiser on/off |
+| U | temporal upscaling on/off (compare with native) |
+| [ / ] | open world: time of day back / forward half an hour |
+| L | open world: stop / restart the day cycle |
+| G | open world: weather: clear, fair, cloudy, overcast with rain (changes over about 20 s) |
+| B | mesh ray tracing: Embree hardware RT / our own BVH |
+| O | path tracer: wavefront / legacy megakernel |
+| T | pause/resume animation (paused + denoiser = converges to a clean image) |
+| = / - | more / fewer samples per pixel (default 1) |
+| Esc | quit |
+
+**Character customizer (Tab):**
+Four tabs:
+- **BODY:** height, build, shoulders, hips, belly, arms, legs, head size; skin tone.
+- **FACE:** eye size and spacing, brows, nose, ears, mouth width, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
+- **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap); glasses (round, shades); an accent color for hats, frames and hoodie strings.
+- **CLOTHES:** top (tee, long sleeves, tank, hoodie), bottom (pants, shorts, skirt), shoes (sneakers, boots, barefoot), each with its color.
+
+The character blinks, and walks, jumps and swings its arms in the game.
+- **Preview:** drag outside the panel to turn the character.
+- **RANDOM:** a random look across all options (K does the same in the game).
+- **Saving:** SAVE writes `saves/character.txt`, and DONE saves and returns to the game. The saved character loads automatically at startup. The file is plain text, so you can edit it by hand.
+
+**Goal:** collect all 25 glowing orbs. The timer stops when you have them all; press R to play again.
+
+The window title shows render fps and display fps.
+
+## Options (environment variables)
+
+Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./play.sh`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PVC_MODE` | `rm` (`pt` in play.sh) | `rm` raymarch preview, `pt` wavefront path tracer, `ptmega` legacy megakernel path tracer |
+| `PVC_SCENE` | `assets/scene.txt` | scene file to load (see "Building a scene") |
+| `PVC_MODEL` | none | load just this one model (old setup: hovering in front + 5 baked copies), ignoring the scene file; `none` = no models |
+| `PVC_MODEL_SIZE` | `2.6` | with `PVC_MODEL`: the model's largest dimension, in meters |
+| `PVC_MODEL_YAW` | `180` for glTF, else `0` | with `PVC_MODEL`: rotation in degrees |
+| `PVC_KNOT_DETAIL` | off | benchmark: the old knot setup with k² times the triangles (8 gives about 4M) |
+| `PVC_BAKE` | `128` | SDF bake resolution per model; `0` turns baking off (no props, no model collision) |
+| `PVC_MESH_BACKEND` | `embree` | `bvh` starts on our own BVH instead of hardware RT |
+| `PVC_DENOISE` | `1` | `0` starts with the denoiser off |
+| `PVC_RENDER_SCALE` | `0.67` above ~1.3 Mpixels, else `1` | internal render resolution as a fraction of the window (0.4–1); below 1 turns on temporal upscaling |
+| `PVC_GAME` | `1` | `0`: no game, free-flying camera (used for benchmarks) |
+| `PVC_SPP` | `1` | samples per pixel per frame |
+| `PVC_PAUSE` | off | `1` starts with animation paused |
+| `PVC_VSYNC` | off | `1` caps the display to the monitor refresh rate |
+| `PVC_PRESENT` | Vulkan | `x11` uses the old, slower XPutImage display path |
+| `PVC_PROFILE` | off | prints GPU time per frame and per pipeline stage every 120 frames |
+| `PVC_DUMP` | off | file name: after `PVC_DUMP_AFTER` seconds (default 3), save the frame as a .ppm and quit. Keyboard and mouse are ignored in this mode, so test images are repeatable |
+| `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
+| `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
+| `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
+| `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
+| `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
+| `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
+| `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
+| `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
+
+## Building a scene
+
+The world's models come from [assets/scene.txt](assets/scene.txt), one line per object:
+
+```
+# kind  file                                   x     y     z    yaw   size
+model   assets/khronos/Lantern/Lantern.glb   -1.9  -1   -5.5   150   2.4
+prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
+```
+
+- **`model`**: drawn as real triangles with hardware ray tracing, at full detail with textures and normal maps. It is solid: the player collides with its baked SDF.
+- **`prop`**: drawn as the model's baked SDF. That's cheaper and slightly soft, with no normal map detail. Good for decoration and many copies.
+- **Position:**
+  - x and z are the model's center.
+  - y is where its **bottom** goes. The floor is at y = −1.
+  - The player starts at (0, −1, −10.5) looking toward +z.
+- **yaw:** rotation in degrees. glTF models face +z, so 180 turns them toward the start.
+- **size:** the model's largest dimension in meters. 0 or omitted keeps the file's own units.
+- **`knot`:** the built-in test mesh can be used like a file name.
+- **`terrain <seed> [samples]`:** makes the scene an open world (terrain, water, trees, sky with day/night) instead of the gallery. In an open world, y can be `ground` to put the model on the terrain:
+  ```
+  terrain 7
+  model assets/khronos/Lantern/Lantern.glb  -4  ground  6  200  2.4
+  ```
+
+The same file can appear any number of times; it is loaded and baked once.
+Edit the file and restart the game (no rebuild needed). To try a different scene, run `PVC_SCENE=myscene.txt ./play.sh`.
+
+Limits:
+- 16 different baked models and 64 SDF instances (models + props).
+- All `model` triangles are merged into one mesh, so copies cost memory. That's fine for hundreds of thousands of triangles.
+
+## Importing 3D models
+
+Use **glTF 2.0** (`.glb` preferred, or `.gltf` with its files next to it).
+
+| | glTF (`.glb` / `.gltf`) | OBJ (`.obj`) |
+|---|---|---|
+| Meshes, node transforms | yes | yes (one mesh) |
+| Normals | yes (generated if missing) | yes (generated if missing) |
+| Texture coordinates | yes | ignored |
+| Base color, metal/roughness, emissive | yes, factors and textures | no; always the default gold metal |
+| Normal maps | yes | no |
+| Alpha cutout (MASK) | yes | no |
+| Transparency (BLEND) | approximated as a cutout at 50% | no |
+| Textures | PNG, JPEG | no |
+
+**Not supported yet:**
+- Skinned or animated models (they load in their rest pose).
+- Morph targets.
+- Draco and meshopt compression (turn it off when exporting).
+- KTX2/Basis and WebP textures.
+- `KHR_texture_transform`.
+- Lights and cameras stored in the file.
+
+**Other formats** (FBX, .blend, USD, STL, PLY): open the file in Blender, then
+File → Export → glTF 2.0, format *glTF Binary (.glb)*, compression off.
+
+To add a model: put the file anywhere under `assets/` and add a line to `assets/scene.txt`.
+
+Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
+
+| File | License |
+|---|---|
+| `DamagedHelmet.glb` | CC BY 4.0 |
+| `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
+| `cutout_test.glb` | alpha cutout test, generated |
+
+## Requirements (this machine)
+
+- Intel oneAPI 2026.1 in `/opt/intel/oneapi`, Level Zero GPU driver, `libze-intel-gpu-raytracing`
+- Packages: `libvulkan-dev`, `libx11-dev`, `libtbb-dev`, `cmake`, `ninja-build`
+- Embree 4.4.1, built from source into `third_party/embree` (details in docs/FINDINGS.md). Without it the build still works, using our own BVH only.

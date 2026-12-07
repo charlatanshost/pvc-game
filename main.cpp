@@ -1,0 +1,709 @@
+// PVC compute-rendered game: the renderer runs entirely as SYCL kernels on the
+// Intel Data Center GPU Max; finished frames are shown by the display GPU
+// (Vulkan zero-copy, on its own thread).
+//
+// This file: window, input, the main loop, and wiring of all systems.
+// See README.md for controls and options, docs/ARCHITECTURE.md for the design.
+
+#include <sycl/sycl.hpp>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+using namespace sycl;
+
+
+
+#include "vecmath.hpp"
+#include "mesh.hpp"
+
+#include "scene.hpp"
+#include "gltf.hpp"
+#include "wavefront.hpp"
+#include "game.hpp"
+#include "character.hpp"
+#include "world.hpp"
+#include "customizer.hpp"
+#include "upscale.hpp"
+#include "vkpresent.hpp"
+#include "displaythread.hpp"
+#include <memory>
+
+// ---- main ------------------------------------------------------------------
+struct FrameParams {
+  Camera cam; float t; int w, h; int pathTrace; int spp; uint32_t frameSeed; float blend; float exposure;
+  float rain;  // 0..1: rain streaks drawn over the image
+};
+
+int main(int argc, char **argv) {
+  int W = argc > 2 ? atoi(argv[1]) : 1280;
+  int H = argc > 2 ? atoi(argv[2]) : 720;
+
+  // PVC_PROFILE=1: time every kernel/copy on the GPU and report GPU busy %.
+  const bool profile = getenv("PVC_PROFILE") != nullptr;
+  queue q = profile ? queue{gpu_selector_v, property_list{property::queue::in_order{}, property::queue::enable_profiling{}}}
+                    : queue{gpu_selector_v, property::queue::in_order{}};
+  queue copyQ = profile ? queue{q.get_context(), q.get_device(), property_list{property::queue::in_order{}, property::queue::enable_profiling{}}}
+                        : queue{q.get_context(), q.get_device(), property::queue::in_order{}};
+  // game physics: its own queue, so the tiny per-frame tick doesn't wait behind rendering
+  queue gameQ{q.get_context(), q.get_device(), property::queue::in_order{}};
+  printf("Rendering on: %s\n", q.get_device().get_info<info::device::name>().c_str());
+  fflush(stdout);
+
+  XInitThreads();  // the display thread drives Vulkan WSI on this X connection
+  Display *dpy = XOpenDisplay(nullptr);
+  if (!dpy) { fprintf(stderr, "no X display\n"); return 1; }
+  int scr = DefaultScreen(dpy);
+  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), 0, 0, W, H, 0, 0, 0);
+  XStoreName(dpy, win, "PVC compute renderer");
+  XSelectInput(dpy, win, KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
+                         PointerMotionMask | StructureNotifyMask);
+  Atom wmDelete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+  XSetWMProtocols(dpy, win, &wmDelete, 1);
+  XMapWindow(dpy, win);
+
+  // Presentation: zero-copy Vulkan on the display GPU by default.
+  // PVC_PRESENT=x11 forces the old XPutImage path; PVC_VSYNC=1 caps to refresh rate.
+  std::unique_ptr<VkPresenter> vk;
+  Display *vkDpy = nullptr;
+  if (!(getenv("PVC_PRESENT") && !strcmp(getenv("PVC_PRESENT"), "x11"))) {
+    try {
+      // Vulkan gets its OWN X connection: vkQueuePresentKHR blocks for a long time
+      // inside the WSI, and on a shared connection that also stalls the main
+      // thread's Xlib event handling (render loop dropped from ~235 to ~84 fps).
+      vkDpy = XOpenDisplay(nullptr);
+      if (!vkDpy) throw std::runtime_error("cannot open second X connection");
+      vk = std::make_unique<VkPresenter>(vkDpy, win, W, H, getenv("PVC_VSYNC") != nullptr);
+      printf("Presenting on: %s (Vulkan, %s, zero-copy host import)\n", vk->deviceName(), vk->presentModeName());
+    } catch (std::exception &ex) {
+      fprintf(stderr, "Vulkan presenter unavailable (%s); falling back to XPutImage\n", ex.what());
+    }
+  }
+  if (!vk) printf("Presenting via XPutImage\n");
+  fflush(stdout);
+  GC gc = DefaultGC(dpy, scr);
+
+  // two device buffers + two pinned host buffers -> render N+1 while copying/presenting N
+  uint32_t *dev[2] = {malloc_device<uint32_t>(W * H, q), malloc_device<uint32_t>(W * H, q)};
+  // Host frame buffers shared by both GPUs. They are plain page-aligned process
+  // memory: the NVIDIA driver can only import ordinary pages (importing SYCL host
+  // USM fails with VK_ERROR_OUT_OF_DEVICE_MEMORY). The same pages are then
+  // registered with Level Zero (prepare_for_device_copy) so the PVC's copy into
+  // them is still a fast pinned DMA.
+  const size_t hostAlign = vk ? vk->importAlignment() : 4096;
+  const size_t hostBytes = (sizeof(uint32_t) * W * H + hostAlign - 1) / hostAlign * hostAlign;
+  constexpr int NH = DisplayThread::kBuffers;
+  uint32_t *host[NH];
+  for (int i = 0; i < NH; ++i) {
+    host[i] = (uint32_t *)std::aligned_alloc(hostAlign, hostBytes);
+    memset(host[i], 0, hostBytes);  // fault the pages in before pinning
+    if (vk) vk->importHostBuffer(i, host[i], hostBytes);
+    sycl::ext::oneapi::experimental::prepare_for_device_copy(host[i], hostBytes, q);
+  }
+  V3 *accum = malloc_device<V3>(W * H, q);  // HDR accumulation buffer for path tracing
+  q.memset(accum, 0, sizeof(V3) * W * H);
+
+  // ---- world: models from the scene file (see world.hpp), baked SDFs, one merged traced mesh
+  int bakeRes = getenv("PVC_BAKE") ? atoi(getenv("PVC_BAKE")) : 128;
+  std::vector<SceneEntry> entries = chooseScene();
+  // Open world: a "terrain" line in the scene file (./play.sh open)
+  const SceneEntry *terrainEntry = nullptr;
+  for (auto &e : entries) if (e.terrain) terrainEntry = &e;
+  const bool openWorld = terrainEntry != nullptr;
+  // orbs: a 5x5 lattice; in the open world spread over ~180 m in front of the start
+  const V3 orbOrigin = openWorld ? V3{0.f, 0.f, 75.f} : V3{0.f, 0.f, 3.f};
+  const float orbSpacing = openWorld ? 40.f : 6.f;
+  std::unique_ptr<Terrain> terrain;
+  if (openWorld) {
+    std::vector<V3> clear{{0.f, 14.f, 0.f}};  // xz + radius: no trees at the start or on the orbs
+    for (int i = -kOrbGrid / 2; i <= kOrbGrid / 2; ++i)
+      for (int j = -kOrbGrid / 2; j <= kOrbGrid / 2; ++j)
+        clear.push_back({orbOrigin.x + orbSpacing * i, 4.f, orbOrigin.z + orbSpacing * j});
+    int res = std::max(256, std::min(terrainEntry->res, 16384));
+    terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear);  // always a 2 km island
+  }
+  World world(q, entries, bakeRes, terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr);
+  const MaterialSet &materials = world.materials;
+  MeshHost meshHost;
+  meshHost.tris = world.tracedTris;
+  const bool haveMesh = !meshHost.tris.empty();
+#ifdef PVC_HAVE_EMBREE
+  const std::vector<Tri> &meshTrisOriginal = world.tracedTris;  // Embree builds its own BVH from the unsorted mesh
+#endif
+  MeshView meshView;
+  meshView.mats = world.matView;
+  BVHNode *devNodes = nullptr; Tri *devTris = nullptr; TriPos *devPos = nullptr;
+  if (haveMesh) {
+    auto tb = std::chrono::steady_clock::now();
+    buildBVH(meshHost);
+    float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tb).count();
+    printf("Mesh: %zu triangles, %zu BVH nodes, built in %.1f ms\n", meshHost.tris.size(), meshHost.nodes.size(), ms);
+    devNodes = malloc_device<BVHNode>(meshHost.nodes.size(), q);
+    devTris = malloc_device<Tri>(meshHost.tris.size(), q);
+    std::vector<TriPos> triPos = makeTriPos(meshHost.tris, materials.mats);
+    devPos = malloc_device<TriPos>(triPos.size(), q);
+    q.memcpy(devPos, triPos.data(), sizeof(TriPos) * triPos.size());
+    q.memcpy(devNodes, meshHost.nodes.data(), sizeof(BVHNode) * meshHost.nodes.size());
+    q.memcpy(devTris, meshHost.tris.data(), sizeof(Tri) * meshHost.tris.size());
+    q.wait();
+    meshView = {devNodes, devPos, devTris, 1, world.matView};
+  }
+  world.state.orbAlive = (1u << kOrbs) - 1;
+  world.state.orbOrigin = orbOrigin; world.state.orbSpacing = orbSpacing;
+  world.state.orbRadius = openWorld ? 0.45f : 0.28f;
+  for (int i = 0; i < kOrbGrid; ++i)
+    for (int j = 0; j < kOrbGrid; ++j) {
+      float x = orbOrigin.x + orbSpacing * (i - kOrbGrid / 2), z = orbOrigin.z + orbSpacing * (j - kOrbGrid / 2);
+      world.state.orbBaseY[i * kOrbGrid + j] = openWorld ? std::max(terrain->heightAt(x, z), 0.f) + 1.3f : 0.2f;
+    }
+  // highest drawn SDF prop: rays above everything and climbing stop early
+  float worldTop = -1e30f;
+  for (int i = 0; i < world.state.nRender; ++i) worldTop = std::max(worldTop, world.state.props[i].pos.y + world.state.props[i].radius);
+  std::unique_ptr<SkyLUT> skyLut;
+  std::unique_ptr<CloudMap> cloudMap;
+  if (openWorld) {
+    world.state.open = 1;
+    world.state.terrain = terrain->view;
+    worldTop = std::max(worldTop, terrain->view.top);
+    skyLut = std::make_unique<SkyLUT>(q);
+    cloudMap = std::make_unique<CloudMap>(q);
+  }
+  // gallery: fixed sun and gradient sky
+  world.state.sky = SkyState{};
+  world.state.sky.lightDir = norm(kSunDir); world.state.sky.lightCol = kSunCol;
+  world.state.sky.rayTop = 1e30f; world.state.sky.exposure = 0.6f;
+  q.memcpy(gWorld, &world.state).wait();
+  // time of day (open world): PVC_TIME=hour to start, [ ] change it, L stops the clock
+  float hour = getenv("PVC_TIME") ? atof(getenv("PVC_TIME")) : 9.5f;
+  bool dayCycle = true;
+  // grass radius around the camera in meters (PVC_GRASS=0 turns grass off)
+  // weather: cloud cover 0..1 (PVC_CLOUDS to start, G cycles clear / fair / cloudy / overcast)
+  const float kWeather[4] = {0.f, 0.45f, 0.7f, 0.95f};
+  const char *kWeatherName[4] = {"CLEAR", "FAIR", "CLOUDY", "OVERCAST"};
+  int weather = 1;
+  float rain = 0.f, wetness = 0.f;
+  float cover = getenv("PVC_CLOUDS") ? atof(getenv("PVC_CLOUDS")) : kWeather[weather];
+  const float grassR = getenv("PVC_GRASS") ? atof(getenv("PVC_GRASS")) : 40.f;
+  const float dayLength = 720.f;  // real seconds per 24 game hours
+  static SkyState skyRing[8];
+  uint32_t skySlot = 0;
+  MarchLimits marchLimits;
+  if (openWorld) {
+    marchLimits.primarySteps = 320; marchLimits.primaryRange = 4000.f;
+    marchLimits.bounceSteps = 128; marchLimits.bounceRange = 300.f;
+    marchLimits.shadowSteps = 160; marchLimits.shadowRange = 400.f;
+    marchLimits.offset = 0.01f;
+  }
+  // Path tracer + denoiser run at the internal resolution; with a render scale
+  // below 1 the upscaler reconstructs the window resolution (U toggles).
+  // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.
+  float renderScaleSetting = getenv("PVC_RENDER_SCALE") ? std::fmin(std::fmax(atof(getenv("PVC_RENDER_SCALE")), 0.4f), 1.f)
+                                                        : (W * H > 1300000 ? 0.67f : 1.f);
+  bool upscaleOn = renderScaleSetting < 0.999f;
+  int RW = W, RH = H;
+  std::unique_ptr<WavefrontPT> wf;
+  std::unique_ptr<Denoiser> denoiser;
+  std::unique_ptr<Upscaler> upscaler;
+  auto buildRenderTargets = [&]() {  // (re)create everything sized by the internal resolution
+    q.wait();
+    bool useRT = wf ? wf->useEmbree : false;
+    float sc = upscaleOn ? (renderScaleSetting < 0.999f ? renderScaleSetting : 0.67f) : 1.f;
+    RW = std::max(64, int(W * sc + 0.5f)); RH = std::max(64, int(H * sc + 0.5f));
+    if (!upscaleOn) { RW = W; RH = H; }
+    wf = std::make_unique<WavefrontPT>(q, RW, RH);
+    denoiser = std::make_unique<Denoiser>(q, RW, RH);
+    upscaler = upscaleOn ? std::make_unique<Upscaler>(q, W, H, RW, RH) : nullptr;
+    wf->useEmbree = useRT;
+    wf->limits = marchLimits;
+    printf("Render resolution %dx%d -> window %dx%d%s\n", RW, RH, W, H, upscaleOn ? " (temporal upscaling)" : "");
+  };
+  buildRenderTargets();
+#ifdef PVC_HAVE_EMBREE
+  // Hardware-RT backend for the wavefront path tracer. PVC_MESH_BACKEND=bvh
+  // starts on our own BVH instead; B switches at runtime.
+  std::unique_ptr<EmbreeScene> embree;
+  if (haveMesh) {
+    try {
+      auto tb = std::chrono::steady_clock::now();
+      embree = std::make_unique<EmbreeScene>(q, meshTrisOriginal, meshView.mats, materials.mats);
+      float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tb).count();
+      printf("Embree: hardware-RT scene built in %.1f ms\n", ms);
+      wf->setEmbree(embree->view());
+      const char *be = getenv("PVC_MESH_BACKEND");
+      wf->useEmbree = !(be && !strcmp(be, "bvh"));
+    } catch (std::exception &ex) {
+      fprintf(stderr, "Embree unavailable: %s (using own BVH)\n", ex.what());
+    }
+  }
+#endif
+  fflush(stdout);
+  XImage *img[NH];
+  for (int i = 0; i < NH; ++i)
+    img[i] = XCreateImage(dpy, DefaultVisual(dpy, scr), DefaultDepth(dpy, scr), ZPixmap, 0,
+                          (char *)host[i], W, H, 32, 0);
+  // Vulkan: presented from a separate thread (vkQueuePresentKHR blocks ~11 ms here).
+  // XPutImage fallback: shown inline on the main thread (Xlib event handling lives there).
+  auto display = std::make_unique<DisplayThread>(
+      [&](int i) {
+        if (vk) { vk->present(i); vk->waitBufferFree(i); return; }
+        XPutImage(dpy, win, gc, img[i], 0, 0, 0, 0, W, H);
+        XFlush(dpy);
+      },
+      vk != nullptr);
+
+  // optional start mode from env: PVC_MODE=pt, PVC_SPP=n, PVC_PAUSE=1 (handy for benchmarks)
+  // PVC_MODE=rm (raymarch), pt (wavefront path tracer), ptmega (single-kernel path tracer)
+  const char *modeEnv = getenv("PVC_MODE");
+  bool pathTrace = modeEnv && (!strcmp(modeEnv, "pt") || !strcmp(modeEnv, "ptmega"));
+  bool wavefront = !(modeEnv && !strcmp(modeEnv, "ptmega"));
+  auto meshBackendName = [&]() -> const char * {
+    if (!wavefront) return "megakernel";
+#ifdef PVC_HAVE_EMBREE
+    if (wf->useEmbree && embree) return "wavefront+RT";
+#endif
+    return "wavefront+BVH";
+  };
+
+  int spp = getenv("PVC_SPP") ? atoi(getenv("PVC_SPP")) : 1;
+  bool animPaused = getenv("PVC_PAUSE") != nullptr;
+  // SVGF-style denoiser for the wavefront path tracer: on by default, N toggles, PVC_DENOISE=0 starts off
+  bool denoise = !(getenv("PVC_DENOISE") && !atoi(getenv("PVC_DENOISE")));
+  bool denoiseReset = true;
+  Camera denoiseCam{};
+  // Game: on by default (PVC_GAME=0: free-flying camera, for benchmarks)
+  const bool game = !(getenv("PVC_GAME") && !atoi(getenv("PVC_GAME")));
+  GameState *gameDev = malloc_device<GameState>(1, gameQ);
+  GameState *gameHost = malloc_host<GameState>(1, gameQ);
+  const V3 spawn = openWorld ? V3{0.f, terrain->heightAt(0.f, 0.f) + 0.1f, 0.f} : V3{0.f, -1.f, -10.5f};
+  const GameState gameStart{spawn, {0, 0, 0}, 1, 0, 0, 0.f};
+  gameQ.memcpy(gameDev, &gameStart, sizeof(GameState)).wait();
+  *gameHost = gameStart;
+  bool fly = false, jumpPressed = false, restart = false, shiftDown = false;
+  // UI (HUD, customizer): drawn by a GPU kernel from a per-frame draw list
+  UiRenderer uiRenderer(q);
+  const int uiUnit = H >= 1000 ? 3 : 2;  // font pixel size
+  UiMouse mouse;
+  int uiActive = -1;                     // widget being dragged
+  UiList lastUi;                         // previous frame's UI box: clicks there don't move the camera
+  bool customizing = false;              // Tab: character customizer (PVC_CUSTOMIZE=1 starts there)
+  float previewSpin = 0.f, custCamYaw = 0.f;
+  int custTab = kTabBody;   // open customizer tab
+  float custZoom = 0.f;     // 0 whole body .. 1 face close-up (FACE and HAIR tabs)
+  std::string custStatus = "TAB OR DONE: BACK TO THE GAME";
+  const std::string charPath = getenv("PVC_CHARACTER") ? getenv("PVC_CHARACTER") : "saves/character.txt";  // also where SAVE writes
+  // The player character: K randomizes it, V switches first/third person.
+  CharacterParams charParams;
+  if (loadCharacter(charParams, charPath)) printf("Character: loaded %s\n", charPath.c_str());
+  CharacterAnim charAnim;
+  bool thirdPerson = true;
+  uint32_t charSeed = 1;
+  // host copies stay alive until their async uploads have run (at most 2 frames in flight)
+  static CharPose poseRing[8];
+  static CharacterSDF charRing[8];
+  uint32_t poseSlot = 0;
+  CharacterBaker charBaker(q);
+
+  Camera cam{openWorld ? spawn + V3{0.f, 1.7f, 0.f} : V3{0.f, 0.5f, -8.f}, 0.f, game ? -0.25f : 0.f}, lastCam = cam;
+  // PVC_CAM=x,y,z,yaw,pitch (degrees): start pose of the free camera (with PVC_GAME=0), for test views
+  if (const char *c = getenv("PVC_CAM")) {
+    float v[5] = {cam.pos.x, cam.pos.y, cam.pos.z, 0.f, 0.f};
+    sscanf(c, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+    cam = {{v[0], v[1], v[2]}, v[3] * 0.0174533f, v[4] * 0.0174533f};
+    lastCam = cam;
+  }
+  if (const char *t = getenv("PVC_CUSTOMIZE_TAB")) {  // 0 body, 1 face, 2 hair, 3 clothes (test views)
+    custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
+    custZoom = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
+  }
+  if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; custCamYaw = cam.yaw; custStatus = "DRAG THE CHARACTER TO TURN IT"; }  // game: look slightly down at the character
+  bool keys[256] = {};
+  bool dragging = false; int lastX = 0, lastY = 0;
+  auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
+  float tAnim = 0.f;
+  int frames = 0;
+  uint32_t frameCounter = 0, accumFrames = 0;
+  event done[2], renderPrev[2], renderStart[2];
+  int hostOf[2] = {-1, -1};  // which host buffer each in-flight slot copies into
+  long lastShown = 0;
+  int cur = 0;
+  bool running = true, first = true;
+
+  while (running) {
+    bool resetAccum = false, resetHistory = false;
+    // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
+    static const bool ignoreInput = getenv("PVC_DUMP") != nullptr;
+    while (XPending(dpy)) {
+      XEvent e; XNextEvent(dpy, &e);
+      if (ignoreInput && e.type != ClientMessage) continue;
+      if (e.type == KeyPress || e.type == KeyRelease) {
+        KeySym ks = XLookupKeysym(&e.xkey, 0);
+        bool down = e.type == KeyPress;
+        if (ks == XK_Escape) running = false;
+        if (ks == XK_Shift_L || ks == XK_Shift_R) shiftDown = down;
+        if (down && ks == XK_bracketleft) { hour -= 0.5f; resetAccum = true; }
+        if (down && ks == XK_bracketright) { hour += 0.5f; resetAccum = true; }
+        if (down && ks == XK_l) dayCycle = !dayCycle;
+        if (down && ks == XK_g && openWorld) { weather = (weather + 1) % 4; resetAccum = true; }
+        if (down && ks == XK_p) { pathTrace = !pathTrace; resetAccum = resetHistory = true; }
+        if (down && ks == XK_o) { wavefront = !wavefront; resetAccum = resetHistory = true; }
+#ifdef PVC_HAVE_EMBREE
+        if (down && ks == XK_b && embree) { wf->useEmbree = !wf->useEmbree; resetAccum = true; }
+#endif
+        if (down && ks == XK_t) { animPaused = !animPaused; resetAccum = true; }
+        if (down && ks == XK_n) { denoise = !denoise; resetAccum = resetHistory = true; }
+        if (down && ks == XK_u) {
+          upscaleOn = !upscaleOn;
+          buildRenderTargets();
+#ifdef PVC_HAVE_EMBREE
+          if (embree) wf->setEmbree(embree->view());
+#endif
+          resetAccum = resetHistory = true; denoiseReset = true;
+        }
+        if (down && ks == XK_f) fly = !fly;
+        if (down && ks == XK_v) thirdPerson = !thirdPerson;
+        if (down && ks == XK_Tab && game) {
+          customizing = !customizing;
+          if (customizing) { custCamYaw = cam.yaw; previewSpin = 0.f; custStatus = "DRAG THE CHARACTER TO TURN IT"; }
+          resetAccum = true;
+        }
+        if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);
+        if (down && ks == XK_r) restart = true;
+        if (down && ks == XK_space) jumpPressed = true;
+        if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
+        if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
+        if (ks < 256) keys[ks] = down;
+      } else if (e.type == ButtonPress && e.xbutton.button == Button1) {
+        mouse.x = e.xbutton.x; mouse.y = e.xbutton.y; mouse.down = mouse.pressed = true;
+        bool overUi = customizing && mouse.x >= lastUi.x0 && mouse.x < lastUi.x1 && mouse.y >= lastUi.y0 && mouse.y < lastUi.y1;
+        if (!overUi) { dragging = true; lastX = e.xbutton.x; lastY = e.xbutton.y; }
+      } else if (e.type == ButtonRelease && e.xbutton.button == Button1) {
+        dragging = false; mouse.down = false;
+      } else if (e.type == MotionNotify) {
+        mouse.x = e.xmotion.x; mouse.y = e.xmotion.y;
+        if (dragging) {
+          if (customizing) previewSpin += (e.xmotion.x - lastX) * 0.01f;  // turn the character
+          else {
+            cam.yaw += (e.xmotion.x - lastX) * 0.005f;
+            cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (e.xmotion.y - lastY) * 0.005f));
+          }
+          lastX = e.xmotion.x; lastY = e.xmotion.y;
+        }
+      } else if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == wmDelete) running = false;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    float dt = std::chrono::duration<float>(now - tPrev).count(); tPrev = now;
+    if (!animPaused) tAnim += dt;
+    if (openWorld && dayCycle && !animPaused && !customizing) hour += dt * 24.f / dayLength;
+    hour = std::fmod(hour + 24.f, 24.f);
+
+    V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
+    float moveSpeed = openWorld ? (shiftDown ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
+    float sp = moveSpeed * dt;
+    if (game) {
+      if (restart) {
+        restart = false;
+        gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
+        uint32_t all = (1u << kOrbs) - 1;
+        gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
+      }
+      V3 wish{0, 0, 0};
+      static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
+      if (!customizing) {
+        if (keys['w'] || autoWalk) wish = wish + fwd;
+        if (keys['s']) wish = wish - fwd;
+        if (keys['d']) wish = wish + right;
+        if (keys['a']) wish = wish - right;
+      }
+      if (dot(wish, wish) > 0.f) wish = norm(wish);
+      // the customizer freezes the game (dt 0: no movement, the timer stops)
+      GameInput in{wish, customizing ? 0.f : dt, tAnim, (jumpPressed && !customizing) ? 1 : 0, fly ? 1 : 0,
+                   keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
+                   moveSpeed, spawn};
+      jumpPressed = false;
+      gameTick(gameQ, gameDev, in);
+      gameQ.memcpy(gameHost, gameDev, sizeof(GameState)).wait();
+      cam.pos = gameHost->camPos;
+      // animate + pose the character, upload in order with this frame's rendering
+      const GameState &g = *gameHost;
+      float hs = std::sqrt(g.vel.x * g.vel.x + g.vel.z * g.vel.z);
+      charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
+                     g.onGround || fly || customizing);  // frozen physics: show the standing pose
+      if (customizing) {
+        // studio framing: the character faces the camera, standing to the right of the panel
+        charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
+        float want = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
+        custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
+        if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
+        float z = custZoom * custZoom * (3.f - 2.f * custZoom);
+        float dist = (0.8f + 1.05f * charParams.height) * (1.f - z) + (0.55f + 0.2f * charParams.headSize) * z, pitch = -0.06f;
+        V3 target = g.pos + V3{0, charParams.height * (0.52f * (1.f - z) + 0.93f * z), 0};
+        V3 f{std::sin(custCamYaw) * std::cos(pitch), std::sin(pitch), std::cos(custCamYaw) * std::cos(pitch)};
+        V3 rgt{std::cos(custCamYaw), 0, -std::sin(custCamYaw)};
+        float panelRight = float(12 + 200 * uiUnit), freeX = 0.5f * (panelRight + W);
+        float side = (2.f * freeX - W) / H / 1.5f * dist;  // screen offset -> lateral camera offset
+        cam.pos = target - f * dist - rgt * side;
+        cam.yaw = custCamYaw; cam.pitch = pitch;
+      }
+      uint32_t slot = poseSlot++ & 7;
+      buildCharacter(charParams, charAnim, poseRing[slot]);
+      charRing[slot] = charBaker.bake(poseRing[slot], charParams, charAnim.yaw, g.pos, thirdPerson || customizing);
+      q.memcpy(gWorld, &charRing[slot], sizeof(CharacterSDF), offsetof(WorldState, character));
+      if (autoWalk && (frames % 30) == 0)
+        printf("player %.2f %.2f %.2f ground %d orbs %d\n", gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, gameHost->onGround, gameHost->collected);
+    } else {
+    if (keys['w']) cam.pos = cam.pos + fwd * sp;
+    if (keys['s']) cam.pos = cam.pos - fwd * sp;
+    if (keys['d']) cam.pos = cam.pos + right * sp;
+    if (keys['a']) cam.pos = cam.pos - right * sp;
+    if (keys[' ']) cam.pos.y += sp;
+    if (keys['c']) cam.pos.y -= sp;
+    }
+
+    // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering
+    float exposure = 0.6f;
+    if (openWorld) {
+      float playerTop = (game ? gameHost->pos.y : cam.pos.y) + 2.5f;
+      SkyState &st = skyRing[skySlot++ & 7];
+      st = skyForTime(hour, skyLut->lut, skyLut->w, skyLut->h, std::max(worldTop, playerTop), 0.00035f);
+      st.cam = cam.pos; st.grassR = grassR;
+      // cover eases toward the chosen weather (about 20 s), clouds drift with the wind
+      if (!getenv("PVC_CLOUDS")) cover += (kWeather[weather] - cover) * std::min(1.f, dt * 0.15f);
+      st.clouds = cloudMap->map; st.cloudN = cloudMap->n; st.cloudCell = cloudMap->cell;
+      st.cover = cover; st.cloudOffX = -14.f * tAnim; st.cloudOffZ = -6.f * tAnim; st.cloudTime = tAnim;
+      // overcast: rain, wet ground, thicker haze
+      rain = std::fmin(std::fmax((cover - 0.85f) / 0.1f, 0.f), 1.f);
+      wetness += (rain - wetness) * std::min(1.f, dt * 0.1f);
+      if (getenv("PVC_CLOUDS")) wetness = rain;
+      st.wet = wetness;
+      st.fog *= 1.f + 5.f * rain;
+      skyLut->update(st.sunDir, st.moonDir);
+      q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
+      exposure = st.exposure;
+    }
+
+    if (!(cam == lastCam)) resetAccum = true;
+    lastCam = cam;
+    if (resetAccum) accumFrames = 0;
+
+    // Blend weight: true running average while static; with animation on, keep a
+    // floor so moving objects don't smear forever (exponential moving average).
+    float blend = 1.f / float(accumFrames + 1);
+    if (!animPaused) blend = std::fmax(blend, 0.2f);
+
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter), blend, exposure, rain};
+    uint32_t *out = dev[cur];
+    V3 *acc = accum;
+    MeshView mesh = meshView;
+    event renderEv[1];
+    if (pathTrace && wavefront) {
+      V3 *wfRad = wf->radiance;
+      const V3 *dnOut = nullptr;
+      if (upscaler) {
+        // internal resolution + fixed jitter -> (denoise) -> upscale to the window
+        sycl::float2 jit = upscaler->nextJitter();
+        GBufferView gb = denoiser->gbuffer();
+        renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed, gb, jit);
+        const V3 *img = wfRad; float scale = 1.f / spp;
+        if (denoise) {
+          denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
+          img = denoiser->out; scale = 1.f;
+        }
+        upscaler->run(img, scale, gb, cam, denoiseCam, denoiseReset || resetHistory, animPaused ? 32.f : 12.f);
+        dnOut = upscaler->out;
+        denoiseCam = cam; denoiseReset = false;
+      } else if (denoise) {
+        // The denoiser does its own (reprojected) temporal accumulation, so it
+        // replaces the running average. Longer history when nothing animates.
+        renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed, denoiser->gbuffer());
+        denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
+        dnOut = denoiser->out;
+        denoiseCam = cam; denoiseReset = false;
+      } else {
+        renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed);
+        denoiseReset = true;
+      }
+      renderEv[0] = q.parallel_for(range<1>(size_t(W) * H), [=](sycl::id<1> id) {
+        size_t idx = id[0];
+        V3 a;
+        if (dnOut) a = dnOut[idx];
+        else {
+          V3 sum = wfRad[idx] * (1.f / fp.spp);
+          V3 prev = acc[idx];
+          a = prev + (sum - prev) * fp.blend;
+          acc[idx] = a;
+        }
+        V3 col = acesTonemap(a * fp.exposure);
+        if (fp.rain > 0.f) col = rainStreaks(col, int(idx % fp.w), int(idx / fp.w), fp.h, fp.t, fp.rain);
+        col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
+               sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
+        out[idx] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
+      });
+    } else {
+      renderEv[0] = q.parallel_for(range<2>(H, W), [=](item<2> it) {
+      int y = it.get_id(0), x = it.get_id(1);
+      int idx = y * fp.w + x;
+      V3 col;
+      if (!fp.pathTrace) {
+        col = shadeRaymarch(mesh, fp.cam.pos, primaryDir(fp.cam, x + 0.5f, y + 0.5f, fp.w, fp.h), fp.t);
+      } else {
+        Rng rng{pcg(uint32_t(idx) ^ fp.frameSeed)};
+        V3 sum{0, 0, 0};
+        for (int s = 0; s < fp.spp; ++s) {
+          V3 rd = primaryDir(fp.cam, x + rng.next(), y + rng.next(), fp.w, fp.h);
+          sum = sum + tracePath(mesh, fp.cam.pos, rd, fp.t, rng);
+        }
+        sum = sum * (1.f / fp.spp);
+        V3 prev = acc[idx];
+        V3 a = prev + (sum - prev) * fp.blend;
+        acc[idx] = a;
+        col = acesTonemap(a * fp.exposure);
+      }
+      col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
+             sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
+      out[idx] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
+      });
+      renderStart[cur] = renderEv[0];
+      denoiseReset = true;
+    }
+    if (game) {
+      UiList &L = uiRenderer.begin();
+      UiBuilder ui(L, mouse, uiActive, uiUnit);
+      const GameState &g = *gameHost;
+      if (customizing) {
+        CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab);
+        if (cr.randomize) charParams = randomCharacter(++charSeed * 2654435761u);
+        if (cr.save || cr.done)
+          custStatus = saveCharacter(charParams, charPath) ? "SAVED TO SAVES/CHARACTER.TXT" : "COULD NOT SAVE!";
+        if (cr.done) { customizing = false; resetAccum = true; }
+      } else {
+        char l0[96], l1[96];
+        char clock[32] = "";
+        if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
+        snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s", g.collected, kOrbs, g.time, clock, fly ? "   FLY" : "");
+        snprintf(l1, sizeof l1, "%s", g.won ? "ALL ORBS FOUND!  R = PLAY AGAIN"
+                                    : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  [ ] TIME  G WEATHER  TAB CHARACTER"
+                                                : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
+        const int u = uiUnit;
+        int tw = std::max(UiList::textWidth(l0, u), UiList::textWidth(l1, u));
+        L.rect(12, 12, tw + 4 * u, 2 * 9 * u + 2 * u, 0x000000, 150);
+        L.text(12 + 2 * u, 12 + 2 * u, u, l0);
+        L.text(12 + 2 * u, 12 + 2 * u + 9 * u, u, l1);
+        if (!thirdPerson) {  // crosshair
+          int cx = W / 2, cy = H / 2;
+          L.rect(cx - 9, cy - 1, 6, 2, 0xffffff); L.rect(cx + 3, cy - 1, 6, 2, 0xffffff);
+          L.rect(cx - 1, cy - 9, 2, 6, 0xffffff); L.rect(cx - 1, cy + 3, 2, 6, 0xffffff);
+        }
+      }
+      lastUi = L;
+      renderEv[0] = uiRenderer.draw(dev[cur], W, H);
+    }
+    mouse.pressed = false;
+    if (!mouse.down) uiActive = -1;
+    renderPrev[cur] = renderEv[0];
+    hostOf[cur] = display->acquireFree();
+    // Copy on a separate queue (PVC copy engine) so it overlaps the next frame's
+    // rendering instead of serializing behind it on the compute queue.
+    done[cur] = copyQ.memcpy(host[hostOf[cur]], dev[cur], sizeof(uint32_t) * W * H, renderEv[0]);
+    ++accumFrames;
+
+    // present the previous frame while this one renders
+    int prev = cur ^ 1;
+    if (!first) {
+      done[prev].wait();
+      if (profile) {
+        static double kSum = 0, cSum = 0, wSum = 0, pSum = 0; static int n = 0;
+        static auto wLast = std::chrono::steady_clock::now();
+        auto ns = [](event &e) { return (e.get_profiling_info<info::event_profiling::command_end>() -
+                                         e.get_profiling_info<info::event_profiling::command_start>()) * 1e-6; };
+        kSum += (renderPrev[prev].get_profiling_info<info::event_profiling::command_end>() -
+                 renderStart[prev].get_profiling_info<info::event_profiling::command_start>()) * 1e-6; cSum += ns(done[prev]);
+        auto p0 = std::chrono::steady_clock::now();
+        display->publish(hostOf[prev]);
+        if (!vk) XSync(dpy, False);
+        auto p1 = std::chrono::steady_clock::now();
+        pSum += std::chrono::duration<double, std::milli>(p1 - p0).count();
+        wSum += std::chrono::duration<double, std::milli>(p1 - wLast).count(); wLast = p1;
+        if (++n == 120) {
+          printf("per frame: render kernel %.2f ms | copy to host %.2f ms | present (CPU) %.2f ms | wall %.2f ms | GPU busy %.0f%%\n",
+                 kSum / n, cSum / n, pSum / n, wSum / n, 100.0 * (kSum + cSum) / wSum);
+          wf->printStageTimes(120);
+#ifdef PVC_STEPSTATS
+          {
+            unsigned long long st[6];
+            q.memcpy(st, gStepStats, sizeof st).wait();
+            const char *nm[3] = {"primary", "bounce", "shadow"};
+            printf("  march steps per ray:");
+            for (int k = 0; k < 3; ++k) printf(" %s %.1f (%.2f M rays/frame) |", nm[k], st[2 * k + 1] ? double(st[2 * k]) / st[2 * k + 1] : 0.0, st[2 * k + 1] / 120e6);
+            printf("\n");
+            unsigned long long z[6] = {};
+            q.memcpy(gStepStats, z, sizeof z).wait();
+          }
+#endif
+          if (vk) {
+            printf("  vulkan CPU per frame: wait-buffer %.2f | acquire %.2f | record+submit %.2f | queuePresent %.2f ms\n",
+                   vk->tWait / n, vk->tAcquire / n, vk->tSubmit / n, vk->tPresent / n);
+            vk->tWait = vk->tAcquire = vk->tSubmit = vk->tPresent = 0;
+          }
+          fflush(stdout);
+          kSum = cSum = wSum = pSum = 0; n = 0;
+        }
+      } else {
+        display->publish(hostOf[prev]);
+      }
+      // PVC_DUMP=file.ppm PVC_DUMP_AFTER=seconds: save the presented frame and exit
+      static const char *dumpPath = getenv("PVC_DUMP");
+      static float dumpAfter = getenv("PVC_DUMP_AFTER") ? atof(getenv("PVC_DUMP_AFTER")) : 3.f;
+      if (dumpPath && std::chrono::duration<float>(now - t0).count() > dumpAfter) {
+        if (FILE *f = fopen(dumpPath, "wb")) {
+          fprintf(f, "P6\n%d %d\n255\n", W, H);
+          for (int i = 0; i < W * H; ++i) {
+            uint32_t p = host[hostOf[prev]][i];
+            unsigned char rgb[3] = {(unsigned char)(p >> 16), (unsigned char)(p >> 8), (unsigned char)p};
+            fwrite(rgb, 1, 3, f);
+          }
+          fclose(f);
+        }
+        running = false;
+      }
+    }
+    first = false;
+    cur = prev;
+
+    ++frames;
+    float el = std::chrono::duration<float>(now - tFps).count();
+    if (el > 1.f) {
+      float fps = frames / el;
+      char title[320];
+      long shownNow = display->shown.load();
+      float dispFps = (shownNow - lastShown) / el; lastShown = shownNow;
+      if (pathTrace)
+        snprintf(title, sizeof title, "PVC [PATH TRACE %s] %dx%d  render %.1f fps  display %.0f fps  spp=%d  accum=%u%s  %.0f Mpaths/s",
+                 meshBackendName(), W, H, fps, dispFps, spp, accumFrames, animPaused ? "  (anim paused)" : "",
+                 fps * W * H * spp / 1e6f);
+      else
+        snprintf(title, sizeof title, "PVC [RAYMARCH] %dx%d  render %.1f fps  display %.0f fps", W, H, fps, dispFps);
+      XStoreName(dpy, win, title);
+      frames = 0; tFps = now;
+    }
+  }
+
+  q.wait();
+  copyQ.wait();
+  display.reset();  // join the display thread before tearing down Vulkan
+  vk.reset();  // stop the display GPU reading host buffers before freeing them
+  if (vkDpy) XCloseDisplay(vkDpy);
+  for (int i = 0; i < 2; ++i) free(dev[i], q);
+  for (int i = 0; i < NH; ++i) {
+    img[i]->data = nullptr; XDestroyImage(img[i]);
+    sycl::ext::oneapi::experimental::release_from_device_copy(host[i], q);
+    std::free(host[i]);
+  }
+  free(accum, q);
+  if (devNodes) { free(devNodes, q); free(devTris, q); free(devPos, q); }  // materials: owned by World
+  XCloseDisplay(dpy);
+}

@@ -1,0 +1,141 @@
+// Game logic on the GPU: player physics against the SDF world (including baked
+// meshes), orb pickup, and a bitmap-font HUD drawn straight into the frame.
+//
+// The collision world (scene() + baked SDFs) already lives on the PVC, so the
+// player is simulated there too: one small kernel per frame, on its own queue
+// so it doesn't wait behind the frame being rendered. The host reads back
+// 64 bytes of state for the camera and the HUD.
+#pragma once
+#include "scene.hpp"
+#include <cstring>
+
+struct GameState {
+  V3 pos;            // feet
+  V3 vel;
+  int onGround;
+  int collected;
+  int won;
+  float time;        // seconds since start (stops when won)
+  V3 camPos;         // third-person camera, pulled in so it never ends up inside walls
+};
+
+struct GameInput {
+  V3 wish;           // desired horizontal move direction (unit or zero)
+  float dt, tAnim;
+  int jump, fly, up, down;
+  float camYaw, camPitch, camDist;  // third-person orbit; camDist 0 = first person
+  float speed;                      // walk (or fly) speed, m/s
+  V3 spawn;                         // where a fall out of the world respawns the player
+};
+
+
+constexpr float kEyeHeight = 1.5f, kBodyRadius = 0.3f;
+
+// Distance to everything solid, including triangle-traced models (via their baked collision proxies).
+static inline float collideDist(V3 p, float t) {
+  int m;
+  float d = sceneSolid(p, t, m);  // orbs are pickups, not walls
+  int idx;
+  return propsDistance(p, d, idx, kPropCollide);  // triangle-traced models collide through their bakes
+}
+
+// Third-person camera: orbit a pivot above the player's head, and march the
+// solid world from the pivot backwards so walls pull the camera in.
+static inline V3 placeCamera(V3 feet, const GameInput &in) {
+  V3 pivot = feet + V3{0, 1.55f, 0};
+  if (in.camDist <= 0.f) return feet + V3{0, kEyeHeight, 0};
+  float cp = sycl::cos(in.camPitch);
+  V3 back = -V3{sycl::sin(in.camYaw) * cp, sycl::sin(in.camPitch), sycl::cos(in.camYaw) * cp};
+  float t = 0.f;
+  for (int i = 0; i < 48 && t < in.camDist; ++i) {
+    float d = collideDist(pivot + back * t, in.tAnim);
+    if (d < 0.2f) break;  // keep the near plane out of the wall
+    t += d - 0.15f;
+  }
+  return pivot + back * sycl::fmin(sycl::fmax(t, 0.3f), in.camDist);
+}
+
+static inline void stepPlayer(GameState &g, const GameInput &in) {
+  const float dt = sycl::fmin(in.dt, 0.05f);
+  const float speed = in.speed;
+  // horizontal: snappy acceleration toward the wish velocity
+  float accel = g.onGround || in.fly ? 40.f : 10.f;
+  V3 target = in.wish * speed;
+  for (int a = 0; a < 3; a += 2) {
+    float &v = a == 0 ? g.vel.x : g.vel.z;
+    float tv = a == 0 ? target.x : target.z;
+    float dv = tv - v, mx = accel * dt;
+    v += sycl::clamp(dv, -mx, mx);
+  }
+  if (in.fly) {
+    g.vel.y = (in.up ? speed : 0.f) - (in.down ? speed : 0.f);
+  } else {
+    g.vel.y -= 18.f * dt;
+    if (in.jump && g.onGround) g.vel.y = 7.f;
+  }
+  // substeps keep fast falls from tunnelling through thin geometry
+  const int sub = 4;
+  g.onGround = 0;
+  for (int s = 0; s < sub; ++s) {
+    g.pos = g.pos + g.vel * (dt / sub);
+    // body = 3 spheres stacked (feet, waist, head); resolve each a few times
+    for (int it = 0; it < 3; ++it)
+      for (int k = 0; k < 3; ++k) {
+        V3 c = g.pos + V3{0, kBodyRadius + 0.45f * k, 0};
+        float d = collideDist(c, in.tAnim);
+        if (d >= kBodyRadius) continue;
+        const float e = 0.002f;
+        V3 n = norm(V3{collideDist(c + V3{e, 0, 0}, in.tAnim) - collideDist(c - V3{e, 0, 0}, in.tAnim),
+                       collideDist(c + V3{0, e, 0}, in.tAnim) - collideDist(c - V3{0, e, 0}, in.tAnim),
+                       collideDist(c + V3{0, 0, e}, in.tAnim) - collideDist(c - V3{0, 0, e}, in.tAnim)});
+        g.pos = g.pos + n * (kBodyRadius - d);
+        float vn = dot(g.vel, n);
+        if (vn < 0.f) g.vel = g.vel - n * vn;  // slide along the surface
+        if (n.y > 0.6f) g.onGround = 1;
+      }
+  }
+  if (g.pos.y < -50.f) { g.pos = in.spawn; g.vel = {0, 0, 0}; }  // fell out of the world
+}
+
+// One work-item per orb checks pickup; the player step runs in work-item 0 first.
+// (25 orbs is tiny, but the same kernel shape scales to thousands of objects.)
+static inline sycl::event gameTick(sycl::queue &gq, GameState *state, GameInput in) {
+  return gq.submit([&](sycl::handler &h) {
+    h.parallel_for(sycl::nd_range<1>(32, 32), [=](sycl::nd_item<1> it) {
+      int lid = int(it.get_local_id(0));
+      if (lid == 0) {
+        GameState g = *state;
+        stepPlayer(g, in);
+        if (!g.won) g.time += in.dt;
+        g.camPos = placeCamera(g.pos, in);
+        *state = g;
+      }
+      sycl::group_barrier(it.get_group());
+      GameState g = *state;
+      WorldState &w = const_cast<WorldState &>(gWorld.get());
+      bool got = false;
+      if (lid < kOrbs) {
+        const int hg = kOrbGrid / 2;
+        int i = lid / kOrbGrid - hg, j = lid % kOrbGrid - hg;
+        uint32_t bit = 1u << lid;
+        V3 c = orbCenter(i, j, in.tAnim);
+        V3 body = g.pos + V3{0, 0.9f, 0};
+        V3 dd = c - body;
+        // reach: body capsule (half height 0.9) + orb + a little slack
+        float dy = sycl::fmax(sycl::fabs(dd.y) - 0.9f, 0.f);
+        float reach = w.orbRadius + 0.42f;
+        if ((w.orbAlive & bit) && dd.x * dd.x + dd.z * dd.z + dy * dy < reach * reach) {
+          sycl::atomic_ref<uint32_t, sycl::memory_order::relaxed, sycl::memory_scope::device,
+                           sycl::access::address_space::global_space>(w.orbAlive).fetch_and(~bit);
+          got = true;
+        }
+      }
+      int n = sycl::reduce_over_group(it.get_group(), got ? 1 : 0, sycl::plus<int>());
+      if (lid == 0 && n > 0) {
+        state->collected += n;
+        if (state->collected >= kOrbs) state->won = 1;
+      }
+    });
+  });
+}
+

@@ -1,0 +1,277 @@
+# Architecture
+
+Everything visual is computed by SYCL kernels on the Max 1100 (PVC). The CPU
+only handles input, small per-frame decisions, and asset loading. The RTX 5070
+only displays finished frames.
+
+## Hardware and data flow
+
+```
+ keyboard/mouse (X11)
+        |
+        v
+   main loop (CPU) --- GameInput ---> gameTick kernel (PVC, gameQ)
+        |                               player physics, orb pickups,
+        |  <-- GameState (64 B) ---     camera collision
+        |
+        |-- pose character (CPU) --> character bake kernel (PVC, q)
+        |
+        |-- wavefront path tracer (PVC, q): ~20 kernels per sample  }
+        |-- denoiser (PVC, q): temporal + 5 a-trous passes      } at the internal resolution
+        |-- upscaler (PVC, q): jittered samples -> window res, sharpen (when render scale < 1)
+        |-- tonemap + HUD (PVC, q)
+        |
+        |-- copy frame to host memory (PVC copy engine, copyQ)
+        v
+   display thread (CPU) --> Vulkan on the RTX 5070 (zero-copy import of the same host pages)
+```
+
+Three in-order SYCL queues on the PVC:
+- **`q`** renders. Everything that changes world data for the current frame
+  (character upload and bake) is enqueued here too, so it is ordered with rendering and can't race it.
+- **`gameQ`** runs the tiny physics tick, so it doesn't wait behind the previous frame's rendering.
+- **`copyQ`** copies finished frames to host memory, overlapping the next frame's rendering.
+
+## Source files
+
+| File | What it is |
+|---|---|
+| `main.cpp` | Window, input, main loop, wiring of all systems, environment options |
+| `vecmath.hpp` | `V3` float3 math, shared by host and device |
+| `scene.hpp` | The SDF world: `scene()` / `sceneSolid()`, materials, sky/sun, camera rays, `WorldState` (device global), orbs, character SDF evaluation, the legacy megakernel tracer |
+| `wavefront.hpp` | `WavefrontPT`: the main path tracer (one small kernel per stage, compacted ray queues) |
+| `denoise.hpp` | `Denoiser`: SVGF-style temporal + a-trous filter, G-buffer |
+| `upscale.hpp` | `Upscaler`: temporal upscaling (TAAU) from the internal to the window resolution, plus sharpening |
+| `mesh.hpp` | Triangles (`Tri`, `TriPos`), OBJ loader, procedural knot, TBB binned-SAH BVH builder, BVH traversal on the GPU |
+| `embree_backend.hpp` | `EmbreeScene`: Embree 4 SYCL scene for the hardware RT units, cutout filter |
+| `materials.hpp` | glTF-style PBR materials, texture atlas, sampling, alpha test |
+| `gltf.hpp` | glTF 2.0 loader (cgltf + stb_image), parallel texture decode |
+| `bake.hpp` | Mesh to SDF baking on the GPU, baked grid sampling |
+| `terrain.hpp` | Open world: noise, island heightfield bake, tree/rock cells, coarse max tiles, terrain queries |
+| `sky.hpp` | Atmosphere (single scattering) sky table on the GPU, time of day → sun/moon/light/exposure |
+| `world.hpp` | Scene files: loads each model once, bakes it, places `model` (traced) and `prop` (baked SDF) entries |
+| `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
+| `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
+| `customizer.hpp` | Character customizer panel layout and palettes |
+| `character.hpp` | Parametric SDF character: parameters, skeleton animation, per-frame GPU bake |
+| `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
+| `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
+| `assets_impl.cpp` | The only other translation unit: cgltf + stb_image implementations (host only) |
+| `build.sh`, `play.sh` | Build (AOT for PVC, links Embree if present); build-if-needed and run |
+| `third_party/` | cgltf, stb, Embree 4.4.1 (source, build tree, install) |
+
+Everything except `assets_impl.cpp` compiles as one translation unit (`main.cpp`).
+
+## The world
+
+The world is two things traced together:
+
+1. **The SDF world** (`scene()` in scene.hpp). A function from a point to the
+   distance to the nearest surface plus a material id. Rays march through it.
+   - Material ids:
+
+     | id | what |
+     |---|---|
+     | 0 | checker floor |
+     | 1 | pillars (infinitely repeated) |
+     | 2 | bobbing glossy blue sphere |
+     | 3 | orbiting red emissive sphere |
+     | 4 | triangle mesh (its own material from the `MaterialSet`) |
+     | 5 | baked prop |
+     | 6 | orb |
+     | 7 | character |
+
+   - `sceneSolid()` is the same world without orbs and the character. Physics and the camera collide with it.
+2. **One triangle mesh**, traced by our BVH (`traceMeshInline`) or by Embree on
+   the hardware RT units (`embreeClosest` / `embreeOccluded`). The closer of the two hits wins.
+   It is the merge of every `model` entry in the scene file, transformed to world space.
+
+**Scene loading** (`World` in world.hpp):
+1. Every distinct file is loaded once and centered. Materials and textures from all files go into one `MaterialSet`.
+2. Each model is baked into its own SDF on the GPU, using a temporary BVH of just that model.
+3. Each entry becomes a `PropInstance`:
+   - `kPropRender` (props) is drawn and solid in `sceneSolid`.
+   - `kPropCollide` (traced models) is only a collision proxy, used by `collideDist`.
+   - Drawn instances come first in the array, so `scene()` loops only over those.
+
+**Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
+scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels
+read it without extra arguments. The host writes all or part of it with
+`q.memcpy(gWorld, &src, size, offsetof(WorldState, field))`.
+- The type must stay trivially default constructible: no default member initializers.
+- Host source memory for async copies must outlive the copy. The main loop uses small ring buffers (`poseRing`, `charRing`).
+
+## Open world (terrain.hpp, sky.hpp)
+
+A scene file with a `terrain` line sets `WorldState::open`, and `sceneSolid()` then uses `openSolid()` instead of the gallery's floor and pillars. Imported models and props work the same in both.
+
+**Baked at startup on the PVC** (`Terrain`, about 50 ms):
+- **Heightfield:** 4096² samples at 0.5 m, a 2 km island. `islandHeight()` combines domain-warped fBm for continents and hills with ridged noise for mountains, flattens the start, and sinks the edges into the sea. The gradient is stored too (half2), for smooth normals.
+- **Objects:** one per 8 m cell (pine, oak, rock, or none), chosen from a forest-density noise, height and slope. Each is jittered, but stays `kObjMargin` inside its cell. Points in `clear` (the start, the orbs) are kept free.
+- **Coarse max tiles:** for 16 m and 128 m tiles, the highest terrain or object top in the 3x3 tiles around each tile.
+
+**Distance (`openSolid`)** is all O(1) grid lookups, the same work for every lane:
+1. Above the whole world: the height above the top.
+2. Coarse tiles: min(tile size, height above the tile max). This gives steps of up to 128 m above the ground.
+3. Near the ground: min((height above terrain) × 0.5, distance to the object in this cell). The object distance is clamped to the cell border + margin, which bounds all other cells' objects.
+
+Water is a plane at y = 0 in `scene()`. It is not in `sceneSolid()`, so you can walk on the lake bed. It is a Fresnel mirror (`applyWater`) with animated ripple normals.
+
+**Grass** (`grassOnRay`, `grassTrace` in scene.hpp, material 13):
+- Not in `scene()`: millions of thin blades would make every ray take tiny steps.
+- After `sdfHit` finds a terrain hit within `sky.grassR` (40 m) of the camera, it walks only the stretch of the ray inside the 0.5 m grass layer, column by column on an 11 cm grid (2D DDA, at most 48 columns).
+- Each column has up to 3 blades (hashed position, height, lean, wind sway). A blade is a tapering tube from root to tip, tested against the ray in closed form (closest points of two lines). Blades are never thinner than about a pixel.
+- Rays that start inside the layer (bounce and shadow rays from the ground or blades) walk out of it the same way, so grass shades the ground and itself.
+- Density follows the terrain colors (`grassCover`: none on beaches, rock, snow; thin on dirt) and fades out towards `grassR`. Beyond that, the ground color is blended toward the grass color.
+
+**Clouds and weather** (`CloudMap` in sky.hpp; `cloudsAlong`, `cloudShadow` in scene.hpp):
+- A layer from 1.5 to 2.7 km. Its shape is a tileable 512² noise map (40 m texels, baked once on the GPU), scrolled by the wind and thresholded by `sky.cover`. Thicker cover grows taller clouds; heavy cover becomes a continuous deck. A cheap 3D value noise erodes the edges.
+- Camera and mirror rays that miss everything march the layer (32 jittered steps, 2 light samples each) in `shade`: single scattering with a two-lobe phase function, a softer multiple-scattering term, and grey ambient light. Far clouds fade into the horizon haze.
+- Diffuse bounce rays and the fog color use one cover lookup instead of marching.
+- Ground shadows: the sun's shadow ray weight is multiplied by the cover where the ray crosses the middle of the layer (one lookup).
+- Weather (G key) eases the cover toward clear / fair / cloudy / overcast. Above 0.85 cover it rains: screen-space streaks in the display kernel (`rainStreaks`), wetter ground (`sky.wet`: darker albedo plus a faint glossy lobe), and 5x the fog.
+
+**Sky** (`SkyLUT`, `skyForTime`):
+- Every frame, a 256x128 lat-long table of single-scattering Rayleigh + Mie sky radiance for the sun and the moon is integrated on the GPU, including the planet's shadow (twilight). It takes 16 view × 6 light samples per texel.
+- The host computes the sun's direction from the hour and its color from air-mass transmittance.
+- It picks the light for next-event estimation: the sun by day, the moon by night. It also sets the exposure, which is higher at night.
+- All of that is `WorldState::sky`, uploaded through a ring of host copies like the character.
+
+**Rays:**
+- Camera rays and mirror bounces (tracked per path in `spec_`) also see the sun and moon disks and the stars (`skyDirect`). Diffuse bounces get the sun only through NEE, so it isn't counted twice.
+- Fog (aerial perspective) is applied at the first hit in `shade`: radiance × T + horizon sky color × (1 − T).
+- `MarchLimits` gives the open world longer rays: 4 km primary, 300 m bounces, 400 m shadows.
+- `march()` stops rays that are climbing above `sky.rayTop`, the top of the world or the player.
+
+## Path tracer (wavefront.hpp)
+
+Per sample, `generate` makes one camera ray per pixel. Then, for each bounce (4 at most):
+
+| Stage | Work |
+|---|---|
+| `meshHit` | closest mesh hit (our BVH or Embree) |
+| `sdfHit` | march the SDF up to the mesh hit; normals from `sdfNormal()` |
+| `shade` | materials, emission, sun next-event estimation, scatter (diffuse or metal lobe), Russian roulette. Appends survivors and shadow rays to compact queues. On the first sample's first bounce it also writes the denoiser's G-buffer |
+| `shadowMesh` / `shadowSdf` | shadow rays; unblocked ones add sun light |
+
+**Queues:**
+- Each (sample, bounce) has its own counter, so one memset per frame resets them all and no host round trips are needed.
+- Appends use a work-group prefix sum plus one atomic per group. Per-sub-group atomics were 10× slower.
+- Each path belongs to exactly one pixel, so radiance needs no atomics.
+
+## Denoiser (denoise.hpp)
+
+SVGF-style, all per-pixel kernels:
+1. **Demodulate:** lighting = radiance / albedo, so textures never get blurred.
+2. **Temporal:** reproject each pixel into the previous camera and check that the history belongs
+   to the same surface (world position and normal). Then blend, tracking luminance moments to get the variance.
+   History is capped at 12 frames while animating and 64 when paused.
+3. **Spatial:** 5 a-trous passes (step 1, 2, 4, 8, 16) with edge stops on normal, plane distance and
+   luminance relative to the noise. The first pass's output feeds the history.
+   Glossy pixels get only the first passes, so reflections stay sharp.
+4. **Remodulate:** multiply the albedo back in.
+
+## Temporal upscaling (upscale.hpp)
+
+When the render scale is below 1, `WavefrontPT` and `Denoiser` are created at
+the internal resolution (`buildRenderTargets` in main.cpp; U recreates them), and `Upscaler` produces the window resolution.
+
+1. **Jitter:** `nextJitter()` gives a Halton(2,3) sub-pixel offset (16-frame cycle). Sample 0's camera rays all use it
+   (`generate` in wavefront.hpp), so the position of every internal sample is known.
+2. **Current frame:** for each output pixel, the 4x4 nearby internal samples, weighted by distance from the
+   pixel center (Gaussian about 1 internal pixel wide) and by inverse luminance (anti-flicker).
+3. **History:**
+   - The pixel's world point comes from the G-buffer: the closest depth among the near samples, so edges follow the foreground. Sky uses its direction.
+   - That point is reprojected into the previous camera, and the output-resolution history is sampled with a 4x4 Catmull-Rom filter.
+4. **Clamp and blend:**
+   - The history is clipped to the min/max of the near current samples; whatever it remembers that isn't there now is ghosting.
+   - Blend weight is 1/frames, capped at 12 frames while animating and 32 when paused, halved on heavy clipping.
+5. **Sharpen:** contrast-adaptive, limited to the neighborhood range so it can't ring. It runs after the history is stored, so it never feeds back.
+
+The upscaler costs about 0.5 ms at 1080p, and the frame drops from 19.8 to 10.7 ms at scale 0.67.
+The upscaler's output replaces the denoiser's output in the tonemap kernel.
+
+## Meshes and materials
+
+**Our BVH** (mesh.hpp):
+- Built on the CPU with TBB: binned SAH, then a depth-first relayout.
+- Traversal reads `TriPos` (48 B: v0, e1, e2), and the full `Tri` only for the final hit.
+- `TriPos._p0` = 1 marks an alpha-tested triangle. Only those pay for a texture lookup during traversal.
+
+**Embree** (embree_backend.hpp):
+- Opaque triangles are geometry 0. Cutout triangles are geometry 1, with an argument filter function that runs the alpha test.
+- The feature mask is a compile-time template parameter (`Alpha`) so Embree can specialize its traversal.
+
+**Normal maps:** the tangent frame comes from each triangle's position/UV derivatives at hit time, so no stored tangents are needed (`meshHitInfo`).
+
+## Baking meshes into SDFs (bake.hpp)
+
+One work-item per voxel (128³ by default):
+- **Distance:** nearest triangle through the BVH.
+- **Sign:** ray-crossing parity, majority vote over 3 directions.
+- **Color:** albedo at the closest point.
+
+Results:
+- Grids are stored as fp16 distance plus RGBA8 color.
+- `bakedDistance` uses the bounds box as a cheap lower bound far away, and trilinear sampling near the prop.
+- Cutout triangles are left out of the bake: they are too thin for the grid.
+
+## Game (game.hpp)
+
+**`gameTick` kernel** (one work-group):
+- Work-item 0 steps the player:
+  - Body = 3 stacked spheres, pushed out along the SDF gradient, sliding on contact, in 4 substeps.
+  - Collides with `sceneSolid` plus the traced models' collision proxies.
+  - Places the third-person camera by marching the world back from the head.
+- One work-item per orb tests pickup (atomic bit clear), followed by a group reduction for the score.
+
+**HUD and UI** (ui.hpp):
+- Every frame the host builds a `UiList` of rectangles and text runs. Widgets (`UiBuilder::slider`, `button`, `swatch`) hit-test the mouse as they are added (immediate mode).
+- `UiRenderer` uploads the list (from a ring of host copies) and one kernel draws it over the finished frame, covering only the UI's bounding box with 8x32 tiles.
+- The HUD (orb count, timer, help line, crosshair) and the customizer both use it.
+- A click inside the previous frame's UI box goes to the UI, not to camera dragging.
+
+## Character (character.hpp)
+
+The character is a list of up to 128 primitives (about 70 in use) in character space, smoothly blended (`smin`).
+- **Shapes:** round cones, spheres, caps (a sphere cut by a plane: hair, eyelids, hats), tori (glasses, collar) and cylinders (cap brim, lenses).
+- **Carves:** a primitive with `kCarve` is subtracted instead of added. The mouth line is carved between the lips, and a carve only cuts what was added before it.
+- **Color switch:** a round cone can switch color at a fraction of its axis (`CharPrim::split`). This gives clean sleeve, short and waist lines; without it, the nearest-primitive rule made jagged boundaries.
+- **Colors:** each hit point takes the color of the primitive whose surface is closest (smallest |distance|, which also works on carved surfaces). `partColors` derives the eye whites, pupils, lips, mouth and soles from the chosen colors.
+- **Face:** built in head-radius units around the skull center. `surfZ`/`faceZ` give the face's depth, so the eyes, lips, brows and glasses sit on the actual surface.
+
+**Host side:**
+- **Parameters:** `CharacterParams` covers proportions, hair style and part colors.
+- **Animation:** `CharacterAnim` handles the walk phase, stride amount, facing, and airborne blend.
+- **Posing:** `buildCharacter` poses a small skeleton and emits the primitives.
+
+**GPU side, every frame (`CharacterBaker`):**
+- The primitives are baked into a tight 8 mm fp16 distance grid. Each voxel skips primitives whose bounding sphere can't affect a value clamped to `kCharClamp`.
+- Rays sample that grid: a box test plus 8 reads, no matter how many primitives there are.
+- The exact primitives are evaluated only at hit points, for normals and part colors (`characterNormal`, `characterColor`). They use `characterNear`, which skips primitives more than a few cm away, and a 4-sample tetrahedral gradient.
+- Details much thinner than a voxel (under about 7 mm) break up in the grid, so glasses frames and brims are chunky on purpose.
+
+The bake is enqueued on `q`, so it is ordered with rendering.
+
+**Customizer** (Tab, customizer.hpp + main loop):
+- The game freezes: `GameInput.dt = 0`, so no movement and no timer.
+- The camera frames the character to the right of the panel. Dragging turns the character (`previewSpin`).
+- Sliders, buttons and swatches edit `CharacterParams` directly; the next frame's pose and GPU bake pick up the change.
+- The panel has four tabs (`CustomizerTab`). On FACE and HAIR, main.cpp eases the camera to a head close-up (`custZoom`).
+- The save file lists every parameter by name. Missing keys keep their defaults, so older saves load.
+- `saveCharacter` / `loadCharacter` read and write `saves/character.txt`, which is loaded at startup.
+
+## Presentation
+
+- The PVC renders into device memory.
+- `copyQ` copies the frame into one of 4 host buffers. These are page-aligned `aligned_alloc` memory, also registered with `prepare_for_device_copy`.
+- The display thread hands that same memory to Vulkan on the 5070 through `VK_EXT_external_memory_host`, with zero copies. The swapchain prefers mailbox, then immediate.
+- The fallback is XPutImage (`PVC_PRESENT=x11`).
+
+## Extending it: where things go
+
+- **New SDF object:** add it to `sceneSolid()` (collides) or `scene()` (visual only), give it a material id, and handle that id in `albedoOf` / `surfaceOf`. If it's a light, end paths on it in `shade` and `tracePath`.
+- **New dynamic state the GPU needs:** add a field to `WorldState`, upload with `q.memcpy(gWorld, ..., offsetof(...))`.
+- **New per-pixel pass:** a kernel on `q` between the path tracer and the tonemap in `main.cpp`.
+- **New game rule:** `gameTick` (device) and the game block of the main loop (host), plus text in the HUD.
+- **New character feature:** emit more primitives in `buildCharacter`. Rendering cost stays flat because of the per-frame bake.

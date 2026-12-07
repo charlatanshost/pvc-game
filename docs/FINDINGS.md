@@ -1,0 +1,270 @@
+# Findings: measurements, gotchas, lessons
+
+Hard-won knowledge from building this engine on the Max 1100. Check here before
+optimizing or touching the toolchain. All dates are 2026-12-06.
+
+## Hardware and software setup
+
+- **The cards:**
+  - **Intel Data Center GPU Max 1100** (PVC): 56 Xe-cores, 48 GB HBM2e, compute only. No Vulkan or OpenGL driver, only Level Zero and OpenCL.
+  - **RTX 5070:** runs the X server and displays frames. NVIDIA has no SYCL backend here, so `gpu_selector_v` always picks the PVC.
+- **Toolchain:** oneAPI 2026.1 (`icpx`), Ubuntu 24.04, X11, i915 driver.
+- **Build target:** `-fsycl-targets=spir64_gen -Xsycl-target-backend=spir64_gen "-device pvc"`.
+  This is the same as `intel_gpu_pvc`, but in the form Embree's device library links against.
+- **Embree 4.4.1 must be built from source:**
+  - The driver (NEO 25.18 + `libze-intel-gpu-raytracing` 1.1.0) only exposes `ZE_experimental_rtas_builder`, but Embree 4.5 needs `ZE_extension_rtas`.
+  - The prebuilt Embree releases bundle a SYCL runtime that is ABI-incompatible with oneAPI 2026.1.
+  - The source build lives in `third_party/embree-4.4.1-src`, `third_party/embree-build` and `third_party/embree` (installed, AOT for XE_HPC_CORE).
+- **Expected warnings:**
+  - Linking with Embree prints "Undefined function intel_ray_query_*" warnings. They are harmless, and build.sh filters them.
+  - Linking with Embree also needs `-Xclang -fsycl-allow-func-ptr`, because the filter functions are called through function pointers.
+- **Device globals:** SYCL `device_global` works with AOT on PVC. The type must be trivially default constructible: no default member initializers.
+
+## Display path
+
+- vkQueuePresentKHR blocks about 11 ms per call here, probably because of the remote session. Presentation therefore runs on its own thread, with its own X connection. Sharing the main thread's X connection stalled input handling.
+- **Vulkan zero-copy:**
+  - Importing SYCL host USM into Vulkan fails (error -2).
+  - Plain `aligned_alloc` pages imported with `VK_EXT_external_memory_host` work. The same pages are registered on the PVC with `prepare_for_device_copy`.
+- XPutImage costs 3–5 ms of CPU at 1080p and about 10 ms at 4K. It is now only a fallback.
+- With the copy on its own queue and the display thread, frame time equals GPU render time, with 0 ms of CPU presentation cost.
+- **Screenshots:**
+  - Use `PVC_DUMP=file.ppm`.
+  - `xwd` screenshots come out striped and grey and are unreliable.
+  - The user may be playing remotely while tests run, so input can move the camera in dumps. Use `PVC_GAME=0 PVC_PAUSE=1` for repeatable images and timings.
+
+## Performance numbers (GPU ms per frame, 1 spp)
+
+**SDF scene, 1080p**
+
+| Configuration | ms |
+|---|---|
+| Wavefront path tracer | 3.6, later 4.15 after materials |
+| Megakernel (legacy) | 5.8 |
+
+**65k-triangle knot, 1080p**
+
+| Configuration | ms |
+|---|---|
+| Wavefront + our BVH | 5.8 |
+| Wavefront + Embree RT | 4.6, later 4.98 after materials |
+
+**4M-triangle knot, 1080p**
+
+| Configuration | ms |
+|---|---|
+| Wavefront + our BVH | 27.6 (23.6 of it mesh work) |
+| Wavefront + Embree RT | 10.4 (6.4 mesh work) |
+
+**DamagedHelmet, textured, 1080p**
+
+| Configuration | ms |
+|---|---|
+| Embree | 4.94 |
+| Our BVH | 6.4 |
+
+**At 4K**
+
+| Configuration | ms |
+|---|---|
+| SDF only, wavefront | 13.3 |
+| SDF only, megakernel | 22.3 |
+
+**Default 1280x720 game scene**
+
+| Configuration | ms |
+|---|---|
+| Knot + 5 baked props + 25 orbs + denoiser | about 7.3 |
+| + SDF character in third person | about 10.5 |
+
+**Default scene file** (720p, 1 spp, denoiser, character in third person)
+
+| Configuration | ms |
+|---|---|
+| 6 traced models (98k triangles) + 5 props + 6 collision proxies | about 10.7 |
+
+**Individual costs**
+
+| Item | ms |
+|---|---|
+| Denoiser | about 1.25 |
+| 5 baked-prop copies | about 2.4 (SDF stages 1.65 → about 4) |
+| SDF character | about 3 |
+| Bake 128³ of a 65k-triangle mesh | 16–20 (once, at load); 1–15k-triangle models take 3–13 ms |
+| Load + decode 5 textured glTF samples | about 2.3 s (mostly PNG/JPEG decoding) |
+| Character re-bake (about 2M voxels) | small; included in the frame |
+
+**Open world** (`./play.sh open`, 1 spp, denoiser, character, game on)
+
+| Window | ms | sdfHit | shadowSdf |
+|---|---|---|---|
+| 1280x720 native | 12.4 | 6.55 | 3.0 |
+| 1760x940, upscaled 0.67 | 11.1 | 5.65 | 2.76 |
+| 1920x1080, upscaled 0.67 | 12.9 | 6.6 | 3.0 |
+| Aerial view, 120 m up, 720p | 10.2 | | |
+
+| Item | Time |
+|---|---|
+| Terrain bake: 4096² heights + gradients + 65k object cells + max tiles | 47 ms (once) |
+| Sky table, 256x128, sun + moon | negligible, every frame |
+| Without the coarse max tiles | 14.6 ms, and distant mountains run out of steps (drawn as sky) |
+
+**Load times**
+
+| Item | Time |
+|---|---|
+| BVH build, 4M triangles, TBB parallel | 0.78–1.8 s (8.3 s single-threaded) |
+| Embree build, 4M triangles | 0.58 s |
+
+## Lessons
+
+**Atomics**
+- Never append to a queue with one atomic per sub-group on a single counter: about 130k same-address atomics per launch made `shade` take 10 ms.
+- A work-group prefix scan with one atomic per group fixed it (0.9 ms).
+
+**Work-group size**
+- `shade` uses 256. At 1024, occupancy dropped once materials made the kernel bigger (1.87 → 1.36 ms when going back to 256).
+
+**Megakernel (legacy)**
+- Inlining the mesh traversal into the megakernel thrashed the instruction cache. Making `traceMesh` noinline took it from 82 to 137 fps.
+- Separately, it became 2.4× slower after the 48-byte `TriPos` change, cause unknown. Don't use the megakernel as a baseline.
+
+**Large meshes are memory-latency-bound** (4M triangles is about 350 MB, far more than L2).
+- These made no difference: SIMD width, GRF mode, noinline, a smaller `TriPos`, node relayout.
+- The hardware RT units (Embree) fixed it: 2.6× faster frames.
+
+**Embree feature masks must be compile-time constants.** A runtime branch between the plain and the
+alpha-filter traversal compiled both into one kernel and made opaque meshes 2.4× slower.
+Hence `template <bool Alpha>`, with the host choosing the kernel.
+
+**Embree cutouts need their own geometry**
+- Argument filters only run on geometries with `rtcSetGeometryEnableFilterFunctionFromArguments` and a scene with `RTC_SCENE_FLAG_FILTER_FUNCTION_IN_ARGUMENTS`.
+- Enabling a filter marks that geometry's triangles non-opaque in the hardware BVH. Keep opaque triangles in a separate geometry.
+
+**SIMD divergence is the main enemy of SDF objects**
+- Bounce and shadow rays are scattered. A small object evaluated in `scene()` makes nearly every SIMD32 group pay for it, because at least one lane is always nearby.
+- The SDF character as 25 primitives cost 9 ms. Re-baking it into a grid every frame (about 2M voxels of easy parallel work) brought it to 3 ms, and the cost no longer grows with detail.
+- **Rule:** anything complex in `scene()` should be a grid lookup behind a cheap bound.
+- **Hit points diverge too.** Going from about 30 to about 70 primitives (face, hands, clothes) added about 0.9 ms. That came from the exact normal at character hits (6 × all primitives, while the rest of the SIMD group waits), not from the bake or the grid: 8 mm and 11 mm voxels cost the same.
+  - Skipping primitives whose bounding sphere is more than a few cm away, and using a 4-sample gradient, brought it back to 9.2 ms (from 9.1 before the extra detail).
+  - With PVC_NOCHAR, the frame is 7.9 ms, so the character now costs about 1.3 ms in the gallery view.
+
+**SDF character modeling notes**
+- **Blend radii (`k`) are absolute (meters).** A 6–8 cm blend that looks fine on the torso swells a face by about 2 cm and buries the eyes and lips. Keep face blends around 1–2 cm.
+- **Thin details:** anything thinner than about one bake voxel (8 mm) breaks up into specks. Glasses frames and brims must be at least about 8 mm thick.
+- **Placement:** the face's front is the skull sphere, not the jaw. Place the eyes, lips and glasses from the skull's surface depth (`surfZ`), or they end up inside the head.
+- **Bug pattern:** "no second color" was stored as part 0 (skin), and the split test ran past the cone's end, which showed skin at the top of the pelvis. Use an explicit sentinel (split = 1e9).
+
+**Default scene file by resolution** (path tracing, 1 spp, denoiser, character, after the work-group fix below)
+
+| Resolution | ms | fps |
+|---|---|---|
+| 1280x720 | 10.2 | about 98 |
+| 1600x900 | 14.3 | about 70 |
+| 1760x940 | 16.0 | about 62 |
+| 1920x1080 | 19.7 | about 51 |
+| 2560x1440 | 33.1 | about 30 |
+| 3840x2160 | slower than 15 fps | |
+
+Cost scales roughly with pixel count, hence temporal upscaling.
+
+**Temporal upscaling** (default scene, game on, ms per frame)
+
+| Window | Native | Scale 0.67 | Scale 0.5 |
+|---|---|---|---|
+| 1760x940 | 16.1 | 9.1 | 6.4 |
+| 1920x1080 | 19.8 | 10.7 | 7.4 |
+| 2560x1440 | 33.2 | 16.9 | 10.8 |
+| 3840x2160 | over 66 | 35.1 | 21.3 |
+
+**Upscaling quality:**
+- With a static camera, scale 0.67 looks nearly identical to native and has cleaner edges (it doubles as anti-aliasing).
+- While walking, there is no visible ghosting, and the result is less noisy than native, because the extra history smooths the path tracing noise.
+- Sharpening is needed: without it the result is visibly soft.
+
+**Lower bounds must never look like surfaces.** `march()` takes any distance under its
+tolerance as a hit. A bound such as "height above this cell's tallest object" goes to 0 on an
+invisible horizontal plane. In the first open-world build, rays stopped on those planes:
+flat green rectangles at rock-top height on the grass, and speckled lines at tree-top
+height against the sky.
+- **Fix:** only return such a bound while it is clearly positive (> 0.5 m); otherwise evaluate the real shape.
+- **Cap the hit tolerance** (0.0005 × distance, at most 0.3 m) below the smallest bound `scene()` can return away from a surface (`kObjMargin` = 0.6 m). Otherwise, far rays (beyond 1.2 km) hit cell borders.
+
+**Single-scattering sky at the horizon:** integrating the full ~1000 km horizontal path takes out
+too much blue and leaves an olive band above the horizon. Real skies stay whitish there through
+multiple scattering. Capping the view integration at 120 km fixes the look cheaply.
+
+**Launch shapes: give 2D image kernels an explicit nd_range.** With a plain `range<2>(h, w)`
+the runtime picks the work-group shape from the image size. At exactly 1920x1080 the
+denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 tiles
+(padded, with a bounds check) brought 1080p to 3.2 ms. Watch for this in any new per-pixel kernel.
+
+**SDF instance loops:** looping over collision-only instances in `scene()`, even just to skip them, cost about 2 ms per frame (13 → 10.7 ms with 11 instances). Keep the drawn instances contiguous and loop over only those.
+
+**Baked props**
+- fp16 distance and RGBA8 color saved 0.25 ms.
+- Bounding-sphere culling barely helped: the cost is extra march steps near props plus grid-read latency.
+
+**Register pressure**
+- `sdfHit` spills slightly at SIMD32 but is still faster than SIMD16 (3.04 vs 3.57 ms; `PVC_SDF_SG`).
+
+**Launch overhead**
+- Not measurable: stage times add up to the frame time. SYCL graphs aren't needed yet.
+
+**Denoiser tuning**
+- Glossy surfaces must skip the wide passes and keep shorter history, or reflections smear.
+- Mirrors (gloss above 0.85) get only pass 0; gloss above 0.4 stops after pass 2.
+
+**glTF**
+- Assets face +Z, and so does our camera, so they are rotated 180° by default.
+- glTF normal maps' +Y points up in the image (towards −v).
+
+**Terrain ray cost (open world, 720p)**
+- Rays average about 45–54 march steps (primary 49–54, bounce 42, shadow 44–46). Measure with `EXTRA_FLAGS=-DPVC_STEPSTATS`.
+- Per-tile slope bound (`slope1`) and empty-cell skip distance (`emptyR`): only about 5% faster (game view 12.6 → 12.0 ms, meadow 9.9 → 9.6).
+- Over-relaxed sphere tracing (`-DPVC_OMEGA=1.4f`, Keinert et al.): 10–18% fewer steps but no faster (12.0 → 12.25 ms; 1.7 is worse). Left off by default (1.0).
+- Lesson: frame time follows the slowest rays in each SIMD group (grazing rays along the ground), not the average step count. Next ideas: cap or skip grazing-ray work, or trace the heightfield analytically per tile instead of sphere tracing.
+
+**Grass (open world, 720p game view)**
+- 12.0 → 13.9 ms with a 40 m radius: sdfHit +0.95 ms, shadowSdf +0.3 ms, the rest in shading and denoising.
+- Grass is traced separately after the march (a 2D grid walk of the thin layer in front of a terrain hit) rather than in `scene()`. Blades as SDF geometry would shrink every near-ground step to blade size.
+- The grass edge was visible as a lighter band; blending the terrain albedo toward the average grass color (`grassCover`) hides most of it.
+
+**Clouds and weather (720p game view)**
+- Clouds cost about 0.3 ms (13.9 → 14.2 ms): only sky-miss camera and mirror rays march. A baked coverage map plus one cheap 3D noise avoids per-sample fbm.
+- Rain (streaks, wet ground, more fog) adds about 0.15 ms.
+- Thick clouds rendered dark blue until the multiple-scattering term decayed far more slowly than single scattering and the ambient term was made grey.
+
+**NaN normals and the denoiser (bug, fixed)**
+- Symptom: large black areas in some views (e.g. `PVC_CAM=0,30,0,30,25`) from frame 2 on, only with the denoiser on.
+- Cause: a NaN normal in the G-buffer (likely an SDF gradient of length 0). It makes the wavelet weights of every neighbor NaN, and 5 passes spread that over large regions.
+- Under `-ffast-math`, `isfinite()` and NaN-aware `fmax` can't be trusted. A guard written as `w > eps ? 1/w : 0` silently returned 0, which is black. Branching around the division hid the bug but cost 1.4 ms (register pressure).
+- Fix: sanitize at the source. The G-buffer normal is stored only if `dot(n, n) > 0.5`, otherwise (0, 1, 0); a plain compare fails for NaN at run time. Also a bit-level `finiteBits()` scrub after temporal accumulation.
+
+## Testing workflow
+
+`PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
+live window made "identical" comparison runs show different views.
+
+Numbers above, except the "default scene file" row, were measured on the old single-model
+setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
+`assets/scene.txt` isn't used.
+
+```bash
+# repeatable image (no game input, animation paused)
+PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=/tmp/x.ppm PVC_DUMP_AFTER=2 ./pvcgame
+# per-stage GPU timings, printed every 120 frames
+PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_PROFILE=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=5 ./pvcgame
+# A/B experiment build without touching the main binary (quote paths: the project path has spaces)
+EXTRA_FLAGS="-DPVC_SDF_SG=16" OUT="/tmp/exp" ./build.sh
+# scripted physics check
+PVC_AUTOWALK=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=4 ./pvcgame | grep player
+```
+
+Compile-time switches for experiments:
+- `PVC_SDF_SG`: SDF kernels' sub-group size.
+- `PVC_MESH_SG`: mesh kernels' sub-group size.
+- `PVC_WG_SHADE`: shade work-group size.
+- `PVC_BVH_STACK`: BVH traversal stack depth.
+- `PVC_NOCHAR`: drop the character from rendering.
+- `PVC_NO_NORMALMAP`: disable normal maps.

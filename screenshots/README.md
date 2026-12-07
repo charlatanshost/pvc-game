@@ -1,0 +1,30 @@
+# Screenshots
+
+All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pixel, denoised).
+
+**Open world** (`./play.sh open`, 1920x1080 with temporal upscaling): [open_world/](open_world/)
+
+| File | View | How to reproduce |
+|---|---|---|
+| 01_start_meadow.png | the start, third person | `PVC_TIME=9.5` |
+| 02_aerial_island.png | the island from 120 m up | `PVC_GAME=0 PVC_CAM=0,120,-150,20,-20 PVC_TIME=10` |
+| 03_mountains.png | lake and mountains | `PVC_GAME=0 PVC_CAM=-40,30,20,35,2 PVC_TIME=11` |
+| 04_lake_reflections.png | just above the water | `PVC_GAME=0 PVC_CAM=10,2,90,40,1 PVC_TIME=16` |
+| 05_sunset.png | sunset | `PVC_GAME=0 PVC_CAM=0,6,0,-70,4 PVC_TIME=17.4` |
+| 06_night_stars.png | night, moonlight and stars | `PVC_GAME=0 PVC_CAM=0,4,0,30,5 PVC_TIME=23` |
+| 07_fair_clouds.png | fair-weather clouds (1280x720) | `PVC_GAME=0 PVC_CAM=0,30,0,30,25` |
+| 08_overcast.png | overcast cloud deck (1280x720) | `PVC_GAME=0 PVC_CAM=0,30,0,30,25 PVC_CLOUDS=0.95` |
+| 09_rain.png | rain, wet ground (1280x720) | `PVC_CLOUDS=0.97` |
+| 10_grass_and_clouds.png | grass and clouds at the start (1280x720) | `PVC_CLOUDS=0.45` |
+| 11_sunset_clouds.png | sunset under clouds (1280x720) | `PVC_GAME=0 PVC_CAM=0,30,0,80,8 PVC_TIME=17.6` |
+
+Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
+
+**Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
+
+**Characters** (1920x1080): [characters/](characters/)
+
+| File | What |
+|---|---|
+| customizer_1_body.png … customizer_4_clothes.png | the four customizer tabs (`PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0..3`) |
+| example_faces.png, example_outfits.png | four example characters showing hair styles, beards, hats, glasses and outfits (`PVC_CHARACTER=file`) |

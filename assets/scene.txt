@@ -1,0 +1,25 @@
+# The default world. One line per object:
+#   model|prop  <file>  <x> <y> <z>  [yaw degrees]  [size meters]
+#
+# model = real triangles (hardware ray tracing), solid via its baked SDF
+# prop  = the baked SDF version: cheap, solid, use for decoration and copies
+# x z: center position; y: bottom (the floor is at y = -1)
+# yaw 180 turns a glTF model to face the start position; size = largest dimension
+#
+# Layout: the player starts at (0, -1, -10.5) looking along +z. Pillars stand
+# wherever x and z are 3 more than a multiple of 6 (e.g. x=3, z=-3).
+
+# the start area: a hovering knot and a little exhibition
+model  knot                                        0    0.9   -3     0    2.6
+model  assets/khronos/Lantern/Lantern.glb        -1.9  -1    -5.5  150    2.4
+model  assets/khronos/BoomBox/BoomBox.glb         1.9  -1    -5.5  210    0.9
+model  assets/khronos/WaterBottle/WaterBottle.glb 1.2  -1    -8     180    0.55
+model  assets/khronos/Avocado/Avocado.glb        -1.2  -1    -8     180    0.45
+model  assets/DamagedHelmet.glb                   4.5  -1     0     220    1.3
+
+# further out: baked copies
+prop   assets/khronos/Lantern/Lantern.glb        -4.5  -1     6     180    2.4
+prop   assets/khronos/Lantern/Lantern.glb         4.5  -1     6     180    2.4
+prop   assets/DamagedHelmet.glb                  -6    -1     0      30    1.2
+prop   knot                                       0    -1     8       0    2.2
+prop   assets/khronos/BoomBox/BoomBox.glb         -9   -1    -6     120    2.0

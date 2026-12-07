@@ -1,0 +1,119 @@
+# Roadmap
+
+## Done
+
+**Rendering**
+- SDF raymarcher.
+- Wavefront path tracer: diffuse, metal, emissive, sun NEE, 4 bounces.
+- Vulkan zero-copy presentation on the 5070.
+
+**Meshes**
+- Triangle meshes: OBJ, our GPU BVH, and Embree hardware RT.
+- glTF 2.0 with PBR textures, normal maps and alpha cutouts.
+- Mesh → SDF baking on the GPU, with instanced copies that collide.
+- Scene files with several models: traced `model`s and baked `prop`s (`assets/scene.txt`).
+
+**Denoiser**
+- SVGF-style, so 1 spp is clean, including while moving.
+
+**Game**
+- GPU player physics against SDFs and baked meshes.
+- 25 collectible orbs with a timer.
+- Bitmap-font HUD.
+
+**Character**
+- Parametric SDF character with a walk/idle/jump animation and a third-person camera.
+- K randomizes its look.
+- Character customizer (Tab), with a live path-traced preview, saved to `saves/character.txt`. Four tabs:
+  - **Body:** proportions.
+  - **Face:** eyes, brows, mouth and smile, jaw, chin, facial hair; the camera zooms in.
+  - **Hair:** 8 styles, hats, glasses.
+  - **Clothes:** tops, bottoms, shoes.
+- Detailed SDF character: eyes with irises, pupils and blinking lids, lips and a carved mouth, fingers and thumbs, shoe soles, clean clothing lines.
+- GPU-drawn UI system: rects, text and immediate-mode widgets.
+
+**Open world** (`./play.sh open`)
+- 2 km procedural island: a GPU-baked heightfield with mountains, lakes, beaches and snow.
+- About 7,000 pines, oaks and rocks on an O(1) jittered cell grid.
+- Coarse max tiles for long empty-space steps.
+- Water with Fresnel reflections and ripples.
+- Physically based sky table, recomputed per frame; day/night cycle with sun, moon and stars, fog.
+- Orbs and models placed on the ground.
+
+**Performance**
+- Temporal upscaling (TAAU) from a 67% internal resolution, with sharpening: 1080p at about 94 fps instead of 51 (U toggles, `PVC_RENDER_SCALE`).
+
+## Next
+
+Agreed order (2026-12-06): make the open world feel alive, then give it gameplay.
+More character detail comes later.
+
+1. **Faster terrain rays** (partly done, paused)
+   - Done: per-tile slope bound and empty-cell skip distance, about 5% faster. Over-relaxed stepping is available but no faster (see FINDINGS.md).
+   - Remaining: grazing rays along the ground set the frame time. Try an analytic per-tile heightfield tracer, or cheaper work for grazing rays.
+2. **Grass, clouds and weather** (done)
+   - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
+   - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.
+   - **Weather:** done. G cycles clear / fair / cloudy / overcast; overcast brings rain, wet ground and thicker haze. Later: lightning, puddles, height-varying fog banks.
+3. **Night lighting**
+   - Emissive light sampling, so orbs, lanterns and other small lights light their surroundings without noise.
+4. **Gameplay**
+   - Saving and loading game state.
+   - Points of interest and a compass to the orbs.
+   - NPCs: random SDF characters, a village of them animated on the GPU.
+5. **Character detail, more** (later, at the user's request)
+   - Finer face and hands, more clothing, accessories, expressions.
+6. **Imported skinned glTF characters (realistic look)**
+   - Alongside the SDF characters, not replacing them: SDF for stylized or custom characters, skinned meshes for realistic ones.
+   - **Loading:** glTF skins (joints, inverse bind matrices, JOINTS_0/WEIGHTS_0), animation clips (keyframes, interpolation), morph targets.
+   - **Per frame:**
+     - Evaluate the animation, on the host (a few hundred joints).
+     - A GPU skinning kernel transforms the vertices, one work-item per vertex. That's massively parallel and suits the PVC well.
+     - Refit our BVH: same topology, bounds recomputed bottom-up on the GPU.
+     - Rebuild or refit the Embree geometry: `rtcCommitGeometry` on updated vertex buffers. Embree's BVH build runs on the CPU, so measure it, and keep characters in their own geometry/instance so the static world isn't rebuilt.
+     - Re-bake the collision SDF only if needed; a capsule proxy is usually enough for characters.
+   - **Customization:**
+     - Swap mesh parts (hair, clothes) and blend morph targets (face and body shape).
+     - Tint materials.
+     - What's possible depends on how the art was made.
+   - **Assets needed:** rigged, animated characters (made in Blender, or free sources such as Mixamo-rigged models), exported as glTF.
+   - **Watch for:** the denoiser needs motion vectors for moving characters, or their history is rejected and they stay noisy.
+7. **Scenes, next steps**
+   - Embree instancing, so model copies don't duplicate triangles.
+   - Moving models.
+   - An in-game placement/editor mode that writes the scene file.
+8. **Bigger worlds**
+   - Stream heightfield tiles around the player (a clipmap) instead of one fixed 2 km grid. The bake is fast enough (about 50 ms for 16M samples) to regenerate tiles on the fly.
+   - Caves and overhangs: a sparse 3D SDF brick layer on top of the heightfield.
+   - More tree species.
+
+## Known limitations and ideas
+
+**Characters**
+- No skinned or animated glTF meshes yet (see Next #6).
+
+**Assets**
+- No Draco/meshopt or KTX2/WebP, and no `KHR_texture_transform`.
+- BLEND is a 50% cutout, not real transparency (that would need stochastic or ordered continuation rays).
+
+**Rendering**
+- One sun, no sky model.
+- Emissive objects light the scene only through path hits; there is no light sampling for them, so small bright lights are noisy.
+- The denoiser ghosts slightly on fast-moving lighting; motion vectors for animated SDF objects would help.
+
+**Upscaling**
+- Ideas:
+  - Full-resolution albedo (a primary-ray-only G-buffer pass at window resolution) for sharper textures.
+  - Motion vectors for animated SDF objects (bobbing sphere, character) so their history isn't clipped.
+  - Dynamic render scale to hold a target frame rate.
+
+**Performance**
+- The character costs about 3 ms at 720p in third person. Options: per-limb sub-grids, or a coarser grid for shadow rays.
+- Baked props cost about 0.5 ms each; a shared sparse brick atlas could cut that.
+- Possible: run the mesh and SDF kernels concurrently (different queues) to overlap memory-bound and ALU-bound work.
+
+**Customizer**
+- Ideas: more hair styles, clothing pieces (hats, jackets as extra primitives), free color pickers (HSV) beside the palettes, several save slots, studio lighting/backdrop for the preview.
+
+**Game**
+- The bobbing and orbiting spheres push the player around; they could be made kinematic platforms instead.

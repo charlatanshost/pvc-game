@@ -1,0 +1,8 @@
+-fsycl
+-std=c++17
+-I/opt/intel/oneapi/compiler/2026.1/include
+-I/opt/intel/oneapi/compiler/2026.1/include/sycl
+-I/home/charlatanshost/Documents/intel max PVC game/third_party/cgltf
+-I/home/charlatanshost/Documents/intel max PVC game/third_party/stb
+-I/home/charlatanshost/Documents/intel max PVC game/third_party/embree/include
+-DPVC_HAVE_EMBREE

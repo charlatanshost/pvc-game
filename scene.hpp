@@ -1,0 +1,944 @@
+// Scene description and shading shared by every render path:
+// SDF world, materials, sky/sun, RNG, camera, and the single-kernel
+// ("megakernel") raymarch / path-trace functions.
+#pragma once
+#include "vecmath.hpp"
+#include "mesh.hpp"
+#include "bake.hpp"
+#include "terrain.hpp"
+#include "sky.hpp"
+
+// ---- dynamic world state, resident on the GPU ------------------------------
+// One device_global holds everything the SDF world needs beyond constants:
+// baked mesh props now, game objects later. The host updates it with a single
+// q.memcpy(gWorld, ...) per change; kernels read it with no extra arguments.
+// ---- SDF character ----------------------------------------------------------
+// A character is a list of primitives in world space, rebuilt by the host
+// every frame from the customization parameters and the animation pose (see
+// character.hpp), and smoothly blended together on the GPU. Each primitive
+// belongs to a part (skin, shirt, ...) that picks its color.
+// The first 6 parts and kPartAccent take their colors from the customization;
+// the rest are derived from them (see partColors in character.hpp).
+enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartEyes,
+                kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth, kNumParts };
+enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4 };
+// CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
+// `split` along a round cone's axis (0 at a, 1 at b), for sleeves and waistlines;
+// bit 16 = carve (subtracted from the body instead of added: the mouth).
+constexpr int kPartSplit = 8, kCarve = 1 << 16;
+struct CharPrim {
+  V3 a; float ra;   // round cone: endpoints and radii. cap: sphere center a, radius ra,
+  V3 b; float rb;   //   kept where dot(p - a, b) >= rb (b = unit plane normal).
+                    // torus: center a, unit axis b, radii ra (ring) rb (tube).
+                    // cylinder: center a, unit axis b, radius ra, half length rb.
+  int type, part;
+  float k;          // smooth-union radius with the rest of the body (0 = hard edge)
+  float split;      // see `part` (may be past 1: the cone's rounded end; 1e9 = none)
+};
+constexpr int kMaxCharPrims = 128;
+// What the renderer sees of the character: an axis-aligned grid in character
+// space, re-baked from the primitives on the GPU every frame (see
+// character.hpp), plus the primitives themselves for exact normals and colors
+// at hit points.
+struct CharacterSDF {
+  V3 pos; float cosY;          // feet position, facing
+  float sinY; int visible, count, _p0;
+  V3 lo; float voxel;          // grid min corner (character space)
+  V3 hi; float _p1;            // grid max corner: everything lies inside
+  int nx, ny, nz, _p2;
+  const sycl::half *grid;      // nx*ny*nz distances, clamped to +-kCharClamp
+  const CharPrim *prims;       // character space
+  const sycl::float4 *bounds;  // per primitive: bounding sphere (center, radius), character space
+  V3 colors[kNumParts];
+};
+constexpr float kCharClamp = 0.25f;
+
+// An instance of a baked SDF in the world. kind 1: drawn as SDF and solid
+// ("prop"); kind 2: collision proxy for a triangle-traced model (never drawn).
+enum PropKind { kPropRender = 1, kPropCollide = 2 };
+struct PropInstance { V3 pos; float scale, cosY, sinY, radius; int bake, kind; };  // radius: world bounding sphere
+constexpr int kMaxBakes = 16, kMaxProps = 64;
+constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
+struct WorldState {
+  BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
+  PropInstance props[kMaxProps];   // instances: all kPropRender first, then kPropCollide
+  int nProps, nRender;             // props[0, nRender) are drawn; the rest only collide
+  uint32_t orbAlive;               // game objectives: bit k = orb k not yet collected
+  CharacterSDF character;          // the player
+  int open, _p0[3];                // 1: open world (terrain, water, trees) instead of the gallery
+  TerrainView terrain;             // open world only
+  SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
+  V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
+  float orbRadius, _p1[3];
+  float orbBaseY[kOrbs];           // each orb's resting height
+};
+namespace syclex = sycl::ext::oneapi::experimental;
+inline syclex::device_global<WorldState> gWorld;
+
+// world point -> prop-local point (inverse of: rotate by yaw, scale, translate)
+static inline V3 propLocal(const PropInstance &in, V3 p) {
+  V3 d = (p - in.pos) * (1.f / in.scale);
+  return {in.cosY * d.x - in.sinY * d.z, d.y, in.sinY * d.x + in.cosY * d.z};
+}
+// Distance to the nearest baked instance of `kind` if it is closer than dBest
+// (else dBest and idx = -1). The bounding-sphere test is a lower bound, so
+// most scene() evaluations skip an instance without touching its grid.
+static inline float propsDistance(V3 p, float dBest, int &idx, int kind = kPropRender) {
+  const WorldState &w = gWorld.get();
+  float d = dBest; idx = -1;
+  const int first = kind == kPropRender ? 0 : w.nRender, last = kind == kPropRender ? w.nRender : w.nProps;
+  for (int i = first; i < last; ++i) {
+    const PropInstance in = w.props[i];
+    float lb = len(p - in.pos) - in.radius;
+    if (lb >= d) continue;
+    float di = bakedDistance(w.bakes[in.bake], propLocal(in, p)) * in.scale;
+    if (di < d) { d = di; idx = i; }
+  }
+  return d;
+}
+
+struct Camera {
+  V3 pos; float yaw, pitch;
+  bool operator==(const Camera &o) const {
+    return pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z && yaw == o.yaw && pitch == o.pitch;
+  }
+};
+
+// ---- RNG (PCG hash) --------------------------------------------------------
+static inline uint32_t pcg(uint32_t v) {
+  uint32_t s = v * 747796405u + 2891336453u;
+  uint32_t w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+struct Rng {
+  uint32_t s;
+  float next() { s = pcg(s); return (s >> 8) * (1.f / 16777216.f); }
+};
+static inline V3 randUnitSphere(Rng &r) {
+  float z = 2.f * r.next() - 1.f, a = 6.2831853f * r.next(), rr = sycl::sqrt(1.f - z * z);
+  return {rr * sycl::cos(a), rr * sycl::sin(a), z};
+}
+static inline V3 cosineSample(V3 n, Rng &r) {
+  float u1 = r.next(), u2 = r.next();
+  float rr = sycl::sqrt(u1), phi = 6.2831853f * u2;
+  V3 t = sycl::fabs(n.x) > 0.5f ? V3{0, 1, 0} : V3{1, 0, 0};
+  V3 b1 = norm(cross(t, n)), b2 = cross(n, b1);
+  return norm(b1 * (rr * sycl::cos(phi)) + b2 * (rr * sycl::sin(phi)) + n * sycl::sqrt(1.f - u1));
+}
+
+// ---- scene -----------------------------------------------------------------
+static inline float sdBox(V3 p, V3 b) {
+  V3 q{sycl::fabs(p.x) - b.x, sycl::fabs(p.y) - b.y, sycl::fabs(p.z) - b.z};
+  V3 m{sycl::fmax(q.x, 0.f), sycl::fmax(q.y, 0.f), sycl::fmax(q.z, 0.f)};
+  return len(m) + sycl::fmin(sycl::fmax(q.x, sycl::fmax(q.y, q.z)), 0.f);
+}
+
+// Round cone between a (radius r1) and b (radius r2): exact distance (Inigo Quilez).
+static inline float sdRoundCone(V3 p, V3 a, V3 b, float r1, float r2) {
+  V3 ba = b - a;
+  float l2 = dot(ba, ba), rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1.f / l2;
+  V3 pa = p - a;
+  float y = dot(pa, ba), z = y - l2;
+  V3 xv = pa * l2 - ba * y;
+  float x2 = dot(xv, xv), y2 = y * y * l2, z2 = z * z * l2;
+  float k = (rr > 0.f ? 1.f : rr < 0.f ? -1.f : 0.f) * rr * rr * x2;
+  if ((z > 0.f ? 1.f : z < 0.f ? -1.f : 0.f) * a2 * z2 > k) return sycl::sqrt(x2 + z2) * il2 - r2;
+  if ((y > 0.f ? 1.f : y < 0.f ? -1.f : 0.f) * a2 * y2 < k) return sycl::sqrt(x2 + y2) * il2 - r1;
+  return (sycl::sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+}
+static inline float smin(float a, float b, float k) {
+  if (k <= 0.f) return sycl::fmin(a, b);
+  float h = sycl::fmax(k - sycl::fabs(a - b), 0.f) / k;
+  return sycl::fmin(a, b) - h * h * k * 0.25f;
+}
+static inline float charPrimDist(const CharPrim &c, V3 p) {
+  if (c.type == kPrimSphere) return len(p - c.a) - c.ra;
+  if (c.type == kPrimCap) return sycl::fmax(len(p - c.a) - c.ra, c.rb - dot(p - c.a, c.b));
+  if (c.type == kPrimTorus || c.type == kPrimCyl) {
+    V3 q = p - c.a;
+    float h = dot(q, c.b), r = len(q - c.b * h);
+    if (c.type == kPrimTorus) { float x = r - c.ra; return sycl::sqrt(x * x + h * h) - c.rb; }
+    float dx = r - c.ra, dy = sycl::fabs(h) - c.rb;
+    float ox = sycl::fmax(dx, 0.f), oy = sycl::fmax(dy, 0.f);
+    return sycl::fmin(sycl::fmax(dx, dy), 0.f) + sycl::sqrt(ox * ox + oy * oy);
+  }
+  return sdRoundCone(p, c.a, c.b, c.ra, c.rb);
+}
+static inline int charPrimPart(const CharPrim &c, V3 p) {
+  int a = c.part & 255, b = (c.part >> kPartSplit) & 255;
+  if (c.split >= 1e8f || c.type != kPrimRoundCone) return a;  // 1e9 = no second part
+  V3 ab = c.b - c.a;
+  float t = dot(p - c.a, ab) / dot(ab, ab);
+  return t < c.split ? a : b;
+}
+// Exact blended distance in character space; part = the part of the primitive
+// whose surface is closest (|distance|: also right on carved surfaces).
+static inline float characterAnalytic(const CharPrim *prims, int count, V3 q, int &part) {
+  float d = 1e30f, nearest = 1e30f; int best = 0;
+#pragma unroll 1
+  for (int i = 0; i < count; ++i) {
+    const CharPrim c = prims[i];
+    float di = charPrimDist(c, q);
+    if (i == 0) d = di;
+    else if (c.part & kCarve) d = -smin(-d, di, c.k);  // smooth subtraction
+    else d = smin(d, di, c.k);
+    float ad = sycl::fabs(di);
+    if (ad < nearest) { nearest = ad; best = i; }
+  }
+  part = charPrimPart(prims[best], q);
+  return d;
+}
+// The same blend, only valid near the surface (|result| < reach): primitives whose
+// bounding sphere is further than reach + their blend radius can't change it and
+// are skipped. Hit points only need this, and with ~70 primitives it skips most.
+static inline float characterNear(const CharPrim *prims, const sycl::float4 *bounds, int count, V3 q, int &part, float reach) {
+  float d = reach, nearest = 1e30f; int best = 0;
+#pragma unroll 1
+  for (int i = 0; i < count; ++i) {
+    sycl::float4 b = bounds[i];
+    float lb = len(q - V3{b.x(), b.y(), b.z()}) - b.w();
+    const CharPrim c = prims[i];
+    bool carve = c.part & kCarve;
+    if (carve ? lb > c.k - d : lb > d + c.k) continue;
+    float di = charPrimDist(c, q);
+    d = carve ? -smin(-d, di, c.k) : smin(d, di, c.k);
+    float ad = sycl::fabs(di);
+    if (ad < nearest) { nearest = ad; best = i; }
+  }
+  part = charPrimPart(prims[best], q);
+  return d;
+}
+static inline V3 characterLocal(const CharacterSDF &ch, V3 p) {
+  V3 d = p - ch.pos;
+  return {ch.cosY * d.x - ch.sinY * d.z, d.y, ch.sinY * d.x + ch.cosY * d.z};
+}
+static inline float charGrid(const CharacterSDF &ch, int x, int y, int z) {
+  x = sycl::clamp(x, 0, ch.nx - 1); y = sycl::clamp(y, 0, ch.ny - 1); z = sycl::clamp(z, 0, ch.nz - 1);
+  return float(ch.grid[(size_t(z) * ch.ny + y) * ch.nx + x]);
+}
+// Distance to the character if it can be closer than dBest (hit = 1), else dBest.
+// Cost is a box test, plus 8 grid reads near the character: independent of
+// how many primitives the character is made of.
+static inline float characterDistance(V3 p, float dBest, int &hit) {
+  const CharacterSDF &ch = gWorld.get().character;
+  hit = 0;
+#ifdef PVC_NOCHAR
+  return dBest;
+#endif
+  if (!ch.visible) return dBest;
+  V3 q = characterLocal(ch, p);
+  V3 c = (ch.lo + ch.hi) * 0.5f, h = (ch.hi - ch.lo) * 0.5f;
+  V3 o{sycl::fmax(sycl::fabs(q.x - c.x) - h.x, 0.f), sycl::fmax(sycl::fabs(q.y - c.y) - h.y, 0.f), sycl::fmax(sycl::fabs(q.z - c.z) - h.z, 0.f)};
+  float boxD = len(o);
+  if (boxD >= dBest) return dBest;
+  hit = 1;
+  if (boxD > 0.f) return boxD + ch.voxel;  // outside the grid: the box is a lower bound
+  V3 g = (q - ch.lo) * (1.f / ch.voxel);
+  int x = int(sycl::floor(g.x)), y = int(sycl::floor(g.y)), z = int(sycl::floor(g.z));
+  float fx = g.x - x, fy = g.y - y, fz = g.z - z;
+  auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+  float c00 = lerp(charGrid(ch, x, y, z), charGrid(ch, x + 1, y, z), fx);
+  float c10 = lerp(charGrid(ch, x, y + 1, z), charGrid(ch, x + 1, y + 1, z), fx);
+  float c01 = lerp(charGrid(ch, x, y, z + 1), charGrid(ch, x + 1, y, z + 1), fx);
+  float c11 = lerp(charGrid(ch, x, y + 1, z + 1), charGrid(ch, x + 1, y + 1, z + 1), fx);
+  return lerp(lerp(c00, c10, fy), lerp(c01, c11, fy), fz);
+}
+// Exact normal at a character hit (from the primitives, not the grid: no facets).
+static inline V3 characterNormal(V3 p) {
+  const CharacterSDF &ch = gWorld.get().character;
+  V3 q = characterLocal(ch, p);
+  // tetrahedral gradient: 4 samples instead of 6 (the hit point is within a voxel of the surface)
+  const float e = 0.0015f, reach = 0.03f; int part;
+  auto D = [&](V3 o) { return characterNear(ch.prims, ch.bounds, ch.count, q + o, part, reach); };
+  V3 k0{1, -1, -1}, k1{-1, -1, 1}, k2{-1, 1, -1}, k3{1, 1, 1};
+  V3 n = norm(k0 * D(k0 * e) + k1 * D(k1 * e) + k2 * D(k2 * e) + k3 * D(k3 * e));
+  return {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};  // back to world
+}
+static inline V3 characterColor(V3 p) {
+  const CharacterSDF &ch = gWorld.get().character;
+  int part; characterNear(ch.prims, ch.bounds, ch.count, characterLocal(ch, p), part, 0.03f);
+  return ch.colors[part];
+}
+
+// ---- collectible orbs: a 5x5 lattice ------------------------------------------
+// Evaluated in O(1): only the nearest lattice cell is tested. If that orb is
+// already collected, every other orb is still at least (spacing - distance to
+// this cell's center) away in xz, which is a safe step for the marcher.
+static const V3 kOrbEmit{0.4f, 5.0f, 1.6f};
+static inline V3 orbCenter(int i, int j, float t) {
+  const WorldState &w = gWorld.get();
+  const int hg = kOrbGrid / 2;
+  float ph = float(i * 7 + j * 3);
+  return {w.orbOrigin.x + w.orbSpacing * i, w.orbBaseY[(i + hg) * kOrbGrid + (j + hg)] + 0.25f * sycl::sin(t * 2.f + ph),
+          w.orbOrigin.z + w.orbSpacing * j};
+}
+static inline float orbsDistance(V3 p, float t) {
+  const WorldState &w = gWorld.get();
+  const int hg = kOrbGrid / 2;
+  const float sp = w.orbSpacing;
+  float lx = p.x - w.orbOrigin.x, lz = p.z - w.orbOrigin.z;
+  int i = sycl::clamp(int(sycl::round(lx / sp)), -hg, hg);
+  int j = sycl::clamp(int(sycl::round(lz / sp)), -hg, hg);
+  V3 c = orbCenter(i, j, t);
+  uint32_t bit = 1u << ((i + hg) * kOrbGrid + (j + hg));
+  if (w.orbAlive & bit) return len(p - c) - w.orbRadius;
+  float dx = p.x - c.x, dz = p.z - c.z;
+  float lb = sp - sycl::sqrt(dx * dx + dz * dz);
+  float ext = sp * hg;  // distance to the lattice's xz box
+  float bx = sycl::fmax(sycl::fabs(lx) - ext, 0.f), bz = sycl::fmax(sycl::fabs(lz) - ext, 0.f);
+  return sycl::fmax(lb, sycl::sqrt(bx * bx + bz * bz)) - w.orbRadius;
+}
+
+// ---- open world: terrain, trees and rocks, water --------------------------------
+// material ids: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock
+static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
+  V3 q = p - V3{c.x, c.y, c.z};
+  const float s = c.size;
+  if (c.type == kObjPine) {
+    float trunk = sdRoundCone(q, {0, -0.5f, 0}, {0, 2.2f * s, 0}, 0.22f * s, 0.1f * s);
+    float fol = sdRoundCone(q, {0, 1.7f * s, 0}, {0, 8.f * s, 0}, 1.75f * s, 0.06f * s);
+    mat = fol < trunk ? 11 : 10;
+    return sycl::fmin(trunk, fol);
+  }
+  float ang = hashUnit(c.hash) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
+  V3 r{ca * q.x - sa * q.z, q.y, sa * q.x + ca * q.z};
+  if (c.type == kObjOak) {
+    float trunk = sdRoundCone(r, {0, -0.5f, 0}, {0.2f * s, 3.f * s, 0}, 0.3f * s, 0.17f * s);
+    float crown = smin(len(r - V3{0, 4.4f * s, 0}) - 2.f * s, len(r - V3{0.6f * s, 3.7f * s, 0.25f * s}) - 1.35f * s, 0.8f * s);
+    float is = 3.f / s;
+    crown = 0.75f * (crown + 0.12f * s * sycl::sin(r.x * is) * sycl::sin(r.y * is) * sycl::sin(r.z * is));
+    mat = crown < trunk ? 11 : 10;
+    return sycl::fmin(trunk, crown);
+  }
+  // rock: a bumpy ellipsoid, partly buried
+  V3 cr = r - V3{0, -0.15f * s, 0};
+  V3 rad{1.3f * s, 0.75f * s, 1.0f * s};
+  V3 a{cr.x / rad.x, cr.y / rad.y, cr.z / rad.z}, b{a.x / rad.x, a.y / rad.y, a.z / rad.z};
+  float k0 = len(a), k1 = sycl::fmax(len(b), 1e-6f);
+  float d = k0 * (k0 - 1.f) / k1;
+  float is = 4.f / s;
+  d += 0.06f * s * sycl::sin(cr.x * is + 1.f) * sycl::sin(cr.y * is * 1.3f) * sycl::sin(cr.z * is + 2.f);
+  mat = 12;
+  return d * 0.8f;
+}
+// Distance to the object in p's cell. Objects stay kObjMargin inside their
+// cells, so the distance to the cell border (+ margin) bounds every other object.
+static inline float objectsDistance(const TerrainView &tv, V3 p, int &mat) {
+  float fx = (p.x - tv.x0) / tv.ocell, fz = (p.z - tv.z0) / tv.ocell;
+  float flx = sycl::floor(fx), flz = sycl::floor(fz);
+  int ci = int(flx), cj = int(flz);
+  mat = 11;
+  if (ci < 0 || cj < 0 || ci >= tv.on || cj >= tv.on) {
+    float e = float(tv.on);
+    float dx = sycl::fmax(sycl::fmax(-fx, fx - e), 0.f), dz = sycl::fmax(sycl::fmax(-fz, fz - e), 0.f);
+    return sycl::fmax(sycl::sqrt(dx * dx + dz * dz) * tv.ocell, kObjMargin);
+  }
+  float ux = fx - flx, uz = fz - flz;
+  float border = sycl::fmin(sycl::fmin(ux, 1.f - ux), sycl::fmin(uz, 1.f - uz)) * tv.ocell + kObjMargin;
+  const TerrainCell c = tv.cells[cj * tv.on + ci];
+  // No object in this cell or the next emptyR - 1 rings: they are all further than
+  // the rings in between plus the distance to this cell's border.
+  if (c.emptyR >= 1.f) return border + (c.emptyR - 1.f) * tv.ocell;
+  // Above the object: its top is a lower bound. Only used while clearly positive: the
+  // marcher takes any distance below its tolerance as a hit, so a bound that
+  // reaches 0 on an invisible plane (here: the object's top) would draw that plane.
+  if (p.y > c.top + 0.5f) return sycl::fmin(border, p.y - c.top);  // also: empty cell (top = -inf)
+  return sycl::fmin(objectSDF(c, p, mat), border);
+}
+// Terrain + objects. The heightfield distance is (height above ground) * 0.5,
+// which stays a safe step for slopes up to ~1.7; the coarse tiles give long
+// steps whenever the point is above everything nearby.
+static inline float openSolid(const TerrainView &tv, V3 p, int &mat) {
+  mat = 9;
+  if (p.y > tv.top + 1.f) return p.y - tv.top;  // (bounds must stay well above the hit tolerance)
+  float b = terrainCoarse(tv, p);
+  if (b > 1.5f) return b;
+  // Height above the ground, scaled by the steepest slope nearby: 1/sqrt(1 + G^2)
+  // is exact for slopes up to G. The tile's slope is only known within one tile
+  // (t1) of p, so the long-range fallback keeps the global x0.5.
+  float dh = p.y - terrainH(tv, p.x, p.z);
+  int i1 = sycl::clamp(int(sycl::floor((p.x - tv.x0) / tv.t1)), 0, tv.n1 - 1), j1 = sycl::clamp(int(sycl::floor((p.z - tv.z0) / tv.t1)), 0, tv.n1 - 1);
+  float G = tv.slope1[j1 * tv.n1 + i1];
+  float d = sycl::fmax(sycl::fmin(dh * 0.95f * sycl::rsqrt(1.f + G * G), tv.t1), dh * 0.5f);
+  int om; float od = objectsDistance(tv, p, om);
+  if (od < d) { d = od; mat = om; }
+  return sycl::fmax(d, b);
+}
+static inline V3 waterNormal(V3 p, float t) {
+  float gx = 0.f, gz = 0.f;
+  const float W[3][4] = {{0.8f, 0.6f, 0.9f, 0.03f}, {-0.3f, 0.95f, 1.7f, 0.015f}, {0.6f, -0.8f, 3.1f, 0.008f}};
+  for (int i = 0; i < 3; ++i) {
+    float k = W[i][2], ph = k * (W[i][0] * p.x + W[i][1] * p.z) + t * sycl::sqrt(9.8f * k);
+    float c = W[i][3] * k * sycl::cos(ph);
+    gx += c * W[i][0]; gz += c * W[i][1];
+  }
+  return norm(V3{-gx, 1.f, -gz});
+}
+static inline V3 vlerp(V3 a, V3 b, float t) { return a + (b - a) * t; }
+// grass cover 0..1 at p (see grassAmount below; n1, n2: terrainAlbedo's noises)
+static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
+  float a = tsmooth(0.8f, 0.9f, n.y);
+  a *= tsmooth(tv.water + 1.2f, tv.water + 2.6f, p.y + 0.6f * n1);
+  a *= 1.f - tsmooth(80.f, 95.f, p.y + 12.f * n1);
+  a *= 1.f - 0.85f * tsmooth(0.25f, 0.6f, n2 + 0.3f * n1);
+  return a * (0.55f + 0.45f * tsmooth(-0.4f, 0.5f, n1));
+}
+static inline V3 terrainAlbedo(V3 p) {
+  const TerrainView &tv = gWorld.get().terrain;
+  V3 n = terrainNormalAt(tv, p.x, p.z);
+  float n1 = gnoise(p.x * 0.12f, p.z * 0.12f, 77u), n2 = gnoise(p.x * 0.9f, p.z * 0.9f, 78u), n3 = gnoise(p.x * 0.015f, p.z * 0.015f, 79u);
+  V3 c = vlerp(V3{0.09f, 0.19f, 0.04f}, V3{0.23f, 0.29f, 0.07f}, sycl::clamp(0.5f + 0.6f * n1 + 0.5f * n3, 0.f, 1.f));
+  c = vlerp(c, V3{0.26f, 0.2f, 0.13f}, tsmooth(0.25f, 0.6f, n2 + 0.3f * n1) * 0.6f);  // dirt patches
+  float slope = 1.f - n.y;
+  c = vlerp(c, V3{0.33f, 0.31f, 0.29f} * (0.85f + 0.3f * n2), tsmooth(0.15f, 0.3f, slope + 0.05f * n1));  // rock on steep slopes
+  // seen from afar, grass looks like a darker green: blend toward it so the ground
+  // matches the blades near the camera (and soil between blades is shaded)
+  c = vlerp(c, V3{0.1f, 0.17f, 0.04f}, 0.6f * grassCover(tv, p, n, n1, n2));
+  float wl = tv.water;
+  c = vlerp(c, V3{0.6f, 0.54f, 0.4f}, 1.f - tsmooth(wl + 0.8f, wl + 2.2f, p.y + 0.6f * n1));  // beaches
+  c = vlerp(c, V3{0.85f, 0.87f, 0.9f}, tsmooth(100.f, 120.f, p.y + 12.f * n1) * (1.f - tsmooth(0.35f, 0.5f, slope)));  // snow
+  if (p.y < wl) c = c * 0.6f;  // wet, under water
+  return c;
+}
+static inline V3 objectAlbedo(int mat, V3 p) {
+  if (mat == 10) return {0.22f, 0.15f, 0.09f};
+  if (mat == 12) return V3{0.38f, 0.36f, 0.33f} * (0.8f + 0.25f * gnoise(p.x * 1.5f + p.y, p.z * 1.5f, 5u));
+  const TerrainView &tv = gWorld.get().terrain;
+  int k = objectCellIndex(tv, p);
+  uint32_t h = k >= 0 ? tv.cells[k].hash : 0u;
+  bool pine = k >= 0 && tv.cells[k].type == kObjPine;
+  float v = hashUnit(thash(h));
+  V3 c = pine ? vlerp(V3{0.05f, 0.13f, 0.05f}, V3{0.09f, 0.18f, 0.06f}, v) : vlerp(V3{0.13f, 0.24f, 0.05f}, V3{0.26f, 0.3f, 0.06f}, v);
+  return c * (0.85f + 0.3f * gnoise(p.x * 2.f, p.y * 2.f + p.z, 9u));
+}
+
+// ---- Grass (open world) -----------------------------------------------------
+// Blades are not part of scene(): marching through millions of thin blades would
+// cost many small steps per ray. Instead, near the camera, the short stretch of a
+// ray inside the grass layer (kGrassH above the ground) is walked column by column
+// on a kGrassCell grid (2D DDA), testing the few blades rooted in each column
+// against the ray analytically (closest points of two lines; blades are thin
+// tapering tubes from root to tip). Material 13.
+constexpr float kGrassCell = 0.11f, kGrassH = 0.5f;
+constexpr int kGrassBlades = 3, kGrassMaxCells = 48;
+
+// How much grass grows at p (terrain normal n): 0 none .. 1 tall and dense.
+// Follows terrainAlbedo: none on beaches, steep rock, snow; thin on dirt patches.
+static inline float grassAmount(const TerrainView &tv, V3 p, V3 n) {
+  return grassCover(tv, p, n, gnoise(p.x * 0.12f, p.z * 0.12f, 77u), gnoise(p.x * 0.9f, p.z * 0.9f, 78u));
+}
+// ... and faded out towards the edge of the grass radius around the camera.
+static inline float grassAt(const TerrainView &tv, const SkyState &sk, V3 p, V3 n) {
+  if (sk.grassR <= 0.f) return 0.f;
+  float fade = 1.f - tsmooth(0.6f * sk.grassR, sk.grassR, len(p - sk.cam));
+  return fade > 0.f ? fade * grassAmount(tv, p, n) : 0.f;
+}
+
+// First blade hit on the ray o + d*t for t in [ta, tb], or false. amount from grassAt.
+static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float tb, float amount, float time,
+                              float &tHit, V3 &nHit) {
+  const float C = kGrassCell, inv = 1.f / C;
+  V3 p = o + d * ta;
+  int cx = int(sycl::floor(p.x * inv)), cz = int(sycl::floor(p.z * inv));
+  const int sx = d.x > 0.f ? 1 : -1, sz = d.z > 0.f ? 1 : -1;
+  const float ix = sycl::fabs(d.x) > 1e-6f ? 1.f / d.x : 1e30f, iz = sycl::fabs(d.z) > 1e-6f ? 1.f / d.z : 1e30f;
+  float tx = sycl::fabs(ix) < 1e29f ? ((cx + (sx > 0)) * C - o.x) * ix : 1e30f;
+  float tz = sycl::fabs(iz) < 1e29f ? ((cz + (sz > 0)) * C - o.z) * iz : 1e30f;
+  const float dtx = C * sycl::fabs(ix), dtz = C * sycl::fabs(iz);
+  float best = tb, enter = ta;
+  const float tMin = ta > 0.f ? ta - 0.02f : 0.012f;  // rays leaving a blade must not hit it again
+  bool found = false;
+  const float hScale = kGrassH * (0.45f + 0.55f * amount);
+  for (int k = 0; k < kGrassMaxCells; ++k) {
+    // a blade may lean out of its column: keep going a little past the first hit
+    if (enter > best + 0.04f) break;
+    uint32_t hc = thash(uint32_t(cx) * 73856093u ^ uint32_t(cz) * 19349663u);
+    float gy = terrainH(tv, (cx + 0.5f) * C, (cz + 0.5f) * C) - 0.03f;
+    for (int b = 0; b < kGrassBlades; ++b) {
+      uint32_t h = thash(hc + uint32_t(b) * 0x9e3779b9u), h2 = thash(h), h3 = thash(h2);
+      if (hashUnit(h3) > amount) continue;  // sparser grass
+      V3 B{(cx + 0.2f + 0.6f * hashUnit(h)) * C, gy, (cz + 0.2f + 0.6f * hashUnit(h2)) * C};
+      float hb = hScale * (0.45f + 0.55f * hashUnit(h3 >> 7));
+      float ang = 6.2832f * hashUnit(h2 >> 5), lean = 0.22f * hb;
+      // wind: gusts rolling across the field along +x+z
+      float gust = 0.5f + 0.5f * sycl::sin(time * 1.3f - 0.35f * B.x - 0.2f * B.z);
+      float sway = (0.06f + 0.1f * gust) * hb + 0.02f * hb * sycl::sin(time * 4.1f + 9.f * hashUnit(h));
+      V3 u{sycl::cos(ang) * lean + 0.8f * sway, hb, sycl::sin(ang) * lean + 0.6f * sway};
+      V3 w0 = o - B;
+      float bu = dot(d, u), cu = dot(u, u), dw = dot(d, w0), eu = dot(u, w0);
+      float den = cu - bu * bu;
+      float s = den > 1e-9f ? sycl::clamp((eu - bu * dw) / den, 0.f, 1.f) : 0.f;
+      V3 a = B + u * s;
+      float tr = dot(a - o, d);
+      V3 diff = o + d * tr - a;
+      float r0 = sycl::fmax(0.006f, 0.0009f * tr);  // never thinner than about a pixel
+      float r = r0 * (1.f - 0.9f * s);
+      if (tr > tMin && tr < best && dot(diff, diff) < r * r) {
+        best = tr; found = true;
+        V3 side = diff - u * (dot(diff, u) / cu);
+        V3 nn = norm(side * (1.f / sycl::fmax(r, 1e-5f)) + V3{0.f, 0.6f, 0.f});
+        if (dot(nn, d) > 0.f) nn = nn - d * (2.f * dot(nn, d));
+        nHit = nn;
+      }
+    }
+    // next column
+    if (tx < tz) { enter = tx; tx += dtx; cx += sx; } else { enter = tz; tz += dtz; cz += sz; }
+    if (enter > tb) break;
+  }
+  if (found) tHit = sycl::fmax(best, 0.f);
+  return found;
+}
+// Grass hit for a ray that hit something at tHit (mat, normal nHit): checks the
+// stretch where the ray crosses the grass layer before a terrain hit, and the
+// stretch where it leaves the layer if it starts inside (bounce and shadow rays).
+static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float time, float &tHit, V3 &nHit) {
+  const WorldState &w = gWorld.get();
+  if (!w.open || w.sky.grassR <= 0.f) return false;
+  const TerrainView &tv = w.terrain;
+  // starts inside the layer: walk out of it
+  float g0 = terrainH(tv, o.x, o.z);
+  if (o.y - g0 < kGrassH && len(o - w.sky.cam) < w.sky.grassR) {
+    V3 n0 = terrainNormalAt(tv, o.x, o.z);
+    float a = grassAt(tv, w.sky, o, n0);
+    if (a > 0.f) {
+      float tb = sycl::fmin(sycl::fmin(tEnd, 2.f), (kGrassH - (o.y - g0)) / sycl::fmax(d.y, 0.05f));
+      if (grassTrace(tv, o, d, 0.f, tb, a, time, tHit, nHit)) return true;
+    }
+  }
+  // ends on the ground: walk the layer just before the hit
+  if (mat == 9) {
+    V3 p = o + d * tEnd;
+    float a = grassAt(tv, w.sky, p, nEnd);
+    if (a > 0.f) {
+      float ta = sycl::fmax(sycl::fmax(tEnd - kGrassH / sycl::fmax(-dot(d, nEnd), 0.03f), tEnd - 4.f), 0.f);
+      return grassTrace(tv, o, d, ta, tEnd, a, time, tHit, nHit);
+    }
+  }
+  return false;
+}
+static inline V3 grassAlbedo(V3 p) {
+  const TerrainView &tv = gWorld.get().terrain;
+  float s = sycl::clamp((p.y - terrainH(tv, p.x, p.z)) / kGrassH, 0.f, 1.f);  // height up the blade
+  uint32_t h = thash(uint32_t(int(sycl::floor(p.x / kGrassCell))) * 73856093u ^ uint32_t(int(sycl::floor(p.z / kGrassCell))) * 19349663u);
+  float v = hashUnit(h), dry = tsmooth(0.2f, 0.7f, gnoise(p.x * 0.05f, p.z * 0.05f, 81u) + 0.3f * v);
+  V3 c = vlerp(V3{0.1f, 0.22f, 0.04f}, V3{0.2f, 0.32f, 0.06f}, v);
+  c = vlerp(c, V3{0.36f, 0.33f, 0.12f}, dry * 0.7f);
+  return c * (0.35f + 0.65f * s);  // darker near the roots (cheap ambient occlusion)
+}
+
+// Everything solid (what the player collides with). mat = material id.
+static inline float sceneSolid(V3 p, float t, int &mat) {
+  const WorldState &w = gWorld.get();
+  float d;
+  if (w.open) {
+    d = openSolid(w.terrain, p, mat);
+  } else {
+  d = p.y + 1.0f;  // ground plane
+  mat = 0;
+  // repeated pillars
+  V3 q{sycl::fmod(sycl::fabs(p.x), 6.f) - 3.f, p.y, sycl::fmod(sycl::fabs(p.z), 6.f) - 3.f};
+  float pil = sdBox(q, {0.4f, 2.5f, 0.4f});
+  if (pil < d) { d = pil; mat = 1; }
+  // bobbing sphere (glossy blue)
+  V3 c{0.f, 0.5f + 0.5f * sycl::sin(t * 1.5f), 0.f};
+  float s = len(p - c) - 1.0f;
+  if (s < d) { d = s; mat = 2; }
+  // orbiting sphere (red; emissive in path-traced mode)
+  V3 c2{3.f * sycl::cos(t), 0.2f, 3.f * sycl::sin(t)};
+  float s2 = len(p - c2) - 0.6f;
+  if (s2 < d) { d = s2; mat = 3; }
+  }
+  // baked mesh props (SDF grids made from triangle meshes on the GPU)
+  int pi; d = propsDistance(p, d, pi);
+  if (pi >= 0) mat = 5;  return d;
+}
+
+// The full rendered world: solids + collectible orbs. Returns distance; mat = material id.
+static inline float scene(V3 p, float t, int &mat) {
+  float d = sceneSolid(p, t, mat);
+  const WorldState &w = gWorld.get();
+  if (w.open) {  // water: a plane at sea level (abs: also seen from below)
+    float wd = sycl::fabs(p.y - w.terrain.water);
+    if (wd < d) { d = wd; mat = 8; }
+  }
+  float od = orbsDistance(p, t);
+  if (od < d) { d = od; mat = 6; }
+  // the player character (not in sceneSolid: it doesn't collide with itself)
+  int ch; float cd = characterDistance(p, d, ch);
+  if (ch && cd < d) { d = cd; mat = 7; }
+  return d;
+}
+
+static inline V3 normalAt(V3 p, float t);
+// Normal for an SDF hit with material mat (the character has exact normals).
+static inline V3 sdfNormal(V3 p, float t, int mat) {
+  if (mat == 7) return characterNormal(p);
+  if (mat == 9) return terrainNormalAt(gWorld.get().terrain, p.x, p.z);
+  if (mat == 8) return waterNormal(p, t);
+  return normalAt(p, t);
+}
+
+static inline V3 normalAt(V3 p, float t) {
+  int m; const float e = 0.001f;
+  return norm(V3{scene(p + V3{e, 0, 0}, t, m) - scene(p - V3{e, 0, 0}, t, m),
+                 scene(p + V3{0, e, 0}, t, m) - scene(p - V3{0, e, 0}, t, m),
+                 scene(p + V3{0, 0, e}, t, m) - scene(p - V3{0, 0, e}, t, m)});
+}
+
+#ifdef PVC_STEPSTATS
+// debug: total steps and rays per launch kind (0 primary, 1 bounce, 2 shadow), see wavefront.hpp
+inline syclex::device_global<unsigned long long[6]> gStepStats;
+inline int gStepKind = 0;
+#endif
+#ifndef PVC_OMEGA
+#define PVC_OMEGA 1.0f
+#endif
+static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd, int *stepsTaken = nullptr) {
+  float d = 0.f;
+  // above everything and climbing: nothing left to hit (open world)
+  const float top = rd.y >= 0.f ? gWorld.get().sky.rayTop : 1e30f;
+  // Over-relaxed sphere tracing (Keinert et al. 2014): step w*h; if the spheres at
+  // the two ends no longer overlap the step may have skipped a surface, so go back
+  // to the safe step from the previous point and continue unrelaxed.
+  float w = PVC_OMEGA, prevH = 0.f, step = 0.f;
+  for (int i = 0; i < steps; ++i) {
+    V3 p = ro + rd * d;
+    if (p.y > top) break;
+    float h = scene(p, t, mat);
+    if (stepsTaken) ++*stepsTaken;
+    if (w > 1.f && sycl::fabs(h) + prevH < step) {
+      d += prevH - step; step = prevH; w = 1.f;
+      continue;
+    }
+    // hit tolerance grows with distance (cone tracing), capped below the smallest
+    // lower bound scene() can return without being at a surface (kObjMargin)
+    if (h < sycl::clamp(0.0005f * d, 0.0002f, 0.3f)) return d;
+    prevH = h; step = h * w;
+    d += step;
+    if (d > maxd) break;
+  }
+  mat = -1;
+  return d;
+}
+
+// material ids: 0 floor, 1 pillars, 2 blue glossy sphere, 3 red emissive sphere,
+// 4 mesh (its own material comes from MeshHitInfo::mat / the MaterialSet), 5 baked prop, 6 orb, 7 character,
+// open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass
+static inline V3 albedoOf(int mat, V3 p) {
+  switch (mat) {
+    case 0: { int cx = (int)sycl::floor(p.x), cz = (int)sycl::floor(p.z);
+              return ((cx + cz) & 1) ? V3{0.8f, 0.8f, 0.8f} : V3{0.3f, 0.3f, 0.35f}; }
+    case 1: return {0.9f, 0.55f, 0.3f};
+    case 2: return {0.2f, 0.6f, 1.0f};
+    case 5: { int i; propsDistance(p, 1e30f, i);
+              const WorldState &w = gWorld.get();
+              return i >= 0 ? bakedColor(w.bakes[w.props[i].bake], propLocal(w.props[i], p)) : V3{0.7f, 0.7f, 0.7f}; }
+    case 7: return characterColor(p);
+    case 8: return {1.f, 1.f, 1.f};
+    case 9: return terrainAlbedo(p);
+    case 10: case 11: case 12: return objectAlbedo(mat, p);
+    case 13: return grassAlbedo(p);
+    default: return {1.0f, 0.25f, 0.3f};
+  }
+}
+
+// gallery lighting (the open world takes its light from WorldState::sky)
+static const V3 kSunDir{0.48f, 0.64f, -0.32f};  // roughly normalized; normalized in use
+
+static const V3 kSunCol{2.0f, 1.85f, 1.6f};   // sun radiance scale (includes 1/pi of Lambert BRDF)
+static const V3 kEmitRed{5.0f, 0.6f, 0.35f};  // emissive orbiting sphere
+static constexpr int kMaxBounces = 4;
+
+// Sky radiance seen along rd (no sun disk: sun light comes from next-event estimation).
+static inline V3 skyColor(V3 rd) {
+  const SkyState &sk = gWorld.get().sky;
+  if (!sk.lut) return V3{0.55f, 0.7f, 0.95f} * (1.f - 0.5f * rd.y);
+  return skyLookup(sk, rd);
+}
+// What only camera rays and mirror reflections see: the sun and moon disks, stars.
+// (Diffuse bounces get the sun through next-event estimation instead.)
+static inline V3 skyDirect(V3 rd) {
+  const SkyState &sk = gWorld.get().sky;
+  if (!sk.lut) return {0, 0, 0};
+  V3 c{0, 0, 0};
+  if (dot(rd, sk.sunDir) > 0.99995f) c = c + sk.sunDisk;
+  if (dot(rd, sk.moonDir) > 0.99993f) c = c + sk.moonDisk;
+  if (sk.night > 0.01f && rd.y > 0.f) {
+    V3 q = rd * 350.f;
+    uint32_t h = thash(uint32_t(int(sycl::floor(q.x))) * 73856093u ^ uint32_t(int(sycl::floor(q.y))) * 19349663u ^
+                       uint32_t(int(sycl::floor(q.z))) * 83492791u);
+    if ((h & 1023u) < 4u) c = c + V3{1.f, 0.95f, 0.9f} * (sk.night * (0.2f + 1.2f * hashUnit(thash(h))) * tsmooth(0.f, 0.15f, rd.y));
+  }
+  return c;
+}
+// ---- clouds (open world) ------------------------------------------------------
+// Cloud cover at (x, z): the wind-shifted map, thresholded by sky.cover. 0..1.
+static inline float cloudCov(const SkyState &sk, float x, float z) {
+  float fx = (x + sk.cloudOffX) / sk.cloudCell - 0.5f, fz = (z + sk.cloudOffZ) / sk.cloudCell - 0.5f;
+  float ffx = sycl::floor(fx), ffz = sycl::floor(fz);
+  int m = sk.cloudN - 1, i = int(ffx) & m, j = int(ffz) & m, i1 = (i + 1) & m, j1 = (j + 1) & m;
+  float u = fx - ffx, v = fz - ffz;
+  const float *c = sk.clouds;
+  float n = tmix(tmix(c[j * sk.cloudN + i], c[j * sk.cloudN + i1], u), tmix(c[j1 * sk.cloudN + i], c[j1 * sk.cloudN + i1], u), v);
+  float cv = sycl::clamp((n - (1.f - sk.cover)) * 2.2f, 0.f, 1.f);
+  // heavy cover: a continuous grey deck, the map only varies its thickness
+  return sycl::fmax(cv, tsmooth(0.7f, 1.f, sk.cover) * (0.55f + 0.4f * n));
+}
+// 3D value noise in [0, 1] (cheap: hashes only)
+static inline float vnoise3(V3 p) {
+  float fx = sycl::floor(p.x), fy = sycl::floor(p.y), fz = sycl::floor(p.z);
+  int x = int(fx), y = int(fy), z = int(fz);
+  float u = p.x - fx, v = p.y - fy, w = p.z - fz;
+  u = u * u * (3.f - 2.f * u); v = v * v * (3.f - 2.f * v); w = w * w * (3.f - 2.f * w);
+  auto H = [&](int i, int j, int k) { return hashUnit(thash(uint32_t(x + i) * 73856093u ^ uint32_t(y + j) * 19349663u ^ uint32_t(z + k) * 83492791u)); };
+  return tmix(tmix(tmix(H(0, 0, 0), H(1, 0, 0), u), tmix(H(0, 1, 0), H(1, 1, 0), u), v),
+              tmix(tmix(H(0, 0, 1), H(1, 0, 1), u), tmix(H(0, 1, 1), H(1, 1, 1), u), v), w);
+}
+// Cloud density at p (0 = clear air). Taller where the cover is thicker: flat
+// bases, puffy tops, edges eroded by 3D noise.
+static inline float cloudDensity(const SkyState &sk, V3 p) {
+  float h = (p.y - kCloudBase) * (1.f / (kCloudTop - kCloudBase));
+  if (h < 0.f || h > 1.f) return 0.f;
+  float c = cloudCov(sk, p.x, p.z);
+  float d = (c * 1.15f - h - 0.05f) * tsmooth(0.f, 0.1f, h);
+  if (d <= 0.f) return 0.f;
+  V3 q{(p.x + sk.cloudOffX) * 0.0022f, p.y * 0.0022f - sk.cloudTime * 0.004f, (p.z + sk.cloudOffZ) * 0.0022f};
+  float e = 0.65f * vnoise3(q) + 0.35f * vnoise3(q * 2.7f);
+  return sycl::fmax(d - 0.32f * e, 0.f) * 3.f;
+}
+static inline float hgPhase(float c, float g) {
+  float k = 1.f + g * g - 2.f * g * c;
+  return (1.f - g * g) / (12.566371f * k * sycl::sqrt(k));
+}
+// Clouds in front of the sky along a ray that hit nothing: sky radiance `sky`
+// becomes sky * T + in-scattered light. `jitter` in [0, 1) hides the step banding.
+// steps = 0: a cheap stand-in (one cover lookup) for diffuse bounce rays.
+static inline V3 cloudsAlong(V3 ro, V3 rd, V3 sky, float jitter, int steps, float *transmit = nullptr) {
+  const SkyState &sk = gWorld.get().sky;
+  if (transmit) *transmit = 1.f;
+  if (!sk.clouds || sk.cover <= 0.f) return sky;
+  // where the ray is inside the layer
+  float t0, t1;
+  if (sycl::fabs(rd.y) < 1e-4f) {
+    if (ro.y < kCloudBase || ro.y > kCloudTop) return sky;
+    t0 = 0.f; t1 = 40e3f;
+  } else {
+    float ta = (kCloudBase - ro.y) / rd.y, tb = (kCloudTop - ro.y) / rd.y;
+    t0 = sycl::fmax(sycl::fmin(ta, tb), 0.f); t1 = sycl::fmax(ta, tb);
+  }
+  if (t1 <= t0 || t0 > 60e3f) return sky;
+  t1 = sycl::fmin(t1, t0 + 25e3f);
+  float fade = sycl::exp(-t0 * (1.f / 45e3f));  // far clouds melt into the horizon haze
+  V3 L = sk.lightDir;
+  V3 amb = skyColor(V3{0.f, 1.f, 0.f}) * 1.4f + V3{0.002f, 0.002f, 0.003f};
+  float ambY = 0.2126f * amb.x + 0.7152f * amb.y + 0.0722f * amb.z;
+  V3 ambG = vlerp(amb, V3{ambY, ambY, ambY}, 0.6f);  // light inside clouds is mostly white
+  if (steps == 0) {
+    float tm = 0.5f * (t0 + t1);
+    V3 pm = ro + rd * tm;
+    float c = cloudCov(sk, pm.x, pm.z) * fade;
+    float lit = sycl::fmax(L.y, 0.f);
+    V3 cc = ambG * 0.75f + sk.lightCol * (0.25f * lit);  // matches the marched deck's underside
+    if (transmit) *transmit = 1.f - 0.9f * c;
+    return vlerp(sky, cc, 0.9f * c);
+  }
+  float dt = (t1 - t0) / steps, T = 1.f;
+  V3 S{0, 0, 0};
+  float cosT = dot(rd, L);
+  float ph = 0.7f * hgPhase(cosT, 0.6f) + 0.3f * hgPhase(cosT, -0.25f);
+  const float sigma = 0.012f;  // extinction per meter at density 1
+  for (int k = 0; k < steps && T > 0.02f; ++k) {
+    V3 p = ro + rd * (t0 + (k + jitter) * dt);
+    float d = cloudDensity(sk, p);
+    if (d <= 0.f) continue;
+    // light reaching p: two samples toward the light
+    float od = (cloudDensity(sk, p + L * 120.f) * 160.f + cloudDensity(sk, p + L * 420.f) * 380.f) * sigma;
+    // single scattering + a softer, much less attenuated multiple-scattering term
+    // (thick clouds are bright grey inside, not black)
+    float Ts = sycl::exp(-od), Tms = 0.3f * sycl::exp(-od * 0.25f) + 0.25f * sycl::exp(-od * 0.05f);
+    float hh = (p.y - kCloudBase) * (1.f / (kCloudTop - kCloudBase));
+    V3 lum = sk.lightCol * (3.14159f * ph * Ts * 1.6f + Tms) + ambG * (0.45f + 0.55f * hh);
+    float a = 1.f - sycl::exp(-d * sigma * dt);
+    S = S + lum * (a * T);
+    T *= 1.f - a;
+  }
+  T = 1.f - fade * (1.f - T);
+  if (transmit) *transmit = T;
+  return sky * T + S * fade;
+}
+// Fraction of direct light that gets through the clouds to p (ground shadows).
+static inline float cloudShadow(V3 p, V3 L) {
+  const SkyState &sk = gWorld.get().sky;
+  if (!sk.clouds || sk.cover <= 0.f || L.y < 0.02f) return 1.f;
+  float tm = (0.5f * (kCloudBase + kCloudTop) - p.y) / L.y;
+  V3 q = p + L * tm;
+  float c = cloudCov(sk, q.x, q.z);
+  return 1.f - 0.88f * tsmooth(0.03f, 0.45f, c);
+}
+// Water: a Fresnel mirror over a dark, slightly lit body. Needs the view direction.
+static inline void applyWater(SurfaceProps &s, V3 rd, V3 n) {
+  float c = sycl::clamp(-dot(rd, n), 0.f, 1.f), m = 1.f - c;
+  float F = 0.02f + 0.98f * m * m * m * m * m;
+  s.albedo = V3{0.9f, 0.95f, 1.f} * F;
+  s.metallic = 1.f; s.roughness = 0.015f;
+  s.emissive = V3{0.004f, 0.014f, 0.016f} * ((1.f - F) * gWorld.get().sky.lightCol.y);
+}
+
+// Surface properties for any hit: built-in SDF materials or a mesh material.
+static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float tu, float tv, int meshMat) {
+  if (mat == 4) return evalMaterial(mesh.mats, meshMat, tu, tv);
+  SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
+  // rain: wet ground, rock and bark get darker with a faint glossy coat
+  const float wet = gWorld.get().sky.wet;
+  if (wet > 0.f && (mat == 9 || mat == 10 || mat == 12 || mat == 13)) {
+    s.albedo = s.albedo * (1.f - 0.35f * wet);
+    s.metallic = 0.12f * wet; s.roughness = 0.12f;
+  }
+  if (mat == 3) s.emissive = kEmitRed;
+  if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
+  return s;
+}
+
+// One scattering event, shared by both path tracers. Picks the metal lobe with
+// probability `metallic` (a mixture BSDF), otherwise Lambertian diffuse with
+// next-event estimation toward the sun. Updates thr; returns false if the path
+// ends (direction went below the surface).
+struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; bool specular; };
+static inline bool scatter(const SurfaceProps &s, V3 rd, V3 n, V3 &thr, Rng &r, ScatterOut &o) {
+  o.wantShadow = false;
+  o.specular = false;
+  const SkyState &sk = gWorld.get().sky;
+  if (r.next() < s.metallic) {
+    o.specular = true;
+    o.dir = norm(reflect(rd, n) + randUnitSphere(r) * s.roughness);
+    thr = mul(thr, s.albedo);
+    return dot(o.dir, n) > 0.f;
+  }
+  V3 Ls = norm(sk.lightDir + randUnitSphere(r) * 0.03f);
+  float ndl = dot(n, Ls);
+  if (ndl > 0.f) { o.wantShadow = true; o.shadowDir = Ls; o.shadowC = mul(mul(thr, s.albedo), sk.lightCol) * ndl; }
+  o.dir = cosineSample(n, r);
+  thr = mul(thr, s.albedo);
+  return true;
+}
+
+// ---- unified scene queries: SDF world + triangle meshes ----------------------
+struct Hit { float t; int mat; V3 n; float tu, tv; int meshMat; };
+
+// Closest hit. The mesh is traced first so the SDF march can stop at the mesh
+// hit distance instead of marching the full range.
+static inline Hit hitScene(const MeshView &mesh, V3 ro, V3 rd, float t, int steps, float maxd) {
+  float tm = maxd; MeshHitInfo mh{{0, 1, 0}, 0, 0, 0};
+  bool meshHit = traceMesh(mesh, ro, rd, tm, mh, false);
+  int mat;
+  float d = march(ro, rd, t, mat, steps, meshHit ? tm : maxd);
+  if (mat >= 0 && (!meshHit || d < tm)) return {d, mat, sdfNormal(ro + rd * d, t, mat), 0, 0, 0};
+  if (meshHit) return {tm, 4, dot(mh.n, rd) > 0.f ? -mh.n : mh.n, mh.tu, mh.tv, mh.mat};  // face the viewer
+  return {d, -1, {0, 1, 0}, 0, 0, 0};
+}
+
+static inline bool occluded(const MeshView &mesh, V3 ro, V3 rd, float t) {
+  float tm = 40.f; MeshHitInfo mh;
+  if (traceMesh(mesh, ro, rd, tm, mh, true)) return true;
+  int m;
+  march(ro, rd, t, m, 96, 40.f);
+  return m >= 0;
+}
+
+// ---- mode 1: raymarch + analytic lighting ------------------------------------
+static inline float softShadow(const MeshView &mesh, V3 ro, V3 rd, float t) {
+  { float tm = 30.f; MeshHitInfo mh; if (traceMesh(mesh, ro, rd, tm, mh, true)) return 0.f; }  // meshes: hard shadow
+  float res = 1.f, d = 0.02f; int m;
+  for (int i = 0; i < 48 && d < 30.f; ++i) {
+    float h = scene(ro + rd * d, t, m);
+    if (h < 0.0005f) return 0.f;
+    res = sycl::fmin(res, 12.f * h / d);
+    d += sycl::clamp(h, 0.02f, 1.0f);
+  }
+  return res;
+}
+
+static inline V3 shadeRaymarch(const MeshView &mesh, V3 ro, V3 rd, float t) {
+  V3 sky = skyColor(rd);
+  Hit hit = hitScene(mesh, ro, rd, t, 160, 120.f);
+  if (hit.mat < 0) return sky;
+  float d = hit.t;
+  V3 p = ro + rd * d, n = hit.n;
+  V3 L = gWorld.get().sky.lightDir;
+  SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
+  if (hit.mat == 8) applyWater(s, rd, n);
+  float diff = sycl::fmax(dot(n, L), 0.f) * softShadow(mesh, p + n * 0.002f, L, t);
+  V3 h = norm(L - rd);
+  float spec = sycl::pow(sycl::fmax(dot(n, h), 0.f), 48.f) * diff;
+  float amb = 0.5f + 0.5f * n.y;
+  V3 col = mul(s.albedo, V3{1.f, 0.95f, 0.85f} * diff + V3{0.15f, 0.2f, 0.3f} * amb) + V3{1, 1, 1} * (spec * 0.5f) +
+           (hit.mat == 3 ? V3{0, 0, 0} : hit.mat == 6 ? s.emissive * 0.25f : s.emissive * 0.2f);
+  float fog = 1.f - sycl::exp(-0.0008f * d * d);
+  return col * (1.f - fog) + sky * fog;
+}
+
+// ---- mode 2: path tracing (megakernel) ----------------------------------------
+static inline V3 tracePath(const MeshView &mesh, V3 ro, V3 rd, float t, Rng &rng) {
+  V3 rad{0, 0, 0}, thr{1, 1, 1};
+  bool spec = true;
+  for (int bounce = 0; bounce < kMaxBounces; ++bounce) {
+    Hit hit = hitScene(mesh, ro, rd, t, bounce == 0 ? 160 : 96, bounce == 0 ? 120.f : 60.f);
+    if (hit.mat < 0) { rad = rad + mul(thr, skyColor(rd) + (spec ? skyDirect(rd) : V3{0, 0, 0})); break; }
+    V3 p = ro + rd * hit.t, n = hit.n;
+    SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
+    if (hit.mat == 8) applyWater(s, rd, n);
+    rad = rad + mul(thr, s.emissive);
+    if (hit.mat == 3 || hit.mat == 6) break;  // the red sphere and the orbs are pure light sources
+    ro = p + n * 0.003f;
+    ScatterOut so;
+    bool alive = scatter(s, rd, n, thr, rng, so);
+    spec = so.specular;
+    if (so.wantShadow && !occluded(mesh, ro, so.shadowDir, t)) rad = rad + so.shadowC;
+    if (!alive) break;
+    rd = so.dir;
+    // russian roulette after the 2nd bounce
+    if (bounce >= 1) {
+      float pr = sycl::fmin(sycl::fmax(thr.x, sycl::fmax(thr.y, thr.z)), 0.95f);
+      if (rng.next() > pr) break;
+      thr = thr * (1.f / pr);
+    }
+  }
+  // clamp fireflies
+  return {sycl::fmin(rad.x, 20.f), sycl::fmin(rad.y, 20.f), sycl::fmin(rad.z, 20.f)};
+}
+
+static inline V3 acesTonemap(V3 x) {
+  auto f = [](float v) { return sycl::clamp((v * (2.51f * v + 0.03f)) / (v * (2.43f * v + 0.59f) + 0.14f), 0.f, 1.f); };
+  return {f(x.x), f(x.y), f(x.z)};
+}
+
+// Rain: three layers of falling, slightly slanted streaks drawn over the tone-mapped
+// image (screen space, sized by the image height; nearer layers are bigger and faster).
+static inline V3 rainStreaks(V3 col, int x, int y, int h, float t, float amount) {
+  float sc = 720.f / float(h);
+  float add = 0.f;
+  for (int l = 0; l < 3; ++l) {
+    float cw = (5.f + 4.f * l) / sc, ch = (60.f + 50.f * l) / sc;    // cell size in pixels
+    float speed = (1400.f + 900.f * l) / sc;                          // pixels per second
+    float fx = x + 0.12f * y, fy = y - t * speed;                     // slant, fall
+    float cx = sycl::floor(fx / cw), cy = sycl::floor(fy / ch);
+    uint32_t hh = thash(uint32_t(int(cx)) * 73856093u ^ uint32_t(int(cy)) * 19349663u ^ uint32_t(l) * 83492791u);
+    if (hashUnit(hh) > 0.22f * amount) continue;
+    float u = fx / cw - cx - (0.2f + 0.6f * hashUnit(thash(hh)));     // across the streak
+    float v = fy / ch - cy;                                           // along it
+    float len = 0.35f + 0.3f * hashUnit(hh >> 8);
+    float w = 0.09f + 0.05f * l;
+    if (sycl::fabs(u) < w && v > 0.f && v < len)
+      add += (0.06f + 0.04f * l) * (1.f - sycl::fabs(u) / w) * sycl::sin(3.14159f * v / len);
+  }
+  return col + V3{add, add, add * 1.1f};
+}
+
+static inline V3 primaryDir(const Camera &c, float px, float py, int w, int h) {
+  float u = (2.f * px - w) / h, v = (h - 2.f * py) / h;
+  float cp = sycl::cos(c.pitch);
+  V3 f{sycl::sin(c.yaw) * cp, sycl::sin(c.pitch), sycl::cos(c.yaw) * cp};
+  V3 r = norm(cross(V3{0, 1, 0}, f)), up = cross(f, r);
+  return norm(f * 1.5f + r * u + up * v);
+}
+

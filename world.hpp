@@ -1,0 +1,242 @@
+// Scene files and multi-model worlds.
+//
+// A scene file lists models and where they go. Each distinct file is loaded
+// once, centered, and (if it has solid triangles) baked into an SDF on the
+// GPU. Then every entry is either
+//   model  traced as real triangles (hardware RT / our BVH), merged into one
+//          world mesh, and collided with through its baked SDF
+//   prop   drawn as the baked SDF itself: cheap, solid, any number of copies
+//
+// Scene file lines (# starts a comment):
+//   model|prop  <file>  <x> <y> <z>  [yaw degrees]  [size meters]
+//   terrain     <seed>  [samples per side, default 4096]   (open world: see terrain.hpp)
+// x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
+// y may be "ground": on the terrain at x z.
+// size: its largest dimension (0 or omitted: keep the file's own units).
+// yaw 0 keeps the file's orientation (glTF models face +Z, away from the start
+// camera; 180 turns them towards it). <file> may be "knot" (procedural test mesh)
+// or "knot:K" (K^2 times the triangles).
+#pragma once
+#include "bake.hpp"
+#include "gltf.hpp"
+#include "scene.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+struct SceneEntry {
+  bool traced = true;   // model (triangles) vs prop (baked SDF)
+  std::string file;
+  V3 pos{0, -1, 0};
+  float yaw = 0.f, size = 0.f;
+  bool yIsCenter = false;  // legacy placement: pos.y is the model's center
+  bool onGround = false;   // y was "ground"
+  bool terrain = false;    // a "terrain" line (seed in `seed`, samples in `res`)
+  uint32_t seed = 1; int res = 4096;
+};
+
+inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
+  std::vector<SceneEntry> out;
+  std::ifstream f(path);
+  if (!f) { fprintf(stderr, "scene: cannot open %s\n", path.c_str()); return out; }
+  std::string line; int ln = 0;
+  while (std::getline(f, line)) {
+    ++ln;
+    if (auto h = line.find('#'); h != std::string::npos) line.resize(h);
+    std::istringstream ss(line);
+    std::string kind; SceneEntry e;
+    if (!(ss >> kind)) continue;
+    if (kind == "terrain") {
+      e.terrain = true;
+      ss >> e.seed >> e.res;
+      out.push_back(e);
+      continue;
+    }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop' or 'terrain'\n", path.c_str(), ln); continue; }
+    e.traced = kind == "model";
+    std::string ys;
+    if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
+    if (ys == "ground") e.onGround = true; else e.pos.y = std::stof(ys);
+    ss >> e.yaw >> e.size;
+    out.push_back(e);
+  }
+  return out;
+}
+
+// The pre-scene-file setup: one model (PVC_MODEL, default: the knot) hovering
+// in front of the start, plus five baked copies on the floor.
+inline std::vector<SceneEntry> legacyScene(const std::string &file) {
+  bool gltf = file.size() > 4 && (file.rfind(".glb") == file.size() - 4 || file.rfind(".gltf") == file.size() - 5);
+  float yaw = getenv("PVC_MODEL_YAW") ? atof(getenv("PVC_MODEL_YAW")) : (gltf ? 180.f : 0.f);
+  float size = getenv("PVC_MODEL_SIZE") ? atof(getenv("PVC_MODEL_SIZE")) : 2.6f;
+  std::vector<SceneEntry> v;
+  SceneEntry hero; hero.file = file; hero.pos = {0, 1.6f, -3}; hero.yaw = yaw; hero.size = size; hero.yIsCenter = true;
+  v.push_back(hero);
+  const float place[][4] = {{-6, 0, 1.0f, 30}, {6, 0, 1.0f, -30}, {-6, 6, 0.7f, 90}, {6, 6, 0.7f, 200}, {0, 7, 1.6f, 0}};
+  for (auto &p : place) {
+    SceneEntry e; e.traced = false; e.file = file; e.pos = {p[0], -1.f, p[1]}; e.yaw = yaw + p[3]; e.size = size * p[2];
+    v.push_back(e);
+  }
+  return v;
+}
+
+class World {
+ public:
+  MaterialSet materials;
+  std::vector<Tri> tracedTris;  // all `model` entries, in world space
+  WorldState state{};           // bakes + instances, ready for q.memcpy(gWorld, ...)
+  MaterialView matView{};       // device copy of `materials`
+
+  // ground(x, z): terrain height, for entries placed on the "ground"
+  World(sycl::queue &q, const std::vector<SceneEntry> &entries, int bakeRes, std::function<float(float, float)> ground = nullptr)
+      : q_(q), ground_(std::move(ground)) {
+    auto t0 = std::chrono::steady_clock::now();
+    // 1. load each distinct file once (materials accumulate in one MaterialSet)
+    for (const SceneEntry &e : entries) if (!e.terrain) loadModel(e.file);
+    uploadMaterials();
+    // 2. bake each distinct model that is used and has solid triangles
+    if (bakeRes >= 8)
+      for (auto &[name, m] : models_) if (m.ok) bake(name, m, bakeRes);
+    // 3. place the entries
+    for (const SceneEntry &e : entries) if (!e.terrain) place(e);
+    // drawn instances first: scene() only loops over those
+    std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
+    state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));
+    printf("World: %zu entries, %zu models, %d bakes, %zu traced triangles, %d SDF instances, in %.0f ms\n", entries.size(),
+           models_.size(), nBakes_, tracedTris.size(), state.nProps,
+           std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+  }
+  ~World() {
+    q_.wait();
+    bakes_.clear();
+    for (void *p : {(void *)mats_, (void *)texs_, (void *)texels_}) if (p) sycl::free(p, q_);
+  }
+
+ private:
+  struct Model {
+    bool ok = false;
+    std::vector<Tri> local;  // centered on the model's bounds center, file units
+    V3 half{0, 0, 0};        // half extent
+    int bake = -1;
+  };
+  sycl::queue &q_;
+  std::function<float(float, float)> ground_;
+  std::map<std::string, Model> models_;
+  std::vector<std::unique_ptr<BakedSDF>> bakes_;
+  int nBakes_ = 0;
+  Material *mats_ = nullptr; TexInfo *texs_ = nullptr; uint32_t *texels_ = nullptr;
+
+  void loadModel(const std::string &file) {
+    if (models_.count(file)) return;
+    Model &m = models_[file];
+    auto tl = std::chrono::steady_clock::now();
+    std::vector<Tri> tris;
+    auto endsWith = [&](const char *x) { size_t n = strlen(x); return file.size() >= n && !strcasecmp(file.c_str() + file.size() - n, x); };
+    if (file == "knot" || file.rfind("knot:", 0) == 0) {
+      int k = file.size() > 5 ? std::max(1, atoi(file.c_str() + 5)) : 1;
+      tris = makeTorusKnot(1024 * k, 32 * k);
+    } else if (endsWith(".glb") || endsWith(".gltf")) {
+      loadGLTF(file, tris, materials);
+    } else if (endsWith(".obj")) {
+      loadOBJ(file, tris);
+    } else {
+      fprintf(stderr, "scene: %s: unknown model format (use .glb, .gltf, .obj or knot)\n", file.c_str());
+    }
+    if (tris.empty()) { fprintf(stderr, "scene: %s: no triangles, skipped\n", file.c_str()); return; }
+    V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (auto &t : tris) for (V3 v : {t.v0, t.v1, t.v2}) { lo = vmin(lo, v); hi = vmax(hi, v); }
+    V3 c = (lo + hi) * 0.5f;
+    for (auto &t : tris) { t.v0 = t.v0 - c; t.v1 = t.v1 - c; t.v2 = t.v2 - c; }
+    m.local = std::move(tris);
+    m.half = (hi - lo) * 0.5f;
+    m.ok = true;
+    printf("  loaded %s: %zu triangles in %.0f ms\n", file.c_str(), m.local.size(),
+           std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tl).count());
+  }
+
+  void uploadMaterials() {
+    mats_ = sycl::malloc_device<Material>(materials.mats.size(), q_);
+    texs_ = sycl::malloc_device<TexInfo>(std::max<size_t>(materials.texs.size(), 1), q_);
+    texels_ = sycl::malloc_device<uint32_t>(std::max<size_t>(materials.texels.size(), 1), q_);
+    q_.memcpy(mats_, materials.mats.data(), sizeof(Material) * materials.mats.size());
+    if (!materials.texs.empty()) {
+      q_.memcpy(texs_, materials.texs.data(), sizeof(TexInfo) * materials.texs.size());
+      q_.memcpy(texels_, materials.texels.data(), sizeof(uint32_t) * materials.texels.size());
+    }
+    q_.wait();
+    matView = {mats_, texs_, texels_};
+  }
+
+  // Bake a model in its own (centered) space, through a temporary BVH of just its triangles.
+  void bake(const std::string &name, Model &m, int res) {
+    bool solid = false;
+    for (auto &t : m.local) if (!materials.mats[t.mat].alphaTested()) { solid = true; break; }
+    if (!solid) { printf("  %s: all alpha cutouts, not baked (no collision, no props)\n", name.c_str()); return; }
+    if (nBakes_ >= kMaxBakes) { fprintf(stderr, "  %s: more than %d baked models, not baked\n", name.c_str(), kMaxBakes); return; }
+    MeshHost mh; mh.tris = m.local;
+    buildBVH(mh);
+    std::vector<TriPos> pos = makeTriPos(mh.tris, materials.mats);
+    BVHNode *nodes = sycl::malloc_device<BVHNode>(mh.nodes.size(), q_);
+    TriPos *dpos = sycl::malloc_device<TriPos>(pos.size(), q_);
+    Tri *dtris = sycl::malloc_device<Tri>(mh.tris.size(), q_);
+    q_.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
+    q_.memcpy(dpos, pos.data(), sizeof(TriPos) * pos.size());
+    q_.memcpy(dtris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
+    printf("  %s: ", name.c_str());
+    bakes_.push_back(std::make_unique<BakedSDF>(q_, MeshView{nodes, dpos, dtris, 1, matView}, m.half * -1.f, m.half, res));
+    for (void *p : {(void *)nodes, (void *)dpos, (void *)dtris}) sycl::free(p, q_);
+    m.bake = nBakes_;
+    state.bakes[nBakes_++] = bakes_.back()->view();
+  }
+
+  void place(const SceneEntry &e) {
+    auto it = models_.find(e.file);
+    if (it == models_.end() || !it->second.ok) return;
+    const Model &m = it->second;
+    float maxExt = 2.f * std::max(m.half.x, std::max(m.half.y, m.half.z));
+    float scale = e.size > 0.f ? e.size / maxExt : 1.f;
+    V3 center = e.pos;
+    if (e.onGround) center.y = ground_ ? ground_(e.pos.x, e.pos.z) - 0.05f : -1.f;
+    if (!e.yIsCenter) center.y += m.half.y * scale;  // bottom at pos.y
+    float a = e.yaw * 3.14159265f / 180.f, c = std::cos(a), s = std::sin(a);
+    PropInstance inst{center, scale, c, s, len(m.half) * scale, m.bake, e.traced ? kPropCollide : kPropRender};
+    if (m.bake >= 0) {
+      if (state.nProps < kMaxProps) state.props[state.nProps++] = inst;
+      else fprintf(stderr, "scene: more than %d SDF instances, %s skipped\n", kMaxProps, e.file.c_str());
+    } else if (!e.traced) {
+      fprintf(stderr, "scene: %s has no bake, so it can't be a prop\n", e.file.c_str());
+    }
+    if (!e.traced) return;
+    // model space -> world: scale, rotate (inverse of propLocal), translate
+    auto P = [&](V3 v) { v = v * scale; return V3{center.x + c * v.x + s * v.z, center.y + v.y, center.z - s * v.x + c * v.z}; };
+    auto N = [&](V3 n) { return V3{c * n.x + s * n.z, n.y, -s * n.x + c * n.z}; };
+    for (Tri t : m.local) {
+      t.v0 = P(t.v0); t.v1 = P(t.v1); t.v2 = P(t.v2);
+      t.n0 = N(t.n0); t.n1 = N(t.n1); t.n2 = N(t.n2);
+      tracedTris.push_back(t);
+    }
+  }
+};
+
+// Which scene to load: PVC_SCENE=file, else PVC_MODEL (single-model legacy
+// setup; "none" = no models), else assets/scene.txt, else the knot.
+inline std::vector<SceneEntry> chooseScene() {
+  if (const char *s = getenv("PVC_SCENE")) { printf("Scene: %s\n", s); return parseSceneFile(s); }
+  if (const char *m = getenv("PVC_MODEL")) {
+    if (!strcmp(m, "none")) return {};
+    printf("Scene: single model %s\n", m);
+    return legacyScene(m);
+  }
+  if (getenv("PVC_KNOT_DETAIL")) return legacyScene(std::string("knot:") + getenv("PVC_KNOT_DETAIL"));
+  if (std::ifstream("assets/scene.txt")) { printf("Scene: assets/scene.txt\n"); return parseSceneFile("assets/scene.txt"); }
+  // PVC_KNOT_DETAIL=k: k^2 times the knot's triangles (benchmarks)
+  std::string knot = getenv("PVC_KNOT_DETAIL") ? std::string("knot:") + getenv("PVC_KNOT_DETAIL") : "knot";
+  return legacyScene(knot);
+}
