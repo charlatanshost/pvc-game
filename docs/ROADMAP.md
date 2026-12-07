@@ -55,8 +55,9 @@ More character detail comes later.
    - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
    - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.
    - **Weather:** done. G cycles clear / fair / cloudy / overcast; overcast brings rain, wet ground and thicker haze. Later: lightning, puddles, height-varying fog banks.
-3. **Night lighting**
-   - Emissive light sampling, so orbs, lanterns and other small lights light their surroundings without noise.
+3. **Night lighting** (done)
+   - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
+   - Later: light the Lantern model's glass, campfires with flicker, lights on the player (a carried lantern), a light grid if there are hundreds of lights.
 4. **Gameplay**
    - Saving and loading game state.
    - Points of interest and a compass to the orbs.
@@ -98,7 +99,8 @@ More character detail comes later.
 
 **Rendering**
 - One sun, no sky model.
-- Emissive objects light the scene only through path hits; there is no light sampling for them, so small bright lights are noisy.
+- Emissive *mesh* materials (e.g. the Lantern model's glass) light the scene only through path hits, so they are noisy; SDF lights (orbs, lamps) are sampled.
+- Lamp posts don't cast shadows or collide.
 - The denoiser ghosts slightly on fast-moving lighting; motion vectors for animated SDF objects would help.
 
 **Upscaling**

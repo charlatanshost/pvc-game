@@ -160,6 +160,33 @@ int main(int argc, char **argv) {
       float x = orbOrigin.x + orbSpacing * (i - kOrbGrid / 2), z = orbOrigin.z + orbSpacing * (j - kOrbGrid / 2);
       world.state.orbBaseY[i * kOrbGrid + j] = openWorld ? std::max(terrain->heightAt(x, z), 0.f) + 1.3f : 0.2f;
     }
+  // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
+  {
+    WorldState &ws = world.state;
+    ws.nLights = ws.nLamps = 0;
+    for (const SceneEntry &e : entries) {
+      if (!e.lamp || ws.nLights >= kMaxLights) continue;
+      float ground = !e.onGround ? e.pos.y : openWorld ? std::max(terrain->heightAt(e.pos.x, e.pos.z), 0.f) : -1.f;
+      PointLight L{};
+      L.pos = {e.pos.x, e.onGround ? ground + e.pos.y : e.pos.y, e.pos.z};
+      L.radius = e.radius;
+      L.emit = e.color * (60.f * e.power);
+      L.orb = -1;
+      L.postY = e.onGround ? ground : L.pos.y;
+      ws.lights[ws.nLights++] = L;
+    }
+    ws.nLamps = ws.nLights;
+    for (int k = 0; k < kOrbs && ws.nLights < kMaxLights; ++k) {
+      PointLight L{}; L.emit = kOrbEmit; L.orb = k;
+      ws.lights[ws.nLights++] = L;
+    }
+    if (!openWorld && ws.nLights < kMaxLights) {  // the gallery's orbiting red sphere
+      PointLight L{}; L.radius = 0.6f; L.emit = kEmitRed; L.orb = -2;
+      ws.lights[ws.nLights++] = L;
+    }
+    if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = 0;  // A/B: no light sampling
+    printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
+  }
   // highest drawn SDF prop: rays above everything and climbing stop early
   float worldTop = -1e30f;
   for (int i = 0; i < world.state.nRender; ++i) worldTop = std::max(worldTop, world.state.props[i].pos.y + world.state.props[i].radius);
@@ -175,7 +202,7 @@ int main(int argc, char **argv) {
   // gallery: fixed sun and gradient sky
   world.state.sky = SkyState{};
   world.state.sky.lightDir = norm(kSunDir); world.state.sky.lightCol = kSunCol;
-  world.state.sky.rayTop = 1e30f; world.state.sky.exposure = 0.6f;
+  world.state.sky.rayTop = 1e30f; world.state.sky.exposure = 0.6f; world.state.sky.lamps = 1.f;
   q.memcpy(gWorld, &world.state).wait();
   // time of day (open world): PVC_TIME=hour to start, [ ] change it, L stops the clock
   float hour = getenv("PVC_TIME") ? atof(getenv("PVC_TIME")) : 9.5f;

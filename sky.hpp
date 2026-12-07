@@ -26,6 +26,7 @@ struct SkyState {
   float cloudOffX, cloudOffZ;  // wind drift of the cloud map (meters)
   float cloudTime;             // seconds, for the cloud detail's slow churn
   float wet;                   // rain: 0 dry .. 1 soaked (darker, glossier ground)
+  float lamps;                 // lamp brightness 0 (off, daytime) .. 1 (night)
 };
 
 // ---- clouds -------------------------------------------------------------------
@@ -200,6 +201,7 @@ inline SkyState skyForTime(float hour, const sycl::float4 *lut, int lw, int lh, 
   s.moonDisk = V3{0.9f, 0.9f, 0.85f} * (3.f * moonUp);
   float night = 1.f - smooth(-0.15f, 0.05f, sun.y);
   s.night = night;
+  s.lamps = smooth(0.15f, 0.6f, night);  // lamps come on at dusk
   s.exposure = 0.6f * (1.f + 7.f * night);
   s.fog = fog; s.rayTop = rayTop;
   s.lut = lut; s.lutW = lw; s.lutH = lh;

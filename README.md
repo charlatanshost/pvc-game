@@ -9,7 +9,7 @@ What it does today:
 - **World:** made of signed distance fields (SDF), plus triangle meshes traced by our own BVH or by the card's hardware ray-tracing units through Embree.
 - **Models:** glTF models with textures, normal maps and alpha cutouts. Models are also baked into SDFs on the GPU.
 - **Game:** GPU physics, collectible orbs, a HUD, and a customizable, animated SDF player character.
-- **Open world:** a procedural 2 km island with forests, lakes and mountains, a day/night cycle under a physically based sky, grass, volumetric clouds and rain.
+- **Open world:** a procedural 2 km island with forests, lakes and mountains, a day/night cycle under a physically based sky, grass, volumetric clouds and rain, and lamps and glowing orbs that light the night (sampled lights).
 
 Pictures: [screenshots/](screenshots/) (open world: [screenshots/open_world/](screenshots/open_world/)).
 
@@ -123,6 +123,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
 | `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
 | `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
+| `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
@@ -150,12 +151,19 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   terrain 7
   model assets/khronos/Lantern/Lantern.glb  -4  ground  6  200  2.4
   ```
+- **`lamp <x> <y|ground> <z> [height] [power] [r g b]`:** a glowing bulb. With `ground` it stands on a thin post, `height` meters (default 2.4) above the ground. `power` scales its brightness (default 1); the color defaults to warm white. In the open world lamps switch on at dusk. Lamps, the orbs and the gallery's red sphere are *sampled lights*: they light their surroundings with soft shadows, without noise.
+  ```
+  lamp  3.5 ground 12            # a street lamp
+  lamp -2.6 ground 6.4 1.9 0.6   # lower and dimmer
+  lamp  0   1.5    -4  0  2  1 0.2 0.1    # free-floating red light (no post; height is ignored)
+  ```
 
 The same file can appear any number of times; it is loaded and baked once.
 Edit the file and restart the game (no rebuild needed). To try a different scene, run `PVC_SCENE=myscene.txt ./play.sh`.
 
 Limits:
 - 16 different baked models and 64 SDF instances (models + props).
+- 64 sampled lights in total (lamps + the 25 orbs).
 - All `model` triangles are merged into one mesh, so copies cost memory. That's fine for hundreds of thousands of triangles.
 
 ## Importing 3D models

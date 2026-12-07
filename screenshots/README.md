@@ -17,6 +17,9 @@ All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pi
 | 09_rain.png | rain, wet ground (1280x720) | `PVC_CLOUDS=0.97` |
 | 10_grass_and_clouds.png | grass and clouds at the start (1280x720) | `PVC_CLOUDS=0.45` |
 | 11_sunset_clouds.png | sunset under clouds (1280x720) | `PVC_GAME=0 PVC_CAM=0,30,0,80,8 PVC_TIME=17.6` |
+| 12_night_lamps.png | night: lamps and orbs light the ground (1280x720) | `PVC_GAME=0 PVC_TIME=22` |
+| 13_rainy_night_lamps.png | rainy night: lamp pools, orb reflected in the wet ground | `PVC_GAME=0 PVC_TIME=22 PVC_CLOUDS=1` |
+| 14_orb_light_from_above.png | an orb's green light on the ground, from above | `PVC_GAME=0 PVC_TIME=22 PVC_CLOUDS=1 PVC_CAM=0,12,-16,0,-40` |
 
 Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
 

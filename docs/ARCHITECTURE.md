@@ -151,8 +151,17 @@ Per sample, `generate` makes one camera ray per pixel. Then, for each bounce (4 
 |---|---|
 | `meshHit` | closest mesh hit (our BVH or Embree) |
 | `sdfHit` | march the SDF up to the mesh hit; normals from `sdfNormal()` |
-| `shade` | materials, emission, sun next-event estimation, scatter (diffuse or metal lobe), Russian roulette. Appends survivors and shadow rays to compact queues. On the first sample's first bounce it also writes the denoiser's G-buffer |
-| `shadowMesh` / `shadowSdf` | shadow rays; unblocked ones add sun light |
+| `shade` | materials, emission, light sampling (next-event estimation, see below), scatter (diffuse or metal lobe), Russian roulette. Appends survivors and shadow rays to compact queues. On the first sample's first bounce it also writes the denoiser's G-buffer |
+| `shadowMesh` / `shadowSdf` | shadow rays, each with its own max distance (`shT_`); unblocked ones add their light |
+
+**Light sampling** (`scatter()` in scene.hpp, shared with the megakernel tracer):
+- `WorldState::lights` holds up to 64 sphere lights: lamps first (from `lamp` lines), then the 25 orbs (position from `orbCenter`, gone when collected), then the gallery's red sphere. `lightAt()` returns a light's current center, radius and radiance; lamps are scaled by `sky.lamps` (0 by day, 1 at night).
+- Each diffuse bounce sends **one** shadow ray: to the sun/moon or to one light. All candidates get a cheap irradiance estimate (luminance × r²/d² × cosine) and one is picked by weighted reservoir sampling (one pass, one random number). The result is divided by the pick probability, so it stays unbiased.
+- A light is sampled uniformly inside the cone its sphere subtends; the shadow ray stops just before the sphere.
+- Each light's reach is bounded: its weight fades smoothly to 0 below `kLightCutoff`, so far lights don't send long shadow rays.
+- No double counting: a diffuse bounce that hits a sampled light (`isSampledLight`) adds no emission; camera and mirror rays still see it.
+- Lamps aren't in `scene()`: bulbs and posts are ray-tested analytically after the march (`lampsHit`), so they add nothing per step. Their posts don't cast shadows or collide.
+
 
 **Queues:**
 - Each (sample, bounce) has its own counter, so one memset per frame resets them all and no host round trips are needed.

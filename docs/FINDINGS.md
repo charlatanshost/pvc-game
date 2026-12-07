@@ -235,6 +235,13 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Rain (streaks, wet ground, more fog) adds about 0.15 ms.
 - Thick clouds rendered dark blue until the multiple-scattering term decayed far more slowly than single scattering and the ambient term was made grey.
 
+**Sampled lights (orbs, lamps; 720p, free camera, `PVC_NOLIGHTS=1` for the A/B)**
+- Open world by day: 11.54 → 12.06 ms. At night (6 lamps + 25 orbs): 11.27 → 12.13 ms. Gallery: 7.87 → 8.36 ms.
+- Most of it is shadowSdf (+0.35 ms at night) and shade (+0.45 ms: the weight loop over 31 lights per diffuse bounce).
+- Without a reach limit shadowSdf grew by 1.4 ms: a few percent of shadow rays aimed at orbs 40–150 m away, skimming the ground, and every SIMD group containing one waited for it. Fading each light's weight out below a small irradiance (smoothly, so there's no visible edge) brought it to +0.35 ms.
+- One shadow ray per bounce, choosing between the sun and the lights, keeps the shadow queue the same size. Daytime noise is unchanged because lamps are off and orbs only win near themselves.
+- In rain, the glossy wet coat reflects orbs and lamps as blurred discs on the ground. That's correct, not a bug.
+
 **NaN normals and the denoiser (bug, fixed)**
 - Symptom: large black areas in some views (e.g. `PVC_CAM=0,30,0,30,25`) from frame 2 on, only with the denoiser on.
 - Cause: a NaN normal in the G-buffer (likely an SDF gradient of length 0). It makes the wavelet weights of every neighbor NaN, and 5 passes spread that over large regions.

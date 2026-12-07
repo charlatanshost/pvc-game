@@ -67,6 +67,7 @@ class WavefrontPT {
     shD_ = sycl::malloc_device<V3>(n_, q_);
     shPid_ = sycl::malloc_device<int>(n_, q_);
     shC_ = sycl::malloc_device<V3>(n_, q_);
+    shT_ = sycl::malloc_device<float>(n_, q_);
     radiance = sycl::malloc_device<V3>(n_, q_);
     counts_ = sycl::malloc_device<int>(kMaxSpp * kCntStride, q_);  // see rayCnt()/shCnt()
   }
@@ -74,7 +75,7 @@ class WavefrontPT {
     q_.wait();
     for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
     for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
-                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)radiance, (void *)counts_})
+                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_})
       sycl::free(p, q_);
   }
 
@@ -106,7 +107,7 @@ class WavefrontPT {
 #endif
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
-        shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), mesh, (s == 0 && b == 0) ? gb : GBufferView{});
+        shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), t, mesh, (s == 0 && b == 0) ? gb : GBufferView{});
 #ifdef PVC_HAVE_EMBREE
         if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
 #endif
@@ -243,15 +244,17 @@ class WavefrontPT {
       } else if (meshMat < 0) {
         hm[i] = -1;  // miss: sky
       }  // else keep the mesh hit written by meshHit
+      float tl = hm[i] >= 0 ? ht[i] : 1e30f; int ml; V3 nl;
+      if (lampsHit(ro, rd, tl, ml, nl)) { ht[i] = tl; hm[i] = ml; hn[i] = nl; }  // lamps: analytic, cheap
     }));
   }
 
   // `mesh` is only used for its materials, so it works with either mesh backend.
-  void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, MeshView mesh, GBufferView gb) {
+  void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, float t, MeshView mesh, GBufferView gb) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
     sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
     V3 *no = rayO_[nxt], *nd = rayD_[nxt]; int *npid = rayPid_[nxt];
-    V3 *so = shO_, *sd = shD_, *sc = shC_; int *spid = shPid_;
+    V3 *so = shO_, *sd = shD_, *sc = shC_; int *spid = shPid_; float *stm = shT_;
     V3 *thrA = thr_, *rad = radiance; uint32_t *rngA = rng_; int *specA = spec_;
     size_t n = n_;
     bool lastBounce = bounce == kMaxBounces - 1;
@@ -261,6 +264,7 @@ class WavefrontPT {
       bool active = i < n && int(i) < *cnt;
       bool wantShadow = false, alive = false;
       V3 shadowDir{0, 0, 0}, shadowC{0, 0, 0}, newO{0, 0, 0}, newD{0, 0, 0};
+      float shadowMax = 1e30f;
       int pid = 0;
       if (active) {
         pid = pidQ[i];
@@ -300,13 +304,15 @@ class WavefrontPT {
             add(mul(thr, cloudsAlong(o[i], hz, skyColor(hz), 0.f, 0)) * (1.f - T));  // grey under cloud
             thr = thr * T;
           }
-          add(mul(thr, sp.emissive));
-          if (mat != 3 && mat != 6) {  // the red sphere and orbs are pure light sources: path ends there
+          // sampled lights were already counted by the previous bounce's shadow ray
+          if (bounce == 0 || specA[pid] || !isSampledLight(mat)) add(mul(thr, sp.emissive));
+          if (!isSampledLight(mat)) {  // lights are pure emitters: the path ends there
             newO = p + nn * off;
             ScatterOut scat;
-            alive = scatter(sp, rd, nn, thr, r, scat);
+            alive = scatter(sp, p, rd, nn, t, thr, r, scat);
             newD = scat.dir;
-            wantShadow = scat.wantShadow; shadowDir = scat.shadowDir; shadowC = scat.shadowC * cloudShadow(p, scat.shadowDir);
+            wantShadow = scat.wantShadow; shadowDir = scat.shadowDir; shadowMax = scat.shadowMax;
+            shadowC = scat.sun ? scat.shadowC * cloudShadow(p, scat.shadowDir) : scat.shadowC;
             specA[pid] = scat.specular ? 1 : 0;
           }
           if (alive && bounce >= 1) {
@@ -321,7 +327,7 @@ class WavefrontPT {
       }
       auto g = it.get_group();
       int sSlot = wgAppend(g, wantShadow, shadowCnt);
-      if (sSlot >= 0) { so[sSlot] = newO; sd[sSlot] = shadowDir; sc[sSlot] = shadowC; spid[sSlot] = pid; }
+      if (sSlot >= 0) { so[sSlot] = newO; sd[sSlot] = shadowDir; sc[sSlot] = shadowC; spid[sSlot] = pid; stm[sSlot] = shadowMax; }
       int rSlot = wgAppend(g, alive, nextCnt);
       if (rSlot >= 0) { no[rSlot] = newO; nd[rSlot] = newD; npid[rSlot] = pid; }
     }));
@@ -355,38 +361,39 @@ class WavefrontPT {
     if (rt.hasAlpha) shadowMeshRTT<true>(cnt, rt); else shadowMeshRTT<false>(cnt, rt);
   }
   template <bool Alpha> void shadowMeshRTT(const int *cnt, EmbreeView rt) {
-    V3 *so = shO_, *sd = shD_; int *spid = shPid_;
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_; float *stm = shT_;
     size_t n = n_; auto range = launch();
     rec(6, q_.parallel_for(range, [=](sycl::nd_item<1> it) {
         size_t i = it.get_global_id(0);
         if (i >= n || int(i) >= *cnt) return;
-        if (embreeOccluded<Alpha>(rt, so[i], sd[i], 40.f)) spid[i] = -1;  // blocked
+        if (embreeOccluded<Alpha>(rt, so[i], sd[i], sycl::fmin(40.f, stm[i]))) spid[i] = -1;  // blocked
     }));
   }
   EmbreeView rt_{};
 #endif
 
   void shadowMesh(const int *cnt, MeshView mesh) {
-    V3 *so = shO_, *sd = shD_; int *spid = shPid_;
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_; float *stm = shT_;
     size_t n = n_;
     rec(6, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_MESH_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
-      float tm = 40.f; MeshHitInfo mh;
+      float tm = sycl::fmin(40.f, stm[i]); MeshHitInfo mh;
       if (traceMeshInline(mesh, so[i], sd[i], tm, mh, true)) spid[i] = -1;  // blocked
     }));
   }
 
   void shadowSdf(const int *cnt, float t) {
-    V3 *so = shO_, *sd = shD_, *sc = shC_, *rad = radiance; int *spid = shPid_;
+    V3 *so = shO_, *sd = shD_, *sc = shC_, *rad = radiance; int *spid = shPid_; float *stm = shT_;
     size_t n = n_;
-    int steps = limits.shadowSteps; float range = limits.shadowRange;
+    int steps = limits.shadowSteps; float range0 = limits.shadowRange;
     rec(7, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
       int pid = spid[i];
       if (pid < 0) return;
       int m;
+      const float tMax = stm[i], range = sycl::fmin(range0, tMax);
 #ifdef PVC_STEPSTATS
       int taken = 0;
       march(so[i], sd[i], t, m, steps, range, &taken);
@@ -400,7 +407,7 @@ class WavefrontPT {
 #endif
       if (m < 0) {  // grass the ray starts in can still shade it
         float tg; V3 ng;
-        if (grassOnRay(so[i], sd[i], 2.f, -1, V3{0, 1, 0}, t, tg, ng)) m = 13;
+        if (grassOnRay(so[i], sd[i], sycl::fmin(2.f, tMax), -1, V3{0, 1, 0}, t, tg, ng)) m = 13;
       }
       if (m < 0) {
         V3 c = sc[i];
@@ -417,6 +424,7 @@ class WavefrontPT {
   float *hitT_; int *hitMat_; V3 *hitN_;
   sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index
   V3 *thr_; uint32_t *rng_;
+  float *shT_;  // shadow rays: distance to the light (1e30 for the sun/moon)
   int *spec_;  // per path: last bounce was a mirror (or camera) ray, so sky hits include the sun disk
   V3 *shO_, *shD_, *shC_; int *shPid_;
   int *counts_;

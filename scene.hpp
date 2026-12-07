@@ -59,6 +59,12 @@ enum PropKind { kPropRender = 1, kPropCollide = 2 };
 struct PropInstance { V3 pos; float scale, cosY, sinY, radius; int bake, kind; };  // radius: world bounding sphere
 constexpr int kMaxBakes = 16, kMaxProps = 64;
 constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
+// Small lights the path tracer samples directly (next-event estimation), so they
+// light their surroundings without noise. orb >= 0: collectible orb #orb (moves,
+// gone when collected); -2: the gallery's orbiting red sphere; -1: a lamp (a bulb,
+// on a post when postY < pos.y), drawn analytically and lit by sky.lamps.
+struct PointLight { V3 pos; float radius; V3 emit; int orb; float postY, _p[3]; };
+constexpr int kMaxLights = 64;
 struct WorldState {
   BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
   PropInstance props[kMaxProps];   // instances: all kPropRender first, then kPropCollide
@@ -71,6 +77,8 @@ struct WorldState {
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
   float orbRadius, _p1[3];
   float orbBaseY[kOrbs];           // each orb's resting height
+  PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
+  int nLights, nLamps, _p2[2];
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;
@@ -287,6 +295,63 @@ static inline float orbsDistance(V3 p, float t) {
   float ext = sp * hg;  // distance to the lattice's xz box
   float bx = sycl::fmax(sycl::fabs(lx) - ext, 0.f), bz = sycl::fmax(sycl::fabs(lz) - ext, 0.f);
   return sycl::fmax(lb, sycl::sqrt(bx * bx + bz * bz)) - w.orbRadius;
+}
+
+// ---- sampled lights (orbs, lamps, the red sphere) -------------------------------
+// Light k's current center, radius and emitted radiance; false if it's gone.
+static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &rad, V3 &e) {
+  const PointLight &L = w.lights[k];
+  c = L.pos; rad = L.radius; e = L.emit;
+  if (L.orb >= 0) {
+    if (!(w.orbAlive & (1u << L.orb))) return false;
+    const int hg = kOrbGrid / 2;
+    c = orbCenter(L.orb / kOrbGrid - hg, L.orb % kOrbGrid - hg, t);
+    rad = w.orbRadius;
+  } else if (L.orb == -2) {
+    c = V3{3.f * sycl::cos(t), 0.2f, 3.f * sycl::sin(t)};
+  } else {
+    e = e * w.sky.lamps;
+  }
+  return e.x + e.y + e.z > 0.f;
+}
+constexpr float kLightCutoff = 1.0e-3f;
+static inline float lightLum(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+
+// Lamps: a glowing bulb, optionally on a thin post. Tested analytically per ray
+// (not part of scene()), so they add nothing to the march; their posts don't
+// cast shadows or collide. Updates tBest/mat/n if a lamp is closer.
+constexpr float kLampPostR = 0.035f;
+static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
+  const WorldState &w = gWorld.get();
+  bool hit = false;
+  for (int k = 0; k < w.nLamps; ++k) {
+    const PointLight &L = w.lights[k];
+    V3 oc = ro - L.pos;
+    float b = dot(oc, rd), h = b * b - (dot(oc, oc) - L.radius * L.radius);
+    if (h > 0.f) {
+      float th = -b - sycl::sqrt(h);
+      if (th > 0.f && th < tBest) { tBest = th; mat = 14; n = norm(oc + rd * th); hit = true; }
+    }
+    if (L.postY < L.pos.y) {
+      float a = rd.x * rd.x + rd.z * rd.z;
+      if (a > 1e-8f) {
+        float bb = oc.x * rd.x + oc.z * rd.z, hh = bb * bb - a * (oc.x * oc.x + oc.z * oc.z - kLampPostR * kLampPostR);
+        if (hh > 0.f) {
+          float tc = (-bb - sycl::sqrt(hh)) / a, y = ro.y + rd.y * tc;
+          if (tc > 0.f && tc < tBest && y > L.postY && y < L.pos.y - L.radius * 0.5f) {
+            tBest = tc; mat = 15; n = norm(V3{oc.x + rd.x * tc, 0.f, oc.z + rd.z * tc}); hit = true;
+          }
+        }
+      }
+    }
+  }
+  return hit;
+}
+// the lamp nearest p (for a bulb hit's color)
+static inline int nearestLamp(const WorldState &w, V3 p) {
+  int best = 0; float bd = 1e30f;
+  for (int k = 0; k < w.nLamps; ++k) { V3 d = p - w.lights[k].pos; float dd = dot(d, d); if (dd < bd) { bd = dd; best = k; } }
+  return best;
 }
 
 // ---- open world: terrain, trees and rocks, water --------------------------------
@@ -623,7 +688,7 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
 
 // material ids: 0 floor, 1 pillars, 2 blue glossy sphere, 3 red emissive sphere,
 // 4 mesh (its own material comes from MeshHitInfo::mat / the MaterialSet), 5 baked prop, 6 orb, 7 character,
-// open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass
+// open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass; 14 lamp bulb, 15 lamp post
 static inline V3 albedoOf(int mat, V3 p) {
   switch (mat) {
     case 0: { int cx = (int)sycl::floor(p.x), cz = (int)sycl::floor(p.z);
@@ -638,6 +703,8 @@ static inline V3 albedoOf(int mat, V3 p) {
     case 9: return terrainAlbedo(p);
     case 10: case 11: case 12: return objectAlbedo(mat, p);
     case 13: return grassAlbedo(p);
+    case 14: return {1.f, 0.92f, 0.8f};
+    case 15: return {0.06f, 0.055f, 0.05f};
     default: return {1.0f, 0.25f, 0.3f};
   }
 }
@@ -796,6 +863,8 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   }
   if (mat == 3) s.emissive = kEmitRed;
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
+  if (mat == 14) { const WorldState &w = gWorld.get(); s.emissive = w.lights[nearestLamp(w, p)].emit * w.sky.lamps; }
+  if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
   return s;
 }
 
@@ -803,22 +872,81 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
 // probability `metallic` (a mixture BSDF), otherwise Lambertian diffuse with
 // next-event estimation toward the sun. Updates thr; returns false if the path
 // ends (direction went below the surface).
-struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; bool specular; };
-static inline bool scatter(const SurfaceProps &s, V3 rd, V3 n, V3 &thr, Rng &r, ScatterOut &o) {
+struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; float shadowMax; bool sun; bool specular; };
+// Lights that next-event estimation samples are pure emitters: a diffuse bounce
+// that happens to hit one must not add its light again.
+static inline bool isSampledLight(int mat) { return (mat == 3 || mat == 6 || mat == 14) && gWorld.get().nLights > 0; }
+static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o) {
   o.wantShadow = false;
   o.specular = false;
-  const SkyState &sk = gWorld.get().sky;
+  o.sun = false;
+  o.shadowMax = 1e30f;
+  const WorldState &w = gWorld.get();
+  const SkyState &sk = w.sky;
   if (r.next() < s.metallic) {
     o.specular = true;
     o.dir = norm(reflect(rd, n) + randUnitSphere(r) * s.roughness);
     thr = mul(thr, s.albedo);
     return dot(o.dir, n) > 0.f;
   }
+  // One shadow ray per bounce: toward the sun/moon or one small light, picked in
+  // proportion to a cheap estimate of each one's irradiance here (weighted
+  // reservoir sampling: one pass, one random number), then divided by that pick
+  // probability so the estimate stays unbiased.
   V3 Ls = norm(sk.lightDir + randUnitSphere(r) * 0.03f);
   float ndl = dot(n, Ls);
-  if (ndl > 0.f) { o.wantShadow = true; o.shadowDir = Ls; o.shadowC = mul(mul(thr, s.albedo), sk.lightCol) * ndl; }
+  float sunW = ndl > 0.f ? lightLum(sk.lightCol) * ndl : 0.f;
+  float W = sunW, selW = sunW, selFade = 1.f, u = r.next();
+  int sel = sunW > 0.f ? -1 : -2;
+  for (int k = 0; k < w.nLights; ++k) {
+    V3 c, e; float rad;
+    if (!lightAt(w, k, t, c, rad, e)) continue;
+    V3 dc = c - p;
+    float d2 = dot(dc, dc), inv = sycl::rsqrt(d2);
+    float cs = (dot(n, dc) + rad) * inv;  // > 0: part of the sphere is above the surface
+    if (cs <= 0.f) continue;
+    float wk = lightLum(e) * rad * rad / sycl::fmax(d2, rad * rad) * sycl::fmin(cs, 1.f);
+    // Each light's reach is bounded: its light fades out smoothly where it gets
+    // negligible (irradiance ~ pi*wk), so far-away orbs don't send long grazing
+    // shadow rays that stall their whole SIMD group. The fade is part of the light
+    // (weight and contribution both), so there is no visible edge.
+    float fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
+    if (!(fade > 0.f)) continue;
+    wk *= fade;
+    W += wk;
+    float pr = wk / W;
+    if (u < pr) { sel = k; selW = wk; selFade = fade; u = u / pr; } else u = (u - pr) / (1.f - pr);
+  }
+  const V3 base = mul(thr, s.albedo);
+  if (sel == -1) {
+    o.wantShadow = true; o.sun = true; o.shadowDir = Ls;
+    o.shadowC = mul(base, sk.lightCol) * (ndl * W / sunW);
+  } else if (sel >= 0) {
+    // uniform direction inside the cone the sphere subtends
+    V3 c, e; float rad;
+    lightAt(w, sel, t, c, rad, e);
+    V3 dc = c - p;
+    float d2 = dot(dc, dc), dist = sycl::sqrt(d2);
+    if (dist > rad * 1.001f) {
+      V3 a = dc * (1.f / dist);
+      float cosMax = sycl::sqrt(sycl::fmax(1.f - rad * rad / d2, 0.f));
+      float ct = 1.f - r.next() * (1.f - cosMax), st = sycl::sqrt(sycl::fmax(1.f - ct * ct, 0.f));
+      float ph = 6.2831853f * r.next();
+      V3 b1 = sycl::fabs(a.x) > 0.5f ? norm(cross(V3{0, 1, 0}, a)) : norm(cross(V3{1, 0, 0}, a));
+      V3 b2 = cross(a, b1);
+      V3 L = a * ct + b1 * (st * sycl::cos(ph)) + b2 * (st * sycl::sin(ph));
+      float nl = dot(n, L);
+      if (nl > 0.f) {
+        // Lambert (albedo/pi) * Le * cos / pdf, pdf = 1 / (2 pi (1 - cosMax))
+        o.wantShadow = true; o.shadowDir = L;
+        o.shadowC = mul(base, e) * (2.f * (1.f - cosMax) * nl * selFade * W / selW);
+        float tc = dist * ct, hh = rad * rad - d2 * st * st;  // distance to the sphere's near side
+        o.shadowMax = sycl::fmax(tc - sycl::sqrt(sycl::fmax(hh, 0.f)) - 0.02f, 0.f);
+      }
+    }
+  }
   o.dir = cosineSample(n, r);
-  thr = mul(thr, s.albedo);
+  thr = base;
   return true;
 }
 
@@ -832,16 +960,20 @@ static inline Hit hitScene(const MeshView &mesh, V3 ro, V3 rd, float t, int step
   bool meshHit = traceMesh(mesh, ro, rd, tm, mh, false);
   int mat;
   float d = march(ro, rd, t, mat, steps, meshHit ? tm : maxd);
-  if (mat >= 0 && (!meshHit || d < tm)) return {d, mat, sdfNormal(ro + rd * d, t, mat), 0, 0, 0};
-  if (meshHit) return {tm, 4, dot(mh.n, rd) > 0.f ? -mh.n : mh.n, mh.tu, mh.tv, mh.mat};  // face the viewer
-  return {d, -1, {0, 1, 0}, 0, 0, 0};
+  Hit out{d, -1, {0, 1, 0}, 0, 0, 0};
+  if (mat >= 0 && (!meshHit || d < tm)) out = {d, mat, sdfNormal(ro + rd * d, t, mat), 0, 0, 0};
+  else if (meshHit) out = {tm, 4, dot(mh.n, rd) > 0.f ? -mh.n : mh.n, mh.tu, mh.tv, mh.mat};  // face the viewer
+  float tl = out.mat >= 0 ? out.t : 1e30f; int ml; V3 nl;
+  if (lampsHit(ro, rd, tl, ml, nl)) out = {tl, ml, nl, 0, 0, 0};
+  return out;
 }
 
-static inline bool occluded(const MeshView &mesh, V3 ro, V3 rd, float t) {
-  float tm = 40.f; MeshHitInfo mh;
+static inline bool occluded(const MeshView &mesh, V3 ro, V3 rd, float t, float maxd = 40.f) {
+  maxd = sycl::fmin(maxd, 40.f);
+  float tm = maxd; MeshHitInfo mh;
   if (traceMesh(mesh, ro, rd, tm, mh, true)) return true;
   int m;
-  march(ro, rd, t, m, 96, 40.f);
+  march(ro, rd, t, m, 96, maxd);
   return m >= 0;
 }
 
@@ -887,13 +1019,14 @@ static inline V3 tracePath(const MeshView &mesh, V3 ro, V3 rd, float t, Rng &rng
     V3 p = ro + rd * hit.t, n = hit.n;
     SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
     if (hit.mat == 8) applyWater(s, rd, n);
-    rad = rad + mul(thr, s.emissive);
-    if (hit.mat == 3 || hit.mat == 6) break;  // the red sphere and the orbs are pure light sources
+    if (spec || bounce == 0 || !isSampledLight(hit.mat)) rad = rad + mul(thr, s.emissive);
+    if (isSampledLight(hit.mat)) break;  // sampled lights are pure light sources
     ro = p + n * 0.003f;
     ScatterOut so;
-    bool alive = scatter(s, rd, n, thr, rng, so);
+    bool alive = scatter(s, p, rd, n, t, thr, rng, so);
     spec = so.specular;
-    if (so.wantShadow && !occluded(mesh, ro, so.shadowDir, t)) rad = rad + so.shadowC;
+    if (so.wantShadow && !occluded(mesh, ro, so.shadowDir, t, so.shadowMax))
+      rad = rad + (so.sun ? so.shadowC * cloudShadow(p, so.shadowDir) : so.shadowC);
     if (!alive) break;
     rd = so.dir;
     // russian roulette after the 2nd bounce
