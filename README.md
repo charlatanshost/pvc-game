@@ -130,6 +130,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
+| `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |

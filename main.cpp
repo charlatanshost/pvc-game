@@ -631,6 +631,7 @@ int main(int argc, char **argv) {
         const V3 me = gameHost->pos;
         nearNpc = crowd->nearest(me, 2.6f);
         static const bool autoTalk = getenv("PVC_AUTOTALK") != nullptr;  // test: press E every 45 frames, print the lines
+        static const bool talkLog = autoTalk || getenv("PVC_TALKLOG");    // print conversations (and model timing) to the terminal
         static int talkFrames = 0;
         if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
         if (autoTalk && talkFrames == 1)
@@ -673,7 +674,7 @@ int main(int argc, char **argv) {
             talkText = "...";
           } else {
             talkText = talkFallback;
-            if (autoTalk) printf("talk %s (line %d, written): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
+            if (talkLog) printf("talk %s (line %d, written): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
           }
         }
         if (talkReq) {  // the model's answer: shown if it passes the checks, else the written line
@@ -684,10 +685,10 @@ int main(int argc, char **argv) {
             bool ok = npcCheck(talkInfo, c);
             talkText = ok ? c : talkFallback;
             talkReq = 0; talkT = 9.f;
-            if (autoTalk) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
+            if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
           } else if (waited > 5.f) {
             talkText = talkFallback; talkReq = 0; talkT = 9.f;  // too slow: its answer is dropped
-            if (autoTalk) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
+            if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
           } else talkT = std::max(talkT, 9.f);
         }
         if (talkNpc >= 0) {
