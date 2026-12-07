@@ -69,6 +69,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | P | path tracing / fast raymarch preview |
 | N | denoiser on/off |
 | U | temporal upscaling on/off (compare with native) |
+| X | post effects on/off: bloom, auto exposure, color grading |
 | [ / ] | open world: time of day back / forward half an hour |
 | L | open world: stop / restart the day cycle |
 | G | open world: weather: clear, fair, cloudy, overcast with rain (changes over about 20 s) |
@@ -123,6 +124,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
 | `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
 | `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
+| `PVC_POST` | `1` | `0` starts with bloom, auto exposure and grading off (X toggles) |
+| `PVC_AUTOEXPO` | `1` | `0`: bloom and grading but a fixed exposure |
 | `PVC_EROSION` | `2` | open world: raindrops for terrain erosion, in millions (`0` = none) |
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |

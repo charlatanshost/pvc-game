@@ -29,6 +29,7 @@ using namespace sycl;
 #include "world.hpp"
 #include "customizer.hpp"
 #include "upscale.hpp"
+#include "post.hpp"
 #include "vkpresent.hpp"
 #include "displaythread.hpp"
 #include <memory>
@@ -37,6 +38,7 @@ using namespace sycl;
 struct FrameParams {
   Camera cam; float t; int w, h; int pathTrace; int spp; uint32_t frameSeed; float blend; float exposure;
   float rain;  // 0..1: rain streaks drawn over the image
+  float night;  // 0..1: for grading
 };
 
 int main(int argc, char **argv) {
@@ -236,6 +238,10 @@ int main(int argc, char **argv) {
   std::unique_ptr<WavefrontPT> wf;
   std::unique_ptr<Denoiser> denoiser;
   std::unique_ptr<Upscaler> upscaler;
+  // bloom + auto exposure + grading (X toggles; PVC_POST=0 starts with it off)
+  std::unique_ptr<PostFX> post;
+  bool postOn = !(getenv("PVC_POST") && atoi(getenv("PVC_POST")) == 0);
+  const bool autoExpo = !(getenv("PVC_AUTOEXPO") && atoi(getenv("PVC_AUTOEXPO")) == 0);
   auto buildRenderTargets = [&]() {  // (re)create everything sized by the internal resolution
     q.wait();
     bool useRT = wf ? wf->useEmbree : false;
@@ -245,6 +251,7 @@ int main(int argc, char **argv) {
     wf = std::make_unique<WavefrontPT>(q, RW, RH);
     denoiser = std::make_unique<Denoiser>(q, RW, RH);
     upscaler = upscaleOn ? std::make_unique<Upscaler>(q, W, H, RW, RH) : nullptr;
+    post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
     wf->limits = marchLimits;
     printf("Render resolution %dx%d -> window %dx%d%s\n", RW, RH, W, H, upscaleOn ? " (temporal upscaling)" : "");
@@ -392,6 +399,7 @@ int main(int argc, char **argv) {
           resetAccum = resetHistory = true; denoiseReset = true;
         }
         if (down && ks == XK_f) fly = !fly;
+        if (down && ks == XK_x) { postOn = !postOn; if (post) post->resetExposure(); }
         if (down && ks == XK_v) thirdPerson = !thirdPerson;
         if (down && ks == XK_Tab && game) {
           customizing = !customizing;
@@ -493,7 +501,7 @@ int main(int argc, char **argv) {
     }
 
     // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering
-    float exposure = 0.6f;
+    float exposure = 0.6f, night = 0.f;
     if (openWorld) {
       float playerTop = (game ? gameHost->pos.y : cam.pos.y) + 2.5f;
       SkyState &st = skyRing[skySlot++ & 7];
@@ -511,7 +519,7 @@ int main(int argc, char **argv) {
       st.fog *= 1.f + 5.f * rain;
       skyLut->update(st.sunDir, st.moonDir);
       q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
-      exposure = st.exposure;
+      exposure = st.exposure; night = st.night;
     }
 
     if (!(cam == lastCam)) resetAccum = true;
@@ -523,7 +531,7 @@ int main(int argc, char **argv) {
     float blend = 1.f / float(accumFrames + 1);
     if (!animPaused) blend = std::fmax(blend, 0.2f);
 
-    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter), blend, exposure, rain};
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter), blend, exposure, rain, night};
     uint32_t *out = dev[cur];
     V3 *acc = accum;
     MeshView mesh = meshView;
@@ -555,18 +563,25 @@ int main(int argc, char **argv) {
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed);
         denoiseReset = true;
       }
+      // the final HDR image: denoised/upscaled, or the running average
+      if (!dnOut) {
+        q.parallel_for(range<1>(size_t(W) * H), [=](sycl::id<1> id) {
+          size_t idx = id[0];
+          V3 sum = wfRad[idx] * (1.f / fp.spp);
+          acc[idx] = acc[idx] + (sum - acc[idx]) * fp.blend;
+        });
+      }
+      const V3 *hdr = dnOut ? dnOut : acc;
+      PostView pv = post->run(hdr, fp.exposure, fp.night, std::min(dt, 0.1f), postOn, postOn && autoExpo);
       renderEv[0] = q.parallel_for(range<1>(size_t(W) * H), [=](sycl::id<1> id) {
         size_t idx = id[0];
-        V3 a;
-        if (dnOut) a = dnOut[idx];
-        else {
-          V3 sum = wfRad[idx] * (1.f / fp.spp);
-          V3 prev = acc[idx];
-          a = prev + (sum - prev) * fp.blend;
-          acc[idx] = a;
-        }
-        V3 col = acesTonemap(a * fp.exposure);
-        if (fp.rain > 0.f) col = rainStreaks(col, int(idx % fp.w), int(idx / fp.w), fp.h, fp.t, fp.rain);
+        int px = int(idx % fp.w), py = int(idx / fp.w);
+        V3 a = hdr[idx];
+        if (pv.bloom) a = a + (bloomAt(pv, px, py) - a) * pv.bloomStrength;
+        float e = fp.exposure * (pv.autoExpo ? *pv.autoExpo : 1.f);
+        V3 col = acesTonemap(a * e);
+        if (pv.bloom) col = gradeColor(col, px, py, fp.w, fp.h, fp.night);
+        if (fp.rain > 0.f) col = rainStreaks(col, px, py, fp.h, fp.t, fp.rain);
         col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
                sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
         out[idx] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
@@ -660,6 +675,7 @@ int main(int argc, char **argv) {
           printf("per frame: render kernel %.2f ms | copy to host %.2f ms | present (CPU) %.2f ms | wall %.2f ms | GPU busy %.0f%%\n",
                  kSum / n, cSum / n, pSum / n, wSum / n, 100.0 * (kSum + cSum) / wSum);
           wf->printStageTimes(120);
+          if (post && postOn && autoExpo) printf("  auto exposure: scene log-average %.3f, factor %.2f\n", post->lastLogAvg(), post->lastFactor());
 #ifdef PVC_STEPSTATS
           {
             unsigned long long st[6];

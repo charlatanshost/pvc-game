@@ -42,6 +42,7 @@ Three in-order SYCL queues on the PVC:
 | `wavefront.hpp` | `WavefrontPT`: the main path tracer (one small kernel per stage, compacted ray queues) |
 | `denoise.hpp` | `Denoiser`: SVGF-style temporal + a-trous filter, G-buffer |
 | `upscale.hpp` | `Upscaler`: temporal upscaling (TAAU) from the internal to the window resolution, plus sharpening |
+| `post.hpp` | `PostFX`: bloom mip chain, GPU auto exposure; `gradeColor()` |
 | `mesh.hpp` | Triangles (`Tri`, `TriPos`), OBJ loader, procedural knot, TBB binned-SAH BVH builder, BVH traversal on the GPU |
 | `embree_backend.hpp` | `EmbreeScene`: Embree 4 SYCL scene for the hardware RT units, cutout filter |
 | `materials.hpp` | glTF-style PBR materials, texture atlas, sampling, alpha test |
@@ -174,6 +175,14 @@ Per sample, `generate` makes one camera ray per pixel. Then, for each bounce (4 
 - Each (sample, bounce) has its own counter, so one memset per frame resets them all and no host round trips are needed.
 - Appends use a work-group prefix sum plus one atomic per group. Per-sub-group atomics were 10× slower.
 - Each path belongs to exactly one pixel, so radiance needs no atomics.
+
+## Post effects (post.hpp)
+
+After denoising/upscaling, on the window-resolution HDR image:
+- **Bloom:** 6-level mip chain. 13-tap downsample (Karis-weighted on the first level, so fireflies don't bloom), 3x3 tent upsample accumulating each level. The display kernel blends it in with `lerp(hdr, bloom, 0.06 / levels-normalized)`: energy-preserving, so only bright things visibly glow.
+- **Auto exposure:** log-average luminance of the 1/8-resolution mip by a `sycl::reduction`, then a single-task kernel adapts a device-side factor (log space, about 1.5/s). The factor multiplies the time-of-day exposure and stays within [0.5, 1.6], tightening to 1.15 at night so nights stay dark. No host readback.
+- **Grading** (`gradeColor`, after ACES): saturation 1.1, a desaturated blue shift in dark areas at night, soft vignette.
+- About 0.3 ms at 720p. X toggles all of it.
 
 ## Denoiser (denoise.hpp)
 

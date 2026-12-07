@@ -61,8 +61,9 @@ More character detail comes later.
 4. **Environment looks** (in progress, 2026-12-07; the user's order)
    - Better trees: first pass done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p). The user wants to come back to trees later (more realistic crowns, cheaper broadleaf crowns, wind sway).
    - Terrain erosion: done. 2M GPU droplets on a 1024² grid at bake time (about 30 ms); carved channels, sediment-filled valleys, wear-driven materials. No per-frame cost.
-   - Next: bloom + exposure + grading.
-   - Then: ground detail (flowers, bushes, better rocks, paths), water (shore foam, depth color), atmosphere (valley fog, light shafts).
+   - Bloom, auto exposure, grading: done (post.hpp, about 0.3 ms).
+   - Next: ground detail (flowers, bushes, better rocks, paths), then water, then atmosphere.
+   - Then: water (shore foam, depth color), atmosphere (valley fog, light shafts).
 5. **Gameplay**
    - Saving and loading game state.
    - Points of interest and a compass to the orbs.

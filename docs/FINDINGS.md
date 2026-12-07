@@ -252,6 +252,10 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - First tuning (capacity 3, erode 0.25, max speed 6) carved up to 205 m: spires, and pits below sea level that filled with water in the meadow. Final: capacity 1.2, erode 0.06, max speed 3, no erosion below sea level + 0.4 m: up to 56 m carved, 23 m deposited, mean change 1.4 m.
 - Deposits cover most flat land thinly; tinting all of it made the meadows drab. Only thick sediment (2.5–8 m) is shown as gravel fans.
 
+**Post effects (bloom, auto exposure, grading)**
+- About 0.3 ms at 720p (14.85 → 15.1 ms in the open world). The mips are small; the reduction plus a single-task kernel avoids a host round trip.
+- Tuning: a target of 0.22 brightened day scenes by 1.4x (washed out) and night by the full 2x. 0.16 keeps day at about 1.0; night is capped at 1.15x. The gallery comes out a stop darker than its old fixed exposure (factor 0.5), which removed its washed-out look.
+
 **Holes in trees: three bugs found on the way**
 - *Lipschitz:* the pine skirt's droop kept growing outside the skirt (`(r/R)^2` unclamped), making the field steeper than 1, and rays stepped through thin top tiers. Clamp deformations so their slope is bounded and scale by 1/L.
 - *Concave creases:* a hard `min` of stacked cones leaves a knife-edge wedge under each skirt that grazing rays creep into. `smin` rounds it; the march now also counts "out of steps while hugging a surface" as a hit instead of sky.
