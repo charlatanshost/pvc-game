@@ -3,6 +3,32 @@
 Hard-won knowledge from building this engine on the Max 1100. Check here before
 optimizing or touching the toolchain. All dates are 2026-12-06.
 
+## Where the time goes (start here before optimizing)
+
+The normal play view: open world, game camera behind the player at the start, 1920x1080 window,
+rendered at 1286x724 and temporally upscaled, 1 spp, 10 NPCs on the village green in the
+distance. `PVC_PROFILE=1`, measured 2026-12-07.
+
+| Stage | GPU ms | Share | What it is |
+|---|---|---|---|
+| sdfHit | 9.34 | 45% | sphere tracing the SDF world (terrain, trees, rocks, character), all bounces |
+| shadowSdf | 4.08 | 20% | shadow rays through the same SDF |
+| denoise + upscale + post + UI | 3.26 | 16% | SVGF, TAAU, bloom and exposure, HUD (the frame total minus the stages) |
+| shade | 1.65 | 8% | materials, sky and clouds, scattering, queue appends |
+| sunShadow | 0.60 | 3% | the sun shadow map for fog light shafts |
+| npcHit + shadowNpc | 0.69 | 3% | NPC grids (bounces 0 and 1, and shadows) |
+| fog | 0.34 | 2% | valley fog and shafts on camera rays |
+| chars | 0.30 | 1% | character surface colors |
+| meshHit + shadowMesh | 0.27 | 1% | glTF models (lamps, helmet) through the BVH |
+| clear, generate, counters | 0.07 | 0% | |
+| **frame** | **20.60** | | GPU busy 93%; CPU: NPC posing and bakes 0.46 ms, copy to host 0.37 ms (overlapped) |
+
+Two thirds of the frame is marching the SDF. Work that doesn't make `scene()` cheaper,
+or march fewer steps, moves the total by at most a few percent. Rejected on these grounds
+(2026-12-07): grid-gradient character normals, coarser shadow-ray grids, overlapping mesh
+and SDF queues, and launch-shape audits all target stages under 2 ms. Sorting rays by
+material before `shade` was measured and made the frame slower (see Lessons).
+
 ## Hardware and software setup
 
 - **The cards:**
@@ -324,6 +350,24 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Under `-ffast-math`, `isfinite()` and NaN-aware `fmax` can't be trusted. A guard written as `w > eps ? 1/w : 0` silently returned 0, which is black. Branching around the division hid the bug but cost 1.4 ms (register pressure).
 - Fix: sanitize at the source. The G-buffer normal is stored only if `dot(n, n) > 0.5`, otherwise (0, 1, 0); a plain compare fails for NaN at run time. Also a bit-level `finiteBits()` scrub after temporal accumulation.
 
+**Sorting rays by material before `shade` is a net loss** (2026-12-07, `PVC_MATSORT=1`).
+- The sort is a counting sort over 16 material bins, with work-group histograms in local memory. It costs 0.25 ms.
+- `shade` got faster: 1.53 → 1.26 ms in the open world, 1.11 → 0.94 in the gallery.
+- But the queues `shade` appends to (shadow rays, next bounce) come out in material order instead of screen order. The marches after it lose coherence: shadowSdf 2.50 → 2.83 and the next bounces' sdfHit 6.62 → 6.82.
+- Net: 15.23 → 15.79 ms (open world, 720p), 8.74 → 9.47 ms (gallery). Off by default; the flag stays so it can be measured again if `shade` grows.
+
+**Float atomics make results order-dependent** (2026-12-07).
+- Terrain erosion added its height changes with float `fetch_add` on the live height grid, while other drops of the same batch read it. Every launch gave a slightly different island: 22% of pixels differed between two identical open-world dumps.
+- Fix: drops read the heights as the batch started and add changes to a separate grid as fixed-point integers (2^20 per meter). Integer adds commute, so the sums don't depend on order. The deltas are applied after each batch.
+- Now bit-identical images on every run. Erosion takes 38–40 ms at startup (about 30 before), with the same carve and deposit totals.
+
+**NPC ghosting: no motion vectors needed yet** (2026-12-07).
+- Walking villagers with the denoiser and upscaler on (the default) show no visible trails: SVGF and TAAU reject the changed history.
+- With `PVC_DENOISE=0` they smear: that mode is plain accumulation, with a blend floor of 0.2 while animation runs. It's a reference mode, so this was left as is.
+- Revisit motion vectors if NPCs get faster (running), or if the camera moves while they walk and trails appear.
+
+**Frame-time graph (F3):** it has its own draw list and kernel. The UI kernel loops over every rectangle for each pixel in its list's bounding box. With 120 bars in the HUD list, that box would have stretched from the stats (top left) to the graph (top right), across the whole screen.
+
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
@@ -332,6 +376,18 @@ live window made "identical" comparison runs show different views.
 Numbers above, except the "default scene file" row, were measured on the old single-model
 setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
 `assets/scene.txt` isn't used.
+
+**Repeatable images:**
+- `PVC_DUMP_FRAMES=n` dumps after n frames instead of after some seconds, and uses a fixed time step (1/30 s), so the simulation doesn't depend on wall time.
+- With `PVC_PAUSE=1`, two runs give bit-identical images, including the open world (after the erosion fix) and the game HUD.
+- `PVC_BEAUTY=n`: n frames of plain accumulation at native resolution (no denoiser, no upscaler, paused), saved to `beauty.ppm` unless `PVC_DUMP` is set. For screenshots that should be noise-free rather than real-time.
+
+**Golden images:** `tests/golden.sh` renders 10 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer) at 640x360 and compares them with `tests/golden/*.png`. It takes about 20 s.
+- `tests/golden.sh --update` replaces the references after an intended change. Look at them before committing.
+- `tests/golden.sh night` runs only the views whose name contains "night".
+- Failing views write an amplified difference image to `tests/golden/diff/`.
+- The tolerance (0.5% of pixels over 8/255) only allows for driver or compiler drift. On this machine, runs match exactly.
+- It uses a scratch save file and `PVC_CHAR_SEED=1`, so it never touches `saves/` and doesn't depend on the player's character.
 
 ```bash
 # repeatable image (no game input, animation paused)

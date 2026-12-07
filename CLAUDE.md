@@ -6,5 +6,6 @@ A game engine rendered entirely by SYCL compute kernels on an Intel Data Center 
 - Build: `./build.sh`. Run: `./play.sh [w h]`. Needs `source /opt/intel/oneapi/setvars.sh` for manual runs.
 - The project path contains spaces: always quote paths.
 - Verify visuals with `PVC_DUMP=file.ppm` (not xwd), timings with `PVC_PROFILE=1`. Use `PVC_GAME=0 PVC_PAUSE=1` for repeatable results; the user may be playing in the window during tests.
+- After rendering changes, run `tests/golden.sh` (and `--update` for intended changes, after looking at the images).
 - After any kernel change, re-measure (see "Testing workflow" in FINDINGS.md) and record new numbers or lessons in `docs/FINDINGS.md`.
 - Keep rendering compute-friendly (SDF, path tracing, grids); avoid divergent per-ray work in `scene()`.

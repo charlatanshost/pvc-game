@@ -190,8 +190,11 @@ static inline float objectTop(int type, float s) {
 // parallel: one work-item per raindrop. A drop runs downhill with some inertia,
 // picks up sediment while it is faster/steeper than its carrying capacity
 // (eroding a 3x3 brush) and drops it where the slope eases. Drops of one batch
-// share the grid through float atomics; batches run one after another so later
-// drops follow the channels earlier ones carved. Result: the height change
+// read the heights as the batch started and add their changes to a separate grid
+// with fixed-point integer atomics, applied after the batch: integer sums don't
+// depend on the order, so the island is the same on every run (float atomics on
+// the live heights made every launch's terrain a little different). Batches run
+// one after another so later drops follow the channels earlier ones carved. Result: the height change
 // (added to the fine heightfield, bilinearly) and a wear map for the materials.
 struct ErosionParams {
   int res = 1024;            // grid samples per side (2 m over the 2 km island)
@@ -208,8 +211,10 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
   const float ec = size / (E - 1);  // grid spacing in meters
   const size_t n = size_t(E) * E;
   float *H = sycl::malloc_device<float>(n, q), *H0 = sycl::malloc_device<float>(n, q);
-  float *ero = sycl::malloc_device<float>(n, q), *dep = sycl::malloc_device<float>(n, q);
-  q.memset(ero, 0, sizeof(float) * n); q.memset(dep, 0, sizeof(float) * n);
+  // fixed point: 2^20 per meter for height changes (about 1 um, +-2 km), 2^16 for the wear totals
+  constexpr float kFix = 1048576.f, kFixW = 65536.f;
+  int *D = sycl::malloc_device<int>(n, q), *ero = sycl::malloc_device<int>(n, q), *dep = sycl::malloc_device<int>(n, q);
+  q.memset(ero, 0, sizeof(int) * n); q.memset(dep, 0, sizeof(int) * n);
   q.parallel_for(sycl::range<2>(E, E), [=](sycl::id<2> id) {
     int j = int(id[0]), i = int(id[1]);
     float h = islandHeight(x0 + i * ec, z0 + j * ec, seed, half, floorY);
@@ -217,9 +222,11 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
   });
   const int perBatch = P.drops / P.batches;
   for (int b = 0; b < P.batches; ++b) {
+    q.memset(D, 0, sizeof(int) * n);
     q.parallel_for(sycl::range<1>(perBatch), [=](sycl::id<1> id) {
-      using AR = sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>;
-      auto add = [&](float *a, int i, int j, float v) { AR(a[size_t(j) * E + i]).fetch_add(v); };
+      using AR = sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>;
+      auto addK = [&](int *a, int i, int j, float v, float k) { AR(a[size_t(j) * E + i]).fetch_add(int(sycl::rint(v * k))); };
+      auto add = [&](int *a, int i, int j, float v) { addK(a, i, j, v, a == D ? kFix : kFixW); };
       auto at = [&](int i, int j) { return H[size_t(j) * E + i]; };
       uint32_t r = thash(uint32_t(id[0]) * 0x9e3779b9u ^ thash(uint32_t(b) + seed * 7919u));
       float px = 2.f + hashUnit(r) * (E - 5), pz = 2.f + hashUnit(thash(r)) * (E - 5);
@@ -246,8 +253,8 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
           // drop sediment at the old position (bilinear); uphill: fill the pit, at most dh
           float amt = dh > 0.f ? sycl::fmin(dh, sed) : (sed - cap) * P.deposit;
           sed -= amt;
-          add(H, i, j, amt * (1 - u) * (1 - v)); add(H, i + 1, j, amt * u * (1 - v));
-          add(H, i, j + 1, amt * (1 - u) * v); add(H, i + 1, j + 1, amt * u * v);
+          add(D, i, j, amt * (1 - u) * (1 - v)); add(D, i + 1, j, amt * u * (1 - v));
+          add(D, i, j + 1, amt * (1 - u) * v); add(D, i + 1, j + 1, amt * u * v);
           add(dep, i, j, amt);
         } else {
           // erode a 3x3 brush around the old position, never deeper than the drop's fall
@@ -255,7 +262,7 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
           amt = sycl::fmin(amt, sycl::fmax(h - (water + 0.4f), 0.f));  // don't dig new ponds below sea level
           const float w[3] = {0.5f, 1.f, 0.5f};
           for (int bj = -1; bj <= 1; ++bj)
-            for (int bi = -1; bi <= 1; ++bi) add(H, i + bi, j + bj, -amt * w[bi + 1] * w[bj + 1] * 0.25f);
+            for (int bi = -1; bi <= 1; ++bi) add(D, i + bi, j + bj, -amt * w[bi + 1] * w[bj + 1] * 0.25f);
           add(ero, i, j, amt);
           sed += amt;
         }
@@ -264,6 +271,7 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
         px = nx; pz = nz;
       }
     });
+    q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> k) { H[k] += D[k] * (1.f / kFix); });  // the batch's changes
   }
   // results: height change, and a wear map (blurred 3x3 so it reads as areas, not drop tracks)
   ErosionResult R;
@@ -278,13 +286,13 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
     for (int b = -1; b <= 1; ++b)
       for (int a = -1; a <= 1; ++a) {
         size_t kk = size_t(sycl::clamp(j + b, 0, E - 1)) * E + sycl::clamp(i + a, 0, E - 1);
-        e += ero[kk]; d += dep[kk];
+        e += ero[kk] * (1.f / kFixW); d += dep[kk] * (1.f / kFixW);
       }
     wear[k] = sycl::half2{sycl::half(sycl::fmin(e / 9.f, 60000.f)), sycl::half(sycl::fmin(d / 9.f, 60000.f))};
   });
   q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> k) { H0[k] = H[k] - H0[k]; });
   q.wait();
-  sycl::free(H, q); sycl::free(ero, q); sycl::free(dep, q);
+  sycl::free(H, q); sycl::free(D, q); sycl::free(ero, q); sycl::free(dep, q);
   return R;
 }
 

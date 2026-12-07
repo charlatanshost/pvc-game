@@ -60,6 +60,7 @@ Three in-order SYCL queues on the PVC:
 | `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
 | `assets_impl.cpp` | The only other translation unit: cgltf + stb_image implementations (host only) |
 | `build.sh`, `play.sh` | Build (AOT for PVC, links Embree if present); build-if-needed and run |
+| `tests/golden.sh`, `tests/imgdiff.py` | Golden-image regression test: fixed views compared with `tests/golden/*.png` |
 | `third_party/` | cgltf, stb, Embree 4.4.1 (source, build tree, install) |
 
 Everything except `assets_impl.cpp` compiles as one translation unit (`main.cpp`).
@@ -110,7 +111,7 @@ A scene file with a `terrain` line sets `WorldState::open`, and `sceneSolid()` t
 **Baked at startup on the PVC** (`Terrain`, about 50 ms):
 - **Heightfield:** 4096² samples at 0.5 m, a 2 km island. `islandHeight()` combines domain-warped fBm for continents and hills with ridged noise for mountains, flattens the start, and sinks the edges into the sea. The gradient is stored too (half2), for smooth normals.
 - **Objects:** one per 8 m cell (pine, oak, birch, rock, or none), chosen from a forest-density noise, height and slope. Each is jittered (±0.6 m), but stays `kObjMargin` inside its cell, so crowns may reach at most about 2.4 m from the trunk. Points in `clear` (the start, the orbs) are kept free.
-- **Erosion** (`erodeIsland`, before the height bake): droplet erosion on a 1024² grid (2 m) over the island. One work-item per raindrop; 2M drops in 32 sequential batches so later drops follow earlier channels. Drops share the grid through float atomics (eroding a 3x3 brush, depositing bilinearly), never cut below sea level, and stop in the sea. The height change is added bilinearly to the 0.5 m heightfield, so the fine noise stays. Eroded and deposited totals (3x3 blurred) become the `wear` map (half2) that `terrainAlbedo`/`grassCover` read: rock and dark streaks in gullies, gravel fans and thinner grass on thick sediment. `PVC_EROSION=0` turns it off (or `=0.5` for half the drops).
+- **Erosion** (`erodeIsland`, before the height bake): droplet erosion on a 1024² grid (2 m) over the island. One work-item per raindrop; 2M drops in 32 sequential batches so later drops follow earlier channels. Drops of a batch read the heights as the batch started and add their changes (eroding a 3x3 brush, depositing bilinearly) to a delta grid with fixed-point integer atomics, applied after the batch, so the island is identical on every run. They never cut below sea level, and stop in the sea. The height change is added bilinearly to the 0.5 m heightfield, so the fine noise stays. Eroded and deposited totals (3x3 blurred) become the `wear` map (half2) that `terrainAlbedo`/`grassCover` read: rock and dark streaks in gullies, gravel fans and thinner grass on thick sediment. `PVC_EROSION=0` turns it off (or `=0.5` for half the drops).
 - **Paths** (`path` lines, before erosion): distance to the nearest path segment on a 2048² half grid (`TerrainView::path`, `pathDist()`), with a little noise so edges wander. The height bake lowers the ground about 12 cm along paths; placement keeps objects 3.4 m away; `grassCover` and `terrainAlbedo` turn it into bare earth with pebbles.
 - **Water** (`applyWater`): a Fresnel mirror plus emitted "body" light. In the open world the body light is the bottom seen through one refracted ray (heightfield lookup, no marching), lit by sun and sky and absorbed per meter, blended into the deep color; shallow water near the waterline gets animated foam (diffuse white, mixed into the mirror).
 - **Saves, compass, points of interest** (savegame.hpp, main.cpp): the save file holds the GameState (position, velocity, orbs collected, timer, `alive` orb mask that gameTick mirrors from WorldState::orbAlive) plus time of day, weather, view and the discovered-POI mask. Loading writes the GameState to the device and the mask into `gWorld`. The compass and POI discovery are host-side (a few dozen points per frame) and drawn through the UI draw list.
@@ -262,6 +263,7 @@ Results:
 - Every frame the host builds a `UiList` of rectangles and text runs. Widgets (`UiBuilder::slider`, `button`, `swatch`) hit-test the mouse as they are added (immediate mode).
 - `UiRenderer` uploads the list (from a ring of host copies) and one kernel draws it over the finished frame, covering only the UI's bounding box with 8x32 tiles.
 - The HUD (orb count, timer, help line, crosshair) and the customizer both use it.
+- The frame-time graph (F3) uses a second `UiRenderer`, so its bars don't stretch the HUD's box across the screen.
 - A click inside the previous frame's UI box goes to the UI, not to camera dragging.
 
 ## Character (character.hpp)
@@ -327,4 +329,5 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - **New game rule:** `gameTick` (device) and the game block of the main loop (host), plus text in the HUD.
 - **New character feature:** emit more primitives in `buildCharacter`. Rendering cost stays flat because of the per-frame bake.
 - **New object most rays never come near** (NPCs, lamps): give it its own ray pass with a cheap bounding test (`npcHit`/`shadowNpc`, `lampsHit`) instead of adding it to `scene()`, whose code every march step pays for.
+- **New view worth guarding:** add a line to `VIEWS` in `tests/golden.sh` and run it with `--update <name>`.
 - **New NPC behavior:** `npcTick` (npc.hpp, one work-item per NPC); add fields to `NpcState`.

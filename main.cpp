@@ -46,6 +46,16 @@ struct FrameParams {
 int main(int argc, char **argv) {
   int W = argc > 2 ? atoi(argv[1]) : 1280;
   int H = argc > 2 ? atoi(argv[2]) : 720;
+  // PVC_BEAUTY=n: a converged still. n frames averaged at full resolution, no denoiser,
+  // animation paused, then dumped (PVC_DUMP, default beauty.ppm) and quit.
+  if (const char *b = getenv("PVC_BEAUTY")) {
+    setenv("PVC_DENOISE", "0", 1); setenv("PVC_RENDER_SCALE", "1", 1); setenv("PVC_PAUSE", "1", 1);
+    setenv("PVC_DUMP_FRAMES", b, 1);
+    if (!getenv("PVC_DUMP")) setenv("PVC_DUMP", "beauty.ppm", 1);
+  }
+  // PVC_DUMP_FRAMES=n: dump after n frames instead of after PVC_DUMP_AFTER seconds, with a fixed
+  // 1/30 s time step, so every run renders exactly the same frames (golden-image tests).
+  const int dumpFrames = getenv("PVC_DUMP_FRAMES") ? atoi(getenv("PVC_DUMP_FRAMES")) : 0;
 
   // PVC_PROFILE=1: time every kernel/copy on the GPU and report GPU busy %.
   const bool profile = getenv("PVC_PROFILE") != nullptr;
@@ -342,6 +352,13 @@ int main(int argc, char **argv) {
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false;
   // UI (HUD, customizer): drawn by a GPU kernel from a per-frame draw list
   UiRenderer uiRenderer(q);
+  // F3 (or PVC_GRAPH=1): frame-time graph, top right. Its own draw list, so the
+  // UI kernel only loops over its bars inside the graph's small box.
+  UiRenderer graphRenderer(q);
+  bool showGraph = getenv("PVC_GRAPH") && atoi(getenv("PVC_GRAPH"));
+  constexpr int kGraphN = 120;
+  float frameMs[kGraphN] = {};
+  int frameMsAt = 0;
   const int uiUnit = H >= 1000 ? 3 : 2;  // font pixel size
   UiMouse mouse;
   int uiActive = -1;                     // widget being dragged
@@ -475,6 +492,7 @@ int main(int argc, char **argv) {
         }
         if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);
         if (down && ks == XK_r) restart = true;
+        if (down && ks == XK_F3) showGraph = !showGraph;
         if (down && ks == XK_F5 && saveOn) saveGame();
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
@@ -502,6 +520,8 @@ int main(int argc, char **argv) {
 
     auto now = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(now - tPrev).count(); tPrev = now;
+    frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
+    if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
     if (!animPaused) tAnim += dt;
     if (openWorld && dayCycle && !animPaused && !customizing) hour += dt * 24.f / dayLength;
     hour = std::fmod(hour + 24.f, 24.f);
@@ -577,6 +597,8 @@ int main(int argc, char **argv) {
     }
 
     // NPCs: move on the GPU, then pose and bake the ones worth drawing
+    static const bool matSort = getenv("PVC_MATSORT") && atoi(getenv("PVC_MATSORT"));  // experiment, see FINDINGS
+    if (wf) wf->matSort = matSort;
     if (crowd) {
       float ndt = (animPaused || customizing) ? 0.f : dt;  // frozen when paused (repeatable test views)
       static const bool prof = getenv("PVC_PROFILE") != nullptr;
@@ -819,6 +841,28 @@ int main(int argc, char **argv) {
       lastUi = L;
       renderEv[0] = uiRenderer.draw(dev[cur], W, H);
     }
+    if (showGraph) {  // last kGraphN frames' wall time; lines at 60 and 30 fps
+      UiList &L = graphRenderer.begin();
+      const int u = uiUnit, bw = u, gh = 40 * u, gw = kGraphN * bw;
+      const float msMax = 50.f, pxPerMs = gh / msMax;
+      float avg = 0, mx = 0;
+      for (float m : frameMs) { avg += m; mx = std::max(mx, m); }
+      avg /= kGraphN;
+      char t[64];
+      snprintf(t, sizeof t, "%.1f MS  %.0f FPS  MAX %.1f", avg, avg > 0 ? 1000.f / avg : 0.f, mx);
+      const int boxW = std::max(gw, UiList::textWidth(t, u) + 4 * u), bx = W - 12 - boxW;
+      const int gx = bx + boxW - gw, gy = 12 + 10 * u;  // bars right-aligned under the text
+      L.rect(bx, 12, boxW, gh + 10 * u, 0x000000, 140);
+      L.text(bx + 2 * u, 12 + 2 * u, u, t);
+      for (int k = 0; k < kGraphN; ++k) {
+        float m = frameMs[(frameMsAt + k) % kGraphN];  // oldest first
+        int h = std::min(int(m * pxPerMs + 0.5f), gh);
+        uint32_t c = m <= 16.7f ? 0x50e070 : m <= 33.4f ? 0xf0c040 : 0xff5040;
+        L.rect(gx + k * bw, gy + gh - h, bw, h, c, 220);
+      }
+      for (float line : {16.7f, 33.3f}) L.rect(gx, gy + gh - int(line * pxPerMs), gw, 1, 0xffffff, 110);
+      renderEv[0] = graphRenderer.draw(dev[cur], W, H);
+    }
     mouse.pressed = false;
     if (!mouse.down) uiActive = -1;
     renderPrev[cur] = renderEv[0];
@@ -873,10 +917,12 @@ int main(int argc, char **argv) {
       } else {
         display->publish(hostOf[prev]);
       }
-      // PVC_DUMP=file.ppm PVC_DUMP_AFTER=seconds: save the presented frame and exit
+      // PVC_DUMP=file.ppm PVC_DUMP_AFTER=seconds (or PVC_DUMP_FRAMES=n): save the presented frame and exit
       static const char *dumpPath = getenv("PVC_DUMP");
       static float dumpAfter = getenv("PVC_DUMP_AFTER") ? atof(getenv("PVC_DUMP_AFTER")) : 3.f;
-      if (dumpPath && std::chrono::duration<float>(now - t0).count() > dumpAfter) {
+      static int shownFrames = 0;
+      ++shownFrames;
+      if (dumpPath && (dumpFrames > 0 ? shownFrames >= dumpFrames : std::chrono::duration<float>(now - t0).count() > dumpAfter)) {
         if (FILE *f = fopen(dumpPath, "wb")) {
           fprintf(f, "P6\n%d %d\n255\n", W, H);
           for (int i = 0; i < W * H; ++i) {

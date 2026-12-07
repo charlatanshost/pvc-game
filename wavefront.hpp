@@ -63,6 +63,8 @@ class WavefrontPT {
     hitUV_ = sycl::malloc_device<sycl::float2>(n_, q_);
     hitMM_ = sycl::malloc_device<int>(n_, q_);
     charAlb_ = sycl::malloc_device<V3>(n_, q_);
+    perm_ = sycl::malloc_device<int>(n_, q_);
+    bins_ = sycl::malloc_device<int>(2 * kSortBins, q_);
     thr_ = sycl::malloc_device<V3>(n_, q_);
     rng_ = sycl::malloc_device<uint32_t>(n_, q_);
     spec_ = sycl::malloc_device<int>(n_, q_);
@@ -79,7 +81,7 @@ class WavefrontPT {
     q_.wait();
     for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
     for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)charAlb_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
-                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_})
+                    (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_, (void *)perm_, (void *)bins_})
       sycl::free(p, q_);
   }
 
@@ -116,6 +118,7 @@ class WavefrontPT {
         if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
         charSurface(cur, cnt);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
+        if (matSort) sortByMaterial(cnt);
         shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), t, mesh, (s == 0 && b == 0) ? gb : GBufferView{});
 #ifdef PVC_HAVE_EMBREE
         if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
@@ -129,6 +132,7 @@ class WavefrontPT {
   }
 
   V3 *radiance = nullptr;
+  bool matSort = false;     // experiment (PVC_MATSORT=1): shade rays grouped by material, see FINDINGS
   bool atmosphere = false;  // open world: valley fog + light shafts (sky.valley / sky.shaft)
   const float *sunShadowMap() const { return shMap_; }
 
@@ -141,13 +145,13 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc"};
-    double ms[13] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort"};
+    double ms[14] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
     printf("  stages per frame:");
-    for (int k = 0; k < 13; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    for (int k = 0; k < 14; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
   }
@@ -357,6 +361,47 @@ class WavefrontPT {
     }));
   }
 
+  // Counting sort of the hit queue by material: perm_ lists queue slots grouped
+  // by material, so a sub-group in `shade` mostly runs one material's code.
+  // Work-group histograms in local memory keep global atomics to one per bin per group.
+  static constexpr int kSortBins = 16;
+  void sortByMaterial(const int *cnt) {
+    int *hm = hitMat_, *perm = perm_, *bins = bins_, *offs = bins_ + kSortBins;
+    size_t n = n_;
+    auto key = [](int mat) { return sycl::clamp(mat + 1, 0, kSortBins - 1); };
+    rec(13, q_.memset(bins, 0, sizeof(int) * kSortBins));
+    rec(13, q_.submit([&](sycl::handler &h) {
+      sycl::local_accessor<int, 1> lh(kSortBins, h);
+      h.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+        size_t i = it.get_global_id(0); int l = int(it.get_local_id(0));
+        if (l < kSortBins) lh[l] = 0;
+        sycl::group_barrier(it.get_group());
+        if (i < n && int(i) < *cnt)
+          sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::work_group, sycl::access::address_space::local_space>(lh[key(hm[i])]).fetch_add(1);
+        sycl::group_barrier(it.get_group());
+        if (l < kSortBins && lh[l])
+          sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>(bins[l]).fetch_add(lh[l]);
+      });
+    }));
+    rec(13, q_.single_task([=] { int a = 0; for (int k = 0; k < kSortBins; ++k) { offs[k] = a; a += bins[k]; } }));
+    rec(13, q_.submit([&](sycl::handler &h) {
+      sycl::local_accessor<int, 1> lh(kSortBins, h), lb(kSortBins, h);
+      h.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+        size_t i = it.get_global_id(0); int l = int(it.get_local_id(0));
+        if (l < kSortBins) lh[l] = 0;
+        sycl::group_barrier(it.get_group());
+        bool act = i < n && int(i) < *cnt;
+        int k = act ? key(hm[i]) : 0, rank = 0;
+        if (act) rank = sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::work_group, sycl::access::address_space::local_space>(lh[k]).fetch_add(1);
+        sycl::group_barrier(it.get_group());
+        if (l < kSortBins && lh[l])
+          lb[l] = sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>(offs[l]).fetch_add(lh[l]);
+        sycl::group_barrier(it.get_group());
+        if (act) perm[lb[k] + rank] = int(i);
+      });
+    }));
+  }
+
   void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, float t, MeshView mesh, GBufferView gb) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
     sycl::float2 *huv = hitUV_; int *hmm = hitMM_; V3 *ca = charAlb_;
@@ -367,9 +412,11 @@ class WavefrontPT {
     bool lastBounce = bounce == kMaxBounces - 1;
     const bool hazeDone = atmosphere;  // the fog pass already applied the haze
     const float off = limits.offset;
+    const int *perm = matSort ? perm_ : nullptr;
     rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
       bool active = i < n && int(i) < *cnt;
+      if (perm && active) i = size_t(perm[i]);
       bool wantShadow = false, alive = false;
       V3 shadowDir{0, 0, 0}, shadowC{0, 0, 0}, newO{0, 0, 0}, newD{0, 0, 0};
       float shadowMax = 1e30f;
@@ -533,6 +580,7 @@ class WavefrontPT {
   float *hitT_; int *hitMat_; V3 *hitN_;
   sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index; character hits: (metallic, roughness) and which
   V3 *charAlb_;                       // character hits: albedo (charSurface)
+  int *perm_ = nullptr, *bins_ = nullptr;   // matSort: sorted queue order, bin counts + offsets
   V3 *thr_; uint32_t *rng_;
   float *shT_;  // shadow rays: distance to the light (1e30 for the sun/moon)
   float *shMap_;

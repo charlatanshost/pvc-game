@@ -1,0 +1,67 @@
+#!/bin/bash
+# Golden-image regression test: renders fixed views and compares them with the
+# references in tests/golden/.
+#   tests/golden.sh            render and compare (exit 1 if any view differs)
+#   tests/golden.sh --update   render and replace the references
+#   tests/golden.sh night      only the views whose name contains "night"
+# Every run is deterministic (fixed dt, paused clock, frame-count dump, seeded
+# RNG, deterministic erosion), so on the same machine and driver the images
+# match exactly; the tolerance only absorbs driver or compiler drift.
+# Needs a display (the window opens briefly) and takes a few seconds per view.
+cd "$(dirname "$0")/.."
+source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1
+set -u
+[ -x ./pvcgame ] || { echo "build first: ./build.sh"; exit 2; }
+
+UPDATE=0; FILTER=""
+for a in "$@"; do [ "$a" = "--update" ] && UPDATE=1 || FILTER="$a"; done
+W=640; H=360; FRAMES=${GOLDEN_FRAMES:-30}
+MAXPCT=${GOLDEN_MAXPCT:-0.5}   # % of pixels allowed to differ ...
+THRESH=${GOLDEN_THRESH:-8}     # ... by more than this (0-255)
+OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
+mkdir -p tests/golden
+
+# name | environment (open world unless PVC_SCENE is given)
+VIEWS=(
+  "gallery|PVC_SCENE=assets/scene.txt PVC_GAME=0"
+  "meadow|PVC_GAME=0"
+  "eroded_valley|PVC_GAME=0 PVC_CAM=60,40,40,80,-12 PVC_TIME=10"
+  "lake|PVC_GAME=0 PVC_CAM=10,2,90,40,1 PVC_TIME=16"
+  "night_lamps|PVC_GAME=0 PVC_TIME=22"
+  "rain|PVC_GAME=0 PVC_CLOUDS=0.97"
+  "trees_shafts|PVC_GAME=0 PVC_CAM=12,7,2,60,-3 PVC_TIME=8"
+  "villagers|PVC_GAME=0 PVC_CAM=-15,5.2,17,-30,-4"
+  "game_hud|PVC_TIME=9.5"
+  "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
+)
+
+fail=0; ran=0
+for v in "${VIEWS[@]}"; do
+  name=${v%%|*}; envs=${v#*|}
+  [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
+  ran=$((ran + 1))
+  img="$OUT/$name.ppm"
+  # a scratch save file and a seeded character: never read or write the player's saves
+  if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=$FRAMES \
+       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" PVC_NEWGAME=1 PVC_CHAR_SEED=1 $envs \
+       timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
+    echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
+  fi
+  ref="tests/golden/$name.png"
+  if [ $UPDATE = 1 ]; then
+    python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], optimize=True)" "$img" "$ref"
+    echo "updated $ref"
+  elif [ ! -f "$ref" ]; then
+    echo "MISSING $ref (run with --update)"; fail=1
+  else
+    mkdir -p tests/golden/diff
+    if r=$(python3 tests/imgdiff.py "$ref" "$img" $MAXPCT $THRESH "tests/golden/diff/$name.png"); then
+      echo "ok   $name: $r"; rm -f "tests/golden/diff/$name.png"
+    else
+      echo "DIFF $name: $r  (see tests/golden/diff/$name.png)"; fail=1
+    fi
+  fi
+done
+rmdir tests/golden/diff 2>/dev/null
+[ $ran = 0 ] && { echo "no view matches '$FILTER'"; exit 2; }
+exit $fail

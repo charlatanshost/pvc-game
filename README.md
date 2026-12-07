@@ -66,6 +66,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
+| F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
 | N | denoiser on/off |
@@ -121,6 +122,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PRESENT` | Vulkan | `x11` uses the old, slower XPutImage display path |
 | `PVC_PROFILE` | off | prints GPU time per frame and per pipeline stage every 120 frames |
 | `PVC_DUMP` | off | file name: after `PVC_DUMP_AFTER` seconds (default 3), save the frame as a .ppm and quit. Keyboard and mouse are ignored in this mode, so test images are repeatable |
+| `PVC_DUMP_FRAMES` | off | with `PVC_DUMP`: save after this many frames instead, with a fixed 1/30 s time step (repeatable) |
+| `PVC_BEAUTY` | off | number of frames: accumulate that many at native resolution (no denoiser, paused) and save `beauty.ppm` (or `PVC_DUMP`) |
+| `PVC_GRAPH` | off | `1` starts with the frame-time graph on (F3) |
+| `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
@@ -232,6 +237,16 @@ Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
 | `DamagedHelmet.glb` | CC BY 4.0 |
 | `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
 | `cutout_test.glb` | alpha cutout test, generated |
+
+## Testing
+
+```bash
+tests/golden.sh            # render 10 fixed views and compare with tests/golden/ (about 20 s)
+tests/golden.sh --update   # accept intended changes: replace the references
+```
+
+Every test render is deterministic, so on this machine the images match exactly. See
+"Testing workflow" in `docs/FINDINGS.md` for timing runs and A/B builds.
 
 ## Requirements (this machine)
 
