@@ -53,7 +53,7 @@ struct CharacterSDF {
   const sycl::float4 *bounds;  // per primitive: bounding sphere (center, radius), character space
   V3 colors[kNumParts];
   V3 head; float headR;        // skull center and head unit (character space), for skin coloring
-  float browX, browW, browF, _p3;  // painted brows (head units): inner eye x, half height (0: none), femininity
+  float browX, browW, browArc, _p3;  // painted brows (head units): inner end x, half height (0: none), arch height
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -362,7 +362,7 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
     // brows blended with the brow ridge into dark wedges: hit points take the nearest shape's color.)
     float bt = (sycl::fabs(h.x) - ch.browX) * 3.f;  // 0 inner end .. 1 outer end
     if (ch.browW > 0.f && h.z > 0.3f && bt > -0.1f && bt < 1.1f) {
-      float yc = 0.215f + (0.1f + 0.04f * ch.browF) * bt * (1.f - bt) - 0.03f * bt;
+      float yc = 0.215f + ch.browArc * bt * (1.f - bt) - 0.03f * bt;
       float w = ch.browW * (1.f - 0.55f * bt);
       float m = sycl::smoothstep(-0.1f, 0.08f, bt) * sycl::smoothstep(1.1f, 0.85f, bt) * sycl::smoothstep(w, 0.4f * w, sycl::fabs(h.y - yc));
       float hairs = gnoise(h.x * 70.f, (h.y - 0.4f * sycl::fabs(h.x)) * 260.f, 36u);

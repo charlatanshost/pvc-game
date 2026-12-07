@@ -84,8 +84,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 **Character customizer (Tab):**
 Four tabs:
-- **BODY:** sex (male to female), age, height, build, shoulders, hips, belly, arms, legs, head size; skin tone.
-- **FACE:** eye size and spacing, brows, nose, ears, mouth width, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
+- **BODY:** sex (male to female), age, height, build, muscle, shoulders, chest, waist, belly, hips, thighs, torso length, arms, legs, neck thickness and length, head size, hands, feet; skin tone.
+- **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
 - **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap); glasses (round, shades); an accent color for hats, frames and hoodie strings.
 - **CLOTHES:** top (tee, long sleeves, tank, hoodie), bottom (pants, shorts, skirt), shoes (sneakers, boots, barefoot), each with its color.
 

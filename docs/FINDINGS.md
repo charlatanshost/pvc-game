@@ -183,6 +183,9 @@ Lessons:
   - The polish (painted brows, glasses, hairline, skirt) measured the same: 19.27 ms, shade 2.11 ms.
   - Merging the part lookup into the color lookup made shade slower (2.1 to 3.2 ms; register pressure under -ffast-math). Two separate lookups are faster.
   - Remaining rough spots: faces still look a bit like mannequins (smooth skin, glassy eyes), and glasses arms ripple slightly.
+- **Shape sliders (2026-12-07):** new parameters default to the old shape exactly (e.g. the nose bridge's new midpoint lies on the old straight cone at 0), and `randomCharacter` draws them after everything else, so saves and seeds keep their looks.
+  - Features placed at fixed head coordinates break when other sliders move the face: glasses rims fused with the skin when cheekbones or brows came forward. The rim depth is now the max of `faceZ` at 8 points around each rim (+1 cm), and the hinge moves out with the cheekbones.
+  - Front-view sliders need bigger ranges than seems natural: the first brow-arch, eye-tilt and cheekbone ranges were invisible in the customizer view.
 - **Bug pattern:** "no second color" was stored as part 0 (skin), and the split test ran past the cone's end, which showed skin at the top of the pelvis. Use an explicit sentinel (split = 1e9).
 
 **Default scene file by resolution** (path tracing, 1 spp, denoiser, character, after the work-group fix below)
