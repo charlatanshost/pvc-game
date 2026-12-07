@@ -27,6 +27,7 @@ using namespace sycl;
 #include "game.hpp"
 #include "savegame.hpp"
 #include "character.hpp"
+#include "npc.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
 #include "upscale.hpp"
@@ -126,6 +127,7 @@ int main(int argc, char **argv) {
     for (int i = -kOrbGrid / 2; i <= kOrbGrid / 2; ++i)
       for (int j = -kOrbGrid / 2; j <= kOrbGrid / 2; ++j)
         clear.push_back({orbOrigin.x + orbSpacing * i, 4.f, orbOrigin.z + orbSpacing * j});
+    for (auto &e : entries) if (e.npc) clear.push_back({e.pos.x, e.radius + 3.f, e.pos.z});  // room to walk around
     int res = std::max(256, std::min(terrainEntry->res, 16384));
     std::vector<std::vector<V3>> paths;
     for (auto &e : entries) if (e.path) paths.push_back(e.points);
@@ -366,6 +368,18 @@ int main(int argc, char **argv) {
   static CharacterSDF charRing[8];
   uint32_t poseSlot = 0;
   CharacterBaker charBaker(q);
+  // NPCs ("npc" lines; PVC_NPCS=0: none)
+  std::unique_ptr<NpcCrowd> crowd;
+  if (!(getenv("PVC_NPCS") && !atoi(getenv("PVC_NPCS")))) {
+    std::vector<NpcGroup> groups;
+    for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius});
+    if (!groups.empty()) {
+      crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
+                                         terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr,
+                                         terrainEntry ? terrainEntry->seed : 1u);
+      printf("NPCs: %d\n", crowd->count());
+    }
+  }
 
   Camera cam{openWorld ? spawn + V3{0.f, 1.7f, 0.f} : V3{0.f, 0.5f, -8.f}, 0.f, game ? -0.25f : 0.f}, lastCam = cam;
   // PVC_CAM=x,y,z,yaw,pitch (degrees): start pose of the free camera (with PVC_GAME=0), for test views
@@ -560,6 +574,22 @@ int main(int argc, char **argv) {
     if (keys['a']) cam.pos = cam.pos - right * sp;
     if (keys[' ']) cam.pos.y += sp;
     if (keys['c']) cam.pos.y -= sp;
+    }
+
+    // NPCs: move on the GPU, then pose and bake the ones worth drawing
+    if (crowd) {
+      float ndt = (animPaused || customizing) ? 0.f : dt;  // frozen when paused (repeatable test views)
+      static const bool prof = getenv("PVC_PROFILE") != nullptr;
+      auto c0 = std::chrono::steady_clock::now();
+      crowd->tick(ndt, game ? gameHost->pos : cam.pos, tAnim);
+      auto c1 = std::chrono::steady_clock::now();
+      crowd->bake(ndt, cam.pos);
+      if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
+      auto c2 = std::chrono::steady_clock::now();
+      static double tickMs = 0, bakeMs = 0; static int nFrames = 0;
+      tickMs += std::chrono::duration<double, std::milli>(c1 - c0).count();
+      bakeMs += std::chrono::duration<double, std::milli>(c2 - c1).count();
+      if (prof && ++nFrames % 120 == 0) { printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms\n", tickMs / 120, bakeMs / 120); tickMs = bakeMs = 0; }
     }
 
     // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering

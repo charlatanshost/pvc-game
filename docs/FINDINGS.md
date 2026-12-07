@@ -149,6 +149,25 @@ Hence `template <bool Alpha>`, with the host choosing the kernel.
   - Skipping primitives whose bounding sphere is more than a few cm away, and using a 4-sample gradient, brought it back to 9.2 ms (from 9.1 before the extra detail).
   - With PVC_NOCHAR, the frame is 7.9 ms, so the character now costs about 1.3 ms in the gallery view.
 
+**NPCs (2026-12-07, 720p open world, 1 spp, denoiser)**
+
+| View | Frame ms | NPC passes |
+|---|---|---|
+| Before NPCs (previous commit) | 19.26 | |
+| No NPCs (`PVC_NPCS=0`) | 18.85 | (shade got cheaper: see below) |
+| The start, 10 NPCs 25–35 m away | 19.6 | npcHit 0.45, shadowNpc 0.24, chars 0.29 |
+| 6 NPCs around the player | 21.1 | npcHit 1.0, shadowNpc 0.6 |
+| Gallery (no NPCs) | 10.64 (was 10.74) | |
+
+CPU per frame for 10 NPCs: GPU tick + readback 0.05 ms, posing + upload + one bake launch 0.3–0.4 ms.
+
+Lessons:
+- **Keep per-lane object choices out of `shade`.** Shading any of several characters (a per-pixel pointer into an array) instead of the one player made `shade` 1.5 ms slower, even with no NPC in view. Masking the material id or reordering `WorldState` didn't help. What fixed it was a separate small `chars` pass for character hits, with `surfaceOf<false>` compiling character code out of `shade`. `shade` went from 2.11 to 1.64 ms, plus 0.27 for `chars`: faster than before.
+- **Don't add rarely-hit objects to `scene()`.** NPCs in `scene()` cost 0.4 ms of `sdfHit` with zero NPCs: code in the march loop costs every step of every ray. As their own passes (`npcHit`, `shadowNpc`, like `lampsHit`) they cost nothing when absent.
+- **Cull per ray, not per step.** Testing the ray against each NPC's bounding sphere once and marching only the hits (a bitmask) cut shadowNpc from 0.59 to 0.24 ms. NPCs in deeper diffuse bounces (2–3) cost 0.5 ms for no visible change, so `npcHit` runs for camera rays and the first bounce only.
+- **Batch small GPU jobs.** One bake per NPC (2 uploads + 1 kernel each) cost about 1 ms of CPU in submissions for 10 NPCs; posing them in parallel didn't help. One upload and one kernel for all NPCs cut it to 0.3 ms.
+- `static_assert` caught the host struct for the combined `npcBound` + `npcs[]` upload having different padding than `WorldState` (fixed with `alignas(16)`).
+
 **SDF character modeling notes**
 - **Blend radii (`k`) are absolute (meters).** A 6–8 cm blend that looks fine on the torso swells a face by about 2 cm and buries the eyes and lips. Keep face blends around 1–2 cm.
 - **Thin details:** anything thinner than about one bake voxel (6 mm now, 8 mm before) breaks up into specks. Glasses frames and brims must be at least about 8 mm thick.

@@ -56,6 +56,10 @@ struct CharacterSDF {
   float browX, browW, browF, _p3;  // painted brows (head units): inner eye x, half height (0: none), femininity
 };
 constexpr float kCharClamp = 0.25f;
+// NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
+// them so rays far from the crowd skip it with one test.
+constexpr int kMaxNpcs = 24;
+struct alignas(16) NpcBound { V3 c; float r; int n, _p[3]; };
 
 // An instance of a baked SDF in the world. kind 1: drawn as SDF and solid
 // ("prop"); kind 2: collision proxy for a triangle-traced model (never drawn).
@@ -83,6 +87,9 @@ struct WorldState {
   float orbBaseY[kOrbs];           // each orb's resting height
   PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
   int nLights, nLamps, _p2[2];
+  // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
+  NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
+  CharacterSDF npcs[kMaxNpcs];
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;
@@ -242,8 +249,7 @@ static inline float charGrid(const CharacterSDF &ch, int x, int y, int z) {
 // Distance to the character if it can be closer than dBest (hit = 1), else dBest.
 // Cost is a box test, plus 8 grid reads near the character: independent of
 // how many primitives the character is made of.
-static inline float characterDistance(V3 p, float dBest, int &hit) {
-  const CharacterSDF &ch = gWorld.get().character;
+static inline float charDistance(const CharacterSDF &ch, V3 p, float dBest, int &hit) {
   hit = 0;
 #ifdef PVC_NOCHAR
   return dBest;
@@ -266,9 +272,62 @@ static inline float characterDistance(V3 p, float dBest, int &hit) {
   float c11 = lerp(charGrid(ch, x, y + 1, z + 1), charGrid(ch, x + 1, y + 1, z + 1), fx);
   return lerp(lerp(c00, c10, fy), lerp(c01, c11, fy), fz);
 }
+// Which character: who = 0 the player, 1 + i NPC i. Hits carry it to shading in
+// their mesh-material slot (surfaceOf's meshMat).
+static inline const CharacterSDF &characterRef(int who) {
+  const WorldState &w = gWorld.get();
+  return who >= 1 ? w.npcs[who - 1] : w.character;
+}
+// NPCs are not part of scene(): there they cost every march step of every ray
+// (about 0.4 ms of sdfHit) even with no NPC around. Rays meet them in passes of
+// their own instead (npcHit, shadowNpc in wavefront.hpp): one ray-sphere test
+// against the whole crowd, and only rays through it sphere-trace the NPC grids.
+// Ray vs sphere via the point of closest approach (the textbook form cancels
+// catastrophically for far rays): entry and exit distances, false if missed.
+static inline bool raySphere(V3 ro, V3 rd, V3 c, float r, float &t0, float &t1) {
+  V3 oc = ro - c;
+  float b = dot(oc, rd);
+  V3 cp = oc - rd * b;
+  float h = r * r - dot(cp, cp);
+  if (h <= 0.f) return false;
+  h = sycl::sqrt(h); t0 = -b - h; t1 = -b + h;
+  return true;
+}
+static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
+  const WorldState &w = gWorld.get();
+  const NpcBound nb = w.npcBound;
+  float t0, t1;
+  if (nb.n == 0 || !raySphere(ro, rd, nb.c, nb.r, t0, t1) || t1 < 0.f || t0 > tMax) return false;
+  // the NPCs this ray can meet (most rays: none or one or two), by each one's bounding sphere
+  uint32_t mask = 0; float tA = 1e30f, tB = 0.f;
+#pragma unroll 1
+  for (int i = 0; i < nb.n; ++i) {
+    const CharacterSDF &ch = w.npcs[i];
+    V3 lc = (ch.lo + ch.hi) * 0.5f;
+    V3 c = ch.pos + V3{ch.cosY * lc.x + ch.sinY * lc.z, lc.y, -ch.sinY * lc.x + ch.cosY * lc.z};
+    float a, b;
+    if (raySphere(ro, rd, c, len(ch.hi - ch.lo) * 0.5f, a, b) && b > 0.f && a < tMax) {
+      mask |= 1u << i; tA = sycl::fmin(tA, a); tB = sycl::fmax(tB, b);
+    }
+  }
+  if (!mask) return false;
+  float t = sycl::fmax(tA, 0.f), tEnd = sycl::fmin(tB, tMax);
+#pragma unroll 1
+  for (int k = 0; k < 96 && t < tEnd; ++k) {
+    V3 p = ro + rd * t;
+    float d = 1e30f; int hit;
+    for (uint32_t m = mask; m; m &= m - 1) {
+      int i = sycl::ctz(m);
+      float di = charDistance(w.npcs[i], p, d, hit);
+      if (hit && di < d) { d = di; who = 1 + i; }
+    }
+    if (d < sycl::clamp(0.0005f * t, 0.0002f, 0.3f)) { tHit = t; return true; }
+    t += d;
+  }
+  return false;
+}
 // Exact normal at a character hit (from the primitives, not the grid: no facets).
-static inline V3 characterNormal(V3 p) {
-  const CharacterSDF &ch = gWorld.get().character;
+static inline V3 characterNormal(const CharacterSDF &ch, V3 p) {
   V3 q = characterLocal(ch, p);
   // tetrahedral gradient: 4 samples instead of 6 (the hit point is within a voxel of the surface)
   const float e = 0.0015f, reach = 0.03f; int part;
@@ -277,15 +336,13 @@ static inline V3 characterNormal(V3 p) {
   V3 n = norm(k0 * D(k0 * e) + k1 * D(k1 * e) + k2 * D(k2 * e) + k3 * D(k3 * e));
   return {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};  // back to world
 }
-static inline int characterPart(V3 p) {
-  const CharacterSDF &ch = gWorld.get().character;
+static inline int characterPart(const CharacterSDF &ch, V3 p) {
   int part; characterNear(ch.prims, ch.bounds, ch.count, characterLocal(ch, p), part, 0.03f);
   return part;
 }
 // Part color with a little life in it: skin is redder on the cheeks, nose, ears
 // and lips and a touch darker around the eyes; hair gets strand streaks; cloth a weave.
-static inline V3 characterColor(V3 p, int *partOut = nullptr) {
-  const CharacterSDF &ch = gWorld.get().character;
+static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nullptr) {
   V3 q = characterLocal(ch, p);
   int part; characterNear(ch.prims, ch.bounds, ch.count, q, part, 0.03f);
   if (partOut) *partOut = part;
@@ -879,8 +936,8 @@ static inline float scene(V3 p, float t, int &mat) {
   }
   float od = orbsDistance(p, t);
   if (od < d) { d = od; mat = 6; }
-  // the player character (not in sceneSolid: it doesn't collide with itself)
-  int ch; float cd = characterDistance(p, d, ch);
+  // the player character (not in sceneSolid: it doesn't collide with itself; NPCs: see npcMarch)
+  int ch; float cd = charDistance(w.character, p, d, ch);
   if (ch && cd < d) { d = cd; mat = 7; }
   return d;
 }
@@ -888,7 +945,7 @@ static inline float scene(V3 p, float t, int &mat) {
 static inline V3 normalAt(V3 p, float t);
 // Normal for an SDF hit with material mat (the character has exact normals).
 static inline V3 sdfNormal(V3 p, float t, int mat) {
-  if (mat == 7) return characterNormal(p);
+  if (mat == 7) return characterNormal(gWorld.get().character, p);
   if (mat == 9) return terrainNormalAt(gWorld.get().terrain, p.x, p.z);
   if (mat == 8) return waterNormal(p, t);
   return normalAt(p, t);
@@ -952,7 +1009,6 @@ static inline V3 albedoOf(int mat, V3 p) {
     case 5: { int i; propsDistance(p, 1e30f, i);
               const WorldState &w = gWorld.get();
               return i >= 0 ? bakedColor(w.bakes[w.props[i].bake], propLocal(w.props[i], p)) : V3{0.7f, 0.7f, 0.7f}; }
-    case 7: return characterColor(p);
     case 8: return {1.f, 1.f, 1.f};
     case 9: return terrainAlbedo(p);
     case 10: case 11: case 12: return objectAlbedo(mat, p);
@@ -1150,8 +1206,22 @@ static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, float time) {
 }
 
 // Surface properties for any hit: built-in SDF materials or a mesh material.
+// Character surface (meshMat = which character, see characterRef): part color, plus
+// wet eyes (catch lights), slightly glossy lips, a soft sheen on skin and hair.
+static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p) {
+  int part;
+  SurfaceProps s{characterColor(ch, p, &part), {0, 0, 0}, 0.f, 1.f};
+  if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.08f; s.roughness = 0.02f; }
+  else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
+  else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
+  else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
+  return s;
+}
+// kChars = false: without characters (the wavefront path tracer shades them in their own pass).
+template <bool kChars = true>
 static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float tu, float tv, int meshMat) {
   if (mat == 4) return evalMaterial(mesh.mats, meshMat, tu, tv);
+  if (kChars && mat == 7) return characterSurface(characterRef(meshMat), p);
   SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
   // rain: wet ground, rock and bark get darker with a faint glossy coat
   const float wet = gWorld.get().sky.wet;
@@ -1163,14 +1233,6 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
   if (mat == 14) { const WorldState &w = gWorld.get(); s.emissive = w.lights[nearestLamp(w, p)].emit * w.sky.lamps; }
   if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
-  if (mat == 7) {  // character: wet eyes (catch lights), slightly glossy lips, a soft sheen on skin and hair
-    // (a second lookup: merging it with the color's made the shade kernel slower, 2.1 -> 3.2 ms)
-    int part = characterPart(p);
-    if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.08f; s.roughness = 0.02f; }
-    else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
-    else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
-    else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
-  }
   return s;
 }
 

@@ -49,6 +49,7 @@ struct MarchLimits {
 class WavefrontPT {
  public:
   MarchLimits limits;
+  int npcs = 0;  // NPCs drawn this frame (0: their passes are skipped)
   WavefrontPT(sycl::queue &q, int w, int h) : q_(q), w_(w), h_(h), n_(size_t(w) * h) {
     profile_ = q_.has_property<sycl::property::queue::enable_profiling>();
     for (int k = 0; k < 2; ++k) {
@@ -61,6 +62,7 @@ class WavefrontPT {
     hitN_ = sycl::malloc_device<V3>(n_, q_);
     hitUV_ = sycl::malloc_device<sycl::float2>(n_, q_);
     hitMM_ = sycl::malloc_device<int>(n_, q_);
+    charAlb_ = sycl::malloc_device<V3>(n_, q_);
     thr_ = sycl::malloc_device<V3>(n_, q_);
     rng_ = sycl::malloc_device<uint32_t>(n_, q_);
     spec_ = sycl::malloc_device<int>(n_, q_);
@@ -76,7 +78,7 @@ class WavefrontPT {
   ~WavefrontPT() {
     q_.wait();
     for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
-    for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
+    for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)charAlb_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
                     (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_})
       sycl::free(p, q_);
   }
@@ -111,12 +113,15 @@ class WavefrontPT {
 #endif
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
+        if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
+        charSurface(cur, cnt);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
         shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), t, mesh, (s == 0 && b == 0) ? gb : GBufferView{});
 #ifdef PVC_HAVE_EMBREE
         if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
 #endif
         if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
+        if (npcs > 0) shadowNpc(shCnt(s, b));
         shadowSdf(shCnt(s, b), t);
       }
     }
@@ -136,13 +141,13 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow"};
-    double ms[10] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc"};
+    double ms[13] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
     printf("  stages per frame:");
-    for (int k = 0; k < 10; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    for (int k = 0; k < 13; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
   }
@@ -220,7 +225,7 @@ class WavefrontPT {
   }
 
   void sdfHit(int cur, const int *cnt, float t, int bounce, bool hasMesh) {
-    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     size_t n = n_;
     int steps = bounce == 0 ? limits.primarySteps : limits.bounceSteps;
     float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
@@ -245,6 +250,7 @@ class WavefrontPT {
 #endif
       if (mat >= 0 && dd < tMesh) {
         V3 n = sdfNormal(ro + rd * dd, t, mat);
+        if (mat == 7) hmm[i] = 0;  // the player (see characterRef)
         float tg; V3 ng; bool fl;
         if (grassOnRay(ro, rd, dd, mat, n, t, tg, ng, fl)) { dd = tg; mat = fl ? 16 : 13; n = ng; }
         ht[i] = dd; hm[i] = mat; hn[i] = n;
@@ -256,6 +262,47 @@ class WavefrontPT {
     }));
   }
 
+  // NPCs (see npcMarch): rays that pass the crowd's sphere march its grids up to the current hit.
+  void npcHit(int cur, const int *cnt, int bounce) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+    size_t n = n_;
+    float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
+    rec(11, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      V3 ro = o[i], rd = d[i];
+      float th; int who;
+      if (npcMarch(ro, rd, hm[i] >= 0 ? ht[i] : range, th, who)) {
+        ht[i] = th; hm[i] = 7; hmm[i] = who;
+        hn[i] = characterNormal(characterRef(who), ro + rd * th);
+      }
+    }));
+  }
+  void shadowNpc(const int *cnt) {
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_; float *stm = shT_;
+    size_t n = n_;
+    float range = limits.shadowRange;
+    rec(12, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt || spid[i] < 0) return;
+      float th; int who;
+      if (npcMarch(so[i], sd[i], sycl::fmin(range, stm[i]), th, who)) spid[i] = -1;  // blocked
+    }));
+  }
+  // Character hits get their surface here, in a small kernel of their own: shade is a
+  // big kernel at its register limit, and character code in it (per-lane lookups into
+  // whichever character was hit) made it about 1.5 ms slower even with no character in view.
+  void charSurface(int cur, const int *cnt) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *ca = charAlb_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+    sycl::float2 *huv = hitUV_;
+    size_t n = n_;
+    rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt || hm[i] != 7) return;
+      SurfaceProps s = characterSurface(characterRef(hmm[i]), o[i] + d[i] * ht[i]);
+      ca[i] = s.albedo; huv[i] = {s.metallic, s.roughness};
+    }));
+  }
   // `mesh` is only used for its materials, so it works with either mesh backend.
   // Sun shadow map for the light shafts (see atmosphere.hpp). Each texel marches
   // down along -lightDir from where its ray enters the top of the world.
@@ -312,7 +359,7 @@ class WavefrontPT {
 
   void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, float t, MeshView mesh, GBufferView gb) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
-    sycl::float2 *huv = hitUV_; int *hmm = hitMM_;
+    sycl::float2 *huv = hitUV_; int *hmm = hitMM_; V3 *ca = charAlb_;
     V3 *no = rayO_[nxt], *nd = rayD_[nxt]; int *npid = rayPid_[nxt];
     V3 *so = shO_, *sd = shD_, *sc = shC_; int *spid = shPid_; float *stm = shT_;
     V3 *thrA = thr_, *rad = radiance; uint32_t *rngA = rng_; int *specA = spec_;
@@ -347,7 +394,8 @@ class WavefrontPT {
         } else {
           V3 p = o[i] + rd * ht[i], nn = hn[i];
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
-          SurfaceProps sp = surfaceOf(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
+          SurfaceProps sp = mat == 7 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
+                                     : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
           if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gb.pos) {
             // One NaN normal would poison its neighbors' filter weights in every
@@ -483,7 +531,8 @@ class WavefrontPT {
   V3 *rayO_[2], *rayD_[2];
   int *rayPid_[2];
   float *hitT_; int *hitMat_; V3 *hitN_;
-  sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index
+  sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index; character hits: (metallic, roughness) and which
+  V3 *charAlb_;                       // character hits: albedo (charSurface)
   V3 *thr_; uint32_t *rng_;
   float *shT_;  // shadow rays: distance to the light (1e30 for the sun/moon)
   float *shMap_;

@@ -454,7 +454,72 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   out.browX = ex - 0.15f; out.browW = cp.brows > 0.05f ? (0.07f - 0.006f * f) * cp.brows : 0.f; out.browF = f;
 }
 
-// Per-frame GPU bake of the posed character into its distance grid.
+// Grid for a pose: tight bounds plus a margin for the field around the surface,
+// coarser voxels if a huge character would overflow maxVoxels. Also fills each
+// primitive's bounding sphere (for the bake's culling and characterNear).
+struct CharGridPlan { V3 lo, hi; float voxel; int nx, ny, nz; };
+#ifndef PVC_CHAR_VOXEL
+#define PVC_CHAR_VOXEL 0.006f
+#endif
+inline CharGridPlan planCharGrid(const CharPose &pose, float voxel, sycl::float4 *bounds, size_t maxVoxels) {
+  V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+  for (int i = 0; i < pose.count; ++i) {
+    const CharPrim &c = pose.prims[i];
+    V3 r{c.ra, c.ra, c.ra};
+    lo = vmin(lo, c.a - r); hi = vmax(hi, c.a + r);
+    V3 bc = c.a; float br = c.ra;
+    if (c.type == kPrimRoundCone) { bc = (c.a + c.b) * 0.5f; br = len(c.b - c.a) * 0.5f + std::fmax(c.ra, c.rb); }
+    if (c.type == kPrimTorus || c.type == kPrimCyl) br = c.ra + c.rb;
+    bounds[i] = sycl::float4{bc.x, bc.y, bc.z, br};
+    if (c.type == kPrimRoundCone) { V3 r2{c.rb, c.rb, c.rb}; lo = vmin(lo, c.b - r2); hi = vmax(hi, c.b + r2); }
+    if (c.type == kPrimTorus || c.type == kPrimCyl) { float e = c.ra + c.rb; lo = vmin(lo, c.a - V3{e, e, e}); hi = vmax(hi, c.a + V3{e, e, e}); }
+  }
+  const float pad = 0.03f;
+  CharGridPlan g;
+  g.lo = lo - V3{pad, pad, pad}; hi = hi + V3{pad, pad, pad};
+  V3 ext = hi - g.lo;
+  for (;;) {
+    g.nx = int(std::ceil(ext.x / voxel)) + 1; g.ny = int(std::ceil(ext.y / voxel)) + 1; g.nz = int(std::ceil(ext.z / voxel)) + 1;
+    if (size_t(g.nx) * g.ny * g.nz <= maxVoxels) break;
+    voxel *= 1.15f;
+  }
+  g.voxel = voxel;
+  g.hi = g.lo + V3{float(g.nx - 1), float(g.ny - 1), float(g.nz - 1)} * voxel;
+  return g;
+}
+// One voxel of the bake: the same blend as characterAnalytic, but the grid only
+// keeps distances up to kCharClamp, so a shape whose bounding sphere is further than
+// the current distance + its blend radius can't change the stored value: skip it.
+static inline sycl::half charBakeVoxel(const CharPrim *prims, const sycl::float4 *bounds, int count, V3 q) {
+  float d = kCharClamp;
+#pragma unroll 1
+  for (int i = 0; i < count; ++i) {
+    sycl::float4 b = bounds[i];
+    float lb = len(q - V3{b.x(), b.y(), b.z()}) - b.w();
+    const CharPrim c = prims[i];
+    bool carve = c.part & kCarve;
+    if (carve ? lb > c.k - d : lb > d + c.k) continue;
+    float di = charPrimDist(c, q);
+    d = carve ? -smin(-d, di, c.k) : smin(d, di, c.k);
+  }
+  return sycl::half(sycl::clamp(d, -kCharClamp, kCharClamp));
+}
+// What the renderer needs to know about a baked pose.
+inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const CharacterParams &cp, float yaw, V3 pos, bool visible,
+                            const sycl::half *grid, const CharPrim *prims, const sycl::float4 *bounds) {
+  CharacterSDF out{};
+  out.pos = pos; out.cosY = std::cos(yaw); out.sinY = std::sin(yaw);
+  out.visible = visible ? 1 : 0; out.count = pose.count;
+  out.lo = g.lo; out.hi = g.hi; out.voxel = g.voxel;
+  out.nx = g.nx; out.ny = g.ny; out.nz = g.nz;
+  out.grid = grid; out.prims = prims; out.bounds = bounds;
+  partColors(cp, out.colors);
+  out.head = pose.head; out.headR = pose.headR;
+  out.browX = pose.browX; out.browW = pose.browW; out.browF = pose.browF;
+  return out;
+}
+
+// Per-frame GPU bake of the player's posed character into its distance grid.
 class CharacterBaker {
  public:
   static constexpr size_t kMaxVoxels = size_t(4) << 20;
@@ -468,69 +533,17 @@ class CharacterBaker {
   // Enqueues upload + bake on q (in order with rendering). `pose` must stay
   // alive until the queue has run the upload. Returns what the renderer needs.
   CharacterSDF bake(const CharPose &pose, const CharacterParams &cp, float yaw, V3 pos, bool visible) {
-    // tight bounds of this pose, plus a margin for the field around the surface
-    V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-    for (int i = 0; i < pose.count; ++i) {
-      const CharPrim &c = pose.prims[i];
-      V3 r{c.ra, c.ra, c.ra};
-      lo = vmin(lo, c.a - r); hi = vmax(hi, c.a + r);
-      // bounding sphere for the bake's culling
-      V3 bc = c.a; float br = c.ra;
-      if (c.type == kPrimRoundCone) { bc = (c.a + c.b) * 0.5f; br = len(c.b - c.a) * 0.5f + std::fmax(c.ra, c.rb); }
-      if (c.type == kPrimTorus || c.type == kPrimCyl) br = c.ra + c.rb;
-      boundsRing_[ring_][i] = sycl::float4{bc.x, bc.y, bc.z, br};
-      if (c.type == kPrimRoundCone) { V3 r2{c.rb, c.rb, c.rb}; lo = vmin(lo, c.b - r2); hi = vmax(hi, c.b + r2); }
-      if (c.type == kPrimTorus || c.type == kPrimCyl) { float e = c.ra + c.rb; lo = vmin(lo, c.a - V3{e, e, e}); hi = vmax(hi, c.a + V3{e, e, e}); }
-    }
-#ifndef PVC_CHAR_VOXEL
-#define PVC_CHAR_VOXEL 0.006f
-#endif
-    float voxel = PVC_CHAR_VOXEL;  // fine enough for fingers, lips and brows
-    const float pad = 0.03f;
-    lo = lo - V3{pad, pad, pad}; hi = hi + V3{pad, pad, pad};
-    V3 ext = hi - lo;
-    int nx, ny, nz;
-    for (;;) {  // coarser voxels if a huge character would overflow the buffer
-      nx = int(std::ceil(ext.x / voxel)) + 1; ny = int(std::ceil(ext.y / voxel)) + 1; nz = int(std::ceil(ext.z / voxel)) + 1;
-      if (size_t(nx) * ny * nz <= kMaxVoxels) break;
-      voxel *= 1.15f;
-    }
-    hi = lo + V3{float(nx - 1), float(ny - 1), float(nz - 1)} * voxel;
-
+    const CharGridPlan g = planCharGrid(pose, PVC_CHAR_VOXEL, boundsRing_[ring_], kMaxVoxels);  // 6 mm: fine enough for fingers and lips
     q_.memcpy(prims_, pose.prims, sizeof(CharPrim) * pose.count);
     q_.memcpy(bounds_, boundsRing_[ring_], sizeof(sycl::float4) * pose.count);
     ring_ = (ring_ + 1) % kRing;
     sycl::half *grid = grid_; const CharPrim *prims = prims_; const sycl::float4 *bounds = bounds_; int count = pose.count;
-    q_.parallel_for(sycl::range<3>(nz, ny, nx), [=](sycl::item<3> it) {
+    const V3 lo = g.lo; const float voxel = g.voxel; const int nx = g.nx, ny = g.ny;
+    q_.parallel_for(sycl::range<3>(g.nz, g.ny, g.nx), [=](sycl::item<3> it) {
       int z = int(it.get_id(0)), y = int(it.get_id(1)), x = int(it.get_id(2));
-      V3 q = lo + V3{float(x), float(y), float(z)} * voxel;
-      // Same blend as characterAnalytic, but the grid only keeps distances up to
-      // kCharClamp: a shape whose bounding sphere is further than the current
-      // distance + its blend radius can't change the stored value, so skip it.
-      float d = kCharClamp;
-#pragma unroll 1
-      for (int i = 0; i < count; ++i) {
-        sycl::float4 b = bounds[i];
-        float lb = len(q - V3{b.x(), b.y(), b.z()}) - b.w();
-        const CharPrim c = prims[i];
-        bool carve = c.part & kCarve;
-        if (carve ? lb > c.k - d : lb > d + c.k) continue;
-        float di = charPrimDist(c, q);
-        d = carve ? -smin(-d, di, c.k) : smin(d, di, c.k);
-      }
-      grid[(size_t(z) * ny + y) * nx + x] = sycl::half(sycl::clamp(d, -kCharClamp, kCharClamp));
+      grid[(size_t(z) * ny + y) * nx + x] = charBakeVoxel(prims, bounds, count, lo + V3{float(x), float(y), float(z)} * voxel);
     });
-
-    CharacterSDF out{};
-    out.pos = pos; out.cosY = std::cos(yaw); out.sinY = std::sin(yaw);
-    out.visible = visible ? 1 : 0; out.count = pose.count;
-    out.lo = lo; out.hi = hi; out.voxel = voxel;
-    out.nx = nx; out.ny = ny; out.nz = nz;
-    out.grid = grid_; out.prims = prims_; out.bounds = bounds_;
-    partColors(cp, out.colors);
-    out.head = pose.head; out.headR = pose.headR;
-    out.browX = pose.browX; out.browW = pose.browW; out.browF = pose.browF;
-    return out;
+    return charSDF(g, pose, cp, yaw, pos, visible, grid_, prims_, bounds_);
   }
 
  private:

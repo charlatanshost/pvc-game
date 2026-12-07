@@ -69,7 +69,8 @@ More character detail comes later.
 5. **Gameplay**
    - Saving and loading game state: done (2026-12-07). F5/F9, saved on quit, continued at start; text file per scene.
    - Points of interest and a compass to the orbs: done. `poi` scene lines (7 landmarks on the island), discovered within 12 m.
-   - NPCs: random SDF characters, a village of them animated on the GPU.
+   - NPCs: done (2026-12-07). `npc` scene lines; random characters who wander, avoid obstacles and each other, and stop to face the player; moved on the GPU, baked in one batched kernel, ray-traced in their own passes. About +0.75 ms for 10 in view.
+   - NPCs, next: talking (a line of text when you face them), daily routines (home by night), more of them with cheaper far LODs (re-bake far ones every few frames).
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
    - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.

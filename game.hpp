@@ -96,6 +96,13 @@ static inline void stepPlayer(GameState &g, const GameInput &in) {
         if (n.y > 0.6f) g.onGround = 1;
       }
   }
+  // NPCs are solid too: a soft push out of a body-sized cylinder around each
+  const WorldState &w = gWorld.get();
+  for (int i = 0; i < w.npcBound.n; ++i) {
+    V3 d = g.pos - w.npcs[i].pos; d.y = 0.f;
+    float l = len(d), r = kBodyRadius + 0.22f;
+    if (l < r && l > 1e-4f && sycl::fabs(g.pos.y - w.npcs[i].pos.y) < 1.7f) g.pos = g.pos + d * ((r - l) / l);
+  }
   if (g.pos.y < -50.f) { g.pos = in.spawn; g.vel = {0, 0, 0}; }  // fell out of the world
 }
 

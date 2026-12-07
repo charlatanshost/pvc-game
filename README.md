@@ -124,6 +124,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
+| `PVC_NPCS` | on | `0`: no NPCs (ignore `npc` lines) |
 | `PVC_CHAR_SEED` | unset | number: use a random character from this seed (repeatable) instead of the saved one |
 | `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
@@ -181,6 +182,11 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
 - **`poi <x> <z> <name>`:** a point of interest: a landmark on the compass, discovered when the player walks within 12 m. Up to 32. `assets/open.txt` marks the island's peaks, a cape and a lake.
   ```
   poi  504 -432  High Peak
+  ```
+
+- **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They walk on the ground and around obstacles and each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
+  ```
+  npc  -18 24  10 12
   ```
 
 The same file can appear any number of times; it is loaded and baked once.

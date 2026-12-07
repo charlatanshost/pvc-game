@@ -32,6 +32,8 @@ All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pi
 | 24_morning_shafts.png | morning haze and sun shafts between trees | `PVC_GAME=0 PVC_CAM=12,7,2,60,-3 PVC_TIME=8` |
 | 25_dawn_mist.png | mist over the lake at dawn, from the start | `PVC_GAME=0 PVC_TIME=7` |
 | 26_game_hud_compass.png | game view: stats, compass with orb and landmark markers, controls | `PVC_MODE=pt` (game on)
+| 27_village_npcs.png | the village green: 10 NPCs wandering (after 10 s, unpaused) | `PVC_GAME=0 PVC_CAM=-9,5.4,12,-38,-6`, no `PVC_PAUSE`, `PVC_DUMP_AFTER=10` |
+| 28_villagers_close.png | villagers up close | `PVC_GAME=0 PVC_CAM=-15,5.2,17,-30,-4` |
 
 Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
 

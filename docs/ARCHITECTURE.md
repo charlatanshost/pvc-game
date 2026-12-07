@@ -55,6 +55,7 @@ Three in-order SYCL queues on the PVC:
 | `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation, per-frame GPU bake |
+| `npc.hpp` | NPCs: GPU movement (`npcTick`), host posing, one batched GPU bake for all of them (`NpcCrowd`) |
 | `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
 | `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
 | `assets_impl.cpp` | The only other translation unit: cgltf + stb_image implementations (host only) |
@@ -164,8 +165,10 @@ Per sample, `generate` makes one camera ray per pixel. Then, for each bounce (4 
 |---|---|
 | `meshHit` | closest mesh hit (our BVH or Embree) |
 | `sdfHit` | march the SDF up to the mesh hit; normals from `sdfNormal()` |
+| `npcHit` | NPCs, primary rays and first bounce only (skipped when none are drawn): see "NPCs" below |
+| `chars` | character hits only: color and gloss (`characterSurface`) into `charAlb_` / `hitUV_`, so `shade` carries no character code |
 | `shade` | materials, emission, light sampling (next-event estimation, see below), scatter (diffuse or metal lobe), Russian roulette. Appends survivors and shadow rays to compact queues. On the first sample's first bounce it also writes the denoiser's G-buffer |
-| `shadowMesh` / `shadowSdf` | shadow rays, each with its own max distance (`shT_`); unblocked ones add their light |
+| `shadowMesh` / `shadowNpc` / `shadowSdf` | shadow rays, each with its own max distance (`shT_`); unblocked ones add their light |
 
 **Light sampling** (`scatter()` in scene.hpp, shared with the megakernel tracer):
 - `WorldState::lights` holds up to 64 sphere lights: lamps first (from `lamp` lines), then the 25 orbs (position from `orbCenter`, gone when collected), then the gallery's red sphere. `lightAt()` returns a light's current center, radius and radiance; lamps are scaled by `sky.lamps` (0 by day, 1 at night).
@@ -292,6 +295,23 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - The save file lists every parameter by name. Missing keys keep their defaults, so older saves load.
 - `saveCharacter` / `loadCharacter` read and write `saves/character.txt`, which is loaded at startup.
 
+## NPCs (npc.hpp)
+
+- **Spawning:** `npc` lines in the scene file give groups (home, count, radius). Each NPC gets `randomCharacter` from its own seed and a walking speed (slower when old).
+- **Movement (GPU, `npcTick` on `gameQ`):** one work-item per NPC, against `collideDist` like the player.
+  - Pick a target in the home disk that is dry and not inside anything, walk to it, then stand for 1.5–7.5 s.
+  - Each step probes 0.7 m ahead (straight, then ±35°, then ±75°) for ground that is free, dry and not too steep, and pushes away from NPCs closer than 1 m.
+  - Ground height comes from a short downward march.
+  - Within 2.2 m of the player an NPC stops and turns to face them for 2–5 s.
+  - The host reads the states back each frame (0.05 ms) and the player's physics (`stepPlayer`) pushes the player out of each NPC.
+- **Posing (host):** `CharacterAnim` gets each NPC's speed and the GPU's facing. `buildCharacter` runs for all drawn NPCs in parallel (TBB).
+- **Bake (GPU, one launch):** one pinned upload holds every pose's primitives, bounds and a job table. One kernel covers all NPCs' voxels (work-item → NPC by voxel range) into fixed 8 MB grid slots. The voxel grows with camera distance (6 mm up to 3 m, then up to 3.6 cm); NPCs beyond 120 m are not drawn.
+- **Rendering:** `WorldState::npcBound` (a sphere around all drawn NPCs, nearest first) plus `npcs[]` (one `CharacterSDF` each).
+  - NPCs are not in `scene()`, so the march loop doesn't grow with them.
+  - `npcHit` and `shadowNpc` (`npcMarch`): ray vs the crowd's sphere, then vs each NPC's bounding sphere into a bitmask, and sphere tracing of only those grids up to the current hit.
+  - A hit stores which character it is (`characterRef`: 0 player, 1 + i NPC i) in the mesh-material slot. `chars` and `shade` read it, so no pass searches the characters again.
+  - The raymarch preview (P) and the legacy megakernel don't draw NPCs.
+
 ## Presentation
 
 - The PVC renders into device memory.
@@ -306,3 +326,5 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - **New per-pixel pass:** a kernel on `q` between the path tracer and the tonemap in `main.cpp`.
 - **New game rule:** `gameTick` (device) and the game block of the main loop (host), plus text in the HUD.
 - **New character feature:** emit more primitives in `buildCharacter`. Rendering cost stays flat because of the per-frame bake.
+- **New object most rays never come near** (NPCs, lamps): give it its own ray pass with a cheap bounding test (`npcHit`/`shadowNpc`, `lampsHit`) instead of adding it to `scene()`, whose code every march step pays for.
+- **New NPC behavior:** `npcTick` (npc.hpp, one work-item per NPC); add fields to `NpcState`.
