@@ -648,17 +648,8 @@ int main(int argc, char **argv) {
       }
       return true;
     };
-    // a walkable straight line from the green: no water, no steps, no props or houses on the way
-    auto pathOk = [&](V3 from, float x, float z) {
-      const float d = std::hypot(x - from.x, z - from.z);
-      float hp = H(from.x, from.z);
-      for (float t = 0.7f; t < d; t += 0.7f) {
-        const float px = from.x + (x - from.x) * t / d, pz = from.z + (z - from.z) * t / d, h = H(px, pz);
-        if (h < water + 0.4f || std::fabs(h - hp) > 0.35f || !clearOf(px, pz, 0.45f)) return false;
-        hp = h;
-      }
-      return true;
-    };
+    // can be walked to from the green (the walk grid, npc.hpp; within it: 128 m)
+    auto pathOk = [&](V3 from, float x, float z) { return crowd->walkGrid().inside(x, z) && crowd->reachable(from, V3{x, 0.f, z}); };
     auto offPath = [&](float x, float z, float m) {  // farther than m from every footpath
       for (auto &e : entries) {
         if (!e.path) continue;
@@ -677,11 +668,9 @@ int main(int argc, char **argv) {
       return true;
     };
     // the spots for job jb of villager i (up to 4, and the points they face); 0: nowhere fits
-    // (via: a point on the way, when the spots can't be walked to straight from the green)
-    auto place = [&](int i, int jb, V3 *sp, V3 *fc, V3 &via) {
+    auto place = [&](int i, int jb, V3 *sp, V3 *fc) {
       const NpcBrain &b = crowd->brain(i);
       const V3 c = b.home;  // the middle of the green
-      via = c;
       int n = 0;
       if (jb == kJobFisher) {  // the nearest lake shore (dry ground, water a few meters out), up to 3 spots along it
         for (float r = 8.f; r < 300.f && n < 3; r += 2.f)
@@ -703,19 +692,7 @@ int main(int argc, char **argv) {
             int bank = 0;
             for (int k = 0; k < 8; ++k) bank += H(x + 3.f * std::cos(0.785f * k), z + 3.f * std::sin(0.785f * k)) >= h + 1.2f;
             if (bank > 1) continue;
-            // walkable from the green: straight, or round the houses through a point on its edge
-            V3 v = c; bool okp = pathOk(c, x, z);
-            if (!okp && n == 0)
-              for (int k = 0; k < 24 && !okp; ++k) {
-                const float va = 6.2831853f * k / 24.f;
-                for (float vr : {1.1f, 1.4f, 1.8f}) {
-                  const float vx = c.x + b.radius * vr * std::cos(va), vz = c.z + b.radius * vr * std::sin(va);
-                  if (clearOf(vx, vz, 0.8f) && pathOk(c, vx, vz) && pathOk(V3{vx, 0.f, vz}, x, z)) { v = {vx, H(vx, vz), vz}; okp = true; break; }
-                }
-              }
-            if (n > 0) okp = pathOk(via.x == c.x && via.z == c.z ? c : via, x, z);
-            if (!okp) continue;
-            if (n == 0) via = v;
+            if (!pathOk(c, x, z)) continue;  // walkable from the green
             sp[n] = {x, h, z}; fc[n] = {x + 8.f * std::cos(la), h, z + 8.f * std::sin(la)}; ++n;
           }
       } else if (jb == kJobFarmer) {  // a flat open strip: a furrow of 4 spots, 1.3 m apart
@@ -755,20 +732,19 @@ int main(int argc, char **argv) {
     };
     for (int i = 0; i < crowd->count(); ++i) {
       if (village.job(i) == kJobNone) continue;
-      V3 sp[4], fc[4], via; int n = 0, jb = kJobNone;
+      V3 sp[4], fc[4]; int n = 0, jb = kJobNone;
       for (int t = 0; t < kJobKinds - 1 && !n; ++t) {  // no room for that job here: the next one
         jb = 1 + (village.job(i) - 1 + t) % (kJobKinds - 1);
-        n = place(i, jb, sp, fc, via);
+        n = place(i, jb, sp, fc);
       }
       if (!n) jb = kJobNone;
       village.jobs[size_t(i)] = jb;
       for (int k = 0; k < n; ++k) taken.push_back(sp[k]);
-      const V3 home = crowd->brain(i).home;
-      crowd->setJob(i, kJobPose[jb], kJobHours[jb][0], kJobHours[jb][1], sp, fc, n, via.x != home.x || via.z != home.z ? &via : nullptr);
+      crowd->setJob(i, kJobPose[jb], kJobHours[jb][0], kJobHours[jb][1], sp, fc, n);
       if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) {
         const V3 c = crowd->brain(i).home;
-        printf("job %s: %s, %d spots, first at %.1f %.1f %.1f facing %.1f %.1f (%.0f m from the green)%s\n", crowd->name(i), n ? kJobName[jb] : "none", n,
-               sp[0].x, sp[0].y, sp[0].z, fc[0].x, fc[0].z, n ? std::hypot(sp[0].x - c.x, sp[0].z - c.z) : 0.f, via.x != c.x || via.z != c.z ? " (by way of the green's edge)" : "");
+        printf("job %s: %s, %d spots, first at %.1f %.1f %.1f facing %.1f %.1f (%.0f m from the green)\n", crowd->name(i), n ? kJobName[jb] : "none", n,
+               sp[0].x, sp[0].y, sp[0].z, fc[0].x, fc[0].z, n ? std::hypot(sp[0].x - c.x, sp[0].z - c.z) : 0.f);
       }
     }
     printf("Jobs: placed in %.0f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tj).count());
@@ -1236,7 +1212,8 @@ int main(int argc, char **argv) {
                  s.pos.z, b.target.x, b.target.z, s.targetOk ? "" : " (unreachable)", s.blocked ? " (blocked)" : "", b.wait,
                  std::hypot(s.pos.x - b.door.x, s.pos.z - b.door.z), b.ailing ? " ill" : "");
           if (b.visit >= 0) printf(" visiting %s %.1f m", crowd->name(b.visit), len(crowd->body(b.visit).pos - s.pos));
-          if (b.atWork) printf(" working"); else if (b.toWork) printf(" to work%s", b.viaLeg ? " (by the green's edge)" : "");
+          if (b.atWork) printf(" working"); else if (b.toWork) printf(" to work");
+          if (b.path.size() > 1) printf(" (waypoint %d of %zu)", b.pathK + 1, b.path.size());
           printf("\n");
         }
       }
@@ -1262,7 +1239,12 @@ int main(int argc, char **argv) {
       static double tickMs = 0, bakeMs = 0; static int nFrames = 0;
       tickMs += std::chrono::duration<double, std::milli>(c1 - c0).count();
       bakeMs += std::chrono::duration<double, std::milli>(c2 - c1).count();
-      if (prof && ++nFrames % 120 == 0) { printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms; %d drawn, %d indoors, hour %.2f\n", tickMs / 120, bakeMs / 120, crowd->drawn(), crowd->indoors(), hour); tickMs = bakeMs = 0; }
+      if (prof && ++nFrames % 120 == 0) {
+        long np; float pt, pm; crowd->pathStats(np, pt, pm);
+        printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms; %d drawn, %d indoors, hour %.2f; %ld paths, %.2f ms each, longest %.2f ms\n",
+               tickMs / 120, bakeMs / 120, crowd->drawn(), crowd->indoors(), hour, np, np ? pt / np : 0.f, pm);
+        tickMs = bakeMs = 0;
+      }
     }
 
     // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering

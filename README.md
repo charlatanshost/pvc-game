@@ -1,368 +1,97 @@
 # PVC compute-rendered game
 
-A game engine whose entire renderer is SYCL compute kernels on an **Intel Data
-Center GPU Max 1100** (a compute-only card with no display, Vulkan or OpenGL).
-Frames are handed to the **RTX 5070**, which only displays them.
+**A village life sim on a procedural island, path traced in real time entirely by SYCL compute kernels.**
+The renderer runs on an Intel Data Center GPU Max 1100, a compute-only card with no display output,
+Vulkan or OpenGL. An RTX 5070 does nothing but show the finished frames.
 
-What it does today:
-- **Rendering:** real-time path tracing at 1 sample per pixel, with a denoiser.
-- **World:** made of signed distance fields (SDF), plus triangle meshes traced by our own BVH or by the card's hardware ray-tracing units through Embree.
-- **Models:** glTF models with textures, normal maps and alpha cutouts. Models are also baked into SDFs on the GPU.
-- **Game:** GPU physics, collectible orbs, a HUD, and a customizable, animated SDF player character.
-- **Open world:** a procedural 2 km island with forests, lakes and mountains, a day/night cycle under a physically based sky, grass, volumetric clouds and rain, and lamps and glowing orbs that light the night (sampled lights).
+<a href="screenshots/life_sim/29_village_green.png"><img src="screenshots/thumbs/29_village_green.jpg" alt="The village green at midday: villagers, houses and the fire, path traced" width="100%"></a>
 
-Pictures: [screenshots/](screenshots/) (open world: [screenshots/open_world/](screenshots/open_world/)).
+<p align="center"><sub>The village green at midday. Every pixel is path traced at 1 sample per pixel and denoised, on a card that has no graphics pipeline.</sub></p>
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works,
-[docs/FINDINGS.md](docs/FINDINGS.md) for measurements and lessons learned, and
-[docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
+## Village life
 
-## Run it
+Ten villagers each have a home, a job, needs and a memory. They walk the island on routes found by A* over a walk grid built on the GPU, go to work in the morning, gather at the fire to cook, visit friends and go to bed at night.
+
+<table>
+<tr>
+<td width="33%"><a href="screenshots/life_sim/31_talk_errand.png"><img src="screenshots/thumbs/31_talk_errand.jpg" alt="Talking to a villager who offers an errand"></a><br><sub><b>Talk and run errands.</b> Villagers ask for what they need and remember who helped.</sub></td>
+<td width="33%"><a href="screenshots/life_sim/36_cooking.png"><img src="screenshots/thumbs/36_cooking.jpg" alt="Cooking at the village fire"></a><br><sub><b>Cook</b> at the village fire or your own stove.</sub></td>
+<td width="33%"><a href="screenshots/life_sim/34_woodcutter.png"><img src="screenshots/thumbs/34_woodcutter.jpg" alt="The woodcutter at work in the forest"></a><br><sub><b>Villagers at work:</b> woodcutter, fisher, farmer and the keeper of the green.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/35_fisher.png"><img src="screenshots/thumbs/35_fisher.jpg" alt="The fisher at the lake"></a><br><sub><b>The fisher</b> at the lake.</sub></td>
+<td><a href="screenshots/life_sim/33_gathering.png"><img src="screenshots/thumbs/33_gathering.jpg" alt="Mushrooms, berries and flowers to gather"></a><br><sub><b>Gather</b> mushrooms, berries, herbs and wildflowers.</sub></td>
+<td><a href="screenshots/life_sim/37_your_home.png"><img src="screenshots/thumbs/37_your_home.jpg" alt="Inside the player's house"></a><br><sub><b>A place of your own:</b> a bed, a stove and a chest.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/39_friend_visits.png"><img src="screenshots/thumbs/39_friend_visits.jpg" alt="A friend visits with a gift"></a><br><sub><b>Friendship.</b> Give gifts, and friends come to visit.</sub></td>
+<td><a href="screenshots/life_sim/30_village_night.png"><img src="screenshots/thumbs/30_village_night.jpg" alt="The village at night, lit by lamps and the fire"></a><br><sub><b>Night</b> in the village, lit by lamps and the fire.</sub></td>
+<td><a href="screenshots/characters/example_faces.png"><img src="screenshots/thumbs/example_faces.jpg" alt="A row of generated character faces"></a><br><sub><b>Every face is an SDF</b>, shaped in the character customizer.</sub></td>
+</tr>
+</table>
+
+Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
+
+## The island
+
+A 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU in about 50 ms. A full day takes 12 minutes under a physically based sky, with volumetric clouds, fog and rain.
+
+<table>
+<tr>
+<td width="33%"><a href="screenshots/open_world/02_aerial_island.png"><img src="screenshots/thumbs/02_aerial_island.jpg" alt="Aerial view of the island"></a><br><sub>The island from the air</sub></td>
+<td width="33%"><a href="screenshots/open_world/18_sunset_bloom.png"><img src="screenshots/thumbs/18_sunset_bloom.jpg" alt="Sunset with bloom"></a><br><sub>Sunset</sub></td>
+<td width="33%"><a href="screenshots/open_world/23_valley_fog_shafts.png"><img src="screenshots/thumbs/23_valley_fog_shafts.jpg" alt="Light shafts through valley fog"></a><br><sub>Light shafts through valley fog</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/open_world/13_rainy_night_lamps.png"><img src="screenshots/thumbs/13_rainy_night_lamps.jpg" alt="Lamps on a rainy night"></a><br><sub>A rainy night</sub></td>
+<td><a href="screenshots/open_world/04_lake_reflections.png"><img src="screenshots/thumbs/04_lake_reflections.jpg" alt="Reflections on a lake"></a><br><sub>Lake reflections</sub></td>
+<td><a href="screenshots/open_world/11_sunset_clouds.png"><img src="screenshots/thumbs/11_sunset_clouds.jpg" alt="Volumetric clouds at sunset"></a><br><sub>Volumetric clouds</sub></td>
+</tr>
+</table>
+
+More pictures: [screenshots/](screenshots/). Every shot can be re-rendered with [screenshots/render.sh](screenshots/render.sh).
+
+## Quick start
 
 ```bash
-./play.sh              # builds if needed (about a minute), then starts, path traced, 1280x720
-./play.sh 960 720      # choose the window size (width height)
-./play.sh open         # the open world: a 2 km island (any size works too: ./play.sh open 1760 940)
+./play.sh open          # the island and the village (builds first if needed, about a minute)
+./play.sh open 1920 1080
+./play.sh               # the small test scene
 ```
 
-`play.sh` is `./build.sh` plus `PVC_MODE=pt ./pvcgame [width height]`. You
-can also run those yourself after `source /opt/intel/oneapi/setvars.sh`.
+Move with **W A S D**, look by dragging the mouse, **E** to talk or use things, **Tab** for the
+character customizer, **F5 / F9** to save / load. All keys and options are in the [guide](docs/GUIDE.md#controls).
 
-Pick a window that fits your screen (the title bar needs some room too).
+## How it works
 
-**Temporal upscaling** is on automatically for windows above about 1.3 megapixels:
-- The path tracer renders at 67% of the window's width and height. The upscaler rebuilds full resolution over several frames from sub-pixel-jittered samples, then sharpens lightly.
-- It looks nearly identical to native and smooths jagged edges, at about half the cost.
-- Press U to compare with native.
-- `PVC_RENDER_SCALE=0.5` is faster; `PVC_RENDER_SCALE=1` turns it off.
+- **Path tracing at 1 sample per pixel**, wavefront style, with a denoiser, temporal upscaling, bloom and auto exposure.
+- **The world is signed distance fields**: terrain, trees, houses and people. Triangle meshes (glTF, with textures and normal maps) are traced by our own BVH or by the card's ray-tracing units through Embree, or baked into SDFs on the GPU.
+- **The heavy work is kernels**: terrain generation, physics, lights, sky, clouds, and the 512x512 walk grid used for path finding.
+- **The game logic is plain C++** on the CPU, about 0.2 ms per frame.
 
 | Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
 |---|---|---|---|
 | `1280 720` | 98 fps | (native by default) | |
-| `1760 940` (fits a 1920x995 screen) | 62 fps | 110 fps | 157 fps |
+| `1760 940` | 62 fps | 110 fps | 157 fps |
 | `1920 1080` | 51 fps | 94 fps | 136 fps |
 | `2560 1440` | 30 fps | 59 fps | 92 fps |
 | `3840 2160` | under 15 fps | 28 fps | 47 fps |
 
-## The open world
+<sub>The test scene on the Max 1100. The island runs at about 78 fps at 1920x1080 (upscaled).</sub>
 
-`./play.sh open` loads [assets/open.txt](assets/open.txt): a procedural 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU at startup (about 50 ms).
-- **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
-- **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
-- **Speed:** about 80–90 fps at 1280x720 or 1760x940 (upscaled), about 78 fps at 1920x1080 (upscaled).
-- **Seed:** change `terrain 7` in the file for a different island.
+## Documentation
 
-## Controls
-
-| Key | Action |
+| | |
 |---|---|
-| W A S D | walk (the character turns to face where it goes) |
-| Mouse drag | orbit the camera (look around, in first person) |
-| Space | jump (in fly mode: up) |
-| C | down (fly mode) |
-| Shift | run (open world); fly fast (40 m/s) in fly mode |
-| F | fly mode on/off |
-| V | third / first person |
-| Tab | character customizer (game pauses) |
-| K | random new look for the character |
-| R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest |
-| 1-9 | while talking: give that bag slot; recipes open: cook; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
-| F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
-| F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
-| P | path tracing / fast raymarch preview |
-| N | denoiser on/off |
-| U | temporal upscaling on/off (compare with native) |
-| X | post effects on/off: bloom, auto exposure, color grading |
-| [ / ] | open world: time of day back / forward half an hour |
-| L | open world: stop / restart the day cycle |
-| G | open world: weather: clear, fair, cloudy, overcast with rain (changes over about 20 s) |
-| B | mesh ray tracing: Embree hardware RT / our own BVH |
-| O | path tracer: wavefront / legacy megakernel |
-| T | pause/resume animation (paused + denoiser = converges to a clean image) |
-| = / - | more / fewer samples per pixel (default 1) |
-| Esc | quit (saves the game) |
+| [docs/GUIDE.md](docs/GUIDE.md) | Running and playing: controls, options, building scenes, importing models, the village systems, the language model, tests |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine works and where things go |
+| [docs/FINDINGS.md](docs/FINDINGS.md) | Measurements, toolchain gotchas and performance lessons |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What's done and what's next |
 
-**HUD:** stats top left, controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
+## Requirements
 
-**Character customizer (Tab):**
-Four tabs:
-- **BODY:** sex (male to female), age, height, build, muscle, shoulders, chest, waist, belly, hips, thighs, torso length, arms, legs, neck thickness and length, head size, hands, feet; skin tone.
-- **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
-- **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap); glasses (round, shades); an accent color for hats, frames and hoodie strings.
-- **CLOTHES:** top (tee, long sleeves, tank, hoodie), bottom (pants, shorts, skirt), shoes (sneakers, boots, barefoot), each with its color.
-
-The character blinks, and walks, jumps and swings its arms in the game.
-- **Preview:** drag outside the panel to turn the character.
-- **RANDOM:** a random look across all options (K does the same in the game).
-- **Saving:** SAVE writes `saves/character.txt`, and DONE saves and returns to the game. The saved character loads automatically at startup. The file is plain text, so you can edit it by hand.
-
-**Goal:** collect all 25 glowing orbs. The timer stops when you have them all; press R to play again.
-
-The window title shows render fps and display fps.
-
-## Options (environment variables)
-
-Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./play.sh`.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `PVC_MODE` | `rm` (`pt` in play.sh) | `rm` raymarch preview, `pt` wavefront path tracer, `ptmega` legacy megakernel path tracer |
-| `PVC_SCENE` | `assets/scene.txt` | scene file to load (see "Building a scene") |
-| `PVC_MODEL` | none | load just this one model (old setup: hovering in front + 5 baked copies), ignoring the scene file; `none` = no models |
-| `PVC_MODEL_SIZE` | `2.6` | with `PVC_MODEL`: the model's largest dimension, in meters |
-| `PVC_MODEL_YAW` | `180` for glTF, else `0` | with `PVC_MODEL`: rotation in degrees |
-| `PVC_KNOT_DETAIL` | off | benchmark: the old knot setup with k² times the triangles (8 gives about 4M) |
-| `PVC_BAKE` | `128` | SDF bake resolution per model; `0` turns baking off (no props, no model collision) |
-| `PVC_MESH_BACKEND` | `embree` | `bvh` starts on our own BVH instead of hardware RT |
-| `PVC_DENOISE` | `1` | `0` starts with the denoiser off |
-| `PVC_RENDER_SCALE` | `0.67` above ~1.3 Mpixels, else `1` | internal render resolution as a fraction of the window (0.4–1); below 1 turns on temporal upscaling |
-| `PVC_GAME` | `1` | `0`: no game, free-flying camera (used for benchmarks) |
-| `PVC_SPP` | `1` | samples per pixel per frame |
-| `PVC_PAUSE` | off | `1` starts with animation paused |
-| `PVC_VSYNC` | off | `1` caps the display to the monitor refresh rate |
-| `PVC_PRESENT` | Vulkan | `x11` uses the old, slower XPutImage display path |
-| `PVC_PROFILE` | off | prints GPU time per frame and per pipeline stage every 120 frames |
-| `PVC_DUMP` | off | file name: after `PVC_DUMP_AFTER` seconds (default 3), save the frame as a .ppm and quit. Keyboard and mouse are ignored in this mode, so test images are repeatable |
-| `PVC_DUMP_FRAMES` | off | with `PVC_DUMP`: save after this many frames instead, with a fixed 1/30 s time step (repeatable) |
-| `PVC_BEAUTY` | off | number of frames: accumulate that many at native resolution (no denoiser, paused) and save `beauty.ppm` (or `PVC_DUMP`) |
-| `PVC_GRAPH` | off | `1` starts with the frame-time graph on (F3) |
-| `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
-| `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
-| `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
-| `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
-| `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
-| `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
-| `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
-| `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
-| `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
-| `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
-| `PVC_NPCS` | on | `0`: no NPCs (ignore `npc` lines) |
-| `PVC_CHAR_SEED` | unset | number: use a random character from this seed (repeatable) instead of the saved one |
-| `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
-| `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
-| `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
-| `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
-| `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
-| `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
-| `PVC_POST` | `1` | `0` starts with bloom, auto exposure and grading off (X toggles) |
-| `PVC_AUTOEXPO` | `1` | `0`: bloom and grading but a fixed exposure |
-| `PVC_EROSION` | `2` | open world: raindrops for terrain erosion, in millions (`0` = none) |
-| `PVC_ATMO` | `1` | open world: `0` turns off valley fog and light shafts |
-| `PVC_VALLEYFOG` | `1` | open world: scales the valley fog (morning mist is thickest around 6–9 h) |
-| `PVC_LIST_OBJ` | unset | open world: print the trees, bushes and rocks within 40 m of the origin (for aiming test views) |
-| `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
-| `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
-| `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
-| `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing) |
-| `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
-| `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
-| `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
-
-## Building a scene
-
-The world's models come from [assets/scene.txt](assets/scene.txt), one line per object:
-
-```
-# kind  file                                   x     y     z    yaw   size
-model   assets/khronos/Lantern/Lantern.glb   -1.9  -1   -5.5   150   2.4
-prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
-```
-
-- **`model`**: drawn as real triangles with hardware ray tracing, at full detail with textures and normal maps. It is solid: the player collides with its baked SDF.
-- **`prop`**: drawn as the model's baked SDF. That's cheaper and slightly soft, with no normal map detail. Good for decoration and many copies.
-- **Position:**
-  - x and z are the model's center.
-  - y is where its **bottom** goes. The floor is at y = −1.
-  - The player starts at (0, −1, −10.5) looking toward +z.
-- **yaw:** rotation in degrees. glTF models face +z, so 180 turns them toward the start.
-- **size:** the model's largest dimension in meters. 0 or omitted keeps the file's own units.
-- **`knot`:** the built-in test mesh can be used like a file name.
-- **`terrain <seed> [samples]`:** makes the scene an open world (terrain, water, trees, sky with day/night) instead of the gallery. In an open world, y can be `ground` to put the model on the terrain:
-  ```
-  terrain 7
-  model assets/khronos/Lantern/Lantern.glb  -4  ground  6  200  2.4
-  ```
-- **`lamp <x> <y|ground> <z> [height] [power] [r g b]`:** a glowing bulb. With `ground` it stands on a thin post, `height` meters (default 2.4) above the ground. `power` scales its brightness (default 1); the color defaults to warm white. In the open world lamps switch on at dusk. Lamps, the orbs and the gallery's red sphere are *sampled lights*: they light their surroundings with soft shadows, without noise.
-  ```
-  lamp  3.5 ground 12            # a street lamp
-  lamp -2.6 ground 6.4 1.9 0.6   # lower and dimmer
-  lamp  0   1.5    -4  0  2  1 0.2 0.1    # free-floating red light (no post; height is ignored)
-  ```
-
-- **`path <x> <z> <x> <z> ...`:** a dirt footpath through these points (open world). It is pressed a little into the ground, has no grass, and trees, bushes and rocks keep a few meters away from it. Any number of paths; `assets/open.txt` has two leading from the start.
-  ```
-  path  0 -8   0.4 4   -0.3 16   0.6 28
-  ```
-
-- **`poi <x> <z> <name>`:** a point of interest: a landmark on the compass, discovered when the player walks within 12 m. Up to 32. `assets/open.txt` marks the island's peaks, a cape and a lake.
-  ```
-  poi  504 -432  High Peak
-  ```
-
-- **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They walk on the ground and around obstacles and each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Press E to talk: they introduce themselves and give hints about orbs and places. They keep a daily routine: out in the morning, gathered near the middle in the evening, home to bed at night. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
-  ```
-  npc  -18 24  10 12
-  ```
-
-- **`fire <x> <z>`:** the village's cooking fire (open world): stones, logs and a pot, glowing orange from dusk. Press E beside it to cook. Villagers keep out of it. `assets/open.txt` has one on the green.
-- **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, windows, an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, its windows glow for a while, and in the morning they come out again. You can walk in too. `assets/open.txt` has five around the green.
-  ```
-  house  -38 24  90 3
-  ```
-- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest and a lantern inside. One per scene. `assets/open.txt` has one by the path, east of the green.
-  ```
-  home  -6 38  225 6
-  ```
-
-The same file can appear any number of times; it is loaded and baked once.
-Edit the file and restart the game (no rebuild needed). To try a different scene, run `PVC_SCENE=myscene.txt ./play.sh`.
-
-Limits:
-- 16 different baked models and 64 SDF instances (models + props).
-- 64 sampled lights in total (lamps + the 25 orbs).
-- All `model` triangles are merged into one mesh, so copies cost memory. That's fine for hundreds of thousands of triangles.
-
-## Importing 3D models
-
-Use **glTF 2.0** (`.glb` preferred, or `.gltf` with its files next to it).
-
-| | glTF (`.glb` / `.gltf`) | OBJ (`.obj`) |
-|---|---|---|
-| Meshes, node transforms | yes | yes (one mesh) |
-| Normals | yes (generated if missing) | yes (generated if missing) |
-| Texture coordinates | yes | ignored |
-| Base color, metal/roughness, emissive | yes, factors and textures | no; always the default gold metal |
-| Normal maps | yes | no |
-| Alpha cutout (MASK) | yes | no |
-| Transparency (BLEND) | approximated as a cutout at 50% | no |
-| Textures | PNG, JPEG | no |
-
-**Not supported yet:**
-- Skinned or animated models (they load in their rest pose).
-- Morph targets.
-- Draco and meshopt compression (turn it off when exporting).
-- KTX2/Basis and WebP textures.
-- `KHR_texture_transform`.
-- Lights and cameras stored in the file.
-
-**Other formats** (FBX, .blend, USD, STL, PLY): open the file in Blender, then
-File → Export → glTF 2.0, format *glTF Binary (.glb)*, compression off.
-
-To add a model: put the file anywhere under `assets/` and add a line to `assets/scene.txt`.
-
-Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
-
-| File | License |
-|---|---|
-| `DamagedHelmet.glb` | CC BY 4.0 |
-| `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
-| `cutout_test.glb` | alpha cutout test, generated |
-
-## Villagers' needs, errands and what they remember
-
-Every day (DAY on the HUD; a day lasts 12 minutes) some villagers come to need
-something. Talk to them (E) more than once and they'll ask you for help, one errand at
-a time:
-- **A gift for a friend:** take something (a jar of honey, a book...) to another villager.
-- **Missing a friend:** take a letter to a friend they haven't seen in days. The friend
-  then goes over and spends the day with them.
-- **Run out of food:** ask a neighbor for some eggs, bread, honey..., then bring it back.
-- **Lost something:** they left it at one of the places near them. It lies on the ground
-  a few meters from the landmark (the grass is trampled around it). Walk up to it to
-  pick it up, then bring it back.
-- **Ill:** they keep close to their door and move slowly. Herbs that grow near one of
-  the places will help: pick them (a bundle with purple flowers) and bring them.
-- **Curious:** go to one of the island's places, then come back and tell them about it.
-- **Orbs:** find two or three more orbs, then come back and show them.
-
-A need left alone fades after three days (the ill get better on their own). Villagers
-without a need of their own may tell you about someone who has one.
-
-The errand is shown under the compass with its distance, and a magenta mark on the
-compass points to where to go next. Finished errands count as FAVORS on the HUD.
-
-**Gathering.** Things grow wild all over the island: mushrooms under trees, berries
-beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. Walk over
-one to pick it into your bag; it grows back after three days. Villagers ask you to
-gather some (the compass points to the nearest), love them as gifts, and herbs cure the
-ill.
-
-**At work.** Most villagers have a job and go to work for part of the day: the fisher
-stands on the lake shore with a rod, the farmer hoes a strip of field, the woodcutter
-chops at a tree, the keeper of the green sweeps it. The old are retired. The talk prompt
-shows the job once you've met them (E TALK TO ANTON THE FISHER). Workers chat about the
-work, and a friend at work gives you some of it once a day: a fresh fish, a basket of
-vegetables, a bundle of firewood. These go in your bag like any gift, and helping a
-worker is often rewarded with them too.
-
-**Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
-on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the
-ones you have the ingredients for are green), then press 1-5 to cook one into your bag:
-- mushroom soup: mushrooms and vegetables
-- berry pie: 2 berries and eggs
-- grilled fish: a fish and herbs
-- herb tea: herbs and wildflowers
-- vegetable stew: 2 vegetables and firewood
-
-Everyone loves a dish you cooked yourself, nearly as much as their favorite thing. Some
-days a villager is too worn out to cook and asks you to make them one: the compass
-points to the fire until it's cooked, then to them.
-
-**Friends and gifts.** Each villager's friendship with you grows a little the first time
-you talk each day, more when you help them, and fades if you stay away for more than
-three days. The talk prompt shows where you stand (FRIENDLY, FRIEND, CLOSE FRIEND);
-friends greet you warmly and close friends give you a present every few days. Helping
-often earns a gift as well. What you're given goes in your bag (bottom right): while
-talking to someone, press 1-9 to give them that item. Everyone has something they love
-and something they don't (the others let slip what someone loves); a loved gift counts
-for a lot. Food someone needs to borrow, or herbs for someone ill, meets their need on
-the spot.
-
-**A place of your own.** There's an empty house by the path, east of the green, and the
-villagers mention it now and then. Once you're friendly with three of them, the next
-one you talk to hands you the key. Inside, its lantern is lit day and night:
-- the bed: press E beside it from 8 pm to sleep till 7 in the morning; the game saves.
-- the stove: cooks like the village fire.
-- the chest: press E to open it. 1-9 puts one of that bag slot in, Shift+1-9 takes one
-  of that chest slot out. It holds up to 99 of each kind, and it's how to reach the 10th
-  and later kinds in your bag (put some away and the rest move up).
-
-Some afternoons a friend calls on you: they wait on your porch, and when you say hello
-they give you a housewarming present.
-
-Villagers remember what they told you (the orb or place they pointed you to) and ask
-about it next time, remember your help, and gossip: after you finish an errand,
-the others mention it. All of it is saved with the game.
-
-## Talking villagers (optional language model)
-
-Villagers can phrase their lines with a language model running on the CPU:
-PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit model
-(1.16 GB, Apache-2.0), run by [llama.cpp](https://github.com/ggml-org/llama.cpp).
-
-```bash
-./setup_llm.sh   # builds llama.cpp in third_party/, downloads the model
-./build.sh       # links it in when third_party/llama.cpp-build exists
-```
-
-- A reply takes about 1 s; the villager shows "..." meanwhile. Frame rate is unaffected: it runs on CPU threads, not the GPU.
-- The game still decides what each line is about and supplies the facts. The model only puts them in the villager's own words and personality. A reply that gets a direction or distance wrong is replaced by the written line.
-- Without the setup, or with `PVC_LLM=0`, villagers use their written lines.
-- Errand offers, reminders and thanks are always the written lines, since they tell you what to do; the model words memories and gossip.
-
-
-```bash
-tests/golden.sh            # render 17 fixed views and compare with tests/golden/ (about 30 s)
-tests/golden.sh --update   # accept intended changes: replace the references
-tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
-```
-
-Every test render is deterministic, so on this machine the images match exactly. See
-"Testing workflow" in `docs/FINDINGS.md` for timing runs and A/B builds.
-
-## Requirements (this machine)
-
-- Intel oneAPI 2026.1 in `/opt/intel/oneapi`, Level Zero GPU driver, `libze-intel-gpu-raytracing`
+- An Intel Data Center GPU Max (developed on a Max 1100) with the Level Zero driver and `libze-intel-gpu-raytracing`
+- Intel oneAPI 2026.1 in `/opt/intel/oneapi`
 - Packages: `libvulkan-dev`, `libx11-dev`, `libtbb-dev`, `cmake`, `ninja-build`
-- Embree 4.4.1, built from source into `third_party/embree` (details in docs/FINDINGS.md). Without it the build still works, using our own BVH only.
+- Optional: Embree 4.4.1 built into `third_party/embree` for hardware ray tracing of meshes ([details](docs/FINDINGS.md)); without it our own BVH is used
+- Any GPU to display the window (here an RTX 5070)

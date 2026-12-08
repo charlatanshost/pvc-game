@@ -1,0 +1,46 @@
+#!/bin/bash
+# Renders the life-sim screenshots into screenshots/life_sim/ (1920x1080, path traced,
+# denoised, paused unless a shot needs time to pass). Every shot is a fixed view, so the
+# same command gives the same picture; add a line per new feature.
+#   screenshots/render.sh              all of them
+#   screenshots/render.sh cooking      only those whose name contains "cooking"
+#   SHOT_SIZE="960 540" screenshots/render.sh   a quick preview size
+cd "$(dirname "$0")/.."
+source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1
+set -u
+[ -x ./pvcgame ] || { echo "build first: ./build.sh"; exit 2; }
+FILTER=${1:-}; SIZE=${SHOT_SIZE:-1920 1080}
+OUT=screenshots/life_sim; TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$OUT"
+
+# name | environment. SAVE=file starts from that saved game (a copy); NOPAUSE=1 lets time run
+# (villagers walk). Frames: PVC_DUMP_FRAMES (default 40).
+SHOTS=(
+  "29_village_green|PVC_GAME=0 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
+  "30_village_night|PVC_GAME=0 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=19.6"
+  "31_talk_errand|SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
+  "32_gift|SAVE=tests/golden/gift_save.txt PVC_AUTOTALK=1 PVC_AUTOGIVE=2 PVC_DUMP_FRAMES=80"
+  "33_gathering|SAVE=tests/golden/forage_save.txt"
+  "34_woodcutter|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=13.81,4.20,41.09,-35.0,-10.4 PVC_DUMP_FRAMES=90"
+  "35_fisher|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=-44.4,2.6,24.6,-90,-6 PVC_DUMP_FRAMES=90"
+  "36_cooking|SAVE=tests/golden/cook_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
+  "37_your_home|SAVE=tests/golden/home_save.txt"
+  "38_home_chest|SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
+  "39_friend_visits|SAVE=screenshots/fixtures/visit_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_DUMP_FRAMES=560"
+)
+
+for v in "${SHOTS[@]}"; do
+  name=${v%%|*}; envs=${v#*|}
+  [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
+  rm -f "$TMP/save.txt"; newgame=PVC_NEWGAME=1; pause=PVC_PAUSE=1
+  save=$(sed -n 's/.*SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
+  [ -n "$save" ] && { cp "$save" "$TMP/save.txt"; newgame=; }
+  [[ "$envs" == *NOPAUSE=1* ]] && pause=
+  if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/shot.ppm" \
+       PVC_SAVE="$TMP/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 $envs \
+       timeout 300 ./pvcgame $SIZE >"$TMP/log" 2>&1 || [ ! -s "$TMP/shot.ppm" ]; then
+    echo "FAIL $name (log below)"; tail -5 "$TMP/log"; continue
+  fi
+  python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], optimize=True)" "$TMP/shot.ppm" "$OUT/$name.png"
+  echo "wrote $OUT/$name.png"
+done

@@ -37,6 +37,22 @@ All captured from the running game with `PVC_DUMP` (path traced, 1 sample per pi
 
 Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_DUMP_AFTER=9 ./pvcgame 1920 1080` plus the variables above (07–11: `PVC_DUMP_AFTER=16 ./pvcgame`, 1280x720).
 
+**Life sim** (1920x1080): [life_sim/](life_sim/). `screenshots/render.sh` renders them all again (or `screenshots/render.sh cooking` just one); the views and saved games behind each are in the script.
+
+| File | What |
+|---|---|
+| 29_village_green.png | the village: houses round the green, villagers, the cooking fire, your house by the path (front right) |
+| 30_village_night.png | the village at night: lit windows, door lanterns, the green's lamps |
+| 31_talk_errand.png | talking: a villager tells you who needs a hand |
+| 32_gift.png | giving a gift from the bag (number keys while talking) |
+| 33_gathering.png | gathering: mushrooms, berries, herbs and flowers growing by the path |
+| 34_woodcutter.png | at work: the woodcutter at her tree |
+| 35_fisher.png | at work: the fisher on the lake shore |
+| 36_cooking.png | cooking at the village fire: the recipes you have the ingredients for are lit |
+| 37_your_home.png | your own house, from the doorway: chest, stove, bed, the lantern |
+| 38_home_chest.png | the chest open: what's stored, and the keys |
+| 39_friend_visits.png | a friend calls on you at home with a housewarming present |
+
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
 
 **Characters** (1920x1080): [characters/](characters/)

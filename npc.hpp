@@ -17,13 +17,18 @@
 //   collision world, which lives there (terrain, rocks, trees, props): they follow
 //   the ground, steer around obstacles and each other, and keep out of the water.
 //   It also checks each new target and reports back (NpcBody::targetOk, blocked).
+// - The way there: a walk grid around the village (walkgrid.hpp, built once on the
+//   GPU) is searched on the CPU for each new target; the GPU walks the path's
+//   waypoints one after another.
 // The host reads the bodies back every frame, poses each NPC (character.hpp), and
 // the GPU bakes the poses into distance grids, coarser with distance.
 #pragma once
 #include "character.hpp"
 #include "game.hpp"
 #include "dialogue.hpp"
+#include "walkgrid.hpp"
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -45,24 +50,6 @@ struct NpcBody {
 };
 
 static inline float npcRand(uint32_t &s) { s = pcg(s); return (s >> 8) * (1.f / 16777216.f); }
-
-// Ground height under p: march down through the collision world from about knee height.
-static inline float npcGround(V3 p, float t) {
-  V3 q = p + V3{0, 0.6f, 0};
-  for (int k = 0; k < 32; ++k) {
-    float d = collideDist(q, t);
-    if (d < 0.004f) break;
-    q.y -= d;
-    if (q.y < p.y - 4.f) return p.y - 4.f;  // a hole or cliff: report a big drop
-  }
-  return q.y;
-}
-// Can an NPC stand at p? Not in water, not into a wall (a probe at waist height).
-static inline bool npcFree(V3 p, float t) {
-  const WorldState &w = gWorld.get();
-  if (w.open && terrainH(w.terrain, p.x, p.z) < w.terrain.water + 0.15f) return false;
-  return collideDist(p + V3{0, 0.9f, 0}, t) > 0.3f;
-}
 
 static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd *cmds, int n, float dt, float t) {
   return gq.parallel_for(sycl::nd_range<1>(32, 32), [=](sycl::nd_item<1> it) {
@@ -162,8 +149,10 @@ struct NpcBrain {
   bool talking = false;
   float progBest = 1e30f, progT = 0.f;  // walking: the closest yet to the target, and for how long no closer
   bool appear = false;                  // (test aid) put them at the target at once
-  V3 via; bool hasVia = false;          // work beyond the houses: walk by way of this point on the green's edge
-  V3 finalTarget; bool viaLeg = false;  // heading for `via` (or a detour) first, then finalTarget
+  std::vector<V3> path; int pathK = 0;  // the way to finalTarget (walkgrid.hpp): waypoints, the one being walked to
+  V3 finalTarget; bool viaLeg = false;  // heading for a waypoint (or a detour) first, then finalTarget
+  bool noRoute = false;                 // the walk grid has no way to finalTarget (or blocked too often on the way)
+  int blockedN = 0;                     // times blocked since last arriving anywhere
   int detours = 0;                      // detours tried on the way to this target
 };
 
@@ -237,6 +226,16 @@ class NpcCrowd {
     gq_.memcpy(dev_, init.data(), sizeof(NpcBody) * n_).wait();
     std::copy(init.begin(), init.end(), host_);
     for (int i = 0; i < n_; ++i) cmdHost_[i] = NpcCmd{init[i].pos, kNpcStand, init[i].pos, 0, brains_[i].walkSpeed, 0u, {0, 0}};
+    if (ground_) {  // the walk grid: 256 m round the groups (the work spots are within 125 m)
+      V3 c{0, 0, 0};
+      for (const NpcGroup &g : groups) c = c + g.home * (1.f / float(groups.size()));
+      auto t0 = std::chrono::steady_clock::now();
+      grid_.build(q_, c.x, c.z, 128.f);
+      printf("Walk grid: %dx%d cells of %.1f m, %.0f%% walkable, built in %.0f ms\n", grid_.n, grid_.n, grid_.cell,
+             100.f * grid_.walkable() / float(grid_.n * grid_.n), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      float dx, dz, dr;  // PVC_WALKDUMP=x,z,r: print the walk grid there (test aid)
+      if (getenv("PVC_WALKDUMP") && sscanf(getenv("PVC_WALKDUMP"), "%f,%f,%f", &dx, &dz, &dr) == 3) grid_.dump(dx, dz, dr, c.x, c.z);
+    }
     grids_ = sycl::malloc_device<sycl::half>(kGridVoxels * n_, q_);
     upDev_ = sycl::malloc_device<Upload>(1, q_);
     upHost_ = sycl::malloc_host<Upload>(kRing, q_);
@@ -385,12 +384,10 @@ class NpcCrowd {
   }
   // Villager i's work: the pose, the hours (from..to), up to 4 spots to stand at in turn and
   // the point each faces (the water, a tree, along the furrow). n 0: no work.
-  // via: a point to walk by between the green and the spots (nullptr: straight there).
-  void setJob(int i, int pose, float from, float to, const V3 *spots, const V3 *faces, int n, const V3 *via = nullptr) {
+  void setJob(int i, int pose, float from, float to, const V3 *spots, const V3 *faces, int n) {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[i];
     b.work = pose; b.workFrom = from; b.workTo = to; b.nWork = std::min(std::max(n, 0), 4); b.workK = 0;
-    b.hasVia = via != nullptr; if (via) b.via = *via;
     for (int k = 0; k < b.nWork; ++k) { b.workSpot[k] = spots[k]; b.workFace[k] = faces[k]; }
     if (b.nWork && getenv("PVC_ATWORK")) {  // test aid: start at work, already working (also with the clock paused)
       setTarget(b, b.workSpot[0], false);
@@ -409,6 +406,7 @@ class NpcCrowd {
   // Somewhere not to wander into (the cooking fire): no target within r of p.
   void setAvoid(V3 p, float r) {
     avoid_ = p; avoidR_ = r;
+    grid_.block(p, r);
     for (int i = 0; i < n_; ++i) {  // anyone who starts there steps out of it (appears beside it)
       V3 d = host_[i].pos - p; d.y = 0.f;
       if (len(d) >= r) continue;
@@ -422,6 +420,10 @@ class NpcCrowd {
     }
   }
   bool workHours(int i) const { return brains_[i].workNow; }
+  // Can one walk from a to b (the walk grid; outside it, or without one: yes)?
+  bool reachable(V3 a, V3 b) const { return grid_.reachable(a, b); }
+  const WalkGrid &walkGrid() const { return grid_; }
+  void pathStats(long &n, float &total, float &longest) { grid_.takeStats(n, total, longest); }
 
  private:
   float groundAt(float x, float z, float fallback) const { return ground_ ? ground_(x, z) : fallback; }
@@ -431,15 +433,20 @@ class NpcCrowd {
     b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
     b.doorOk = false;
   }
-  // route: by way of b.via when p and where they stand are on opposite sides of it (as seen from the green)
+  // A new target. route: find the way there on the walk grid (false: straight, e.g. appearing).
   void setTarget(NpcBrain &b, V3 p, bool route = true) {
-    b.target = b.finalTarget = p; b.viaLeg = false;
-    if (route && b.hasVia) {
-      const V3 at = host_[&b - brains_.data()].pos;
-      auto far = [&](V3 q) { return std::hypot(q.x - b.home.x, q.z - b.home.z) > std::hypot(b.via.x - b.home.x, b.via.z - b.home.z) + 1.f; };
-      if (far(at) != far(p)) { b.target = b.via; b.viaLeg = true; }
-    }
-    ++b.serial; b.toWork = b.atWork = false; b.progBest = 1e30f; b.progT = 0.f; b.detours = 0;
+    if (route) routeTo(b, p);
+    else { b.target = b.finalTarget = p; b.viaLeg = b.noRoute = false; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f; }
+    b.toWork = b.atWork = false; b.detours = 0;
+  }
+  // The way to p from where they stand (keeps why they're going: work, home...).
+  void routeTo(NpcBrain &b, V3 p) {
+    b.finalTarget = b.target = p; b.viaLeg = b.noRoute = false; b.pathK = 0;
+    const int r = grid_.route(host_[&b - brains_.data()].pos, p, b.path);
+    if (r == 0) b.noRoute = true;
+    if (r == 1 && b.path.size() > 1) { b.target = b.path[0]; b.viaLeg = true; }
+    if (r != 1) b.path.clear();
+    ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
   }
   // Stuck on the way (a wall, a corner): a few steps aside, left then right, farther each time,
   // then on again. false: tried enough.
@@ -452,7 +459,7 @@ class NpcCrowd {
     ++b.detours;
     V3 p = s.pos + V3{-d.z, 0, d.x} * (side * w) + d * 1.f;
     p.y = groundAt(p.x, p.z, s.pos.y);
-    b.target = p; b.viaLeg = true; ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+    b.target = p; b.viaLeg = true; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
     return true;
   }
   void dropWorkSpot(NpcBrain &b, int i, const char *why) {  // can't get there: work at the others
@@ -464,8 +471,9 @@ class NpcCrowd {
   // Is i's friend out (not indoors, not going home), to be visited?
   bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && brains_[b.visit].phase == kNpcOut; }
   void newTarget(NpcBrain &b, bool evening) {
-    if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door); return; }
-    if (b.phase == kNpcEntering) { setTarget(b, b.inside); return; }
+    // (in and out of a house: straight along the doorway, from the porch in front of it)
+    if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door, b.phase == kNpcGoingHome); return; }
+    if (b.phase == kNpcEntering) { setTarget(b, b.inside, false); return; }
     if (friendOut(b)) {  // visiting: a spot beside the friend
       const NpcBody &f = host_[b.visit];
       float a = 6.2831853f * npcRand(b.rng);
@@ -478,7 +486,7 @@ class NpcCrowd {
       float a = 6.2831853f * npcRand(b.rng), r = 1.2f * std::sqrt(npcRand(b.rng));
       V3 c = b.callAt + V3{std::cos(a) * r, 0, std::sin(a) * r};
       c.y = groundAt(c.x, c.z, b.callAt.y);
-      setTarget(b, c, false);  // (straight there: the work route's waypoint is no help)
+      setTarget(b, c);
       return;
     }
     if (b.workNow && b.phase == kNpcOut && npcRand(b.rng) < 0.88f) {  // to work (now and then a break first)
@@ -535,11 +543,12 @@ class NpcCrowd {
     if (night && b.phase == kNpcOut) { b.phase = kNpcGoingHome; setTarget(b, b.door); b.wait = std::fmin(b.wait, 0.5f); }
     if (!night && b.phase == kNpcGoingHome) { b.phase = kNpcOut; b.wait = 0.5f; }
     // the GPU found the target unreachable: another one (or another door)
-    if (checked && !s.targetOk && b.viaLeg && detour(b, s)) {
-      // (a way round that can't be stood on: another way round)
-    } else if (checked && !s.targetOk) {
-      const bool porch = b.target.x == b.door.x && b.target.z == b.door.z;
-      const bool in = b.house >= 0 && b.target.x == b.inside.x && b.target.z == b.inside.z;
+    if (checked && !s.targetOk && b.viaLeg && !b.noRoute && detour(b, s)) {
+      // (a waypoint or way round that can't be stood on: another way round)
+    } else if ((checked && !s.targetOk) || b.noRoute) {  // (no way there on the walk grid: the same, at once)
+      b.noRoute = false;
+      const bool porch = b.finalTarget.x == b.door.x && b.finalTarget.z == b.door.z;
+      const bool in = b.house >= 0 && b.finalTarget.x == b.inside.x && b.finalTarget.z == b.inside.z;
       if (in && b.phase != kNpcLeaving) {  // can't get into the house: live like the houseless (vanish unseen)
         fprintf(stderr, "npc %d: house %d can't be entered, using a spot on the green\n", i, b.house);
         b.house = -1; b.phase = kNpcGoingHome; pickDoor(b);
@@ -551,7 +560,7 @@ class NpcCrowd {
       } else if (b.toWork) dropWorkSpot(b, i, "unreachable");
       if (++b.fails > 8) { setTarget(b, s.pos); b.fails = 0; }  // nowhere to go: stay put a while
       else newTarget(b, evening);
-    } else if (checked && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
+    } else if (checked && !b.viaLeg && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
     // someone close by: stop and look at them for a while (once per visit), longer while talking
     V3 toP = player - s.pos; toP.y = 0.f;
     const float pd = len(toP);
@@ -577,13 +586,16 @@ class NpcCrowd {
       c.mode = kNpcStand;
     } else {
       V3 d = b.target - s.pos; d.y = 0.f;
-      if (checked && len(d) < 0.4f && b.viaLeg) {  // past the houses: on to where they're going
-        b.viaLeg = false; b.target = b.finalTarget; ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+      if (checked && len(d) < 0.7f && b.viaLeg) {  // at a waypoint: on to the next (without stopping)
+        if (b.pathK + 1 < int(b.path.size())) {
+          b.target = b.path[size_t(++b.pathK)]; b.viaLeg = b.pathK + 1 < int(b.path.size());
+          ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+        } else routeTo(b, b.finalTarget);  // past a way round: the way on from here
         c.mode = kNpcWalk;
       } else if (checked && len(d) < 0.4f) {
-        b.fails = 0;
+        b.fails = b.blockedN = 0;
         if (b.phase == kNpcGoingHome && b.house >= 0) {          // on the porch: in through the doorway
-          b.phase = kNpcEntering; setTarget(b, b.inside); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
+          b.phase = kNpcEntering; setTarget(b, b.inside, false); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
           return;
         } else if (b.phase == kNpcEntering) {
           b.phase = kNpcIndoors;                                    // inside: out of sight for the night
@@ -598,6 +610,7 @@ class NpcCrowd {
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
         b.wait = 0.5f + npcRand(b.rng);  // stuck: pause, then try somewhere else
+        if (++b.blockedN > 8) { b.blockedN = 0; b.noRoute = true; }  // (again and again: there's no getting there)
         c.mode = kNpcStand;
       } else if (len(d) < b.progBest - 0.3f) {
         b.progBest = len(d); b.progT = 0.f;
@@ -645,5 +658,6 @@ class NpcCrowd {
   long lastVoxels_ = 0;
   int drawn_ = 0;
   V3 avoid_{}; float avoidR_ = 0.f;
+  WalkGrid grid_;
   sycl::event lastEv_;
 };

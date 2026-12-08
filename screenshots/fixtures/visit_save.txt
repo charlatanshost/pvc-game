@@ -1,0 +1,20 @@
+# screenshots fixture (visit): your house, a friend (Felix) due to call this afternoon; you wait on the porch
+pos -8.6 3.2 35.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 14
+weather 1
+fly 0
+thirdperson 1
+view -2.36 -0.2
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit 0 1 0
+day 1
+needday 1
+friend 0 60 1 0 -1 -1 -1
+villager 0 5 -1 -1 0 0 0 -1
