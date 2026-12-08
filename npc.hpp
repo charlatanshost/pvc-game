@@ -6,6 +6,9 @@
 // for the night, and out the same way in the morning. Without a house nearby
 // they use a spot on the edge of the green and vanish there when nobody's
 // looking. Press E near one to talk (npcSay).
+// Their needs (errand.hpp) change the routine: the sick keep close to their door and
+// move slowly; a friend visiting someone walks over to them, and the two stand and
+// talk (setNeeds).
 //
 // Split between CPU and GPU:
 // - The routine is a script on the CPU (NpcBrain, NpcCrowd::think): schedule,
@@ -141,6 +144,8 @@ struct NpcBrain {
   int fails = 0;              // targets in a row that couldn't be reached
   V3 target; uint32_t serial = 0;
   uint32_t rng;
+  bool ailing = false;        // ill: stays by the door, walks slowly (errand.hpp needs)
+  int visit = -1;             // spending the day with this villager
 };
 
 // A group from an "npc" line.
@@ -343,6 +348,13 @@ class NpcCrowd {
     return false;
   }
   int drawn() const { return drawn_; }
+  // From the village's needs (errand.hpp): villager i is ill; visits villager `visit` today (-1: nobody).
+  void setNeeds(int i, bool ailing, int visit) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    if (b.visit != visit && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
+    b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i ? visit : -1;
+  }
 
  private:
   float groundAt(float x, float z, float fallback) const { return ground_ ? ground_(x, z) : fallback; }
@@ -353,9 +365,26 @@ class NpcCrowd {
     b.doorOk = false;
   }
   void setTarget(NpcBrain &b, V3 p) { b.target = p; ++b.serial; }
+  // Is i's friend out (not indoors, not going home), to be visited?
+  bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && brains_[b.visit].phase == kNpcOut; }
   void newTarget(NpcBrain &b, bool evening) {
     if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door); return; }
     if (b.phase == kNpcEntering) { setTarget(b, b.inside); return; }
+    if (friendOut(b)) {  // visiting: a spot beside the friend
+      const NpcBody &f = host_[b.visit];
+      float a = 6.2831853f * npcRand(b.rng);
+      V3 c = f.pos + V3{std::cos(a) * 1.3f, 0, std::sin(a) * 1.3f};
+      c.y = groundAt(c.x, c.z, f.pos.y);
+      setTarget(b, c);
+      return;
+    }
+    if (b.ailing && b.phase == kNpcOut) {  // ill: a few steps around the door
+      float a = 6.2831853f * npcRand(b.rng), r = 2.5f * std::sqrt(npcRand(b.rng));
+      V3 c = b.door + V3{std::cos(a) * r, 0, std::sin(a) * r};
+      c.y = groundAt(c.x, c.z, b.door.y);
+      setTarget(b, c);
+      return;
+    }
     const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
     float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
     V3 c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
@@ -371,7 +400,7 @@ class NpcCrowd {
     const bool night = hour >= b.bed || hour < b.wake;
     const bool evening = !night && hour >= b.bed - 2.5f;
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
-    c.walkSpeed = b.walkSpeed; c.faceOn = 0; c.face = player;
+    c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
       if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door
@@ -408,7 +437,14 @@ class NpcCrowd {
     if (pd < 2.2f && !b.greet) { b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng)); }
     else if (b.greet && pd > 3.f) b.greet = false;
     if (talking) b.wait = std::fmax(b.wait, 0.5f);
+    // a friend come to visit (or the friend being visited) close by: stand and talk
+    int chat = -1;
+    if (friendOut(b) && len(host_[b.visit].pos - s.pos) < 2.6f) chat = b.visit;
+    for (int j = 0; j < n_ && chat < 0; ++j)
+      if (brains_[j].visit == i && brains_[j].phase == kNpcOut && len(host_[j].pos - s.pos) < 2.6f) chat = j;
+    if (chat >= 0 && b.phase == kNpcOut && b.wait <= 0.f) b.wait = 6.f + 8.f * npcRand(b.rng);
     c.faceOn = b.greet && b.wait > 0.f;
+    if (!c.faceOn && chat >= 0 && b.wait > 0.f) { c.face = host_[chat].pos; c.faceOn = 1; }
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) newTarget(b, evening);
@@ -427,7 +463,7 @@ class NpcCrowd {
         } else if (b.phase == kNpcGoingHome) {
           if (len(cam - s.pos) > kNpcHideDist) b.phase = kNpcIndoors;  // home: in through the door
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
-        } else b.wait = 1.5f + 6.f * npcRand(b.rng);                    // arrived: stand around
+        } else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
         b.wait = 0.5f + npcRand(b.rng);  // stuck: pause, then try somewhere else

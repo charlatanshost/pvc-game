@@ -130,7 +130,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
-| `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target) every 2 s of game time |
+| `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -152,7 +152,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
-| `PVC_ITEM` | off | `kind,x,z`: puts errand item `kind` (0-7: honey, letter, eggs, bread, scarf, apples, jam, book) on the ground there, for test views |
+| `PVC_ITEM` | off | `kind,x,z`: puts errand item `kind` (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs) on the ground there, for test views |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -250,15 +250,25 @@ Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
 | `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
 | `cutout_test.glb` | alpha cutout test, generated |
 
-## Errands and what villagers remember
+## Villagers' needs, errands and what they remember
 
-Talk to villagers (E) more than once and they'll ask favors, one errand at a time:
-- **Deliver:** take something (a jar of honey, a letter, a book...) to another villager.
-- **Visit:** go to one of the island's places, then come back and tell them about it.
+Every day (DAY on the HUD; a day lasts 12 minutes) some villagers come to need
+something. Talk to them (E) more than once and they'll ask you for help, one errand at
+a time:
+- **A gift for a friend:** take something (a jar of honey, a book...) to another villager.
+- **Missing a friend:** take a letter to a friend they haven't seen in days. The friend
+  then goes over and spends the day with them.
+- **Run out of food:** ask a neighbor for some eggs, bread, honey..., then bring it back.
+- **Lost something:** they left it at one of the places near them. It lies on the ground
+  a few meters from the landmark (the grass is trampled around it). Walk up to it to
+  pick it up, then bring it back.
+- **Ill:** they keep close to their door and move slowly. Herbs that grow near one of
+  the places will help: pick them (a bundle with purple flowers) and bring them.
+- **Curious:** go to one of the island's places, then come back and tell them about it.
 - **Orbs:** find two or three more orbs, then come back and show them.
-- **Fetch:** they left something at one of the places near them. It lies on the ground a
-  few meters from the landmark (the grass is trampled around it). Walk up to it to pick
-  it up, then bring it back.
+
+A need left alone fades after three days (the ill get better on their own). Villagers
+without a need of their own may tell you about someone who has one.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
@@ -287,7 +297,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ```bash
 tests/golden.sh            # render 10 fixed views and compare with tests/golden/ (about 20 s)
 tests/golden.sh --update   # accept intended changes: replace the references
-tests/errand_test.sh       # errand and village-memory logic, no GPU (under a second)
+tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 ```
 
 Every test render is deterministic, so on this machine the images match exactly. See

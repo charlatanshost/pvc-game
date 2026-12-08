@@ -57,14 +57,14 @@ Three in-order SYCL queues on the PVC:
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation, per-frame GPU bake |
 | `dialogue.hpp` | What NPCs say: facts (`TalkInfo`), written lines (`npcSay`), the language model's prompt (`npcPrompt`) and reply checks (`npcClean`, `npcCheck`) |
-| `errand.hpp` | Errands (deliver, visit, orbs, fetch), each villager's memory, village gossip (`Village`); the lines for them (`TalkSpecial`) |
+| `errand.hpp` | Villagers' needs (`NpcNeed`, rolled daily) and the errands that meet them (deliver, borrow, visit, orbs, fetch), each villager's memory, village gossip (`Village`); the lines for them (`TalkSpecial`) |
 | `llm.hpp` | `DialogueLLM`: optional language model (llama.cpp) on a CPU worker thread, prompt prefix cache |
 | `npc.hpp` | NPCs: GPU movement (`npcTick`), host posing, one batched GPU bake for all of them (`NpcCrowd`) |
 | `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
 | `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
 | `assets_impl.cpp` | The only other translation unit: cgltf + stb_image implementations (host only) |
 | `build.sh`, `play.sh` | Build (AOT for PVC, links Embree if present); build-if-needed and run |
-| `tests/errand_test.sh` | Plays every kind of errand through `Village` on the host and checks each written line passes `npcCheck` |
+| `tests/errand_test.sh` | Plays every need and its errand through `Village` on the host (offer, reminder, steps, thanks, gossip, the friend's visit), checks the daily roll, hints and fading, and that each written line passes `npcCheck` |
 | `tests/golden.sh`, `tests/imgdiff.py` | Golden-image regression test: fixed views compared with `tests/golden/*.png` |
 | `third_party/` | cgltf, stb, Embree 4.4.1 (source, build tree, install) |
 
@@ -323,7 +323,9 @@ The bake is enqueued on `q`, so it is ordered with rendering.
   - The host reads the bodies back each frame, and the player's physics (`stepPlayer`) pushes the player out of each drawn NPC.
 - **Talking (main.cpp, `npcSay`):** E near an NPC (2.6 m) starts a conversation; each E gives the next line: a greeting with their name, then in turn a hint to the nearest orb (compass direction and distance from them), a tip about the nearest undiscovered point of interest, and small talk that depends on the hour, weather, their age and whether they're heading home. Walking 3.5 m away or 9 s of silence ends it. The box is drawn by the HUD.
   - Errands and memory (errand.hpp, `Village`): the first line may instead finish an errand that ends with this villager, or recall what they told you last time (an orb you since found, a place you visited); the second may be a reminder of their errand, gossip about the last finished errand, or a new errand. These are `TalkSpecial` lines: a written line, a task for the model and the words a reply must contain. Offers, reminders and thanks are `writtenOnly`.
-  - `Village::update` runs every frame (reaching the errand's place, collecting its orbs, picking up a fetch item); `Village::goal` gives the compass its magenta mark. The village state is saved in the game file (`errand`, `fetch`, `favors`, `news`, `villager` lines).
+  - Needs: `Village::newDay` runs every frame but acts once per game day (`VillageCtx::day`, counted in main.cpp when the clock passes midnight): needs older than `kNeedDays` fade, and about half of the villagers without one get one (hashed from the seed, the day and the villager; at most one ill at a time). A villager only offers an errand for their own need (`offer`); others may hint at it once (`NpcNeed::hinted`). Finishing the errand clears the need (`finish`).
+  - Needs change the routine (npc.hpp, `NpcCrowd::setNeeds`, every frame from `Village::ailing` and `Village::meeting`): the ill pick targets within 2.5 m of their door, walk at 55% speed and stand longer; a friend who got a letter walks to the villager they visit, and both stand and face each other while within 2.6 m, for the rest of that day.
+  - `Village::update` runs every frame (reaching the errand's place, collecting its orbs, picking up a fetch item); `Village::goal` gives the compass its magenta mark. The village state is saved in the game file (`day`, `errand`, `fetch`, `favors`, `news`, `villager`, `need`, `needday`, `meet` lines).
   - Fetch errands: `Village::placeItem` picks one of the three places nearest the giver and a spiral of spots 5–17 m from it, keeping the first that `VillageCtx::clearSpot` accepts (main.cpp: `Terrain::clearSpot`, which wants dry, gently sloped ground away from trees and rocks, plus distance from props and houses). If none is clear, the villager asks a different favor. The host uploads `WorldState::item` (`ItemState`) when the item appears or is picked up; `itemShape` draws the 8 kinds from a few primitives each, and `grassTrace` leaves no blades within 0.9 m of it.
 - **Language model (optional, `llm.hpp`):** with `PVC_HAVE_LLM`, the line is asked of Bonsai 8B (1-bit) on a CPU worker thread; the box shows "..." for about 1 s.
   - The game chooses the topic and the facts; the prompt (`npcPrompt`, Qwen3 chat format, thinking off) has fixed instructions and four examples, then the villager (name, age, personality, time, weather) and the task.

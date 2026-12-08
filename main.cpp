@@ -464,6 +464,7 @@ int main(int argc, char **argv) {
   const bool saveOn = game && (!getenv("PVC_DUMP") || getenv("PVC_SAVE"));
   const std::string savePath = getenv("PVC_SAVE") ? getenv("PVC_SAVE") : saveGamePath();
   uint32_t discovered = 0;          // points of interest found (bit per poi)
+  int day = 0;                      // days since the game started (the clock passing midnight)
   std::string toast; float toastT = 0.f;  // short message under the compass
   auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
   // the village's view of the world, for errands and memories
@@ -473,7 +474,7 @@ int main(int argc, char **argv) {
     for (auto &p : pois) c.pois.push_back(titleCase(p.name));
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
-    c.px = gameHost->pos.x; c.pz = gameHost->pos.z;
+    c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
       for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
@@ -526,7 +527,7 @@ int main(int argc, char **argv) {
   auto saveGame = [&]() {
     SaveData d;
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
-    d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village;
+    d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
@@ -539,7 +540,7 @@ int main(int argc, char **argv) {
     gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
     *gameHost = d.g;
     hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
-    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered;
+    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day;
     village = d.village; village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
     return true;
@@ -631,6 +632,7 @@ int main(int argc, char **argv) {
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
     if (!animPaused) tAnim += dt;
     if (openWorld && dayCycle && !animPaused && !customizing) hour += dt * 24.f / dayLength;
+    if (hour >= 24.f) ++day;  // (also when [ ] skip past midnight)
     hour = std::fmod(hour + 24.f, 24.f);
 
     V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
@@ -640,7 +642,7 @@ int main(int argc, char **argv) {
       if (restart) {
         restart = false;
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
-        discovered = 0;
+        discovered = 0; day = 0;
         village.reset(); village.resize(crowd ? crowd->count() : 0);
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
@@ -673,7 +675,9 @@ int main(int argc, char **argv) {
           float dx = gameHost->pos.x - pois[k].p.x, dz = gameHost->pos.z - pois[k].p.z;
           if (dx * dx + dz * dz < 144.f) near = int(k);
         }
-        std::string m = village.update(villageCtx(), near);
+        VillageCtx vc = villageCtx();
+        village.newDay(vc);  // needs fade and come up once a day
+        std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
         uploadItem();
       }
@@ -813,6 +817,11 @@ int main(int argc, char **argv) {
         }
       }
       talkPressed = false;
+      if (game) {  // needs change the routine: the ill keep to their door, friends visit
+        int ma = -1, mb = -1;
+        const bool meet = village.meeting(day, ma, mb);
+        for (int i = 0; i < crowd->count(); ++i) crowd->setNeeds(i, village.ailing(i), meet && i == ma ? mb : -1);
+      }
       crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
       static float npcLogT = 0.f;
@@ -822,8 +831,11 @@ int main(int argc, char **argv) {
         printf("hour %.2f\n", hour);
         for (int i = 0; i < crowd->count(); ++i) {
           const NpcBrain &b = crowd->brain(i); const NpcBody &s = crowd->body(i);
-          printf("  %-7s %-10s house %2d at %6.1f %6.1f -> %6.1f %6.1f%s%s wait %.1f\n", crowd->name(i), kPhase[b.phase], b.house, s.pos.x,
-                 s.pos.z, b.target.x, b.target.z, s.targetOk ? "" : " (unreachable)", s.blocked ? " (blocked)" : "", b.wait);
+          printf("  %-7s %-10s house %2d at %6.1f %6.1f -> %6.1f %6.1f%s%s wait %.1f door %.1f m%s", crowd->name(i), kPhase[b.phase], b.house, s.pos.x,
+                 s.pos.z, b.target.x, b.target.z, s.targetOk ? "" : " (unreachable)", s.blocked ? " (blocked)" : "", b.wait,
+                 std::hypot(s.pos.x - b.door.x, s.pos.z - b.door.z), b.ailing ? " ill" : "");
+          if (b.visit >= 0) printf(" visiting %s %.1f m", crowd->name(b.visit), len(crowd->body(b.visit).pos - s.pos));
+          printf("\n");
         }
       }
       {  // a house's windows glow while someone is home and awake
@@ -996,8 +1008,9 @@ int main(int argc, char **argv) {
         if (cr.done) { customizing = false; resetAccum = true; }
       } else {
         char l0[96], l1[96], l2[96];
-        char clock[32] = "";
-        if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
+        char clock[48] = "";
+        if (openWorld && game) snprintf(clock, sizeof clock, "   DAY %d  %02d:%02d  %s", day + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
+        else if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         char favors[24] = "";
         if (village.favors) snprintf(favors, sizeof favors, "   FAVORS %d", village.favors);
         snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");

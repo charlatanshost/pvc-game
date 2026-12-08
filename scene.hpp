@@ -482,6 +482,16 @@ static inline float itemShape(int kind, V3 q, int &part) {
       add(len(q - V3{0.12f, 0.034f, -0.07f}) - 0.034f, 1);
       break;
     }
+    case 8: { // bundle of herbs: leafy stems tied with twine, a few small flowers
+      for (int k = 0; k < 5; ++k) {
+        const float z = -0.045f + 0.0225f * k, y = 0.03f + 0.012f * float(k & 1), x1 = 0.1f + 0.02f * float((k * 3) % 4) / 3.f;
+        add(sdRoundCone(q, V3{-0.12f, 0.022f, 0.3f * z}, V3{x1, y, z}, 0.006f, 0.005f), 0);
+        add(sdEllipsoid(q - V3{x1 - 0.02f, y + 0.004f, z}, {0.045f, 0.012f, 0.02f}), 0);
+        add(len(q - V3{x1 + 0.024f, y + 0.008f, z}) - (k & 1 ? 0.016f : 0.013f), 2);  // a flower head on each
+      }
+      add(sdTorusY(V3{q.y - 0.024f, q.x + 0.04f, q.z}, 0.02f, 0.005f), 1);
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -537,6 +547,7 @@ static inline V3 itemAlbedo(V3 p) {
     case 20: return {0.6f, 0.5f, 0.33f};  case 21: return {0.7f, 0.08f, 0.06f}; case 22: return {0.45f, 0.3f, 0.15f}; // apples
     case 24: return {0.4f, 0.03f, 0.08f}; case 25: return {0.92f, 0.92f, 0.9f}; case 26: return {0.85f, 0.8f, 0.6f}; // jam
     case 28: return {0.15f, 0.25f, 0.55f}; case 29: return {0.93f, 0.9f, 0.8f};                                   // book
+    case 32: return {0.07f, 0.2f, 0.05f}; case 33: return {0.75f, 0.6f, 0.35f}; case 34: return {0.62f, 0.38f, 0.85f}; // herbs
     default: return {0.7f, 0.7f, 0.7f};
   }
 }
