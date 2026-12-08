@@ -323,6 +323,74 @@ int main() {
     v.needs[3] = NpcNeed{kNeedMeal, -1, kItemDish + 1, 0, 0}; v.mem[0].talks = 1;
     CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s)); CHECK(s.must[0] == "Olav");  // a hint
   }
+  {  // a place of your own: a word about the empty house, the key once friendly with enough, the chest, friends calling
+    VillageCtx h = c; h.home = true; h.homeX = 50.f; h.homeZ = 0.f; h.day = 3; h.seed = 5;
+    Village v; v.resize(4); v.needDay = 3; TalkSpecial s;
+    int hints = 0;
+    for (int k = 0; k < 12; ++k) {
+      v.mem[0].talks = 1 + k; v.lastHelpedReset();
+      if (v.secondLine(h, 0, s) && s.written.find("empty house") != std::string::npos) { ++hints; CHECK(say("Rosa", s)); }
+    }
+    CHECK(hints >= 2);
+    for (int i = 0; i < 2; ++i) v.mem[size_t(i)].friendship = 25;  // friendly with two: not yet
+    v.mem[0].talks = 1;
+    CHECK(!v.greeting(h, 0, s) || s.written.find("key") == std::string::npos);
+    CHECK(!v.homeOwned());
+    v.mem[2].friendship = 25; v.mem[3].friendship = 0; for (int i = 1; i < 4; ++i) v.mem[size_t(i)].talks = 1;
+    CHECK(!v.greeting(h, 3, s) || s.written.find("key") == std::string::npos);  // a stranger doesn't hand it over
+    CHECK(v.greeting(h, 1, s)); CHECK(say("Bram", s)); CHECK(s.written.find("key") != std::string::npos);
+    CHECK(v.homeOwned() && v.homeDay == 3);
+    CHECK(!v.greeting(h, 2, s) || s.written.find("key") == std::string::npos);  // only once
+    {  // no house in the scene: no key, no word about it
+      VillageCtx n = c; n.day = 3; Village w; w.resize(4); w.needDay = 3;
+      for (int i = 0; i < 4; ++i) { w.mem[size_t(i)].friendship = 60; w.mem[size_t(i)].talks = 1; }
+      for (int k = 0; k < 8; ++k) {
+        w.mem[0].talks = 1 + k; w.lastHelpedReset();
+        if (w.greeting(n, 0, s)) CHECK(s.written.find("key") == std::string::npos);
+        if (w.secondLine(n, 0, s)) CHECK(s.written.find("house") == std::string::npos);
+      }
+      CHECK(!w.homeOwned());
+    }
+    // the chest: put away from bag slots, take out of chest slots, limits on both sides
+    v.bag.assign(kItemKinds, 0); v.bag[2] = 2; v.bag[kItemFish] = 1;
+    CHECK(v.putAway(0) == 2 && v.bag[2] == 1 && v.chest[2] == 1);
+    CHECK(v.putAway(1) == kItemFish && v.bag[kItemFish] == 0);
+    CHECK(v.putAway(1) == -1);  // only eggs left in the bag
+    CHECK(v.chestSlot(0) == 2 && v.chestSlot(1) == kItemFish && v.chestSlot(2) == -1);
+    CHECK(v.takeOut(1) == kItemFish && v.bag[kItemFish] == 1 && v.chest[kItemFish] == 0);
+    v.bag[2] = kBagMax; CHECK(v.takeOut(0) == -2 && v.chest[2] == 1);  // the bag is full of eggs
+    v.chest[3] = kChestMax; v.bag[3] = 1; CHECK(v.putAway(1) == -2 && v.bag[3] == 1);
+    // friends call: only friends (level 2+), not the ill, not on the day it became yours, about 2 days in 5
+    v.mem[1].friendship = 60; v.mem[3].friendship = 85;
+    int calls = 0;
+    for (int d = 3; d < 103; ++d) {
+      VillageCtx dc = h; dc.day = d;
+      v.mem[1].friendship = 60; v.mem[3].friendship = 85; v.mem[1].lastTalkDay = v.mem[3].lastTalkDay = d;  // (kept up)
+      v.newDay(dc);
+      if (v.needs[1].kind == kNeedSick || v.needs[3].kind == kNeedSick) continue;
+      const int who = v.visiting(d);
+      if (d == 3) CHECK(who < 0);
+      if (who >= 0) { ++calls; CHECK(who == 1 || who == 3); }
+      if (who >= 0 && v.needs[size_t(who)].kind == kNeedSick) CHECK(false);
+      v.visitDone = 1;  // (said hello: the next day's roll starts fresh)
+    }
+    printf("  friends called on %d of 100 days\n", calls);
+    CHECK(calls >= 20 && calls <= 65);
+    // the visitor's hello at your door: a present, once; not away from the house
+    v.visitor = 3; v.visitDay = h.day; v.visitDone = 0; v.mem[3].talks = 5; v.needs[3] = NpcNeed{};
+    h.npcX = {10.f, 20.f, 30.f, 80.f};
+    CHECK(!v.greeting(h, 3, s) || s.written.find("settling in") == std::string::npos);  // still on the way
+    h.npcX[3] = 52.f;
+    int before = 0; for (int k : v.bag) before += k;
+    v.bag.assign(kItemKinds, 0);
+    const int f3 = v.mem[3].friendship;
+    CHECK(v.greeting(h, 3, s)); CHECK(say("Olav", s)); CHECK(s.written.find("settling in") != std::string::npos);
+    int after = 0; for (int k : v.bag) after += k;
+    CHECK(after == 1 && v.visitDone == 1 && v.mem[3].friendship > f3 && v.visiting(h.day) < 0);
+    CHECK(!v.greeting(h, 3, s) || s.written.find("settling in") == std::string::npos);  // once
+    (void)before;
+    v.validate(4, 2); CHECK(v.chest.size() == size_t(kItemKinds) && v.chest[3] == kChestMax);
+  }
   // the checks catch what they should
   {
     TalkInfo t{}; t.name = "Rosa"; t.special = true;

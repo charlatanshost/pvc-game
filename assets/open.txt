@@ -30,6 +30,7 @@ house  -38   24    90  3
 house  -32.1  9.9  45  4
 house  -18    4     0  5
 path   -18 24   -9 20   -0.3 16            # from the green to the main path
+home   -6    38   225  6                # an empty house by the path: yours once you've made friends (a bed, a stove, a chest)
 
 # points of interest: on the compass; walk within 12 m to discover them
 poi   504 -432  High Peak

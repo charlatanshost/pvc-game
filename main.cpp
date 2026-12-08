@@ -211,6 +211,7 @@ int main(int argc, char **argv) {
       world.state.orbBaseY[i * kOrbGrid + j] = openWorld ? std::max(terrain->heightAt(x, z), 0.f) + 1.3f : 0.2f;
     }
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
+  int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
   {
     WorldState &ws = world.state;
     ws.nLights = ws.nLamps = 0;
@@ -238,6 +239,14 @@ int main(int argc, char **argv) {
       PointLight L{};
       L.pos = h.door + side * (lp.x - h.info.doorX) + h.out * (lp.z - h.info.d * 0.5f) + V3{0.f, lp.y, 0.f};
       L.radius = 0.09f; L.emit = V3{1.f, 0.62f, 0.3f} * (60.f * 0.35f); L.orb = -1; L.postY = L.pos.y;
+      ws.lights[ws.nLights++] = L;
+    }
+    for (const HousePlaced &h : world.houses) {  // your home: a lantern hanging inside, day and night (off until it's yours)
+      if (!h.home || homeLight >= 0 || ws.nLights >= kMaxLights) continue;
+      homeLight = ws.nLights;
+      PointLight L{};
+      L.pos = h.center + V3{0.f, h.info.h - 0.55f, 0.f};
+      L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off; homeLantern() lights it)
       ws.lights[ws.nLights++] = L;
     }
     ws.nLamps = ws.nLights;
@@ -388,6 +397,28 @@ int main(int argc, char **argv) {
   for (const SceneEntry &e : entries)
     if (e.fire && terrain && !fireOn) { fireOn = true; fireP = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z}; }
   auto nearFireAt = [&](float x, float z, float r) { return fireOn && std::hypot(x - fireP.x, z - fireP.z) < r; };
+  // a place of your own (a "home" line): the villagers give it to you once you're friendly
+  // with enough of them (errand.hpp). Then it's furnished: a bed (E: sleep till morning, the
+  // game saves), a stove (cook as at the fire) and a chest (E: open; 1-9 put away, Shift+1-9 take out).
+  enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnN = 3 };
+  struct Furniture { V3 p; float yaw; int shape; float reach; };
+  Furniture furn[kFurnN];
+  int homeIdx = -1, nearFurn = -1;
+  bool chestOpen = false;
+  V3 porch{};  // where a friend calling on you waits
+  for (int h = 0; h < int(world.houses.size()); ++h) {
+    const HousePlaced &hp = world.houses[size_t(h)];
+    if (!hp.home || homeIdx >= 0 || !terrain) continue;
+    homeIdx = h;
+    const V3 side{hp.out.z, 0.f, -hp.out.x};
+    const float W = hp.info.w * 0.5f - kHouseWall, D = hp.info.d * 0.5f - kHouseWall;  // inside the walls
+    auto at = [&](float lx, float lz) { return hp.center + side * lx + hp.out * lz; };  // house-local x (along the door wall), z (out)
+    furn[kFurnBed] = {at(-W + 1.f, -D + 0.5f), hp.yaw, 14, 1.8f};                       // along the back wall: the bed in one corner,
+    furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
+    furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
+    porch = hp.door + hp.out * 1.8f;
+    porch.y = terrain->heightAt(porch.x, porch.z);
+  }
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
   int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
@@ -441,7 +472,7 @@ int main(int argc, char **argv) {
     for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius});
     if (!groups.empty()) {
       std::vector<NpcHome> homes;
-      for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out});
+      for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home});
       crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
                                          terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr,
                                          terrainEntry ? terrainEntry->seed : 1u, homes);
@@ -492,6 +523,7 @@ int main(int argc, char **argv) {
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
+    if (homeIdx >= 0) { c.home = true; c.homeX = world.houses[size_t(homeIdx)].door.x; c.homeZ = world.houses[size_t(homeIdx)].door.z; }
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
       for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
@@ -524,14 +556,14 @@ int main(int argc, char **argv) {
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot) {
       if (is.n >= kMaxItems) return;
       if (view) {
-        const float sc = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : kItemScale, R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
+        const float sc = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -3 ? kFurnScale : kItemScale, R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
         const V3 d = V3{x, y + kItemCenterU * sc, z} - view->pos;
         const float l = len(d);
         if (l > R && dot(d, vf) < l * std::cos(std::min(1.5707f, 1.16f + std::asin(std::min(1.f, R / l))))) return;  // (1.16 rad: 66 degrees)
       }
       ItemState &it = is.it[is.n];
       it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
-      it.scale = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : kItemScale;
+      it.scale = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -3 ? kFurnScale : kItemScale;
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
@@ -540,6 +572,8 @@ int main(int argc, char **argv) {
       push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
     }
     if (fireOn && std::hypot(at.x - fireP.x, at.z - fireP.z) < 90.f) push(fireP.x, fireP.y - 0.02f, fireP.z, 0.4f, 13, -2);  // the cooking fire
+    if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f)
+      for (const Furniture &f : furn) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3);  // the furniture at home
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
     if (game && !forage.spots.empty()) {
@@ -563,6 +597,7 @@ int main(int argc, char **argv) {
       is.trampleX0 = std::floor((at.x - half) / 2.f) * 2.f; is.trampleZ0 = std::floor((at.z - half) / 2.f) * 2.f;
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
+        if (itemSpot[k] == -3) continue;  // (indoors: no grass)
         const float rt = itemSpot[k] == -2 ? 1.1f : itemSpot[k] < 0 ? 0.9f : 0.8f;
         const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
         const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
@@ -577,7 +612,7 @@ int main(int argc, char **argv) {
     itemsUp = is;
     q.memcpy(gWorld, &itemsUp, sizeof itemsUp, offsetof(WorldState, items));
   };
-  if (getenv("PVC_ITEM") || fireOn) uploadItems(cam.pos, getenv("PVC_ITEM") ? nullptr : &cam);  // (the game uploads them every frame)
+  if (getenv("PVC_ITEM") || fireOn || homeIdx >= 0) uploadItems(cam.pos, getenv("PVC_ITEM") ? nullptr : &cam);  // (the game uploads them every frame)
   if (getenv("PVC_ITEM")) printf("Item: ground at %.2f\n", itemsUp.n > 0 ? itemsUp.it[0].pos.y : 0.f);
   if (getenv("PVC_LIST_OBJ") && crowd && terrain) {  // test aid: where fetch errands would put their items
     VillageCtx vc = villageCtx();
@@ -1017,9 +1052,41 @@ int main(int argc, char **argv) {
         static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
         if (autoTalk && autoGive > 0 && talkFrames == 70) giveKey = autoGive - 1;
         // the cooking fire: E beside it (with nobody to talk to) opens the recipes; 1-5 cooks one
-        nearFire = nearFireAt(me.x, me.z, 2.4f);
+        nearFurn = -1;  // at home: the bed, stove or chest in reach (the nearest)
+        if (homeIdx >= 0 && village.homeOwned()) {
+          float best = 1e30f;
+          for (int k = 0; k < kFurnN; ++k) {
+            const float dk = std::hypot(me.x - furn[k].p.x, me.z - furn[k].p.z);
+            if (dk < furn[k].reach && dk < best && std::fabs(me.y - furn[k].p.y) < 2.f) { best = dk; nearFurn = k; }
+          }
+        }
+        nearFire = nearFireAt(me.x, me.z, 2.4f) || nearFurn == kFurnStove;  // (the stove cooks like the fire)
         if (!nearFire) cookOpen = false;
-        if (talkPressed && nearFire && nearNpc < 0 && talkNpc < 0) { cookOpen = !cookOpen; talkPressed = false; }
+        if (nearFurn != kFurnChest) chestOpen = false;
+        const bool noTalk = nearNpc < 0 && talkNpc < 0;
+        if (talkPressed && noTalk && nearFurn == kFurnBed) {  // sleep: from 8 pm, till 7 in the morning; then save
+          talkPressed = false;
+          if (hour >= 20.f || hour < 5.f) {
+            if (hour >= 20.f) ++day;
+            hour = 7.f; resetAccum = resetHistory = true;
+            const bool saved = saveOn && saveGame();
+            say(saved ? "YOU SLEPT TILL MORNING - GAME SAVED" : "YOU SLEPT TILL MORNING", 3.5f);
+            if (talkLog) printf("slept: day %d hour %.1f%s\n", day, hour, saved ? " (saved)" : "");
+          } else say("NOT TIRED YET - BEDTIME IS AFTER 8 PM", 3.f);
+        }
+        if (talkPressed && noTalk && nearFurn == kFurnChest) { chestOpen = !chestOpen; talkPressed = false; }
+        if (chestOpen && giveKey >= 0) {  // 1-9: put one of that bag slot in; Shift: take one of that chest slot out
+          const int it = shiftDown ? village.takeOut(giveKey) : village.putAway(giveKey);
+          const int which = shiftDown ? village.chestSlot(giveKey) : village.bagSlot(giveKey);
+          std::string m = it >= 0 ? std::string(shiftDown ? "TOOK OUT A " : "PUT AWAY A ") + kErrandItems[it][0]
+                        : it == -1 ? std::string(shiftDown ? "NOTHING THERE IN THE CHEST" : "NOTHING THERE IN THE BAG")
+                        : std::string(shiftDown ? "NO ROOM IN THE BAG FOR MORE " : "NO ROOM IN THE CHEST FOR MORE ") + kErrandItems[which][1];
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          say(m, 2.5f);
+          if (talkLog) printf("chest %d%s: %s\n", giveKey + 1, shiftDown ? " (shift)" : "", m.c_str());
+          giveKey = -1;
+        }
+        if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; talkPressed = false; }
         if (cookOpen && giveKey >= 0) {
           if (giveKey < kDishCount) {
             const int r = giveKey, res = village.cook(r);
@@ -1133,6 +1200,28 @@ int main(int argc, char **argv) {
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
         for (int i = 0; i < crowd->count(); ++i) crowd->setNeeds(i, village.ailing(i), meet && i == ma ? mb : -1);
+        // a friend calling on you at home: to your porch in the afternoon, until they've said hello
+        const int vis = homeIdx >= 0 ? village.visiting(day) : -1;
+        const bool callNow = vis >= 0 && hour >= 13.5f && hour < 17.5f;
+        for (int i = 0; i < crowd->count(); ++i) crowd->setCall(i, callNow && i == vis ? &porch : nullptr);
+        static int announced = -1;  // (the day it was said)
+        if (callNow && announced != day && len(crowd->body(vis).pos - porch) < 3.f) {
+          announced = day;
+          std::string m = std::string(crowd->name(vis)) + " HAS COME TO SEE YOU AT HOME";
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          say(m, 4.f);
+        }
+        static bool owned = false;
+        if (village.homeOwned() != owned) {
+          if (!owned && homeIdx >= 0 && village.homeDay == day && !first) say("THE HOUSE BY THE PATH IS YOURS NOW", 4.f);
+          owned = village.homeOwned();
+          if (homeLight >= 0) {  // the lantern inside: lit while it's yours
+            PointLight L = world.state.lights[homeLight];
+            L.radius = owned ? 0.06f : 0.f; L.emit = owned ? V3{1.f, 0.66f, 0.36f} * 110.f : V3{0, 0, 0};
+            q.memcpy(gWorld, &L, sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
+            resetAccum = true;
+          }
+        }
       }
       crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
@@ -1155,7 +1244,7 @@ int main(int argc, char **argv) {
         static std::vector<int> lit;
         lit.resize(world.houses.size(), -1);
         for (int h = 0; h < int(world.houses.size()); ++h) {
-          int on = crowd->lampsOn(h, hour) ? 1 : 0;
+          int on = (world.houses[size_t(h)].home ? village.homeOwned() && (hour >= 18.f || hour < 0.5f) : crowd->lampsOn(h, hour)) ? 1 : 0;
           if (on != lit[h]) { world.setWindows(h, on ? V3{2.4f, 1.3f, 0.5f} : V3{0, 0, 0}); lit[h] = on; }
         }
       }
@@ -1452,7 +1541,7 @@ int main(int argc, char **argv) {
           L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire)) {
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -1463,8 +1552,19 @@ int main(int argc, char **argv) {
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCook(r) ? 0xc8ffe0 : 0x8a8a8a);
             }
+          } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
+            lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
+            int nk = 0;
+            for (int k = 0; k < kItemKinds; ++k) {
+              const int it = village.chestSlot(k);
+              if (it < 0) break;
+              std::string l = (k < 9 ? std::to_string(k + 1) + "  " : "   ") + std::to_string(village.chest[size_t(it)]) + " " + kErrandItems[it][1];
+              for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+              lines.push_back(l); cols.push_back(k < 9 ? 0xc8ffe0 : 0x8a8a8a); ++nk;
+            }
+            if (!nk) { lines.push_back("EMPTY"); cols.push_back(0x8a8a8a); }
           } else if (talkNpc < 0 && nearNpc < 0) {
-            lines.push_back("E  COOK AT THE FIRE");
+            lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE" : "E  COOK AT THE FIRE");
             col = 0xc8ffe0;
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));

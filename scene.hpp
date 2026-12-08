@@ -432,6 +432,7 @@ static inline float orbsDistance(V3 p, float t) {
 // seen from a few meters away, plants above the grass.
 // part: which piece is nearest (its color comes from itemAlbedo).
 static constexpr float kItemScale = 1.4f, kPlantScale = 2.2f, kFireScale = 3.6f;  // (kFireScale: the village fire, shape 13)
+static constexpr float kFurnScale = 4.6f;  // furniture (shapes 14-16): life size, drawn as items so they cost nothing elsewhere
 static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding sphere per unit of scale: radius, height of its center
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -562,6 +563,36 @@ static inline float itemShape(int kind, V3 q, int &part) {
       add(sdRoundCone(q, V3{0.f, 0.21f, 0.f}, V3{0.f, 0.33f, 0.f}, 0.003f, 0.003f), 2);                                      // chain
       break;
     }
+    // furniture: modeled in meters (p), life size at kFurnScale; local +z: its front
+    case 14: { // bed: a wooden frame with a headboard (-x), mattress, pillow and a quilt
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      add((sdBox(p - V3{0.f, 0.24f, 0.f}, {0.93f, 0.11f, 0.45f}) - 0.02f) * u, 0);
+      add((sdBox(p - V3{-0.91f, 0.43f, 0.f}, {0.035f, 0.4f, 0.45f}) - 0.015f) * u, 0);   // headboard
+      add((sdBox(p - V3{0.91f, 0.3f, 0.f}, {0.035f, 0.18f, 0.45f}) - 0.015f) * u, 0);    // footboard
+      add((sdBox(p - V3{0.f, 0.4f, 0.f}, {0.86f, 0.06f, 0.41f}) - 0.03f) * u, 1);        // mattress
+      add(sdEllipsoid(p - V3{-0.66f, 0.52f, 0.f}, {0.17f, 0.07f, 0.3f}) * u, 1);          // pillow
+      add((sdBox(p - V3{0.27f, 0.43f, 0.f}, {0.6f, 0.065f, 0.44f}) - 0.025f) * u, 2);    // quilt
+      break;
+    }
+    case 15: { // chest: a wooden box with a lid, iron bands and a lock in front
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      add((sdBox(p - V3{0.f, 0.24f, 0.f}, {0.43f, 0.23f, 0.25f}) - 0.015f) * u, 0);
+      add((sdBox(p - V3{0.f, 0.52f, 0.f}, {0.445f, 0.05f, 0.265f}) - 0.025f) * u, 0);    // lid
+      for (int k = -1; k <= 1; k += 2)
+        add(sdBox(p - V3{0.3f * k, 0.3f, 0.f}, {0.025f, 0.3f, 0.285f}) * u, 1);          // bands
+      add(sdBox(p - V3{0.f, 0.43f, 0.27f}, {0.05f, 0.065f, 0.02f}) * u, 1);              // lock
+      break;
+    }
+    case 16: { // stove: an iron box with a brass-trimmed fire door, a stove pipe and a copper pot on top
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      add((sdBox(p - V3{0.f, 0.42f, 0.f}, {0.3f, 0.32f, 0.26f}) - 0.02f) * u, 0);
+      for (int k = -1; k <= 1; k += 2)
+        add(sdBox(p - V3{0.24f * k, 0.06f, 0.f}, {0.04f, 0.06f, 0.2f}) * u, 0);          // feet
+      add(sdBox(p - V3{0.f, 0.4f, 0.28f}, {0.15f, 0.11f, 0.02f}) * u, 1);                // fire door
+      add(sdCyl(p - V3{-0.15f, 0.f, -0.12f}, 0.06f, 0.7f, 1.35f) * u, 0);                // stove pipe
+      add(sycl::fmax(sdCyl(p - V3{0.1f, 0.f, 0.03f}, 0.12f, 0.74f, 0.9f) - 0.01f, -sdCyl(p - V3{0.1f, 0.f, 0.03f}, 0.1f, 0.78f, 1.f)) * u, 2);  // pot
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -637,6 +668,9 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 48: return {0.07f, 0.2f, 0.05f}; case 50: return {0.62f, 0.38f, 0.85f};                                   // herbs, growing
     case 52: return {0.42f, 0.41f, 0.39f}; case 53: return {0.12f, 0.08f, 0.05f}; case 54: return {0.06f, 0.06f, 0.065f}; // fire: stones, charred logs, pot
     case 55: return {0.4f, 0.28f, 0.16f};                                                                          // tripod
+    case 56: return {0.36f, 0.22f, 0.11f}; case 57: return {0.82f, 0.8f, 0.74f}; case 58: return {0.5f, 0.12f, 0.1f};  // bed: wood, linen, quilt
+    case 60: return {0.42f, 0.26f, 0.12f}; case 61: return {0.1f, 0.1f, 0.11f};                                  // chest: wood, iron
+    case 64: return {0.07f, 0.07f, 0.075f}; case 65: return {0.55f, 0.4f, 0.15f}; case 66: return {0.62f, 0.3f, 0.14f}; // stove: iron, brass, copper
     default: return {0.7f, 0.7f, 0.7f};
   }
 }
@@ -653,7 +687,7 @@ static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &ra
     rad = w.orbRadius;
   } else if (L.orb == -2) {
     c = V3{3.f * sycl::cos(t), 0.2f, 3.f * sycl::sin(t)};
-  } else {
+  } else if (L.orb != -3) {  // (-3: indoors, always lit)
     e = e * w.sky.lamps;
   }
   return e.x + e.y + e.z > 0.f;
@@ -1514,7 +1548,7 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   }
   if (mat == 3) s.emissive = kEmitRed;
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
-  if (mat == 14) { const WorldState &w = gWorld.get(); s.emissive = w.lights[nearestLamp(w, p)].emit * w.sky.lamps; }
+  if (mat == 14) { const WorldState &w = gWorld.get(); const PointLight &L = w.lights[nearestLamp(w, p)]; s.emissive = L.orb == -3 ? L.emit : L.emit * w.sky.lamps; }
   if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
   return s;
 }

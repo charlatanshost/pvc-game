@@ -85,7 +85,15 @@ More character detail comes later.
    - Gathering: done (2026-12-08). Mushrooms, berries, herbs and wildflowers grow around the island; walk over one to pick it; they regrow; gather errands; drawn as items (the nearest 32) in their own ray passes for 0.15 ms.
    - Villagers at work: done (2026-12-08). Fisher, farmer, woodcutter and keeper of the green, with work spots found from the terrain, working hours, work poses with a tool (rod, hoe, axe, broom), work talk and products (fish, vegetables, firewood) as gifts. No rendering cost beyond a villager close by.
    - Cooking: done (2026-12-08). A cooking fire on the green, five recipes from gathered and worked things, dishes as gifts everyone loves, and a meal need (cook for someone too tired to).
-   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); real path finding (a coarse walk grid) instead of greedy steering plus detours. Life-sim ideas: visible fields and a jetty for the workers, a place of your own (a bed, a chest, your own stove), crafting; more than 9 kinds in the bag need paging (the number keys reach the first 9).
+   - A place of your own: done (2026-12-08). An empty house by the path (`home` scene line) that the village gives you once you're friendly with three villagers. Inside: a bed (sleep from 8 pm till morning; the game saves), a stove (cooks like the fire), a chest (storage beyond the bag; putting kinds away also brings the 10th and later kinds in the bag within reach of 1-9) and a lantern. Friends call on you some afternoons with a housewarming present. Furniture is drawn as items: no cost outside the house.
+   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); real path finding (a coarse walk grid) instead of greedy steering, detours and the work route's waypoint. The new house already pushed the woodcutter to another tree, because the straight line from the green was blocked.
+   - Life-sim ideas, next:
+     - Make the work visible: tilled rows and crops for the farmer, a jetty and boat for the fisher, a woodpile that grows.
+     - Seasons and festivals: the island's colors and what grows change over the year; a harvest feast or lantern night on the green that the villagers gather for.
+     - Crafting at home: a workbench that turns gathered things into gifts and furniture (a wreath, a basket, a chair).
+     - Decorating: place furniture and crafted things in your house; villagers notice and comment.
+     - Deeper friendships: villagers' own stories that unfold over several days, and best friends who come along on a walk.
+     - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
    - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.

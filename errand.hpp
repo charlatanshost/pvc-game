@@ -92,6 +92,8 @@ static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 2
 constexpr int kFriendTalk = 2, kFriendHelp = 15, kFriendHelped = 5, kFriendLiked = 12, kFriendGift = 5, kFriendDisliked = -5;
 constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without a talk, this much less a day
 constexpr int kBagMax = 9;                       // of each kind
+constexpr int kChestMax = 99;                    // the chest at home: of each kind
+constexpr int kHomeFriends = 3;                  // friendly with this many villagers: the empty house is yours
 
 static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
     {"jar of honey", "honey"}, {"letter", "letter"}, {"basket of eggs", "eggs"}, {"loaf of bread", "bread"},
@@ -159,6 +161,8 @@ struct VillageCtx {
   std::vector<char> atWork;          // villager i is at work right now (empty: nobody)
   bool cooking = false;              // there's a fire to cook at (meal needs), at fireX, fireZ
   float fireX = 0.f, fireZ = 0.f;
+  bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
+  float homeX = 0.f, homeZ = 0.f;
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -180,6 +184,10 @@ struct Village {
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
   std::vector<int> jobs;       // per villager (assignJobs; not saved: the same every run)
+  // a place of your own: given when you're friendly with kHomeFriends villagers
+  int homeDay = -1;            // the day it became yours (-1: not yet)
+  std::vector<int> chest = std::vector<int>(kItemKinds, 0);  // what's stored in it: a count per item kind
+  int visitor = -1, visitDay = -1, visitDone = 0;  // a friend calling on you that afternoon; done: they've said hello
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
   static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
@@ -239,6 +247,33 @@ struct Village {
     return t;
   }
 
+  bool homeOwned() const { return homeDay >= 0; }
+  int friendlyCount() const { int n = 0; for (const NpcMemory &m : mem) n += friendLevel(m.friendship) >= 1; return n; }
+  // The chest: the k-th kind of thing in it (k from 0), -1: none.
+  int chestSlot(int k) const {
+    for (int it = 0; it < int(chest.size()); ++it) if (chest[size_t(it)] > 0 && k-- == 0) return it;
+    return -1;
+  }
+  // Put one of bag slot k in the chest / take one of chest slot k out: the item, -1 nothing
+  // there, -2 no room (the chest's kChestMax, the bag's kBagMax).
+  int putAway(int k) {
+    const int it = bagSlot(k);
+    if (it < 0) return -1;
+    chest.resize(size_t(kItemKinds));
+    if (chest[size_t(it)] >= kChestMax) return -2;
+    --bag[size_t(it)]; ++chest[size_t(it)];
+    return it;
+  }
+  int takeOut(int k) {
+    const int it = chestSlot(k);
+    if (it < 0) return -1;
+    if (bag[size_t(it)] >= kBagMax) return -2;
+    --chest[size_t(it)]; ++bag[size_t(it)];
+    return it;
+  }
+  // Calling on the player today: who (-1: nobody); main.cpp walks them to the porch in the afternoon.
+  int visiting(int day) const { return homeOwned() && visitDay == day && !visitDone ? visitor : -1; }
+
   void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); jobs.resize(size_t(n), kJobNone); }
   int job(int i) const { return size_t(i) < jobs.size() ? jobs[size_t(i)] : kJobNone; }
   // Is villager i ill (stays by the door, moves slowly)?
@@ -290,6 +325,16 @@ struct Village {
       sick += nd.kind == kNeedSick;
       d = nd;
     }
+    // now and then a friend calls on you at home (not the ill, not those visiting each other)
+    if (c.home && homeOwned() && c.day > homeDay && n > 0) {
+      const uint32_t h = talkHash(c.seed * 0x85EBCA6Bu + uint32_t(c.day) * 2654435761u);
+      if ((h & 0xffu) < 110u) {  // about 2 days in 5
+        int cand[64], nc = 0;
+        for (int i = 0; i < n && nc < 64; ++i)
+          if (level(i) >= 2 && needs[size_t(i)].kind != kNeedSick && !(meetDay == c.day && (i == meetA || i == meetB))) cand[nc++] = i;
+        if (nc) { visitor = cand[(h >> 8) % uint32_t(nc)]; visitDay = c.day; visitDone = 0; }
+      }
+    }
   }
   // After loading: drop an errand or news that names villagers or places this scene doesn't have.
   void validate(int nNpc, int nPoi) {
@@ -313,6 +358,9 @@ struct Village {
     if (meetA >= nNpc || meetB >= nNpc) meetA = meetB = meetDay = -1;
     bag.resize(size_t(kItemKinds));
     for (int &k : bag) k = std::min(std::max(k, 0), kBagMax);
+    chest.resize(size_t(kItemKinds));
+    for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
+    if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
     if (errand.kind != kErrNone && !ok(errand)) errand = Errand{};
     if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
@@ -553,6 +601,29 @@ struct Village {
     if (ailing(i) && !(errand.kind == kErrFetch && errand.giver == i)) {  // under the weather
       s = {"Oh, hello... forgive me, I'm feeling poorly today.",
            "greet the traveller weakly: you are ill today and feeling poorly. Keep it short.", {}, -1};
+      return true;
+    }
+    // friendly with enough of them: the village gives you the empty house
+    if (c.home && !homeOwned() && friendLevel(m.friendship) >= 1 && friendlyCount() >= kHomeFriends) {
+      homeDay = c.day;
+      s = {"We've all talked it over: the empty house by the path is yours now. Here's the key. Welcome home!",
+           "tell the traveller the village has talked it over: the empty house by the path is theirs now. Give them the key, welcome them home.",
+           {"house", "key"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    // a friend calling on you at home: a housewarming present
+    if (visitor == i && visitDay == c.day && !visitDone && homeOwned() && size_t(i) < c.npcX.size() &&
+        std::hypot(c.npcX[size_t(i)] - c.homeX, c.npcZ[size_t(i)] - c.homeZ) < 10.f) {
+      visitDone = 1;
+      const int it = kGiftItems[talkHash(uint32_t(c.day) * 197u + uint32_t(i) * 31u + c.seed) % uint32_t(kGiftCount)];
+      addToBag(it, i);
+      giftItem = -1;  // (the line says it)
+      m.friendship = std::min(100, m.friendship + kFriendGift);
+      snprintf(w, sizeof w, "I was passing and thought I'd see how you're settling in. I brought you a %s!", kErrandItems[it][0]);
+      snprintf(t, sizeof t, "you have come to call on the traveller at their new home: say hello and give them a %s you brought.", kErrandItems[it][0]);
+      s = {w, t, {kErrandItems[it][1]}, -1};
+      s.writtenOnly = true;
       return true;
     }
     // at work: some of what they made, for a friend (once a day), or a word about the work
@@ -859,6 +930,15 @@ struct Village {
         mem[size_t(j)].likeKnown = 1;
         return true;
       }
+    // the empty house: a word about it now and then, until it's yours
+    if (c.home && !homeOwned() && talkHash(uint32_t(m.talks) * 5u + uint32_t(i) * 11u) % 3u == 0u) {
+      const int f = friendlyCount();
+      if (f == 0) s = {"See that empty house by the path? Nobody's lived there for years. Shame, really.",
+                       "mention to the traveller that the house by the path has stood empty for years. A shame.", {"house"}, -1};
+      else s = {"That empty house by the path wants someone in it. Make a few more friends here and who knows?",
+                "hint to the traveller that if they made a few more friends in the village, the empty house by the path could be theirs.", {"house"}, -1};
+      return true;
+    }
     return false;
   }
 

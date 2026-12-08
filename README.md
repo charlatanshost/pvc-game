@@ -66,7 +66,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again for more) |
+| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest |
+| 1-9 | while talking: give that bag slot; recipes open: cook; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -209,6 +210,10 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   ```
   house  -38 24  90 3
   ```
+- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest and a lantern inside. One per scene. `assets/open.txt` has one by the path, east of the green.
+  ```
+  home  -6 38  225 6
+  ```
 
 The same file can appear any number of times; it is loaded and baked once.
 Edit the file and restart the game (no rebuild needed). To try a different scene, run `PVC_SCENE=myscene.txt ./play.sh`.
@@ -314,6 +319,18 @@ and something they don't (the others let slip what someone loves); a loved gift 
 for a lot. Food someone needs to borrow, or herbs for someone ill, meets their need on
 the spot.
 
+**A place of your own.** There's an empty house by the path, east of the green, and the
+villagers mention it now and then. Once you're friendly with three of them, the next
+one you talk to hands you the key. Inside, its lantern is lit day and night:
+- the bed: press E beside it from 8 pm to sleep till 7 in the morning; the game saves.
+- the stove: cooks like the village fire.
+- the chest: press E to open it. 1-9 puts one of that bag slot in, Shift+1-9 takes one
+  of that chest slot out. It holds up to 99 of each kind, and it's how to reach the 10th
+  and later kinds in your bag (put some away and the rest move up).
+
+Some afternoons a friend calls on you: they wait on your porch, and when you say hello
+they give you a housewarming present.
+
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,
 the others mention it. All of it is saved with the game.
@@ -336,7 +353,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 
 
 ```bash
-tests/golden.sh            # render 10 fixed views and compare with tests/golden/ (about 20 s)
+tests/golden.sh            # render 17 fixed views and compare with tests/golden/ (about 30 s)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 ```

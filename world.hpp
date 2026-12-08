@@ -19,6 +19,8 @@
 //   fire        <x> <z>   the village's cooking fire: a ring of stones with a pot, glowing at dusk (cook at it, main.cpp)
 //   house       <x> <z>  [yaw degrees] [style]   a village house on the ground (house.hpp), door toward
 //               yaw (0: +z); style seeds its size and colors. Its ground is leveled, villagers live in it.
+//   home        <x> <z>  [yaw degrees] [style]   the same, but empty: the player's, once the villagers
+//               give it to them (furnished then: a bed, a stove and a chest; main.cpp)
 // x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
 // y may be "ground": on the terrain at x z.
 // size: its largest dimension (0 or omitted: keep the file's own units).
@@ -54,6 +56,7 @@ struct SceneEntry {
   bool path = false;       // a "path" line: points in `points` (x, z)
   bool fire = false;       // a "fire" line: pos.x, pos.z
   bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`
+  bool home = false;       // a "home" line: a house like "house", the player's (empty until it's given to them)
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
   int count = 6;
   std::vector<V3> points;
@@ -102,9 +105,9 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind == "house") {
-      e.house = true; e.traced = true; e.onGround = true;
-      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: house x z [yaw] [style]\n", path.c_str(), ln); continue; }
+    if (kind == "house" || kind == "home") {
+      e.house = true; e.traced = true; e.onGround = true; e.home = kind == "home";
+      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s x z [yaw] [style]\n", path.c_str(), ln, kind.c_str()); continue; }
       ss >> e.yaw >> e.seed;
       e.file = "house:" + std::to_string(e.seed);
       out.push_back(e);
@@ -131,7 +134,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc', 'house', 'fire' or 'terrain'\n", path.c_str(), ln); continue; }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc', 'house', 'home', 'fire' or 'terrain'\n", path.c_str(), ln); continue; }
     e.traced = kind == "model";
     std::string ys;
     if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
@@ -165,6 +168,7 @@ struct HousePlaced {
   V3 door, out;               // middle of the doorway on the ground; outward direction
   HouseInfo info;
   int glassMat;               // this house's own window material
+  bool home = false;          // the player's ("home" line): nobody else lives in it
 };
 
 class World {
@@ -314,6 +318,7 @@ class World {
       V3 dl{hp.info.doorX, 0.f, hp.info.d * 0.5f};
       hp.door = {center.x + c * dl.x + s * dl.z, hp.center.y, center.z - s * dl.x + c * dl.z};
       hp.out = {s, 0.f, c};
+      hp.home = e.home;
       glass = hp.glassMat = houseGlass_[houses.size()];
       houses.push_back(hp);
     }

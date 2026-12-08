@@ -59,6 +59,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (m.friendship || m.lastTalkDay >= 0 || m.likeKnown)
       fprintf(f, "friend %zu %d %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay, m.workGiftDay);
   }
+  if (v.homeOwned()) {  // your house: since when; what's in the chest (a count per item kind); a friend calling today
+    fprintf(f, "home %d\nchest", v.homeDay);
+    for (int k = 0; k < kItemKinds; ++k) fprintf(f, " %d", size_t(k) < v.chest.size() ? v.chest[size_t(k)] : 0);
+    fprintf(f, "\nvisit %d %d %d\n", v.visitor, v.visitDay, v.visitDone);
+  }
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -118,6 +123,17 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "meet")) sscanf(v, "%d %d %d", &d.village.meetA, &d.village.meetB, &d.village.meetDay);
     else if (!strcmp(key, "day")) sscanf(v, "%d", &d.day);
     else if (!strcmp(key, "picked")) { int k, pd; if (sscanf(v, "%d %d", &k, &pd) == 2) d.picked.push_back({k, pd}); }
+    else if (!strcmp(key, "home")) sscanf(v, "%d", &d.village.homeDay);
+    else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
+    else if (!strcmp(key, "chest")) {
+      d.village.chest.assign(size_t(kItemKinds), 0);
+      int n = 0;
+      for (int k = 0; k < kItemKinds; ++k) {
+        int c, used;
+        if (sscanf(v + n, "%d%n", &c, &used) != 1) break;
+        d.village.chest[size_t(k)] = c; n += used;
+      }
+    }
     else if (!strcmp(key, "bag")) {
       d.village.bag.assign(size_t(kItemKinds), 0);
       int n = 0;

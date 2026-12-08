@@ -75,7 +75,7 @@ static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd
     if (c.serial != s.serial) {  // a new target: put it on the ground and check that one can stand there
       s.serial = c.serial;
       s.target = c.target;
-      s.target.y = npcGround(V3{c.target.x, c.target.y + 2.f, c.target.z}, t);
+      s.target.y = npcGround(V3{c.target.x, c.target.y + 1.f, c.target.z}, t);  // (from under low tree crowns: not onto them)
       s.targetOk = npcFree(s.target, t) && sycl::fabs(s.target.y - s.pos.y) < 6.f;
     }
     if (c.mode == kNpcAppear) {  // (facing what they look at, if anything)
@@ -150,6 +150,8 @@ struct NpcBrain {
   uint32_t rng;
   bool ailing = false;        // ill: stays by the door, walks slowly (errand.hpp needs)
   int visit = -1;             // spending the day with this villager
+  bool calling = false;       // calling on the player: standing about on their porch (callAt)
+  V3 callAt{};
   // work (setJob): a few spots to work at in turn during working hours, each with a point to face
   int work = kWorkNone;       // the pose at work (character.hpp)
   float workFrom = 0.f, workTo = 0.f;
@@ -168,7 +170,7 @@ struct NpcBrain {
 // A group from an "npc" line.
 struct NpcGroup { V3 home; int count; float radius; };
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
-struct NpcHome { V3 door, out; };
+struct NpcHome { V3 door, out; bool mine = false; };  // mine: the player's (nobody lives in it)
 
 class NpcCrowd {
  public:
@@ -182,7 +184,7 @@ class NpcCrowd {
       std::vector<std::pair<float, int>> near;  // houses around this green, nearest first
       for (int h = 0; h < int(homes_.size()); ++h) {
         V3 d = homes_[h].door - g.home; d.y = 0.f;
-        if (len(d) < g.radius + 25.f) near.push_back({len(d), h});
+        if (!homes_[h].mine && len(d) < g.radius + 25.f) near.push_back({len(d), h});
       }
       std::sort(near.begin(), near.end());
       for (int k = 0; k < g.count && int(init.size()) < kMaxNpcs; ++k) {
@@ -373,6 +375,14 @@ class NpcCrowd {
     if (b.visit != visit && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
     b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i ? visit : -1;
   }
+  // Villager i calls on the player: stands about near `porch` (nullptr: done, back to the day).
+  void setCall(int i, const V3 *porch) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    if (b.calling != (porch != nullptr) && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
+    b.calling = porch != nullptr;
+    if (porch) b.callAt = *porch;
+  }
   // Villager i's work: the pose, the hours (from..to), up to 4 spots to stand at in turn and
   // the point each faces (the water, a tree, along the furrow). n 0: no work.
   // via: a point to walk by between the green and the spots (nullptr: straight there).
@@ -464,6 +474,13 @@ class NpcCrowd {
       setTarget(b, c);
       return;
     }
+    if (b.calling && b.phase == kNpcOut) {  // on the player's porch: a spot near it
+      float a = 6.2831853f * npcRand(b.rng), r = 1.2f * std::sqrt(npcRand(b.rng));
+      V3 c = b.callAt + V3{std::cos(a) * r, 0, std::sin(a) * r};
+      c.y = groundAt(c.x, c.z, b.callAt.y);
+      setTarget(b, c, false);  // (straight there: the work route's waypoint is no help)
+      return;
+    }
     if (b.workNow && b.phase == kNpcOut && npcRand(b.rng) < 0.88f) {  // to work (now and then a break first)
       setTarget(b, b.workSpot[b.workK]);
       b.toWork = true;
@@ -498,7 +515,7 @@ class NpcCrowd {
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     b.talking = talking;
     {
-      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0;
+      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling;
       if (w && !b.workNow && b.phase == kNpcOut && !b.toWork) b.wait = std::fmin(b.wait, 0.5f);  // time for work: off at once
       b.workNow = w;
       if (b.toWork && !w && b.phase == kNpcOut) newTarget(b, evening);  // work's over before they got there
