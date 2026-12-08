@@ -1,0 +1,13 @@
+# test fixture for tests/golden.sh (gift view): beside the villager Anton with things in the bag; the test gives him slot 2
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+bag 2 0 1 0 0 1 0 1 1

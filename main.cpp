@@ -374,6 +374,7 @@ int main(int argc, char **argv) {
   gameQ.memcpy(gameDev, &gameStart, sizeof(GameState)).wait();
   *gameHost = gameStart;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
+  int giveKey = -1;  // 1-9 pressed: give that slot of the bag to the villager you're talking to (0-8)
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
   int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
@@ -604,6 +605,7 @@ int main(int argc, char **argv) {
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
         if (down && ks == XK_e) talkPressed = true;
+        if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -741,6 +743,8 @@ int main(int argc, char **argv) {
         static const bool talkLog = autoTalk || getenv("PVC_TALKLOG");    // print conversations (and model timing) to the terminal
         static int talkFrames = 0;
         if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
+        static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
+        if (autoTalk && autoGive > 0 && talkFrames == 70) giveKey = autoGive - 1;
         if (autoTalk && talkFrames == 1)
           for (int i = 0; i < crowd->count(); ++i)
             printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
@@ -763,7 +767,14 @@ int main(int argc, char **argv) {
             ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp);
           }
           ti.line = talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
-          if (village.favors > favorsBefore) say("FAVOR DONE: " + std::string(crowd->name(talkNpc)) + " THANKS YOU", 4.f);
+          {
+            std::string m;
+            if (village.favors > favorsBefore) m = "FAVOR DONE: " + std::string(crowd->name(talkNpc)) + " THANKS YOU";
+            int gi, gf;
+            if (village.takeGift(gi, gf)) m = std::string(crowd->name(gf)) + " GAVE YOU A " + kErrandItems[gi][0];
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            if (!m.empty()) say(m, 4.f);
+          }
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f;
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
@@ -810,13 +821,26 @@ int main(int argc, char **argv) {
             if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
           } else talkT = std::max(talkT, 9.f);
         }
+        if (giveKey >= 0 && !talkReq) {  // a gift from the bag, to whoever you're talking to (or is in reach)
+          const int who = talkNpc >= 0 && talkT > 0.f ? talkNpc : nearNpc, item = village.bagSlot(giveKey);
+          TalkSpecial gs;
+          const int favorsBefore = village.favors;
+          if (who >= 0 && item >= 0 && village.give(villageCtx(), who, item, gs)) {
+            if (talkNpc != who) talkLine = 0;
+            talkNpc = who; talkText = gs.written; talkT = 9.f;
+            std::string m = std::string(village.favors > favorsBefore ? "FAVOR DONE: " : "") + "GAVE " + crowd->name(who) + " THE " + kErrandItems[item][0];
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 4.f);
+            if (talkLog) printf("talk %s (gift %s, written): %s\n", crowd->name(who), kErrandItems[item][0], talkText.c_str());
+          }
+        }
         if (talkNpc >= 0) {
           V3 d = crowd->body(talkNpc).pos - me; d.y = 0.f;
           talkT -= dt;
           if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; }
         }
       }
-      talkPressed = false;
+      talkPressed = false; giveKey = -1;
       if (game) {  // needs change the routine: the ill keep to their door, friends visit
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
@@ -1023,6 +1047,7 @@ int main(int argc, char **argv) {
         L.rect(12, 12, UiList::textWidth(l0, u) + 4 * u, 9 * u + 2 * u, 0x000000, 150);
         L.text(12 + 2 * u, 12 + 2 * u, u, l0);
         int tw = std::max(UiList::textWidth(l1, u), UiList::textWidth(l2, u)), by = H - 12 - 2 * 9 * u - 2 * u;
+        int bottomTop = by;  // the top of what's along the bottom (controls, bag): the talk box stays above it
         L.rect(12, by, tw + 4 * u, 2 * 9 * u + 2 * u, 0x000000, 110);
         L.text(12 + 2 * u, by + 2 * u, u, l1, g.won ? 0xffd040 : 0xd8d8d8);
         L.text(12 + 2 * u, by + 2 * u + 9 * u, u, l2, 0xd8d8d8);
@@ -1115,6 +1140,23 @@ int main(int argc, char **argv) {
             L.text(cx - tw2 / 2, ly + 2 * u + u / 2, u, toast.c_str(), 0xffffff);
           }
         }
+        // the bag, bottom right: number keys give a slot to whoever you're talking to
+        if (game && village.bagSlot(0) >= 0) {
+          std::string b = crowd && (talkNpc >= 0 || nearNpc >= 0) ? "GIVE:" : "BAG:";
+          for (int k = 0; k < 9; ++k) {
+            const int it = village.bagSlot(k);
+            if (it < 0) break;
+            b += "  " + std::to_string(k + 1) + " " + kErrandItems[it][1];
+            if (village.bag[size_t(it)] > 1) b += " X" + std::to_string(village.bag[size_t(it)]);
+          }
+          for (char &ch : b) ch = char(std::toupper((unsigned char)ch));
+          const int bw = UiList::textWidth(b.c_str(), u) + 4 * u, bh = 9 * u + 2 * u;
+          const bool beside = W - 12 - bw > 12 + tw + 4 * u + 4 * u;  // room right of the controls?
+          const int bx = beside ? W - 12 - bw : 12, byy = beside ? H - 12 - bh : by - bh - 2 * u;
+          if (!beside) bottomTop = byy;
+          L.rect(bx, byy, bw, bh, 0x000000, 130);
+          L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
+        }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         if (crowd && (talkNpc >= 0 || nearNpc >= 0)) {
           std::vector<std::string> lines;
@@ -1131,13 +1173,15 @@ int main(int argc, char **argv) {
             }
             if (!cur.empty()) lines.push_back(cur);
           } else {
-            lines.push_back(village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK");
+            std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
+            if (village.level(nearNpc) > 0) p += std::string("  - ") + kFriendLevel[village.level(nearNpc)];  // (no brackets in the font)
+            lines.push_back(p);
             col = 0xc8ffe0;
           }
           int tw = 0;
           for (auto &l : lines) tw = std::max(tw, UiList::textWidth(l.c_str(), u));
           const int lh = 10 * u, bh = int(lines.size()) * lh + 3 * u, bx = W / 2 - tw / 2 - 4 * u,
-                    by = std::min(int(H * 0.72f), H - 12 - 2 * 9 * u - 4 * u - bh);  // above the controls
+                    by = std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
           L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
           for (size_t k = 0; k < lines.size(); ++k)
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), talkNpc >= 0 && k == 0 ? 0xffd040 : col);

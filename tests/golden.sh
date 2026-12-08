@@ -35,6 +35,7 @@ VIEWS=(
   "game_hud|PVC_TIME=9.5"
   "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
+  "gift|GOLDEN_SAVE=tests/golden/gift_save.txt PVC_AUTOTALK=1 PVC_AUTOGIVE=2 PVC_DUMP_FRAMES=80"
 )
 
 fail=0; ran=0

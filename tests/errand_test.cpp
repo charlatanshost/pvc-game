@@ -100,7 +100,8 @@ int main() {
       v.mem[other].talks = 1;
       CHECK(v.secondLine(c, other, s)); CHECK(say(c.names[other], s));
       // no need: no errand from them
-      CHECK(!v.secondLine(c, other, s) && v.errand.kind == kErrNone);
+      if (v.secondLine(c, other, s)) { CHECK(say(c.names[other], s)); CHECK(s.written.find("would do anything for") != std::string::npos); }
+      CHECK(v.errand.kind == kErrNone);
     }
   for (int k = 1; k < kNeedKinds; ++k) CHECK(done[k] == 24);
   {  // hints: someone without a need tells you about someone with one, once
@@ -142,6 +143,80 @@ int main() {
     Village v; v.resize(4); v.needDay = 0; v.needs[0] = NpcNeed{kNeedLost, -1, 0, 0, 0}; v.mem[0].talks = 1; TalkSpecial s;
     v.secondLine(b, 0, s);
     CHECK(v.errand.kind == kErrNone && v.needs[0].kind == kNeedLost);
+  }
+  {  // friendship: a talk a day, help, rewards in the bag
+    Village v; v.resize(4); v.needDay = 0; c.day = 0; TalkSpecial s;
+    v.greeting(c, 0, s); v.greeting(c, 0, s);
+    CHECK(v.mem[0].friendship == kFriendTalk);  // once a day
+    c.day = 1; v.greeting(c, 0, s);
+    CHECK(v.mem[0].friendship == 2 * kFriendTalk);
+    int rewards = 0, gi, gf;
+    for (int k = 0; k < 30; ++k) {  // errands done for Rosa: friendship and (mostly) a reward
+      v.needs[0] = NpcNeed{kNeedCurious, -1, 0, c.day, 0};
+      v.mem[0].talks = 1; c.discovered = 0;
+      CHECK(v.secondLine(c, 0, s) && v.errand.kind == kErrVisit);
+      v.update(c, v.errand.poi); c.discovered = 3u;
+      const int before = int(v.bag.size()) ? v.bag[0] + v.bag[2] + v.bag[3] + v.bag[4] + v.bag[5] + v.bag[6] + v.bag[7] : 0;
+      CHECK(v.greeting(c, 0, s));
+      if (v.takeGift(gi, gf)) {
+        ++rewards; CHECK(gf == 0 && gi != 1 && gi != kItemHerbs);
+        CHECK(s.written.find(kErrandItems[gi][0]) != std::string::npos);  // "Here, take this ..."
+        CHECK(say("Rosa", s));
+        int after = v.bag[0] + v.bag[2] + v.bag[3] + v.bag[4] + v.bag[5] + v.bag[6] + v.bag[7];
+        CHECK(after == before + 1 || v.bag[size_t(gi)] == kBagMax);
+      }
+      ++c.day; v.lastHelpedReset();
+    }
+    printf("rewards for 30 errands: %d, friendship %d\n", rewards, v.mem[0].friendship);
+    CHECK(rewards >= 12 && rewards <= 28);
+    CHECK(v.mem[0].friendship == 100 && v.level(0) == 3);
+    // a close friend gives a present (every few days), straight into the bag
+    v.mem[0].presentDay = -1; v.needs[0] = NpcNeed{};
+    std::vector<int> bagBefore = v.bag;
+    CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));
+    int added = 0; for (int k = 0; k < kItemKinds; ++k) added += v.bag[size_t(k)] - bagBefore[size_t(k)];
+    CHECK(added == 1 || std::find(bagBefore.begin(), bagBefore.end(), kBagMax) != bagBefore.end());
+    CHECK(!v.takeGift(gi, gf));  // (the line says it)
+    c.day += 1; CHECK(!v.greeting(c, 0, s) || s.written.find("saved this") == std::string::npos);  // not again the next day
+    // staying away: friendship fades
+    v.mem[1].friendship = 30; v.mem[1].lastTalkDay = c.day;
+    for (int d = 1; d <= 10; ++d) { c.day += 1; v.newDay(c); }
+    CHECK(v.mem[1].friendship == 30 - 7 * kFriendFade);
+  }
+  {  // gifts: liked, disliked, neutral, twice a day; meeting a need with one
+    Village v; v.resize(4); v.needDay = 0; c.day = 0; TalkSpecial s;
+    const int like = Village::likes(c, 1), dislike = Village::dislikes(c, 1);
+    CHECK(like != dislike && like != 1 && dislike != 1);
+    int neutral = -1; for (int it : kGiftItems) if (it != like && it != dislike) { neutral = it; break; }
+    v.bag[size_t(like)] = 1; v.bag[size_t(dislike)] = 1; v.bag[size_t(neutral)] = 2;
+    CHECK(!v.give(c, 1, 1, s));  // no letter in the bag
+    CHECK(v.give(c, 1, like, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == kFriendLiked && v.mem[1].likeKnown);
+    CHECK(v.bag[size_t(like)] == 0);
+    CHECK(v.give(c, 1, neutral, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == kFriendLiked + 1);  // a second gift today
+    c.day = 1;
+    CHECK(v.give(c, 1, dislike, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == kFriendLiked + 1 + kFriendDisliked);
+    c.day = 2;
+    CHECK(v.give(c, 1, neutral, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == kFriendLiked + 1 + kFriendDisliked + kFriendGift);
+    CHECK(v.bagSlot(0) == -1);
+    // food someone needs to borrow, from the bag: their need (and errand) done at once
+    v.needs[2] = NpcNeed{kNeedBorrow, 3, 3, 2, 0}; v.mem[2].talks = 1;
+    CHECK(v.secondLine(c, 2, s) && v.errand.kind == kErrBorrow && v.errand.giver == 2);
+    v.bag[3] = 1;
+    const int favors = v.favors;
+    CHECK(v.give(c, 2, 3, s)); CHECK(say("Ida", s));
+    CHECK(v.errand.kind == kErrNone && v.needs[2].kind == kNeedNone && v.favors == favors + 1);
+    // herbs for the ill, without an errand
+    v.needs[3] = NpcNeed{kNeedSick, -1, 0, 2, 0}; v.bag[kItemHerbs] = 1;
+    CHECK(v.give(c, 3, kItemHerbs, s)); CHECK(say("Olav", s)); CHECK(!v.ailing(3) && v.favors == favors + 2);
+    // bag slots skip empty kinds
+    v.bag.assign(kItemKinds, 0); v.bag[2] = 1; v.bag[7] = 3;
+    CHECK(v.bagSlot(0) == 2 && v.bagSlot(1) == 7 && v.bagSlot(2) == -1);
+  }
+  {  // someone lets slip what another likes
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s; int hints = 0;
+    for (int k = 0; k < 40; ++k) { v.mem[0].talks = k + 1; if (v.secondLine(c, 0, s)) { ++hints; CHECK(say("Rosa", s)); } }
+    CHECK(hints == 3);  // each of the other three, once
+    CHECK(v.mem[1].likeKnown && v.mem[2].likeKnown && v.mem[3].likeKnown);
   }
   {  // memories
     Village v; v.resize(4); v.needDay = 0; TalkSpecial s;

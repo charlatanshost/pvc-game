@@ -15,6 +15,14 @@
 //            you walk within 12 m of it, then talk to them)
 //   orbs     find N more orbs, then come back and show them
 // Villagers without a need may tell you about someone who has one.
+//
+// Friendship (NpcMemory::friendship, 0-100): up a little on the first talk each day, more
+// for help and for a gift they like (each has a liked and a disliked thing, which
+// others let slip), down for one they dislike and for staying away. Levels: stranger,
+// friendly, friend, close friend; friends greet you warmly, close friends give you a
+// present every few days. Helping often earns a gift too. What you're given goes in
+// your bag (Village::bag); give from it while talking (Village::give). Food a villager
+// needs to borrow, or herbs for the ill, meet their need on the spot.
 // Villagers remember what they told you (the orb or place they pointed you to) and
 // what you did for them, and the village gossips: after an errand is done, everyone
 // else mentions it once.
@@ -67,7 +75,18 @@ struct NpcMemory {
   int heardNews = 0;    // the latest village news they've passed on (news id)
   int errands = 0;      // errands they've given
   int metFriend = -1;   // a friend came to see them thanks to you (not yet mentioned)
+  int friendship = 0;   // 0-100 (friendLevel)
+  int lastTalkDay = -1; // the last day you talked (friendship: once a day; fades when you stay away)
+  int likeKnown = 0;    // someone has told the player what they like
+  int presentDay = -1;  // the last day they gave you a present (close friends)
+  int giftDay = -1;     // the last day you gave them something
 };
+// Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
+static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
+[[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
+constexpr int kFriendTalk = 2, kFriendHelp = 15, kFriendHelped = 5, kFriendLiked = 12, kFriendGift = 5, kFriendDisliked = -5;
+constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without a talk, this much less a day
+constexpr int kBagMax = 9;                       // of each kind
 
 static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
     {"jar of honey", "honey"}, {"letter", "letter"}, {"basket of eggs", "eggs"}, {"loaf of bread", "bread"},
@@ -76,6 +95,7 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
 constexpr int kErrandItemCount = 8;            // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemKinds = 9;  // herbs: only picked for the sick
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
+static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8};  // what can be given (not letters)
 
 // What the world looks like to the village this moment.
 struct VillageCtx {
@@ -110,6 +130,29 @@ struct Village {
   std::vector<NpcNeed> needs;  // per villager
   int needDay = -1;            // the last day needs were rolled
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
+  std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
+
+  // What villager i likes and dislikes (gift items, different), from the world seed.
+  static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % 8u]; }
+  static int dislikes(const VillageCtx &c, int i) {
+    const uint32_t a = talkHash(c.seed * 31u + uint32_t(i) * 7717u) % 8u, b = 1u + talkHash(c.seed * 53u + uint32_t(i) * 337u) % 7u;
+    return kGiftItems[(a + b) % 8u];
+  }
+  int level(int i) const { return size_t(i) < mem.size() ? friendLevel(mem[size_t(i)].friendship) : 0; }
+  // A gift from someone, set when an errand is done or a close friend gives a present;
+  // main.cpp shows it once (takeGift) and it is already in the bag.
+  int giftItem = -1, giftFrom = -1;
+  bool takeGift(int &item, int &from) {
+    if (giftItem < 0) return false;
+    item = giftItem; from = giftFrom; giftItem = giftFrom = -1;
+    return true;
+  }
+  void lastHelpedReset() { lastHelped_ = -1; }  // (tests: a new conversation)
+  // The k-th kind of thing in the bag (k from 0), -1: none.
+  int bagSlot(int k) const {
+    for (int it = 0; it < int(bag.size()); ++it) if (bag[size_t(it)] > 0 && k-- == 0) return it;
+    return -1;
+  }
 
   void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); }
   // Is villager i ill (stays by the door, moves slowly)?
@@ -127,6 +170,8 @@ struct Village {
     needDay = c.day;
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
+    for (NpcMemory &m : mem)  // friends you stay away from drift apart
+      if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kFriendAway) m.friendship = std::max(0, m.friendship - kFriendFade);
     int sick = 0;
     for (int i = 0; i < n; ++i) {
       NpcNeed &d = needs[size_t(i)];
@@ -174,6 +219,9 @@ struct Village {
       if (d.kind < kNeedNone || d.kind >= kNeedKinds || d.other >= nNpc || d.item < 0 || d.item >= kItemKinds ||
           ((d.kind == kNeedGift || d.kind == kNeedBorrow || d.kind == kNeedLonely) && d.other < 0)) d = NpcNeed{};
     if (meetA >= nNpc || meetB >= nNpc) meetA = meetB = meetDay = -1;
+    bag.resize(size_t(kItemKinds));
+    for (int &k : bag) k = std::min(std::max(k, 0), kBagMax);
+    for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
     if (errand.kind != kErrNone && !ok(errand)) errand = Errand{};
     if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
     for (auto &m : mem) {
@@ -259,6 +307,19 @@ struct Village {
   // The first line of a conversation with villager i: finishing an errand, a memory,
   // or nothing special (the normal greeting). May finish the errand.
   bool greeting(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.lastTalkDay != c.day) { m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk); }  // a talk a day
+    const bool said = greetingLine(c, i, s);
+    if (said && giftItem >= 0 && giftFrom == i) {  // done a favor: something for your trouble
+      char w[64];
+      snprintf(w, sizeof w, " Here, take this %s for your trouble.", kErrandItems[giftItem][0]);
+      s.written += w;
+    }
+    return said;
+  }
+
+ private:
+  bool greetingLine(const VillageCtx &c, int i, TalkSpecial &s) {
     NpcMemory &m = mem[size_t(i)];
     const char *me = c.names[i];
     char w[200], t[256];
@@ -373,13 +434,77 @@ struct Village {
       s = {w, t, {p}, -1};
       return true;
     }
-    if (m.helped && (talkHash(uint32_t(m.talks) + 7u * uint32_t(i)) & 1u)) {
+    if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
+      const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % 8u];
+      m.presentDay = c.day;
+      addToBag(it, i);
+      giftItem = -1;  // (the line says it)
+      snprintf(w, sizeof w, "I saved this %s for you. Don't argue, that's what friends are for!", kErrandItems[it][0]);
+      snprintf(t, sizeof t, "you are close friends with the traveller; give them a %s you saved for them, warmly.", kErrandItems[it][0]);
+      s = {w, t, {kErrandItems[it][1]}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
+    if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
+      if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
+                                               "greet the traveller, one of your closest friends, with real warmth.", {}, -1};
+      else s = {"Ah, a friendly face! Good to see you again.", "greet the traveller, a friend of yours, warmly.", {}, -1};
+      return true;
+    }
+    if (m.helped && (hv & 2u)) {
       s = {"Hello again! I haven't forgotten your help, you know.",
            "greet the traveller again and say you still remember the favor they did for you.", {}, -1};
       return true;
     }
     (void)me;
     return false;
+  }
+
+ public:
+  // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).
+  bool give(const VillageCtx &c, int i, int item, TalkSpecial &s) {
+    if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;
+    --bag[size_t(item)];
+    NpcMemory &m = mem[size_t(i)];
+    const char *what = kErrandItems[item][0], *word = kErrandItems[item][1];
+    char w[200], t[256];
+    NpcNeed &d = needs[size_t(i)];
+    if ((d.kind == kNeedBorrow && d.item == item) || (d.kind == kNeedSick && item == kItemHerbs)) {  // just what they needed
+      const bool sick = d.kind == kNeedSick;
+      snprintf(w, sizeof w, sick ? "Herbs! You had some with you? I'll brew them right away. Thank you!" : "You had %s with you? Just what I needed. Thank you!", word);
+      snprintf(t, sizeof t, sick ? "you are ill; the traveller gives you herbs they had with them. Thank them warmly." : "the traveller gives you some %s, just what you had run out of. Thank them warmly.", word);
+      s = {w, t, {word}, -1};
+      s.writtenOnly = true;
+      if (errand.kind != kErrNone && errand.giver == i) finish(i);  // their errand, done another way
+      else { d = NpcNeed{}; ++favors; ++m.helped; m.friendship = std::min(100, m.friendship + kFriendHelp); lastHelped_ = i; }
+      giftItem = giftFrom = -1;  // no reward for a gift
+      m.giftDay = c.day;
+      return true;
+    }
+    int df;
+    if (m.giftDay == c.day) {
+      df = 1;
+      snprintf(w, sizeof w, "Another gift? A %s! You're too kind, really.", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s, their second gift today. Thank them, a little embarrassed.", what);
+    } else if (item == likes(c, i)) {
+      df = kFriendLiked; m.likeKnown = 1;
+      snprintf(w, sizeof w, "A %s! Oh, my favorite. How did you know?", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s, your favorite thing. Be delighted.", what);
+    } else if (item == dislikes(c, i)) {
+      df = kFriendDisliked;
+      snprintf(w, sizeof w, "Oh... a %s. That's... thoughtful of you.", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s, which you do not like at all. Thank them politely but without warmth.", what);
+    } else {
+      df = kFriendGift;
+      snprintf(w, sizeof w, "A %s for me? Thank you, that's very kind.", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s as a gift. Thank them.", what);
+    }
+    s = {w, t, {word}, -1};
+    s.writtenOnly = true;
+    m.friendship = std::min(100, std::max(0, m.friendship + df));
+    m.giftDay = c.day;
+    return true;
   }
 
   // The second line: a reminder of the errand they gave, gossip, or a new errand.
@@ -508,6 +633,19 @@ struct Village {
       d.hinted = 1;
       return true;
     }
+    // ... or what someone likes
+    if (talkHash(uint32_t(m.talks) * 3u + uint32_t(i)) % 3u == 0u)
+      for (int k = 0; k < n; ++k) {
+        const int j = int((uint32_t(i) + 1u + uint32_t(k)) % uint32_t(n));
+        if (j == i || mem[size_t(j)].likeKnown) continue;
+        const int it = likes(c, j);
+        const char *who = c.names[j];
+        snprintf(w, sizeof w, "%s would do anything for a %s, you know.", who, kErrandItems[it][0]);
+        snprintf(t, sizeof t, "tell the traveller, as a friendly tip, that %s loves a good %s.", who, kErrandItems[it][0]);
+        s = {w, t, {who, kErrandItems[it][1]}, -1};
+        mem[size_t(j)].likeKnown = 1;
+        return true;
+      }
     return false;
   }
 
@@ -534,10 +672,20 @@ struct Village {
  private:
   int lastHelped_ = -1;  // they just thanked you: no new errand in the same breath
 
+  void addToBag(int item, int from) {
+    bag.resize(size_t(kItemKinds));
+    if (item >= 0 && item < kItemKinds && bag[size_t(item)] < kBagMax) { ++bag[size_t(item)]; giftItem = item; giftFrom = from; }
+  }
   void finish(int who) {
     if (size_t(errand.giver) < needs.size()) needs[size_t(errand.giver)] = NpcNeed{};  // met
     ++favors;
     ++mem[size_t(errand.giver)].helped;
+    NpcMemory &g = mem[size_t(errand.giver)];
+    g.friendship = std::min(100, g.friendship + kFriendHelp);
+    if (errand.target >= 0 && errand.kind == kErrDeliver) mem[size_t(errand.target)].friendship = std::min(100, mem[size_t(errand.target)].friendship + kFriendHelped);
+    // two times in three, the one you helped gives you something (when it's their line)
+    const uint32_t h = talkHash(uint32_t(newsId) * 977u + uint32_t(errand.giver) * 31u);
+    if (who == errand.giver && h % 3u != 0u) addToBag(kGiftItems[(h >> 4) % 7u], who);  // (not herbs)
     news = errand; ++newsId;
     mem[size_t(errand.giver)].heardNews = mem[size_t(who)].heardNews = newsId;
     if (errand.target >= 0) mem[size_t(errand.target)].heardNews = newsId;

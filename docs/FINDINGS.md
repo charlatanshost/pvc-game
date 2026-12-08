@@ -441,7 +441,7 @@ setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
 - With `PVC_PAUSE=1`, two runs give bit-identical images, including the open world (after the erosion fix) and the game HUD.
 - `PVC_BEAUTY=n`: n frames of plain accumulation at native resolution (no denoiser, no upscaler, paused), saved to `beauty.ppm` unless `PVC_DUMP` is set. For screenshots that should be noise-free rather than real-time.
 
-**Golden images:** `tests/golden.sh` renders 10 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer) at 640x360 and compares them with `tests/golden/*.png`. It takes about 20 s.
+**Golden images:** `tests/golden.sh` renders 12 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift) at 640x360 and compares them with `tests/golden/*.png`. It takes about 20 s.
 - `tests/golden.sh --update` replaces the references after an intended change. Look at them before committing.
 - `tests/golden.sh night` runs only the views whose name contains "night".
 - Failing views write an amplified difference image to `tests/golden/diff/`.

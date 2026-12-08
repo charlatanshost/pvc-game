@@ -131,6 +131,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
 | `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
+| `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -272,6 +273,16 @@ without a need of their own may tell you about someone who has one.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
+
+**Friends and gifts.** Each villager's friendship with you grows a little the first time
+you talk each day, more when you help them, and fades if you stay away for more than
+three days. The talk prompt shows where you stand (FRIENDLY, FRIEND, CLOSE FRIEND);
+friends greet you warmly and close friends give you a present every few days. Helping
+often earns a gift as well. What you're given goes in your bag (bottom right): while
+talking to someone, press 1-9 to give them that item. Everyone has something they love
+and something they don't (the others let slip what someone loves); a loved gift counts
+for a lot. Food someone needs to borrow, or herbs for someone ill, meets their need on
+the spot.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,
