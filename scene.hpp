@@ -470,6 +470,18 @@ static inline int nearestLamp(const WorldState &w, V3 p) {
   return best;
 }
 
+#ifdef PVC_STEPSTATS
+// debug: total steps and rays per launch kind (0 primary, 1 bounce, 2 shadow), see wavefront.hpp
+// A shared USM buffer (set by the host): [0, 6) steps and rays per kind; [6, 24) steps by the
+// nearest material scene() reported, +1 (which surface limits the steps). Writing into a
+// device_global array from kernels never reached the host: the counts read 0.
+inline syclex::device_global<unsigned long long *> gStepBuf;
+static inline void stepAdd(int k, unsigned long long v) {
+  sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(gStepBuf.get()[k]);
+  a.fetch_add(v);
+}
+inline int gStepKind = 0;
+#endif
 // ---- open world: terrain, trees and rocks, water --------------------------------
 // material ids: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock
 // Capped cone along y: base radius r1 at y = -h, top radius r2 at y = +h (exact).
@@ -586,8 +598,8 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     // slender leaning trunk; tall, airy crown of 5 small upright clusters
     const V3 top{0.25f * s, 7.f * s, 0};
     float trunk = sdRoundCone(r, {0, -0.5f, 0}, top, 0.16f * s, 0.05f * s);
-    const V3 C{0.15f * s, 5.7f * s, 0};
-    float bound = len(r - C) - 2.5f * s;
+    const V3 C{0.15f * s, 5.4f * s, 0};  // holds the lowest cluster (stretched 1/0.7 upward)
+    float bound = len(r - C) - 3.1f * s;
     if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, bound); }
     float crown = 1e30f;
 #pragma unroll 1
@@ -985,18 +997,6 @@ static inline V3 normalAt(V3 p, float t) {
                  scene(p + V3{0, 0, e}, t, m) - scene(p - V3{0, 0, e}, t, m)});
 }
 
-#ifdef PVC_STEPSTATS
-// debug: total steps and rays per launch kind (0 primary, 1 bounce, 2 shadow), see wavefront.hpp
-// A shared USM buffer (set by the host): [0, 6) steps and rays per kind; [6, 24) steps by the
-// nearest material scene() reported, +1 (which surface limits the steps). Writing into a
-// device_global array from kernels never reached the host: the counts read 0.
-inline syclex::device_global<unsigned long long *> gStepBuf;
-static inline void stepAdd(int k, unsigned long long v) {
-  sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(gStepBuf.get()[k]);
-  a.fetch_add(v);
-}
-inline int gStepKind = 0;
-#endif
 #ifndef PVC_OMEGA
 #define PVC_OMEGA 1.0f
 #endif
@@ -1020,9 +1020,11 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
       d += prevH - step; step = prevH; w = 1.f;
       continue;
     }
-    // hit tolerance grows with distance (cone tracing), capped below the smallest
-    // lower bound scene() can return without being at a surface (kObjMargin)
-    if (h < sycl::clamp(0.0005f * d, 0.0002f, 0.3f)) return d;
+    // hit tolerance grows with distance (cone tracing: about one pixel at the default
+    // 1080p render scale), capped below the smallest lower bound scene() can return
+    // without being at a surface (kObjMargin). Rays skimming flat ground close in on it
+    // geometrically, so a pixel instead of half a pixel saves 0.4-1 ms.
+    if (h < sycl::clamp(0.001f * d, 0.0002f, 0.3f)) return d;
     prevH = h; step = h * w;
     d += step;
     if (d > maxd) { mat = -1; return d; }
