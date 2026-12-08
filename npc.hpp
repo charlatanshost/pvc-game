@@ -253,9 +253,9 @@ class NpcCrowd {
     });
     long total = 0;
     V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-    for (int k = 0; k < m; ++k) {
+    for (int k = 0; k < m; ++k) {  // each NPC's voxels start on a work-group boundary (no group spans two NPCs)
       up.jobs[k].start = total;
-      total += long(up.jobs[k].nx) * up.jobs[k].ny * up.jobs[k].nz;
+      total += (long(up.jobs[k].nx) * up.jobs[k].ny * up.jobs[k].nz + kCharBakeWG - 1) / kCharBakeWG * kCharBakeWG;
       V3 p = host_[order[k].second].pos;
       lo = vmin(lo, p); hi = vmax(hi, p + V3{0, 2.2f, 0});
     }
@@ -267,17 +267,24 @@ class NpcCrowd {
       q_.memcpy(upDev_, &up, sizeof(Upload));
       // one launch over every NPC's voxels (work-item -> NPC by its voxel range)
       const Upload *u = upDev_; sycl::half *grids = grids_;
-      const size_t wg = 256, global = (size_t(total) + wg - 1) / wg * wg;
-      q_.parallel_for(sycl::nd_range<1>(global, wg), [=](sycl::nd_item<1> it) {
-        long id = long(it.get_global_id(0));
-        if (id >= total) return;
-        int k = 0;
-        while (k + 1 < m && u->jobs[k + 1].start <= id) ++k;
-        const Job j = u->jobs[k];
-        long v = id - j.start;
-        int x = int(v % j.nx), y = int((v / j.nx) % j.ny), z = int(v / (long(j.nx) * j.ny));
-        grids[size_t(k) * kGridVoxels + size_t(v)] =
-            charBakeVoxel(u->prims + k * kMaxCharPrims, u->bounds + k * kMaxCharPrims, j.count, j.lo + V3{float(x), float(y), float(z)} * j.voxel);
+      // work-groups of 256 consecutive voxels (a few rows of one NPC), each culling its primitive list first
+      lastEv_ = q_.submit([&](sycl::handler &h) {
+        sycl::local_accessor<int, 1> list(kCharBakeWG, h);
+        h.parallel_for(sycl::nd_range<1>(size_t(total), kCharBakeWG), [=](sycl::nd_item<1> it) {
+          long id = long(it.get_global_id(0));
+          int k = 0;
+          while (k + 1 < m && u->jobs[k + 1].start <= id) ++k;
+          const Job j = u->jobs[k];
+          long v = id - j.start;
+          const bool valid = v < long(j.nx) * j.ny * j.nz;
+          int x = int(v % j.nx), y = int((v / j.nx) % j.ny), z = int(v / (long(j.nx) * j.ny));
+          const V3 q = j.lo + V3{float(x), float(y), float(z)} * j.voxel;
+          const CharPrim *pr = u->prims + k * kMaxCharPrims;
+          const sycl::float4 *bd = u->bounds + k * kMaxCharPrims;
+          int *l = list.get_multi_ptr<sycl::access::decorated::no>().get();
+          int n = charCullGroup(it.get_group(), int(it.get_local_linear_id()), q, valid, pr, bd, j.count, l);
+          if (valid) grids[size_t(k) * kGridVoxels + size_t(v)] = charBakeVoxelList(pr, bd, l, n, q);
+        });
       });
     }
     // npcBound and npcs[] are adjacent in WorldState: one copy
@@ -285,6 +292,7 @@ class NpcCrowd {
     lastVoxels_ = total; drawn_ = m;
   }
   long lastVoxels() const { return lastVoxels_; }
+  sycl::event lastEvent() const { return lastEv_; }  // the last batched bake (for GPU timing)
   const NpcBody &body(int i) const { return host_[i]; }
   const NpcBrain &brain(int i) const { return brains_[i]; }
   const char *name(int i) const { return npcs_[i].name.c_str(); }
@@ -403,4 +411,5 @@ class NpcCrowd {
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;
+  sycl::event lastEv_;
 };

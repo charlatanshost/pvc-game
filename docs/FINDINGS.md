@@ -21,7 +21,7 @@ distance. `PVC_PROFILE=1`, measured 2026-12-07.
 | chars | 0.30 | 1% | character surface colors |
 | meshHit + shadowMesh | 0.27 | 1% | glTF models (lamps, helmet) through the BVH |
 | clear, generate, counters | 0.07 | 0% | |
-| **frame** | **20.60** | | GPU busy 93%; CPU: NPC posing and bakes 0.46 ms, copy to host 0.37 ms (overlapped) |
+| **frame** | **20.60** | | "GPU busy 93%" leaves out the character bakes and game kernels, which run before the timed window (player bake 0.41 ms since brick culling); CPU: NPC posing 0.5 ms, copy to host 0.37 ms (overlapped) |
 
 Two thirds of the frame is marching the SDF. Work that doesn't make `scene()` cheaper,
 or march fewer steps, moves the total by at most a few percent. Rejected on these grounds
@@ -191,7 +191,21 @@ Lessons:
 - **Keep per-lane object choices out of `shade`.** Shading any of several characters (a per-pixel pointer into an array) instead of the one player made `shade` 1.5 ms slower, even with no NPC in view. Masking the material id or reordering `WorldState` didn't help. What fixed it was a separate small `chars` pass for character hits, with `surfaceOf<false>` compiling character code out of `shade`. `shade` went from 2.11 to 1.64 ms, plus 0.27 for `chars`: faster than before.
 - **Don't add rarely-hit objects to `scene()`.** NPCs in `scene()` cost 0.4 ms of `sdfHit` with zero NPCs: code in the march loop costs every step of every ray. As their own passes (`npcHit`, `shadowNpc`, like `lampsHit`) they cost nothing when absent.
 - **NPC routines run on the CPU, walking on the GPU** (2026-12-07). Routines started inside the GPU walking kernel. They moved to a host script (`NpcBrain`) that sends one small command per NPC per frame. The schedule, doors, greeting and talking are branchy and few, and easy to extend there. Collision probes need `collideDist`, which only exists on the GPU. The GPU validates host-picked targets once each (serial number) and reports unreachable ones back.
-- **Lead: `gameQ` work waits behind rendering.** In free-camera mode, the NPC kernel plus its readback blocks the CPU for 9–15 ms per frame. The small kernel queues behind the frame's rendering on the same compute engine, and the readback waits for both. In game mode the player tick (`gameTick` + readback) pays that wait first, so NPCs show 0.09 ms. This stall is probably part of why GPU busy is 93% rather than ~100%. Possible fixes: read back with one frame of latency (double-buffered bodies and commands), or put `gameQ` on another compute engine (CCS). Not measured yet.
+- **`gameQ` waits don't starve the GPU** (checked 2026-12-07, correcting an earlier guess). The NPC readback can block the CPU for 9–15 ms in free-camera mode, but the next frame is already queued, so the GPU stays busy. In game mode the player readback waits 0.5 ms. "GPU busy" below 100% comes from GPU work outside the timed render window, not idle time:
+
+  | Mode | Wall minus render window |
+  |---|---|
+  | Free camera, no NPCs | 0 |
+  | Free camera, NPCs | 1.1 ms |
+  | Game, no NPCs | 1.4 ms |
+  | Game, NPCs | 2.2 ms |
+
+  Those windows hold the player's bake (`player bake` in `PVC_PROFILE`), the NPC bake (`NPC bake`), uploads and the game kernels.
+- **Bake with per-brick primitive lists** (`charCullGroup`). Each 256-voxel work-group first lists, in order, the primitives within reach of its brick: one lane per primitive and one prefix scan. Each voxel then loops over only those, instead of bound-testing all ~100–160.
+  - The cutoff is the same as the per-voxel skip, so images are bit-identical (golden test).
+  - The player's bake (2.5 M voxels at 6 mm) went from 0.76 to 0.41 ms.
+  - Frame wall time at 1080p: 22.7 ms vs 23.2–24.1 ms without (`-DPVC_BAKE_NOCULL`).
+  - NPC bricks are rows of voxels, so their culling is weaker (0.12 → 0.10 ms at village distance).
 - **Cull per ray, not per step.** Testing the ray against each NPC's bounding sphere once and marching only the hits (a bitmask) cut shadowNpc from 0.59 to 0.24 ms. NPCs in deeper diffuse bounces (2–3) cost 0.5 ms for no visible change, so `npcHit` runs for camera rays and the first bounce only.
 - **Batch small GPU jobs.** One bake per NPC (2 uploads + 1 kernel each) cost about 1 ms of CPU in submissions for 10 NPCs; posing them in parallel didn't help. One upload and one kernel for all NPCs cut it to 0.3 ms.
 - `static_assert` caught the host struct for the combined `npcBound` + `npcs[]` upload having different padding than `WorldState` (fixed with `alignas(16)`).

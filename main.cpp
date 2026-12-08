@@ -608,6 +608,14 @@ int main(int argc, char **argv) {
       buildCharacter(charParams, charAnim, poseRing[slot]);
       charRing[slot] = charBaker.bake(poseRing[slot], charParams, charAnim.yaw, g.pos, thirdPerson || customizing);
       q.memcpy(gWorld, &charRing[slot], sizeof(CharacterSDF), offsetof(WorldState, character));
+      if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
+        static sycl::event ring[4]; static bool full[4] = {}; static double bsum = 0; static long vsum = 0; static int bn = 0;
+        int r = bn & 3;
+        if (full[r]) bsum += (ring[r].get_profiling_info<info::event_profiling::command_end>() - ring[r].get_profiling_info<info::event_profiling::command_start>()) * 1e-6;
+        ring[r] = charBaker.lastEvent(); full[r] = true;
+        vsum += charBaker.lastVoxels();
+        if (++bn % 120 == 0) { printf("  player bake %.2f ms, %.2f M voxels\n", bsum / 120, vsum / 120e6); bsum = 0; vsum = 0; }
+      }
       if (autoWalk && (frames % 30) == 0)
         printf("player %.2f %.2f %.2f ground %d orbs %d\n", gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, gameHost->onGround, gameHost->collected);
     } else {
@@ -702,6 +710,13 @@ int main(int argc, char **argv) {
       auto c1 = std::chrono::steady_clock::now();
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
+      if (prof && crowd->drawn()) {  // the batched bake, timed from 4 frames back
+        static sycl::event ring[4]; static bool full[4] = {}; static double nsum = 0; static int nn = 0;
+        int r = nn & 3;
+        if (full[r]) nsum += (ring[r].get_profiling_info<info::event_profiling::command_end>() - ring[r].get_profiling_info<info::event_profiling::command_start>()) * 1e-6;
+        ring[r] = crowd->lastEvent(); full[r] = true;
+        if (++nn % 120 == 0) { printf("  NPC bake %.2f ms, %.2f M voxels\n", nsum / 120, crowd->lastVoxels() / 1e6); nsum = 0; }
+      }
       auto c2 = std::chrono::steady_clock::now();
       static double tickMs = 0, bakeMs = 0; static int nFrames = 0;
       tickMs += std::chrono::duration<double, std::milli>(c1 - c0).count();

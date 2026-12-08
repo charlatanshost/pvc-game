@@ -550,6 +550,51 @@ inline CharGridPlan planCharGrid(const CharPose &pose, float voxel, sycl::float4
 // One voxel of the bake: the same blend as characterAnalytic, but the grid only
 // keeps distances up to kCharClamp, so a shape whose bounding sphere is further than
 // the current distance + its blend radius can't change the stored value: skip it.
+// Bakes with a work-group per brick of voxels: the group first lists, in order, the
+// primitives that can reach any of its voxels (one lane per primitive, one prefix
+// scan), then each voxel loops over only those. Same test as charBakeVoxel's
+// per-voxel skip (a primitive matters within kCharClamp + its blend), so the result
+// is identical; most bricks see a handful of the ~100-160 primitives.
+constexpr int kCharBakeWG = 256;  // >= kMaxCharPrims
+static_assert(kCharBakeWG >= kMaxCharPrims, "one lane per primitive");
+template <typename Group>
+static inline int charCullGroup(Group g, int lane, V3 q, bool valid, const CharPrim *prims, const sycl::float4 *bounds, int count, int *list) {
+  using sycl::minimum; using sycl::maximum;
+  V3 lo = valid ? q : V3{1e30f, 1e30f, 1e30f}, hi = valid ? q : V3{-1e30f, -1e30f, -1e30f};
+  lo = {sycl::reduce_over_group(g, lo.x, minimum<float>()), sycl::reduce_over_group(g, lo.y, minimum<float>()), sycl::reduce_over_group(g, lo.z, minimum<float>())};
+  hi = {sycl::reduce_over_group(g, hi.x, maximum<float>()), sycl::reduce_over_group(g, hi.y, maximum<float>()), sycl::reduce_over_group(g, hi.z, maximum<float>())};
+  const V3 c = (lo + hi) * 0.5f;
+  const float h = len(hi - lo) * 0.5f;
+  bool keep = false;
+  if (lane < count && hi.x >= lo.x) {
+    sycl::float4 b = bounds[lane];
+    keep = len(c - V3{b.x(), b.y(), b.z()}) - b.w() - h <= kCharClamp + prims[lane].k;
+#ifdef PVC_BAKE_NOCULL  // A/B: every primitive (the old per-voxel loop's work)
+    keep = true;
+#endif
+  }
+  int pos = sycl::exclusive_scan_over_group(g, keep ? 1 : 0, sycl::plus<int>());
+  int n = sycl::reduce_over_group(g, keep ? 1 : 0, sycl::plus<int>());
+  if (keep) list[pos] = lane;
+  sycl::group_barrier(g);
+  return n;
+}
+static inline sycl::half charBakeVoxelList(const CharPrim *prims, const sycl::float4 *bounds, const int *list, int n, V3 q) {
+  float d = kCharClamp;
+#pragma unroll 1
+  for (int k = 0; k < n; ++k) {
+    const int i = list[k];
+    sycl::float4 b = bounds[i];
+    float lb = len(q - V3{b.x(), b.y(), b.z()}) - b.w();
+    const CharPrim c = prims[i];
+    bool carve = c.part & kCarve;
+    if (carve ? lb > c.k - d : lb > d + c.k) continue;
+    float di = charPrimDist(c, q);
+    d = carve ? -smin(-d, di, c.k) : smin(d, di, c.k);
+  }
+  return sycl::half(sycl::clamp(d, -kCharClamp, kCharClamp));
+}
+
 static inline sycl::half charBakeVoxel(const CharPrim *prims, const sycl::float4 *bounds, int count, V3 q) {
   float d = kCharClamp;
 #pragma unroll 1
@@ -599,14 +644,31 @@ class CharacterBaker {
     ring_ = (ring_ + 1) % kRing;
     sycl::half *grid = grid_; const CharPrim *prims = prims_; const sycl::float4 *bounds = bounds_; int count = pose.count;
     const V3 lo = g.lo; const float voxel = g.voxel; const int nx = g.nx, ny = g.ny;
-    q_.parallel_for(sycl::range<3>(g.nz, g.ny, g.nx), [=](sycl::item<3> it) {
-      int z = int(it.get_id(0)), y = int(it.get_id(1)), x = int(it.get_id(2));
-      grid[(size_t(z) * ny + y) * nx + x] = charBakeVoxel(prims, bounds, count, lo + V3{float(x), float(y), float(z)} * voxel);
+    lastVoxels_ = long(g.nx) * g.ny * g.nz;
+    const int nz = g.nz;
+    // bricks of 8x8x4 voxels (x fastest), one work-group each
+    auto up = [](int v, int m) { return size_t((v + m - 1) / m * m); };
+    sycl::nd_range<3> r{{up(nz, 4), up(ny, 8), up(nx, 8)}, {4, 8, 8}};
+    lastEv_ = q_.submit([&](sycl::handler &h) {
+      sycl::local_accessor<int, 1> list(kCharBakeWG, h);
+      h.parallel_for(r, [=](sycl::nd_item<3> it) {
+        int z = int(it.get_global_id(0)), y = int(it.get_global_id(1)), x = int(it.get_global_id(2));
+        const bool valid = x < nx && y < ny && z < nz;
+        const V3 q = lo + V3{float(x), float(y), float(z)} * voxel;
+        int n = charCullGroup(it.get_group(), int(it.get_local_linear_id()), q, valid, prims, bounds, count,
+                              list.get_multi_ptr<sycl::access::decorated::no>().get());
+        if (valid) grid[(size_t(z) * ny + y) * nx + x] = charBakeVoxelList(prims, bounds, list.get_multi_ptr<sycl::access::decorated::no>().get(), n, q);
+      });
     });
     return charSDF(g, pose, cp, yaw, pos, visible, grid_, prims_, bounds_);
   }
 
+  sycl::event lastEvent() const { return lastEv_; }  // the last bake (for GPU timing)
+  long lastVoxels() const { return lastVoxels_; }
+
  private:
+  sycl::event lastEv_;
+  long lastVoxels_ = 0;
   sycl::queue &q_;
   sycl::half *grid_;
   CharPrim *prims_;
