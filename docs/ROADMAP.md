@@ -50,7 +50,8 @@ More character detail comes later.
 
 1. **Faster terrain rays** (partly done, paused)
    - Done: per-tile slope bound and empty-cell skip distance, about 5% faster. Over-relaxed stepping is available but no faster (see FINDINGS.md).
-   - Remaining: grazing rays along the ground set the frame time. Try an analytic per-tile heightfield tracer, or cheaper work for grazing rays.
+   - Tried (2026-12-08): ray-directional step bounds for terrain, max tiles and water. 15–40% fewer steps but slower: the march loop is short of registers (FINDINGS.md). Forcing the small register file for all kernels gained about 0.4 ms instead.
+   - Remaining: trees and rocks (2.2 ms) and grass (1.1 ms) in the meadow view; an analytic per-tile heightfield tracer would need to fit in the same register budget.
 2. **Grass, clouds and weather** (done)
    - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
    - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.
@@ -73,7 +74,7 @@ More character detail comes later.
    - NPC talking and daily routines: done (2026-12-07). E to talk: names, greetings, hints toward orbs and undiscovered places, small talk by time, weather and age. Routines: wake and bed hours, evening gatherings under the green's lamps, home to their door and indoors at night. The routine is a CPU script; walking stays on the GPU.
    - Villagers' lines from a language model: done (2026-12-07). Bonsai 8B (1-bit) on the CPU via llama.cpp, about 1 s per line, no frame cost; the game supplies the facts and checks the replies (README: "Talking villagers").
    - Dialogue, next: let the player type a question; let the model word errand lines once it keeps roles straight (a bigger or better-prompted model).
-   - Village houses: done (2026-12-08). `house` scene lines; procedural meshes (timber frame, tiled roof, windows, open doorway, door lantern) on leveled ground. Villagers walk in through their door at bedtime and out in the morning; windows glow while they're up. No frame cost (the village view got faster).
+   - Village houses: done (2026-12-08). `house` scene lines; procedural meshes (timber frame, tiled roof, windows, open doorway, door lantern) on leveled ground. Villagers walk in through their door at bedtime and out in the morning; windows glow while they're up. About 0.2 ms at 1080p.
    - Errands and memory: done (2026-12-08). Villagers ask favors (deliver an item to another villager, visit a place and report back, find more orbs and show them), one at a time, shown under the compass with a marker; they remember the orb or place they pointed you to and your help, and gossip about finished errands. Saved with the game.
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames), errands with items placed in the world.
 6. **Character detail, more**

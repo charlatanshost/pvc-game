@@ -960,7 +960,14 @@ static inline V3 normalAt(V3 p, float t) {
 
 #ifdef PVC_STEPSTATS
 // debug: total steps and rays per launch kind (0 primary, 1 bounce, 2 shadow), see wavefront.hpp
-inline syclex::device_global<unsigned long long[6]> gStepStats;
+// A shared USM buffer (set by the host): [0, 6) steps and rays per kind; [6, 24) steps by the
+// nearest material scene() reported, +1 (which surface limits the steps). Writing into a
+// device_global array from kernels never reached the host: the counts read 0.
+inline syclex::device_global<unsigned long long *> gStepBuf;
+static inline void stepAdd(int k, unsigned long long v) {
+  sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(gStepBuf.get()[k]);
+  a.fetch_add(v);
+}
 inline int gStepKind = 0;
 #endif
 #ifndef PVC_OMEGA
@@ -979,6 +986,9 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
     if (p.y > top) { mat = -1; return d; }
     float h = scene(p, t, mat);
     if (stepsTaken) ++*stepsTaken;
+#ifdef PVC_STEPSTATS
+    if (stepsTaken) stepAdd(6 + sycl::clamp(mat + 1, 0, 17), 1ull);
+#endif
     if (w > 1.f && sycl::fabs(h) + prevH < step) {
       d += prevH - step; step = prevH; w = 1.f;
       continue;

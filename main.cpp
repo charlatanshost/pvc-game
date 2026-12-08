@@ -68,6 +68,11 @@ int main(int argc, char **argv) {
   // game physics: its own queue, so the tiny per-frame tick doesn't wait behind rendering
   queue gameQ{q.get_context(), q.get_device(), property::queue::in_order{}};
   printf("Rendering on: %s\n", q.get_device().get_info<info::device::name>().c_str());
+#ifdef PVC_STEPSTATS
+  unsigned long long *stepBuf = sycl::malloc_shared<unsigned long long>(24, q);
+  std::fill(stepBuf, stepBuf + 24, 0ull);
+  q.memcpy(gStepBuf, &stepBuf, sizeof stepBuf).wait();
+#endif
   fflush(stdout);
 
   XInitThreads();  // the display thread drives Vulkan WSI on this X connection
@@ -961,7 +966,13 @@ int main(int argc, char **argv) {
         L.text(12 + 2 * u, by + 2 * u + 9 * u, u, l2, 0xd8d8d8);
         // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
         {
-          const int cw = 150 * u, chh = 10 * u, cx = W / 2, cy = 12;
+          // centered unless that runs into the stats box: then right of it, or below it if there's no room
+          const int cw = 150 * u, chh = 10 * u, statsR = 12 + UiList::textWidth(l0, u) + 4 * u + 3 * u;
+          int cx = W / 2, cy = 12;
+          if (cx - cw / 2 < statsR) {
+            cx = statsR + cw / 2;
+            if (cx + cw / 2 > W - 12) { cx = W / 2; cy = 12 + 11 * u + 3 * u; }
+          }
           L.rect(cx - cw / 2, cy, cw, chh, 0x000000, 150);
           L.rect(cx - u / 2, cy, std::max(u / 2, 1) + u / 2, chh, 0xffffff, 120);  // center line
           const float head = cam.yaw * 57.29578f;
@@ -1132,14 +1143,16 @@ int main(int argc, char **argv) {
           if (post && postOn && autoExpo) printf("  auto exposure: scene log-average %.3f, factor %.2f\n", post->lastLogAvg(), post->lastFactor());
 #ifdef PVC_STEPSTATS
           {
-            unsigned long long st[6];
-            q.memcpy(st, gStepStats, sizeof st).wait();
+            q.wait();
+            unsigned long long *sb = stepBuf;
             const char *nm[3] = {"primary", "bounce", "shadow"};
-            printf("  march steps per ray:");
-            for (int k = 0; k < 3; ++k) printf(" %s %.1f (%.2f M rays/frame) |", nm[k], st[2 * k + 1] ? double(st[2 * k]) / st[2 * k + 1] : 0.0, st[2 * k + 1] / 120e6);
+            unsigned long long tot = 0; for (int k = 6; k < 24; ++k) tot += sb[k];
+            printf("  steps by nearest material (%% of all; -1 = none):");
+            for (int k = 6; k < 24; ++k) if (sb[k] * 200 > tot) printf(" %d:%.0f", k - 7, 100.0 * sb[k] / std::max(tot, 1ull));
+            printf("\n  march steps per ray:");
+            for (int k = 0; k < 3; ++k) printf(" %s %.1f (%.2f M rays/frame) |", nm[k], sb[2 * k + 1] ? double(sb[2 * k]) / sb[2 * k + 1] : 0.0, sb[2 * k + 1] / 120e6);
             printf("\n");
-            unsigned long long z[6] = {};
-            q.memcpy(gStepStats, z, sizeof z).wait();
+            std::fill(sb, sb + 24, 0ull);
           }
 #endif
           if (vk) {

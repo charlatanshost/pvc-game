@@ -243,12 +243,7 @@ class WavefrontPT {
 #ifdef PVC_STEPSTATS
       int taken = 0;
       float dd = march(ro, rd, t, mat, steps, sycl::fmin(range, tMesh), &taken);
-      {
-        auto &st = gStepStats.get();
-        int k = bounce == 0 ? 0 : 1;
-        sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(const_cast<unsigned long long &>(st[2 * k])), r(const_cast<unsigned long long &>(st[2 * k + 1]));
-        a.fetch_add(taken); r.fetch_add(1);
-      }
+      { int k = bounce == 0 ? 0 : 1; stepAdd(2 * k, (unsigned long long)taken); stepAdd(2 * k + 1, 1ull); }
 #else
       float dd = march(ro, rd, t, mat, steps, sycl::fmin(range, tMesh));
 #endif
@@ -553,11 +548,7 @@ class WavefrontPT {
 #ifdef PVC_STEPSTATS
       int taken = 0;
       march(so[i], sd[i], t, m, steps, range, &taken);
-      {
-        auto &st = gStepStats.get();
-        sycl::atomic_ref<unsigned long long, sycl::memory_order::relaxed, sycl::memory_scope::device> a(const_cast<unsigned long long &>(st[4])), r(const_cast<unsigned long long &>(st[5]));
-        a.fetch_add(taken); r.fetch_add(1);
-      }
+      { stepAdd(4, (unsigned long long)taken); stepAdd(5, 1ull); }
 #else
       march(so[i], sd[i], t, m, steps, range);
 #endif

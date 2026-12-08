@@ -282,6 +282,8 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 
 **Register pressure**
 - `sdfHit` spills slightly at SIMD32 but is still faster than SIMD16 (3.04 vs 3.57 ms; `PVC_SDF_SG`).
+- **Force the small register file** (2026-12-08): `-ftarget-register-alloc-mode=pvc:small` in build.sh. By default the compiler picks per kernel, and it moved big kernels to the 256-register mode (half the threads per core). Forced small, frames are about 0.4 ms faster in the path tracer at 1080p in every view (meadow 16.77 → 16.36, game 20.86 → 20.52, gallery 9.29 → 8.92), and the raymarch preview mode is 35–48% faster (meadow 13.3 → 8.1 ms, game 16.5 → 10.3). Identical images.
+- A few more live floats in the march loop can tip `sdfHit` into the large mode on its own: adding two ray-direction floats made it 7.2 → 10.6 ms although it took 15–40% fewer steps (see "Terrain ray cost"). If a small change to `scene()` makes `sdfHit` much slower, suspect this first; SIMD16 (`-DPVC_SDF_SG=16`) never switches and shows whether the change itself helps.
 
 **Launch overhead**
 - Not measurable: stage times add up to the frame time. SYCL graphs aren't needed yet.
@@ -299,6 +301,9 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Per-tile slope bound (`slope1`) and empty-cell skip distance (`emptyR`): only about 5% faster (game view 12.6 → 12.0 ms, meadow 9.9 → 9.6).
 - Over-relaxed sphere tracing (`-DPVC_OMEGA=1.4f`, Keinert et al.): 10–18% fewer steps but no faster (12.0 → 12.25 ms; 1.7 is worse). Left off by default (1.0).
 - Lesson: frame time follows the slowest rays in each SIMD group (grazing rays along the ground), not the average step count. Next ideas: cap or skip grazing-ray work, or trace the heightfield analytically per tile instead of sphere tracing.
+- **Ray-directional bounds: no gain** (2026-12-08, 1080p, path tracer). Along a known ray the gap to the ground closes only at (descent + G × horizontal travel), so the step can be dh / that rate instead of the sphere bound; the same for the max tiles (gap / descent, up to one tile sideways) and an exact step to the water plane. Steps dropped (primary 60 → 46, bounce 44 → 30, shadow 45 → 27 per ray), but every view got slower: +0.4 to +1 ms even with the small register file, and +3.4 ms without it (it pushed `sdfHit` into the large register mode). Removed.
+- Where the march steps go (meadow, 1080p, `PVC_STEPSTATS`): the terrain is the nearest surface for 76% of steps, trees and rocks for 21%, water 2%. Removing trees and rocks entirely saves 2.2 ms; grass costs about 1.1 ms of `sdfHit`.
+- `PVC_STEPSTATS` counters now go to a shared USM buffer: the old `device_global` array was written through `const_cast` and always read 0.
 
 **Grass (open world, 720p game view)**
 - 12.0 → 13.9 ms with a 40 m radius: sdfHit +0.95 ms, shadowSdf +0.3 ms, the rest in shading and denoising.
@@ -385,7 +390,7 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 **Frame-time graph (F3):** it has its own draw list and kernel. The UI kernel loops over every rectangle for each pixel in its list's bounding box. With 120 bars in the HUD list, that box would have stretched from the stats (top left) to the graph (top right), across the whole screen.
 
 **Village houses** (2026-12-08).
-- Five procedural houses (2,000 triangles each, traced with hardware RT, 128³ collision bakes of about 2 ms each at load) make the village view *faster* at 1080p: 12.0 vs 12.5 ms by day and 12.1 vs 12.5 ms at night with their five door lanterns, and 14.4 vs 15.9 ms close to a house. They hide grass and terrain behind them, and an RT triangle hit is cheaper than marching those.
+- Five procedural houses (2,000 triangles each, traced with hardware RT, 128³ collision bakes of about 2 ms each at load) cost about 0.2 ms in the path tracer at 1080p (village view 16.38 vs 16.18 ms without them). (A first measurement said they made the view faster: that run used the default raymarch preview mode, not `PVC_MODE=pt`. Always pass `PVC_MODE=pt` for timings, as `play.sh` does.)
 - **The bounding-box shortcut in `bakedDistance` blocked the doorways.** More than 2 voxels outside a model's bounds it returns the distance to the box, which is a valid lower bound for ray marching. But the box includes the air under the roof's eaves, so 0.6 m in front of a door `collideDist` said 0.17 m, and villagers (who need 0.3 m clear at waist height) stopped short. Collision-only instances now use the real grid out to 6 voxels; the bake pads its grid by about 6.8 voxels on every side, so that region is always inside it. Rendered props keep the 2-voxel test, so their images and cost are unchanged.
 - **The parity bake needs non-overlapping pieces.** Inside/outside is decided by counting crossings, so two overlapping closed boxes read as "outside" where they overlap. `house.hpp` cuts each wall into columns and rows at the opening edges so pieces only touch. The chimney is the one overlap (it goes through the roof slab), and it's out of reach.
 

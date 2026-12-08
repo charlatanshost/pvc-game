@@ -8,7 +8,12 @@ EMB="$PWD/third_party/embree"
 INC=(-I"$PWD/third_party/cgltf" -I"$PWD/third_party/stb")
 # spir64_gen + "-device pvc": same AOT target as intel_gpu_pvc, but in the form
 # Embree's prebuilt device library (libembree4_sycl.a) links against.
-FLAGS=(-fsycl -fsycl-targets=spir64_gen -Xsycl-target-backend=spir64_gen "-device pvc" -O3 -ffast-math "${INC[@]}")
+# pvc:small: keep every kernel in the 128-register mode. Left to choose ("auto"), the
+# compiler moved the big ray kernels to the 256-register mode, which halves the threads
+# per core. Forced small at 1080p: path tracer about 0.4 ms faster per frame, raymarch
+# preview 13.3 -> 8.1 ms (docs/FINDINGS.md, "Register pressure").
+FLAGS=(-fsycl -fsycl-targets=spir64_gen -Xsycl-target-backend=spir64_gen "-device pvc" -O3 -ffast-math
+       -ftarget-register-alloc-mode=pvc:small "${INC[@]}")
 LIBS=(-lX11 -ltbb -lvulkan)
 if [ -f "$EMB/lib/libembree4.so" ]; then
   FLAGS+=(-DPVC_HAVE_EMBREE -I"$EMB/include" -Xclang -fsycl-allow-func-ptr)
