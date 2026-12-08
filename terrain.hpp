@@ -297,6 +297,16 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
 }
 
 // ---- the bake -----------------------------------------------------------------
+// A building's footprint: the ground under and around it is leveled, and inside it
+// is bare earth (it joins the path map, so no grass or trees).
+struct TerrainPad { float x, z, hx, hz, c, s; };  // center, half extents, rotation (local x = c dx - s dz)
+static inline float padDist(const TerrainPad &p, float x, float z) {  // signed distance to the footprint
+  float dx = x - p.x, dz = z - p.z;
+  float lx = sycl::fabs(p.c * dx - p.s * dz) - p.hx, lz = sycl::fabs(p.s * dx + p.c * dz) - p.hz;
+  float ox = sycl::fmax(lx, 0.f), oz = sycl::fmax(lz, 0.f);
+  return sycl::sqrt(ox * ox + oz * oz) + sycl::fmin(sycl::fmax(lx, lz), 0.f);
+}
+
 class Terrain {
  public:
   TerrainView view{};
@@ -304,8 +314,9 @@ class Terrain {
 
   // clear: xz points (with radius in .y) where no trees may grow (spawn, orbs).
   // paths: polylines (x, z in each V3's x, z) drawn as sunken dirt tracks.
+  // pads: building footprints, leveled and bare inside.
   Terrain(sycl::queue &q, uint32_t seed, int res, float cell, const std::vector<V3> &clear,
-          const std::vector<std::vector<V3>> &paths = {}) : q_(q) {
+          const std::vector<std::vector<V3>> &paths = {}, const std::vector<TerrainPad> &pads = {}) : q_(q) {
     auto t0 = std::chrono::steady_clock::now();
     const float half = 0.5f * res * cell, floorY = -25.f, water = 0.f;
     const float t1 = 16.f, t2 = 128.f, ocell = 8.f;
@@ -323,6 +334,9 @@ class Terrain {
     V3 *clearDev = sycl::malloc_device<V3>(std::max<size_t>(clear.size(), 1), q);
     if (!clear.empty()) q.memcpy(clearDev, clear.data(), sizeof(V3) * clear.size());
     int nClear = int(clear.size());
+    TerrainPad *padDev = sycl::malloc_device<TerrainPad>(std::max<size_t>(pads.size(), 1), q);
+    if (!pads.empty()) q.memcpy(padDev, pads.data(), sizeof(TerrainPad) * pads.size()).wait();
+    const int nPads = int(pads.size());
     float x0 = -half, z0 = -half;
     float *h = h_; sycl::half2 *g = g_;
     // 0a. paths: distance to the nearest segment on a 1 m grid
@@ -330,10 +344,10 @@ class Terrain {
     for (auto &pl : paths)
       for (size_t k = 1; k < pl.size(); ++k) segs.push_back({pl[k - 1].x, pl[k - 1].z, pl[k].x, pl[k].z});
     const int P = 2048; const float pc = (res - 1) * cell / (P - 1);
-    if (!segs.empty()) {
+    if (!segs.empty() || nPads) {
       path_ = sycl::malloc_device<sycl::half>(size_t(P) * P, q);
-      sycl::float4 *sd = sycl::malloc_device<sycl::float4>(segs.size(), q);
-      q.memcpy(sd, segs.data(), sizeof(sycl::float4) * segs.size()).wait();
+      sycl::float4 *sd = sycl::malloc_device<sycl::float4>(std::max<size_t>(segs.size(), 1), q);
+      if (!segs.empty()) q.memcpy(sd, segs.data(), sizeof(sycl::float4) * segs.size()).wait();
       int ns = int(segs.size()); sycl::half *pm = path_;
       q.parallel_for(sycl::range<2>(P, P), [=](sycl::id<2> id) {
         int j = int(id[0]), i = int(id[1]);
@@ -347,6 +361,8 @@ class Terrain {
         }
         // wander a little so it doesn't look ruled: offset by low-frequency noise
         float d = sycl::sqrt(best) + 0.35f * gnoise(x * 0.15f, z * 0.15f, 91u);
+        for (int k = 0; k < nPads; ++k)  // inside a footprint: bare earth up to the walls
+          d = sycl::fmin(d, sycl::fmax(padDist(padDev[k], x, z) + kPathHalfWidth, 0.f));
         pm[size_t(j) * P + i] = sycl::half(sycl::fmin(sycl::fmax(d, 0.f), 8.f));
       }).wait();
       sycl::free(sd, q);
@@ -371,12 +387,20 @@ class Terrain {
     q.parallel_for(sycl::range<2>(res, res), [=](sycl::id<2> id) {
       int j = int(id[0]), i = int(id[1]);
       float x = x0 + i * cell, z = z0 + j * cell;
-      float hh = islandHeight(x, z, seed, half, floorY);
-      if (edelta) {
-        float fx = sycl::clamp((x - x0) / ec, 0.f, E - 1.001f), fz = sycl::clamp((z - z0) / ec, 0.f, E - 1.001f);
-        int a = int(fx), c = int(fz); float u = fx - a, v = fz - c;
-        const float *r0 = edelta + size_t(c) * E + a;
-        hh += tmix(tmix(r0[0], r0[1], u), tmix(r0[E], r0[E + 1], u), v);
+      auto base = [&](float x, float z) {
+        float hh = islandHeight(x, z, seed, half, floorY);
+        if (edelta) {
+          float fx = sycl::clamp((x - x0) / ec, 0.f, E - 1.001f), fz = sycl::clamp((z - z0) / ec, 0.f, E - 1.001f);
+          int a = int(fx), c = int(fz); float u = fx - a, v = fz - c;
+          const float *r0 = edelta + size_t(c) * E + a;
+          hh += tmix(tmix(r0[0], r0[1], u), tmix(r0[E], r0[E + 1], u), v);
+        }
+        return hh;
+      };
+      float hh = base(x, z);
+      for (int k = 0; k < nPads; ++k) {  // level the ground under a building, blending out over 5 m
+        float pd = padDist(padDev[k], x, z);
+        if (pd < 6.f) hh = tmix(base(padDev[k].x, padDev[k].z), hh, tsmooth(1.f, 6.f, pd));
       }
       // paths: a shallow trough, worn a little deeper in the middle
       if (hh > water + 0.3f) hh -= 0.12f * (1.f - tsmooth(0.3f, kPathHalfWidth + 0.5f, pathAt(x, z)));
@@ -505,7 +529,7 @@ class Terrain {
       });
     }
     q.wait();
-    sycl::free(clearDev, q);
+    sycl::free(clearDev, q); sycl::free(padDev, q);
     hostH.resize(n);
     q.memcpy(hostH.data(), h_, sizeof(float) * n).wait();
     std::vector<float> m2(n2 * n2);

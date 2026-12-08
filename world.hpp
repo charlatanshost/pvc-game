@@ -16,6 +16,8 @@
 //   path        <x> <z>  <x> <z> ...   a dirt footpath through these points (open world)
 //   poi         <x> <z>  <name ...>    a point of interest: shown on the compass, "discovered" nearby
 //   npc         <x> <z>  [count] [radius]   people wandering around this spot (npc.hpp; default 6 within 10 m)
+//   house       <x> <z>  [yaw degrees] [style]   a village house on the ground (house.hpp), door toward
+//               yaw (0: +z); style seeds its size and colors. Its ground is leveled, villagers live in it.
 // x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
 // y may be "ground": on the terrain at x z.
 // size: its largest dimension (0 or omitted: keep the file's own units).
@@ -25,6 +27,7 @@
 #pragma once
 #include "bake.hpp"
 #include "gltf.hpp"
+#include "house.hpp"
 #include "scene.hpp"
 #include <algorithm>
 #include <cctype>
@@ -49,6 +52,7 @@ struct SceneEntry {
   bool poi = false;        // a "poi" line: pos.x, pos.z and its name in `file`
   bool path = false;       // a "path" line: points in `points` (x, z)
   bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`
+  bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
   int count = 6;
   std::vector<V3> points;
   bool lamp = false;       // a "lamp" line: pos = bulb (y = height above ground if onGround), color, radius, post
@@ -90,6 +94,14 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
+    if (kind == "house") {
+      e.house = true; e.traced = true; e.onGround = true;
+      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: house x z [yaw] [style]\n", path.c_str(), ln); continue; }
+      ss >> e.yaw >> e.seed;
+      e.file = "house:" + std::to_string(e.seed);
+      out.push_back(e);
+      continue;
+    }
     if (kind == "path") {
       e.path = true;
       float x, z;
@@ -111,7 +123,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc' or 'terrain'\n", path.c_str(), ln); continue; }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc', 'house' or 'terrain'\n", path.c_str(), ln); continue; }
     e.traced = kind == "model";
     std::string ys;
     if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
@@ -139,8 +151,17 @@ inline std::vector<SceneEntry> legacyScene(const std::string &file) {
   return v;
 }
 
+// A placed house: where its door is (for villagers) and its windows' material (lit at night).
+struct HousePlaced {
+  V3 center; float yaw;       // footprint center on the ground, facing (door side: (sin yaw, 0, cos yaw))
+  V3 door, out;               // middle of the doorway on the ground; outward direction
+  HouseInfo info;
+  int glassMat;               // this house's own window material
+};
+
 class World {
  public:
+  std::vector<HousePlaced> houses;  // in scene-file order
   MaterialSet materials;
   std::vector<Tri> tracedTris;  // all `model` entries, in world space
   WorldState state{};           // bakes + instances, ready for q.memcpy(gWorld, ...)
@@ -152,6 +173,12 @@ class World {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
     for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc) loadModel(e.file);
+    // every house gets its own copy of its windows' material, so each can light up on its own
+    for (const SceneEntry &e : entries)
+      if (e.house && models_.count(e.file) && models_[e.file].ok) {
+        materials.mats.push_back(materials.mats[houseInfo_[e.file].glassMat]);
+        houseGlass_.push_back(int(materials.mats.size()) - 1);
+      }
     uploadMaterials();
     // 2. bake each distinct model that is used and has solid triangles
     if (bakeRes >= 8)
@@ -164,6 +191,13 @@ class World {
     printf("World: %zu entries, %zu models, %d bakes, %zu traced triangles, %d SDF instances, in %.0f ms\n", entries.size(),
            models_.size(), nBakes_, tracedTris.size(), state.nProps,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+  }
+  // a house's windows: lit (emissive) or dark; device update in order on the render queue
+  void setWindows(int h, V3 emissive) {
+    if (h < 0 || h >= int(houses.size())) return;
+    Material &m = materials.mats[houses[h].glassMat];
+    m.emissive = emissive;
+    q_.memcpy(&mats_[houses[h].glassMat], &m, sizeof(Material));
   }
   ~World() {
     q_.wait();
@@ -183,6 +217,8 @@ class World {
   std::map<std::string, Model> models_;
   std::vector<std::unique_ptr<BakedSDF>> bakes_;
   int nBakes_ = 0;
+  std::map<std::string, HouseInfo> houseInfo_;
+  std::vector<int> houseGlass_;
   Material *mats_ = nullptr; TexInfo *texs_ = nullptr; uint32_t *texels_ = nullptr;
 
   void loadModel(const std::string &file) {
@@ -191,7 +227,9 @@ class World {
     auto tl = std::chrono::steady_clock::now();
     std::vector<Tri> tris;
     auto endsWith = [&](const char *x) { size_t n = strlen(x); return file.size() >= n && !strcasecmp(file.c_str() + file.size() - n, x); };
-    if (file == "knot" || file.rfind("knot:", 0) == 0) {
+    if (file.rfind("house:", 0) == 0) {
+      tris = makeHouse(uint32_t(atoi(file.c_str() + 6)), materials, houseInfo_[file]);
+    } else if (file == "knot" || file.rfind("knot:", 0) == 0) {
       int k = file.size() > 5 ? std::max(1, atoi(file.c_str() + 5)) : 1;
       tris = makeTorusKnot(1024 * k, 32 * k);
     } else if (endsWith(".glb") || endsWith(".gltf")) {
@@ -257,7 +295,20 @@ class World {
     V3 center = e.pos;
     if (e.onGround) center.y = ground_ ? ground_(e.pos.x, e.pos.z) - 0.05f : -1.f;
     if (!e.yIsCenter) center.y += m.half.y * scale;  // bottom at pos.y
+    if (e.house) center.y -= kHouseFound - 0.05f;     // the walls' footings go into the ground; floor = ground
     float a = e.yaw * 3.14159265f / 180.f, c = std::cos(a), s = std::sin(a);
+    int glass = -1;
+    if (e.house) {
+      HousePlaced hp;
+      hp.info = houseInfo_[e.file];
+      hp.yaw = a;
+      hp.center = {center.x, center.y - m.half.y * scale + kHouseFound, center.z};
+      V3 dl{hp.info.doorX, 0.f, hp.info.d * 0.5f};
+      hp.door = {center.x + c * dl.x + s * dl.z, hp.center.y, center.z - s * dl.x + c * dl.z};
+      hp.out = {s, 0.f, c};
+      glass = hp.glassMat = houseGlass_[houses.size()];
+      houses.push_back(hp);
+    }
     PropInstance inst{center, scale, c, s, len(m.half) * scale, m.bake, e.traced ? kPropCollide : kPropRender};
     if (m.bake >= 0) {
       if (state.nProps < kMaxProps) state.props[state.nProps++] = inst;
@@ -270,6 +321,7 @@ class World {
     auto P = [&](V3 v) { v = v * scale; return V3{center.x + c * v.x + s * v.z, center.y + v.y, center.z - s * v.x + c * v.z}; };
     auto N = [&](V3 n) { return V3{c * n.x + s * n.z, n.y, -s * n.x + c * n.z}; };
     for (Tri t : m.local) {
+      if (glass >= 0 && t.mat == houseInfo_[e.file].glassMat) t.mat = glass;
       t.v0 = P(t.v0); t.v1 = P(t.v1); t.v2 = P(t.v2);
       t.n0 = N(t.n0); t.n1 = N(t.n1); t.n2 = N(t.n2);
       tracedTris.push_back(t);

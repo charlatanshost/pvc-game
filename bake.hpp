@@ -180,10 +180,13 @@ static inline float bakedFetch(const BakedSDFView &b, int x, int y, int z) {
 
 // Signed distance at local point q (trilinear). Far from the prop only the
 // box distance is used: it is a valid lower bound, and skips the grid reads.
-static inline float bakedDistance(const BakedSDFView &b, V3 q) {
+// Beyond `marginVoxels` outside the model's bounds, the distance to the bounds box
+// (a cheap lower bound). Rendering uses 2; collision uses 6 (the grid's padding
+// is about 6.8 voxels), so the air under a roof's eaves doesn't count as solid.
+static inline float bakedDistance(const BakedSDFView &b, V3 q, float marginVoxels = 2.f) {
   V3 a{sycl::fabs(q.x) - b.half.x, sycl::fabs(q.y) - b.half.y, sycl::fabs(q.z) - b.half.z};
   float boxD = len(vmax(a, V3{0, 0, 0}));
-  float margin = b.voxel * 2.f;
+  float margin = b.voxel * marginVoxels;
   if (boxD > margin) return boxD;
   V3 g = (q - b.lo) * (1.f / b.voxel);
   float gmax = float(b.res - 1);

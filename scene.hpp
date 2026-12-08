@@ -110,7 +110,7 @@ static inline float propsDistance(V3 p, float dBest, int &idx, int kind = kPropR
     const PropInstance in = w.props[i];
     float lb = len(p - in.pos) - in.radius;
     if (lb >= d) continue;
-    float di = bakedDistance(w.bakes[in.bake], propLocal(in, p)) * in.scale;
+    float di = bakedDistance(w.bakes[in.bake], propLocal(in, p), kind == kPropRender ? 2.f : 6.f) * in.scale;
     if (di < d) { d = di; idx = i; }
   }
   return d;

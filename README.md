@@ -130,6 +130,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
+| `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target) every 2 s of game time |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -197,6 +198,11 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
 - **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They walk on the ground and around obstacles and each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Press E to talk: they introduce themselves and give hints about orbs and places. They keep a daily routine: out in the morning, gathered near the middle in the evening, home to bed at night. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
   ```
   npc  -18 24  10 12
+  ```
+
+- **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, windows, an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, its windows glow for a while, and in the morning they come out again. You can walk in too. `assets/open.txt` has five around the green.
+  ```
+  house  -38 24  90 3
   ```
 
 The same file can appear any number of times; it is loaded and baked once.

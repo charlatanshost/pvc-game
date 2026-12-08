@@ -142,7 +142,16 @@ int main(int argc, char **argv) {
     int res = std::max(256, std::min(terrainEntry->res, 16384));
     std::vector<std::vector<V3>> paths;
     for (auto &e : entries) if (e.path) paths.push_back(e.points);
-    terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear, paths);  // always a 2 km island
+    // houses: level the ground, bare earth inside, no trees on or over them
+    std::vector<TerrainPad> pads;
+    for (auto &e : entries)
+      if (e.house) {
+        HouseInfo hi = houseInfo(e.seed);
+        float a = e.yaw * 3.14159265f / 180.f;
+        pads.push_back({e.pos.x, e.pos.z, hi.w * 0.5f, hi.d * 0.5f, std::cos(a), std::sin(a)});
+        clear.push_back({e.pos.x, std::hypot(hi.w * 0.5f + 0.3f, hi.d * 0.5f + 0.45f) + 3.f, e.pos.z});
+      }
+    terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear, paths, pads);  // always a 2 km island
   }
   World world(q, entries, bakeRes, terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr);
   const MaterialSet &materials = world.materials;
@@ -207,6 +216,14 @@ int main(int argc, char **argv) {
       L.emit = e.color * (60.f * e.power);
       L.orb = -1;
       L.postY = e.onGround ? ground : L.pos.y;
+      ws.lights[ws.nLights++] = L;
+    }
+    for (const HousePlaced &h : world.houses) {  // a lantern on the wall beside each door
+      if (ws.nLights >= kMaxLights) break;
+      V3 side{h.out.z, 0.f, -h.out.x}, lp = houseLantern(h.info);  // local: x along side, z along out
+      PointLight L{};
+      L.pos = h.door + side * (lp.x - h.info.doorX) + h.out * (lp.z - h.info.d * 0.5f) + V3{0.f, lp.y, 0.f};
+      L.radius = 0.09f; L.emit = V3{1.f, 0.62f, 0.3f} * (60.f * 0.35f); L.orb = -1; L.postY = L.pos.y;
       ws.lights[ws.nLights++] = L;
     }
     ws.nLamps = ws.nLights;
@@ -402,9 +419,11 @@ int main(int argc, char **argv) {
     std::vector<NpcGroup> groups;
     for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius});
     if (!groups.empty()) {
+      std::vector<NpcHome> homes;
+      for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out});
       crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
                                          terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr,
-                                         terrainEntry ? terrainEntry->seed : 1u);
+                                         terrainEntry ? terrainEntry->seed : 1u, homes);
       printf("NPCs: %d\n", crowd->count());
     }
   }
@@ -707,6 +726,26 @@ int main(int argc, char **argv) {
       }
       talkPressed = false;
       crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
+      static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
+      static float npcLogT = 0.f;
+      if (npcLog && (npcLogT += ndt) >= 2.f) {
+        npcLogT = 0.f;
+        static const char *kPhase[] = {"out", "going home", "indoors", "entering", "leaving"};
+        printf("hour %.2f\n", hour);
+        for (int i = 0; i < crowd->count(); ++i) {
+          const NpcBrain &b = crowd->brain(i); const NpcBody &s = crowd->body(i);
+          printf("  %-7s %-10s house %2d at %6.1f %6.1f -> %6.1f %6.1f%s%s wait %.1f\n", crowd->name(i), kPhase[b.phase], b.house, s.pos.x,
+                 s.pos.z, b.target.x, b.target.z, s.targetOk ? "" : " (unreachable)", s.blocked ? " (blocked)" : "", b.wait);
+        }
+      }
+      {  // a house's windows glow while someone is home and awake
+        static std::vector<int> lit;
+        lit.resize(world.houses.size(), -1);
+        for (int h = 0; h < int(world.houses.size()); ++h) {
+          int on = crowd->lampsOn(h, hour) ? 1 : 0;
+          if (on != lit[h]) { world.setWindows(h, on ? V3{2.4f, 1.3f, 0.5f} : V3{0, 0, 0}); lit[h] = on; }
+        }
+      }
       auto c1 = std::chrono::steady_clock::now();
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn

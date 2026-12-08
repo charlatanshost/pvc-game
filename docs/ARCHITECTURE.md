@@ -51,6 +51,7 @@ Three in-order SYCL queues on the PVC:
 | `terrain.hpp` | Open world: noise, island heightfield bake, tree/rock cells, coarse max tiles, terrain queries |
 | `sky.hpp` | Atmosphere (single scattering) sky table on the GPU, time of day → sun/moon/light/exposure |
 | `world.hpp` | Scene files: loads each model once, bakes it, places `model` (traced) and `prop` (baked SDF) entries |
+| `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures |
 | `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
 | `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
@@ -304,7 +305,8 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - **Spawning:** `npc` lines in the scene file give groups (home, count, radius). Each NPC gets `randomCharacter` from its own seed, a name, a walking speed (slower when old), a wake hour (5:30–8:30) and a bedtime (20:00–23:30, earlier when old).
 - **The routine (CPU, `NpcBrain`, `NpcCrowd::think`):** decides what each NPC does and writes an `NpcCmd` (stand, walk to a target, appear, hidden; face the player) for the GPU.
   - Day: pick a spot in the home disk, walk there, stand for 1.5–7.5 s. Evening (the last 2.5 h before bed): spots within 35% of the radius, near the green's lamps.
-  - Bedtime: walk to their own door (a spot on the edge of the green), then go indoors: not drawn, not collided with. In the morning they come out of the door. Both happen only while the camera is more than 25 m away, so nobody pops in or out in view.
+  - Bedtime, with a house (`house` lines within 25 m of the green; NPCs are shared out over the nearest): walk to the porch (1.4 m in front of the doorway), then through the doorway to a spot 1.7 m inside, then hidden (not drawn, not collided with). In the morning they appear at that spot (when the camera is more than 5 m from it) and walk out. `lampsOn` lights the house's windows for 1.5 h after bedtime and the hour before waking.
+  - Bedtime, without a house: walk to their own spot on the edge of the green, then go indoors there. In and out happen only while the camera is more than 25 m away, so nobody pops in or out in view.
   - Within 2.2 m of the player: stop and face them for 2–5 s; in a conversation, stay until it ends.
   - Targets are picked on the host (height from the terrain). The GPU checks each new target once (`serial`) and reports `targetOk`; an unreachable target or door is replaced next frame, and `blocked` (no free step) makes them pause and choose again.
   - Why the split: decisions are branchy, few and easy to script on the CPU; walking needs `collideDist`, which only exists on the GPU.

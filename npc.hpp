@@ -1,8 +1,11 @@
 // NPCs: groups of random people ("npc" lines in scene files) who wander around
 // a spot, stop and face the player when they come close, and idle in between.
 // They keep a daily routine: out from their wake hour, gathering near the middle
-// of their green in the evening, home to their own door at bedtime and indoors
-// (not drawn) for the night. Press E near one to talk (npcSay).
+// of their green in the evening, home at bedtime: to the porch of their house
+// ("house" lines; two or so to a house), in through the doorway and out of sight
+// for the night, and out the same way in the morning. Without a house nearby
+// they use a spot on the edge of the green and vanish there when nobody's
+// looking. Press E near one to talk (npcSay).
 //
 // Split between CPU and GPU:
 // - The routine is a script on the CPU (NpcBrain, NpcCrowd::think): schedule,
@@ -123,11 +126,13 @@ static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd
 }
 
 // The routine, on the CPU: one per NPC.
-enum { kNpcOut = 0, kNpcGoingHome = 1, kNpcIndoors = 2 };
+enum { kNpcOut = 0, kNpcGoingHome = 1, kNpcIndoors = 2, kNpcEntering = 3, kNpcLeaving = 4 };
 constexpr float kNpcHideDist = 25.f;  // they go in and come out only this far from the camera (no popping in view)
 struct NpcBrain {
   V3 home; float radius;      // wanders within radius of home
-  V3 door; bool doorOk;       // their own spot on the edge of the green (tried until the GPU says it's reachable)
+  V3 door; bool doorOk;       // their porch, or without a house a spot on the edge of the green (tried until reachable)
+  int house = -1;             // their house (NpcHome index), -1: none
+  V3 inside;                  // a spot inside it, past the doorway
   float wake, bed;            // hours they come out and go in
   float walkSpeed;
   int phase = kNpcOut;
@@ -140,16 +145,24 @@ struct NpcBrain {
 
 // A group from an "npc" line.
 struct NpcGroup { V3 home; int count; float radius; };
+// A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
+struct NpcHome { V3 door, out; };
 
 class NpcCrowd {
  public:
   NpcCrowd(sycl::queue &q, sycl::queue &gq, const std::vector<NpcGroup> &groups, const std::function<float(float, float)> &ground,
-           uint32_t seed)
-      : q_(q), gq_(gq), ground_(ground), seed_(seed) {
+           uint32_t seed, const std::vector<NpcHome> &homes = {})
+      : q_(q), gq_(gq), ground_(ground), seed_(seed), homes_(homes) {
     std::vector<NpcBody> init;
     uint32_t r = seed * 747796405u + 1u;
     auto rnd = [&]() { r = r * 747796405u + 2891336453u; return float((r >> 8) & 0xffffff) / 16777216.f; };
-    for (const NpcGroup &g : groups)
+    for (const NpcGroup &g : groups) {
+      std::vector<std::pair<float, int>> near;  // houses around this green, nearest first
+      for (int h = 0; h < int(homes_.size()); ++h) {
+        V3 d = homes_[h].door - g.home; d.y = 0.f;
+        if (len(d) < g.radius + 25.f) near.push_back({len(d), h});
+      }
+      std::sort(near.begin(), near.end());
       for (int k = 0; k < g.count && int(init.size()) < kMaxNpcs; ++k) {
         NpcBody s{};
         NpcBrain b{};
@@ -175,13 +188,22 @@ class NpcCrowd {
           if (std::none_of(npcs_.begin(), npcs_.end(), [&](const Npc &o) { return o.name == nm; })) { npc.name = nm; break; }
         }
         b.walkSpeed = 1.1f + 0.35f * rnd() - 0.25f * std::fmax(npc.params.age - 55.f, 0.f) / 25.f;
-        pickDoor(b);
+        if (!near.empty()) {
+          b.house = near[k % near.size()].second;
+          const NpcHome &hm = homes_[b.house];
+          b.door = hm.door + hm.out * 1.4f;
+          b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
+          b.inside = hm.door - hm.out * 1.7f;
+          b.inside.y = hm.door.y;
+          b.doorOk = false;
+        } else pickDoor(b);
         npc.anim.yaw = s.yaw;
         npc.anim.time = 10.f * rnd();  // breathing and blinking out of step
         npcs_.push_back(std::move(npc));
         brains_.push_back(b);
         init.push_back(s);
       }
+    }
     n_ = int(init.size());
     if (!n_) return;
     dev_ = sycl::malloc_device<NpcBody>(n_, gq_);
@@ -310,6 +332,16 @@ class NpcCrowd {
     return best;
   }
   int indoors() const { int k = 0; for (int i = 0; i < n_; ++i) k += brains_[i].phase == kNpcIndoors; return k; }
+  // Is anyone in house h at home and awake (lamps lit)? The first 1.5 hours after
+  // bedtime, and from an hour before waking until they're out of the door.
+  bool lampsOn(int h, float hour) const {
+    for (int i = 0; i < n_; ++i) {
+      const NpcBrain &b = brains_[i];
+      if (b.house != h || b.phase != kNpcIndoors) continue;
+      if (std::fmod(hour - b.bed + 48.f, 24.f) < 1.5f || std::fmod(b.wake - hour + 48.f, 24.f) < 1.f) return true;
+    }
+    return false;
+  }
   int drawn() const { return drawn_; }
 
  private:
@@ -322,7 +354,8 @@ class NpcCrowd {
   }
   void setTarget(NpcBrain &b, V3 p) { b.target = p; ++b.serial; }
   void newTarget(NpcBrain &b, bool evening) {
-    if (b.phase == kNpcGoingHome) { setTarget(b, b.door); return; }
+    if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door); return; }
+    if (b.phase == kNpcEntering) { setTarget(b, b.inside); return; }
     const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
     float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
     V3 c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
@@ -341,7 +374,10 @@ class NpcCrowd {
     c.walkSpeed = b.walkSpeed; c.faceOn = 0; c.face = player;
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
-      if (!night && len(cam - b.door) > kNpcHideDist) {
+      if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door
+        b.phase = kNpcLeaving; b.wait = 0.5f + npcRand(b.rng); b.greet = false;
+        setTarget(b, b.inside); c.mode = kNpcAppear;
+      } else if (!night && b.house < 0 && len(cam - b.door) > kNpcHideDist) {
         b.phase = kNpcOut; b.wait = 1.f; b.greet = false;
         setTarget(b, b.door); c.mode = kNpcAppear;
       }
@@ -352,7 +388,17 @@ class NpcCrowd {
     if (!night && b.phase == kNpcGoingHome) { b.phase = kNpcOut; b.wait = 0.5f; }
     // the GPU found the target unreachable: another one (or another door)
     if (checked && !s.targetOk) {
-      if (b.target.x == b.door.x && b.target.z == b.door.z) pickDoor(b);
+      const bool porch = b.target.x == b.door.x && b.target.z == b.door.z;
+      const bool in = b.house >= 0 && b.target.x == b.inside.x && b.target.z == b.inside.z;
+      if (in && b.phase != kNpcLeaving) {  // can't get into the house: live like the houseless (vanish unseen)
+        fprintf(stderr, "npc %d: house %d can't be entered, using a spot on the green\n", i, b.house);
+        b.house = -1; b.phase = kNpcGoingHome; pickDoor(b);
+      } else if (in) {  // appeared somewhere odd: just walk out
+        b.house = -1; b.phase = kNpcOut;
+      } else if (porch) {
+        if (b.house >= 0) { fprintf(stderr, "npc %d: porch of house %d unreachable\n", i, b.house); b.house = -1; }
+        pickDoor(b);
+      }
       if (++b.fails > 8) { setTarget(b, s.pos); b.fails = 0; }  // nowhere to go: stay put a while
       else newTarget(b, evening);
     } else if (checked && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
@@ -371,7 +417,14 @@ class NpcCrowd {
       V3 d = b.target - s.pos; d.y = 0.f;
       if (checked && len(d) < 0.4f) {
         b.fails = 0;
-        if (b.phase == kNpcGoingHome) {
+        if (b.phase == kNpcGoingHome && b.house >= 0) {          // on the porch: in through the doorway
+          b.phase = kNpcEntering; setTarget(b, b.inside); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
+          return;
+        } else if (b.phase == kNpcEntering) {
+          b.phase = kNpcIndoors;                                    // inside: out of sight for the night
+        } else if (b.phase == kNpcLeaving) {
+          b.phase = kNpcOut; b.wait = 0.5f + 2.f * npcRand(b.rng);  // out of the door: a look at the day, then off
+        } else if (b.phase == kNpcGoingHome) {
           if (len(cam - s.pos) > kNpcHideDist) b.phase = kNpcIndoors;  // home: in through the door
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
         } else b.wait = 1.5f + 6.f * npcRand(b.rng);                    // arrived: stand around
@@ -402,6 +455,7 @@ class NpcCrowd {
   std::vector<NpcBrain> brains_;
   std::function<float(float, float)> ground_;
   uint32_t seed_ = 0;
+  std::vector<NpcHome> homes_;
   NpcBody *dev_ = nullptr, *host_ = nullptr;
   NpcCmd *cmdDev_ = nullptr, *cmdHost_ = nullptr;
   sycl::half *grids_ = nullptr;

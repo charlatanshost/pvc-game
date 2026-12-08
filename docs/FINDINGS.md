@@ -384,6 +384,11 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 
 **Frame-time graph (F3):** it has its own draw list and kernel. The UI kernel loops over every rectangle for each pixel in its list's bounding box. With 120 bars in the HUD list, that box would have stretched from the stats (top left) to the graph (top right), across the whole screen.
 
+**Village houses** (2026-12-08).
+- Five procedural houses (2,000 triangles each, traced with hardware RT, 128³ collision bakes of about 2 ms each at load) make the village view *faster* at 1080p: 12.0 vs 12.5 ms by day and 12.1 vs 12.5 ms at night with their five door lanterns, and 14.4 vs 15.9 ms close to a house. They hide grass and terrain behind them, and an RT triangle hit is cheaper than marching those.
+- **The bounding-box shortcut in `bakedDistance` blocked the doorways.** More than 2 voxels outside a model's bounds it returns the distance to the box, which is a valid lower bound for ray marching. But the box includes the air under the roof's eaves, so 0.6 m in front of a door `collideDist` said 0.17 m, and villagers (who need 0.3 m clear at waist height) stopped short. Collision-only instances now use the real grid out to 6 voxels; the bake pads its grid by about 6.8 voxels on every side, so that region is always inside it. Rendered props keep the 2-voxel test, so their images and cost are unchanged.
+- **The parity bake needs non-overlapping pieces.** Inside/outside is decided by counting crossings, so two overlapping closed boxes read as "outside" where they overlap. `house.hpp` cuts each wall into columns and rows at the opening edges so pieces only touch. The chimney is the one overlap (it goes through the roof slab), and it's out of reach.
+
 **Dialogue model on the CPU** (2026-12-07; 56-core Xeon with AVX-512, llama.cpp CPU backend).
 
 | Model | File | Prompt read (32 threads) | Generation (32 threads) | Quality for villager lines |
