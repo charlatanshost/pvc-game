@@ -225,6 +225,13 @@ int main(int argc, char **argv) {
       L.postY = e.onGround ? ground : L.pos.y;
       ws.lights[ws.nLights++] = L;
     }
+    for (const SceneEntry &e : entries) {  // the cooking fire's glow: an orange "bulb" low in the logs, no post
+      if (!e.fire || !openWorld || ws.nLights >= kMaxLights) continue;
+      PointLight L{};
+      L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z) + 0.24f, e.pos.z};
+      L.radius = 0.1f; L.emit = V3{1.f, 0.42f, 0.1f} * (60.f * 0.8f); L.orb = -1; L.postY = L.pos.y;
+      ws.lights[ws.nLights++] = L;
+    }
     for (const HousePlaced &h : world.houses) {  // a lantern on the wall beside each door
       if (ws.nLights >= kMaxLights) break;
       V3 side{h.out.z, 0.f, -h.out.x}, lp = houseLantern(h.info);  // local: x along side, z along out
@@ -376,6 +383,11 @@ int main(int argc, char **argv) {
   *gameHost = gameStart;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
   int giveKey = -1;  // 1-9 pressed: give that slot of the bag to the villager you're talking to (0-8)
+  // the village's cooking fire (a "fire" line): E beside it opens the recipes, 1-5 cooks one
+  bool fireOn = false, nearFire = false, cookOpen = false; V3 fireP{};
+  for (const SceneEntry &e : entries)
+    if (e.fire && terrain && !fireOn) { fireOn = true; fireP = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z}; }
+  auto nearFireAt = [&](float x, float z, float r) { return fireOn && std::hypot(x - fireP.x, z - fireP.z) < r; };
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
   int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
@@ -479,11 +491,12 @@ int main(int argc, char **argv) {
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
+    c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
       for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
       c.clearSpot = [&](float x, float z) {
-        if (!terrain->clearSpot(x, z, 0.4f)) return false;  // dry, flat, away from trees and rocks
+        if (!terrain->clearSpot(x, z, 0.4f) || nearFireAt(x, z, 2.f)) return false;  // dry, flat, away from trees, rocks and the fire
         for (int i = 0; i < world.state.nProps; ++i) {     // and from props (fences, carts, houses...)
           const PropInstance &pr = world.state.props[i];
           float dx = x - pr.pos.x, dz = z - pr.pos.z, r = pr.radius + 0.8f;
@@ -502,13 +515,23 @@ int main(int argc, char **argv) {
   // errand item and the plants nearest the player. Uploaded when the list changes.
   ItemsState itemsUp{}; itemsUp.n = -1;
   int itemSpot[kMaxItems];  // which forage spot each drawn item is (-1: the errand item)
-  auto uploadItems = [&](V3 at) {
+  // view: only those the camera can see (a cone a little wider than the widest view; their
+  // shadows reach little past them), so the item ray passes skip frames with nothing in view.
+  auto uploadItems = [&](V3 at, const Camera *view) {
     ItemsState is{};
+    V3 vf{0, 0, 1};
+    if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot) {
       if (is.n >= kMaxItems) return;
+      if (view) {
+        const float sc = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : kItemScale, R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
+        const V3 d = V3{x, y + kItemCenterU * sc, z} - view->pos;
+        const float l = len(d);
+        if (l > R && dot(d, vf) < l * std::cos(std::min(1.5707f, 1.16f + std::asin(std::min(1.f, R / l))))) return;  // (1.16 rad: 66 degrees)
+      }
       ItemState &it = is.it[is.n];
       it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
-      it.scale = spot >= 0 ? kPlantScale : kItemScale;
+      it.scale = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : kItemScale;
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
@@ -516,29 +539,31 @@ int main(int argc, char **argv) {
       float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
       push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
     }
+    if (fireOn && std::hypot(at.x - fireP.x, at.z - fireP.z) < 90.f) push(fireP.x, fireP.y - 0.02f, fireP.z, 0.4f, 13, -2);  // the cooking fire
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
     if (game && !forage.spots.empty()) {
       static std::vector<int> near;
-      forage.nearest(at.x, at.z, 40.f, day, kMaxItems - is.n, near);
+      forage.nearest(at.x, at.z, 40.f, day, view ? 4 * kMaxItems : kMaxItems - is.n, near);  // (the nearest in view, after culling)
       for (int k : near) {
         const ForageSpot &f = forage.spots[size_t(k)];
         push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind, k);  // herbs grow upright (shape 12)
       }
     }
     if (is.n > 0) {  // a sphere around them all, and the grass trampled around each (a mask near the player)
-      V3 lo = is.it[0].pos, hi = lo;
-      for (int k = 1; k < is.n; ++k) {
+      V3 lo = is.it[0].pos, hi = lo; float big = 0.f;
+      for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        big = std::max(big, is.it[k].scale);
       }
-      is.c = (lo + hi) * 0.5f + V3{0.f, kItemCenterU * kPlantScale, 0.f};
-      is.r = len(hi - lo) * 0.5f + kItemBoundU * kPlantScale + kItemCenterU * kPlantScale + 0.05f;
+      is.c = (lo + hi) * 0.5f + V3{0.f, kItemCenterU * big, 0.f};
+      is.r = len(hi - lo) * 0.5f + kItemBoundU * big + kItemCenterU * big + 0.05f;
       const float half = 0.5f * kTrampleN * kTrampleTexel;
       is.trampleX0 = std::floor((at.x - half) / 2.f) * 2.f; is.trampleZ0 = std::floor((at.z - half) / 2.f) * 2.f;
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
-        const float rt = itemSpot[k] < 0 ? 0.9f : 0.8f;
+        const float rt = itemSpot[k] == -2 ? 1.1f : itemSpot[k] < 0 ? 0.9f : 0.8f;
         const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
         const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
         for (int jj = std::max(j0, 0); jj <= std::min(j1, kTrampleN - 1); ++jj)
@@ -552,7 +577,8 @@ int main(int argc, char **argv) {
     itemsUp = is;
     q.memcpy(gWorld, &itemsUp, sizeof itemsUp, offsetof(WorldState, items));
   };
-  if (getenv("PVC_ITEM")) { uploadItems(cam.pos); printf("Item: ground at %.2f\n", itemsUp.n > 0 ? itemsUp.it[0].pos.y : 0.f); }
+  if (getenv("PVC_ITEM") || fireOn) uploadItems(cam.pos, getenv("PVC_ITEM") ? nullptr : &cam);  // (the game uploads them every frame)
+  if (getenv("PVC_ITEM")) printf("Item: ground at %.2f\n", itemsUp.n > 0 ? itemsUp.it[0].pos.y : 0.f);
   if (getenv("PVC_LIST_OBJ") && crowd && terrain) {  // test aid: where fetch errands would put their items
     VillageCtx vc = villageCtx();
     for (int i = 0; i < crowd->count(); ++i)
@@ -565,6 +591,7 @@ int main(int argc, char **argv) {
       }
   }
   if (crowd) village.resize(crowd->count());
+  if (crowd && fireOn) crowd->setAvoid(fireP, 1.6f);
   // villagers at work (errand.hpp jobs, npc.hpp routine): where each works, found once from the terrain
   if (crowd && terrain && crowd->count() > 0) {
     auto tj = std::chrono::steady_clock::now();
@@ -573,7 +600,8 @@ int main(int argc, char **argv) {
     village.jobs = assignJobs(ages, terrainEntry ? terrainEntry->seed : 1u);
     auto H = [&](float x, float z) { return terrain->heightAt(x, z); };
     const float water = terrain->waterLevel();
-    auto clearOf = [&](float x, float z, float r) {  // away from props and houses
+    auto clearOf = [&](float x, float z, float r) {  // away from props, houses and the fire
+      if (nearFireAt(x, z, r + 1.f)) return false;
       for (int k = 0; k < world.state.nProps; ++k) {
         const PropInstance &pr = world.state.props[k];
         float dx = x - pr.pos.x, dz = z - pr.pos.z, rr = pr.radius + r;
@@ -719,7 +747,7 @@ int main(int argc, char **argv) {
     fw.x0 = terrain->originX(); fw.z0 = terrain->originZ(); fw.size = terrain->extent(); fw.water = terrain->waterLevel();
     fw.height = [&](float x, float z) { return terrain->heightAt(x, z); };
     fw.clear = [&](float x, float z) {
-      if (!terrain->clearSpot(x, z, 0.3f, 100.f)) return false;  // away from trees and rocks, any slope
+      if (!terrain->clearSpot(x, z, 0.3f, 100.f) || nearFireAt(x, z, 2.f)) return false;  // away from trees, rocks and the fire, any slope
       for (int i = 0; i < world.state.nProps; ++i) {
         const PropInstance &pr = world.state.props[i];
         float dx = x - pr.pos.x, dz = z - pr.pos.z, r = pr.radius + 0.6f;
@@ -906,10 +934,10 @@ int main(int argc, char **argv) {
         village.newDay(vc);  // needs fade and come up once a day
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
-        uploadItems(gameHost->pos);
-        for (int k = 0; k < itemsUp.n; ++k) {  // walk over a plant: picked
-          const int sp = itemSpot[k];
-          if (sp < 0 || !forage.available(sp, day)) continue;
+        uploadItems(gameHost->pos, &cam);
+        static std::vector<int> reach;
+        forage.nearest(gameHost->pos.x, gameHost->pos.z, kPickReach, day, 4, reach);
+        for (int sp : reach) {  // walk over a plant: picked (in view or not)
           const ForageSpot &f = forage.spots[size_t(sp)];
           const float dx = gameHost->pos.x - f.x, dz = gameHost->pos.z - f.z;
           if (dx * dx + dz * dz > kPickReach * kPickReach || std::fabs(gameHost->pos.y - f.y) > 2.f) continue;
@@ -988,6 +1016,21 @@ int main(int argc, char **argv) {
         if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
         static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
         if (autoTalk && autoGive > 0 && talkFrames == 70) giveKey = autoGive - 1;
+        // the cooking fire: E beside it (with nobody to talk to) opens the recipes; 1-5 cooks one
+        nearFire = nearFireAt(me.x, me.z, 2.4f);
+        if (!nearFire) cookOpen = false;
+        if (talkPressed && nearFire && nearNpc < 0 && talkNpc < 0) { cookOpen = !cookOpen; talkPressed = false; }
+        if (cookOpen && giveKey >= 0) {
+          if (giveKey < kDishCount) {
+            const int r = giveKey, res = village.cook(r);
+            std::string m = res == 0 ? std::string("COOKED A ") + kErrandItems[kItemDish + r][0]
+                          : res == 1 ? "YOU NEED " + Village::recipeText(r) : std::string("NO ROOM FOR MORE ") + kErrandItems[kItemDish + r][1];
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 3.f);
+            if (talkLog) printf("cook %d: %s\n", r, m.c_str());
+          }
+          giveKey = -1;
+        }
         if (autoTalk && talkFrames == 1)
           for (int i = 0; i < crowd->count(); ++i)
             printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
@@ -1409,10 +1452,21 @@ int main(int argc, char **argv) {
           L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0)) {
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire)) {
           std::vector<std::string> lines;
+          std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
-          if (talkNpc >= 0) {
+          if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
+            lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);
+            for (int r = 0; r < kDishCount; ++r) {
+              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemDish + r][0] + "  - " + Village::recipeText(r));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(village.canCook(r) ? 0xc8ffe0 : 0x8a8a8a);
+            }
+          } else if (talkNpc < 0 && nearNpc < 0) {
+            lines.push_back("E  COOK AT THE FIRE");
+            col = 0xc8ffe0;
+          } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
             lines.push_back(std::string(crowd->name(talkNpc)) + ":");
             std::string cur, word;
@@ -1436,7 +1490,7 @@ int main(int argc, char **argv) {
                     by = std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
           L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
           for (size_t k = 0; k < lines.size(); ++k)
-            L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), talkNpc >= 0 && k == 0 ? 0xffd040 : col);
+            L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
         }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;

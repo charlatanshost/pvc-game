@@ -22,6 +22,7 @@ npc  -18 24  10 12
 lamp -18 ground 21.5                     # the green's lamps: where they gather in the evening
 lamp -21 ground 26
 lamp -15 ground 26.5
+fire -23 19.5                            # the village's cooking fire (E beside it: cook)
 # their houses, around the green with the doors toward it (x z yaw style); each has a lantern by the door
 house  -18   44   180  1
 house  -32.1 38.1 135  2

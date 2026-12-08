@@ -91,7 +91,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "errand")) {
       Errand &e = d.village.errand;
       sscanf(v, "%d %d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached, &e.need);
-      if (e.kind < kErrNone || e.kind > kErrGather || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
+      if (e.kind < kErrNone || e.kind > kErrMeal || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
     } else if (!strcmp(key, "fetch")) sscanf(v, "%f %f", &d.village.errand.ix, &d.village.errand.iz);
     else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
     else if (!strcmp(key, "news")) {

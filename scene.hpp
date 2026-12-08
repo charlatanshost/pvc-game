@@ -431,7 +431,7 @@ static inline float orbsDistance(V3 p, float t) {
 // drawn bigger than life (errand items kItemScale, plants kPlantScale) so they can be
 // seen from a few meters away, plants above the grass.
 // part: which piece is nearest (its color comes from itemAlbedo).
-static constexpr float kItemScale = 1.4f, kPlantScale = 2.2f;
+static constexpr float kItemScale = 1.4f, kPlantScale = 2.2f, kFireScale = 3.6f;  // (kFireScale: the village fire, shape 13)
 static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding sphere per unit of scale: radius, height of its center
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -547,6 +547,21 @@ static inline float itemShape(int kind, V3 q, int &part) {
       }
       break;
     }
+    case 13: { // cooking fire: a ring of stones round crossed logs, an iron pot hung from a tripod
+      for (int k = 0; k < 9; ++k) {
+        const float a = 0.698f * k, c = sycl::cos(a), sn = sycl::sin(a);
+        add(sdEllipsoid(q - V3{0.19f * c, 0.018f, 0.19f * sn}, {0.04f, 0.03f, 0.036f}), 0);
+      }
+      for (int k = 0; k < 3; ++k) {
+        const float a = 2.094f * k + 0.3f, c = sycl::cos(a), sn = sycl::sin(a);
+        add(sdRoundCone(q, V3{0.13f * c, 0.012f, 0.13f * sn}, V3{-0.02f * c, 0.06f, -0.02f * sn}, 0.016f, 0.012f), 1);    // logs, leaning in
+        add(sdRoundCone(q, V3{0.2f * c, 0.f, 0.2f * sn}, V3{0.f, 0.33f, 0.f}, 0.006f, 0.005f), 3);                       // tripod legs
+      }
+      add(sycl::fmax(sdEllipsoid(q - V3{0.f, 0.18f, 0.f}, {0.06f, 0.05f, 0.06f}), q.y - 0.205f), 2);                       // pot
+      add(sdTorusY(q - V3{0.f, 0.205f, 0.f}, 0.05f, 0.005f), 2);                                                              // its rim
+      add(sdRoundCone(q, V3{0.f, 0.21f, 0.f}, V3{0.f, 0.33f, 0.f}, 0.003f, 0.003f), 2);                                      // chain
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -620,6 +635,8 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 40: return {0.1f, 0.25f, 0.06f}; case 42: return {0.95f, 0.85f, 0.15f}; case 43: return {0.9f, 0.9f, 0.95f}; // wildflowers
     case 44: return {0.08f, 0.22f, 0.06f}; case 45: return {0.75f, 0.04f, 0.08f}; case 46: return {0.3f, 0.2f, 0.1f}; // berries
     case 48: return {0.07f, 0.2f, 0.05f}; case 50: return {0.62f, 0.38f, 0.85f};                                   // herbs, growing
+    case 52: return {0.42f, 0.41f, 0.39f}; case 53: return {0.12f, 0.08f, 0.05f}; case 54: return {0.06f, 0.06f, 0.065f}; // fire: stones, charred logs, pot
+    case 55: return {0.4f, 0.28f, 0.16f};                                                                          // tripod
     default: return {0.7f, 0.7f, 0.7f};
   }
 }

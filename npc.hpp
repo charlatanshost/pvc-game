@@ -396,6 +396,21 @@ class NpcCrowd {
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
+  // Somewhere not to wander into (the cooking fire): no target within r of p.
+  void setAvoid(V3 p, float r) {
+    avoid_ = p; avoidR_ = r;
+    for (int i = 0; i < n_; ++i) {  // anyone who starts there steps out of it (appears beside it)
+      V3 d = host_[i].pos - p; d.y = 0.f;
+      if (len(d) >= r) continue;
+      d = len(d) > 1e-3f ? norm(d) : V3{1, 0, 0};
+      V3 q = p + d * (r + 0.6f);
+      q.y = groundAt(q.x, q.z, host_[i].pos.y);
+      host_[i].pos = q;
+      NpcBrain &b = brains_[i];
+      setTarget(b, q, false); b.appear = true;  // (think() keeps the appearance; with the clock paused, the command does)
+      cmdHost_[i] = NpcCmd{q, kNpcAppear, q, 0, b.walkSpeed, b.serial, {0, 0}};
+    }
+  }
   bool workHours(int i) const { return brains_[i].workNow; }
 
  private:
@@ -462,8 +477,12 @@ class NpcCrowd {
       return;
     }
     const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
-    float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
-    V3 c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
+    V3 c;
+    for (int t = 0; t < 6; ++t) {  // (not into the fire)
+      float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
+      c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
+      if (std::hypot(c.x - avoid_.x, c.z - avoid_.z) > avoidR_) break;
+    }
     c.y = groundAt(c.x, c.z, b.home.y);
     setTarget(b, c);
   }
@@ -608,5 +627,6 @@ class NpcCrowd {
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;
+  V3 avoid_{}; float avoidR_ = 0.f;
   sycl::event lastEv_;
 };

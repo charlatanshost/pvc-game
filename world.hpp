@@ -16,6 +16,7 @@
 //   path        <x> <z>  <x> <z> ...   a dirt footpath through these points (open world)
 //   poi         <x> <z>  <name ...>    a point of interest: shown on the compass, "discovered" nearby
 //   npc         <x> <z>  [count] [radius]   people wandering around this spot (npc.hpp; default 6 within 10 m)
+//   fire        <x> <z>   the village's cooking fire: a ring of stones with a pot, glowing at dusk (cook at it, main.cpp)
 //   house       <x> <z>  [yaw degrees] [style]   a village house on the ground (house.hpp), door toward
 //               yaw (0: +z); style seeds its size and colors. Its ground is leveled, villagers live in it.
 // x z: where the model's center goes; y: where its BOTTOM goes (floor is -1).
@@ -51,6 +52,7 @@ struct SceneEntry {
   bool terrain = false;    // a "terrain" line (seed in `seed`, samples in `res`)
   bool poi = false;        // a "poi" line: pos.x, pos.z and its name in `file`
   bool path = false;       // a "path" line: points in `points` (x, z)
+  bool fire = false;       // a "fire" line: pos.x, pos.z
   bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
   int count = 6;
@@ -84,6 +86,12 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       while (ss >> word) e.file += (e.file.empty() ? "" : " ") + word;
       for (char &c : e.file) c = char(toupper((unsigned char)c));
       if (e.file.empty()) e.file = "PLACE";
+      out.push_back(e);
+      continue;
+    }
+    if (kind == "fire") {
+      e.fire = true;
+      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: fire x z\n", path.c_str(), ln); continue; }
       out.push_back(e);
       continue;
     }
@@ -123,7 +131,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc', 'house' or 'terrain'\n", path.c_str(), ln); continue; }
+    if (kind != "model" && kind != "prop") { fprintf(stderr, "%s:%d: expected 'model', 'prop', 'lamp', 'path', 'poi', 'npc', 'house', 'fire' or 'terrain'\n", path.c_str(), ln); continue; }
     e.traced = kind == "model";
     std::string ys;
     if (!(ss >> e.file >> e.pos.x >> ys >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s <file> x y z [yaw] [size]\n", path.c_str(), ln, kind.c_str()); continue; }
@@ -172,7 +180,7 @@ class World {
       : q_(q), ground_(std::move(ground)) {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc) loadModel(e.file);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc && !e.fire) loadModel(e.file);
     // every house gets its own copy of its windows' material, so each can light up on its own
     for (const SceneEntry &e : entries)
       if (e.house && models_.count(e.file) && models_[e.file].ok) {
@@ -184,7 +192,7 @@ class World {
     if (bakeRes >= 8)
       for (auto &[name, m] : models_) if (m.ok) bake(name, m, bakeRes);
     // 3. place the entries
-    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc) place(e);
+    for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc && !e.fire) place(e);
     // drawn instances first: scene() only loops over those
     std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
     state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));

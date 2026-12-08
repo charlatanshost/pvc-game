@@ -204,6 +204,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   npc  -18 24  10 12
   ```
 
+- **`fire <x> <z>`:** the village's cooking fire (open world): stones, logs and a pot, glowing orange from dusk. Press E beside it to cook. Villagers keep out of it. `assets/open.txt` has one on the green.
 - **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, windows, an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, its windows glow for a while, and in the morning they come out again. You can walk in too. `assets/open.txt` has five around the green.
   ```
   house  -38 24  90 3
@@ -289,6 +290,19 @@ shows the job once you've met them (E TALK TO ANTON THE FISHER). Workers chat ab
 work, and a friend at work gives you some of it once a day: a fresh fish, a basket of
 vegetables, a bundle of firewood. These go in your bag like any gift, and helping a
 worker is often rewarded with them too.
+
+**Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
+on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the
+ones you have the ingredients for are green), then press 1-5 to cook one into your bag:
+- mushroom soup: mushrooms and vegetables
+- berry pie: 2 berries and eggs
+- grilled fish: a fish and herbs
+- herb tea: herbs and wildflowers
+- vegetable stew: 2 vegetables and firewood
+
+Everyone loves a dish you cooked yourself, nearly as much as their favorite thing. Some
+days a villager is too worn out to cook and asks you to make them one: the compass
+points to the fire until it's cooked, then to them.
 
 **Friends and gifts.** Each villager's friendship with you grows a little the first time
 you talk each day, more when you help them, and fades if you stay away for more than

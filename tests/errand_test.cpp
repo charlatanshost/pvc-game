@@ -25,8 +25,8 @@ int main() {
   c.npcX = {10.f, 20.f, 30.f, 40.f}; c.npcZ = {0.f, 0.f, 5.f, 5.f};
   int spots = 0;
   c.clearSpot = [&](float x, float z) { ++spots; return (int(std::floor(x)) + int(std::floor(z))) % 3 == 0; };  // most spots blocked
-  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs", "gather"};
-  c.forage = true;
+  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs", "gather", "meal"};
+  c.forage = true; c.cooking = true; c.fireX = -23.f; c.fireZ = 19.5f;
   // every need, played through: offer, reminder, the steps, thanks, gossip
   int done[kNeedKinds] = {};
   for (uint32_t seed = 1; seed <= 24; ++seed)
@@ -34,7 +34,8 @@ int main() {
       Village v; v.resize(4); c.seed = seed; c.collected = 0; c.discovered = 0; c.day = 0; c.px = c.pz = 0.f;
       v.needDay = 0;  // no daily roll in this part
       NpcNeed nd; nd.kind = need; nd.other = 1 + int(seed % 3u);
-      nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : need == kNeedGather ? kItemHerbs + int(seed % 4u) : int(seed % 8u);
+      nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : need == kNeedGather ? kItemHerbs + int(seed % 4u)
+              : need == kNeedMeal ? kItemDish + int(seed % uint32_t(kDishCount)) : int(seed % 8u);
       v.needs[0] = nd;
       TalkSpecial s;
       printf("seed %u, need %s\n", seed, kNeedName[need]);
@@ -44,7 +45,7 @@ int main() {
       CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s));  // the errand
       const Errand e = v.errand;
       CHECK(e.giver == 0 && e.need == need);
-      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs, kErrGather};
+      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs, kErrGather, kErrMeal};
       CHECK(e.kind == kKind[need]);
       CHECK(!v.hudLine(c).empty());
       TalkSpecial r; CHECK(v.secondLine(c, 0, r)); CHECK(say("Rosa", r));  // asked again: a reminder
@@ -79,6 +80,21 @@ int main() {
         v.goal(c, npc, poi, item); CHECK(npc == 0);
         CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // handed over
         CHECK(v.bag[size_t(e.item)] == 1);  // the one extra stays in the bag
+      } else if (e.kind == kErrMeal) {  // cook it at the fire, then bring it
+        CHECK(e.item == nd.item);
+        v.goal(c, npc, poi, item); CHECK(item && npc < 0 && e.ix == c.fireX && e.iz == c.fireZ);  // (the compass: the fire)
+        CHECK(v.hudLine(c).find("COOK") != std::string::npos);
+        const int r = e.item - kItemDish;
+        CHECK(!v.canCook(r) && v.cook(r) == 1);
+        CHECK(!v.greeting(c, 0, s) || s.written.find("Thank") == std::string::npos);  // nothing cooked yet
+        for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] >= 0) v.bag[size_t(kRecipes[r].in[k])] = kRecipes[r].n[k];
+        CHECK(v.canCook(r) && v.cook(r) == 0);
+        for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] >= 0) CHECK(v.bag[size_t(kRecipes[r].in[k])] == 0);  // used up
+        CHECK(v.bag[size_t(e.item)] == 1 && v.hasMeal());
+        v.goal(c, npc, poi, item); CHECK(npc == 0 && !item);
+        CHECK(v.hudLine(c).find("BRING") != std::string::npos);
+        CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // served
+        CHECK(v.bag[size_t(e.item)] == 0);
       } else if (e.kind == kErrVisit) {
         CHECK(!v.greeting(c, 0, s) || s.must.empty() || s.must[0] != c.pois[e.poi]);  // not done before going there
         CHECK(v.update(c, e.poi) != "");
@@ -292,6 +308,20 @@ int main() {
       products += v.bag[kItemFish];
     }
     CHECK(products >= 5 && products <= 20);
+  }
+  {  // cooking: a full bag refuses, a dish is a gift everyone likes, and meets a meal need given directly
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
+    v.bag[kItemMushrooms] = 2; v.bag[kItemVegetables] = 2; v.bag[kItemDish] = kBagMax;
+    CHECK(v.cook(0) == 2 && v.bag[kItemMushrooms] == 2);  // no room: nothing used
+    v.bag[kItemDish] = 0;
+    CHECK(v.cook(0) == 0 && v.cook(0) == 0 && v.cook(0) == 1);
+    CHECK(Village::recipeText(0) == "MUSHROOMS, VEGETABLES" && Village::recipeText(4) == "2 VEGETABLES, FIREWOOD");
+    v.mem[1].talks = 1; const int f0 = v.mem[1].friendship;
+    CHECK(v.give(c, 1, kItemDish, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == f0 + kFriendDish);
+    v.needs[2] = NpcNeed{kNeedMeal, -1, kItemDish, 0, 0}; const int favors = v.favors;
+    CHECK(v.give(c, 2, kItemDish, s)); CHECK(say("Ida", s)); CHECK(v.needs[2].kind == kNeedNone && v.favors == favors + 1);
+    v.needs[3] = NpcNeed{kNeedMeal, -1, kItemDish + 1, 0, 0}; v.mem[0].talks = 1;
+    CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s)); CHECK(s.must[0] == "Olav");  // a hint
   }
   // the checks catch what they should
   {
