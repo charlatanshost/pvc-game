@@ -314,6 +314,7 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
   - Birch crowns: the bounding sphere (radius 2.5 around y 5.7, in tree sizes) missed the lowest clusters, which are stretched 1/0.7 upward; now radius 3.1 around y 5.4. The CPU check finds no overestimate.
 - Tools for this (removed again, easy to rebuild): a CPU copy of `objectSDF` to check each type's reach and overestimate (birch crowns overestimate by up to 0.45 m; the others are exact within sampling), a dump of cells and clearance map checked against sampled object surfaces, and GPU kernels marching 200k rays with different bounds and a step-capped reference.
 - `PVC_STEPSTATS` counters now go to a shared USM buffer: the old `device_global` array was written through `const_cast` and always read 0.
+- **Errand item: code that never runs still costs** (2026-12-08, 1080p, path tracer, no item in the world). The item (8 small shapes, about 30 cm) first went into `scene()` behind an `on` flag and a bounding-sphere test: meadow 16.00 → 16.31 ms, village 14.85 → 15.14, all in `sdfHit` and `shadowSdf`. Moving it out of `scene()` into a per-ray test (bounding sphere, then a short march of the item alone) in `sdfHit` and `shadowSdf` cost the same: the shape code is what costs, not the step test. In kernels of its own (`itemRays`, `shadowItem`, launched only while an item lies in the world, first two bounces) and its color in `charSurface` (not `albedoOf`, which `shade` inlines): back to 15.99 / 14.84 with no item, and 0.15 ms for the item kernels with one.
 
 **Grass (open world, 720p game view)**
 - 12.0 → 13.9 ms with a 40 m radius: sdfHit +0.95 ms, shadowSdf +0.3 ms, the rest in shading and denoising.
@@ -456,6 +457,9 @@ PVC_GAME=0 PVC_MODE=pt PVC_PAUSE=1 PVC_PROFILE=1 PVC_DUMP=/dev/null PVC_DUMP_AFT
 EXTRA_FLAGS="-DPVC_SDF_SG=16" OUT="/tmp/exp" ./build.sh
 # list trees, bushes and rocks within 40 m of the origin (to aim PVC_CAM at one)
 PVC_LIST_OBJ=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=1 ./play.sh open | grep ^obj
+# where fetch errands would put their items (3 tries per villager), then look at one
+PVC_LIST_OBJ=1 PVC_DUMP=/dev/null PVC_DUMP_AFTER=1 ./play.sh open | grep ^fetch
+PVC_ITEM=2,188.1,-252.2 PVC_CAM=188.1,191.2,-255.4,0,-30 PVC_GAME=0 PVC_PAUSE=1 PVC_DUMP=/tmp/x.ppm PVC_DUMP_FRAMES=40 ./play.sh open
 # scripted conversation: press E every 45 frames and print the lines (start beside an NPC with a save, as in tests/golden/talk_save.txt)
 PVC_AUTOTALK=1 PVC_SAVE=/tmp/talk.txt PVC_PAUSE=1 PVC_DUMP=/dev/null PVC_DUMP_FRAMES=250 ./play.sh open | grep ^talk
 # scripted physics check

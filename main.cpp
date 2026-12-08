@@ -473,8 +473,55 @@ int main(int argc, char **argv) {
     for (auto &p : pois) c.pois.push_back(titleCase(p.name));
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
+    c.px = gameHost->pos.x; c.pz = gameHost->pos.z;
+    if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
+    if (terrain) {  // fetch errands: items lie on open ground near the places
+      for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
+      c.clearSpot = [&](float x, float z) {
+        if (!terrain->clearSpot(x, z, 0.4f)) return false;  // dry, flat, away from trees and rocks
+        for (int i = 0; i < world.state.nProps; ++i) {     // and from props (fences, carts, houses...)
+          const PropInstance &pr = world.state.props[i];
+          float dx = x - pr.pos.x, dz = z - pr.pos.z, r = pr.radius + 0.8f;
+          if (dx * dx + dz * dz < r * r) return false;
+        }
+        for (const HousePlaced &h : world.houses) {
+          float dx = x - h.center.x, dz = z - h.center.z, r = std::hypot(h.info.w, h.info.d) * 0.5f + 1.5f;
+          if (dx * dx + dz * dz < r * r) return false;
+        }
+        return true;
+      };
+    }
     return c;
   };
+  // the errand item lying in the world: uploaded when it appears, moves or is picked up
+  ItemState itemUp{}; itemUp.on = -1;
+  auto uploadItem = [&]() {
+    ItemState it{};
+    float x, z; int kind;
+    if (terrain && village.itemInWorld(x, z, kind)) {
+      float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
+      it.pos = {x, terrain->heightAt(x, z) - 0.01f, z}; it.cosY = std::cos(a); it.sinY = std::sin(a); it.kind = kind; it.on = 1;
+    }
+    static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode)
+    if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) {
+      it.pos = {x, terrain->heightAt(x, z) - 0.01f, z}; it.cosY = 1.f; it.sinY = 0.f; it.kind = kind; it.on = 1;
+    }
+    if (std::memcmp(&it, &itemUp, sizeof it) == 0) return;
+    itemUp = it;
+    q.memcpy(gWorld, &itemUp, sizeof itemUp, offsetof(WorldState, item));
+  };
+  if (getenv("PVC_ITEM")) { uploadItem(); printf("Item: ground at %.2f\n", itemUp.pos.y); }
+  if (getenv("PVC_LIST_OBJ") && crowd && terrain) {  // test aid: where fetch errands would put their items
+    VillageCtx vc = villageCtx();
+    for (int i = 0; i < crowd->count(); ++i)
+      for (uint32_t h = 0; h < 3; ++h) {
+        Errand e;
+        bool ok = Village::placeItem(vc, i, talkHash(h * 7919u + uint32_t(i)), e);
+        if (ok) printf("fetch %s: %s at %.1f %.1f (%.1f m from %s), ground %.2f\n", crowd->name(i), kErrandItems[e.item][0], e.ix, e.iz,
+                       std::hypot(e.ix - vc.poiX[size_t(e.poi)], e.iz - vc.poiZ[size_t(e.poi)]), vc.pois[size_t(e.poi)].c_str(), terrain->heightAt(e.ix, e.iz));
+        else printf("fetch %s: no clear spot\n", crowd->name(i));
+      }
+  }
   if (crowd) village.resize(crowd->count());
   auto saveGame = [&]() {
     SaveData d;
@@ -628,6 +675,7 @@ int main(int argc, char **argv) {
         }
         std::string m = village.update(villageCtx(), near);
         if (!m.empty()) say(m, 4.f);
+        uploadItem();
       }
       toastT -= dt;
       // animate + pose the character, upload in order with this frame's rendering
@@ -861,6 +909,7 @@ int main(int argc, char **argv) {
     if (pathTrace && wavefront) {
       V3 *wfRad = wf->radiance;
       const V3 *dnOut = nullptr;
+      wf->item = itemUp.on == 1;  // the errand item's ray passes
       if (upscaler) {
         // internal resolution + fixed jitter -> (denoise) -> upscale to the window
         sycl::float2 jit = upscaler->nextJitter();
@@ -1009,9 +1058,10 @@ int main(int argc, char **argv) {
           // the errand's goal: a magenta marker, and its line under the compass
           V3 goalP{}; bool goal = false;
           if (crowd) {
-            int gn, gp;
-            village.goal(villageCtx(), gn, gp);
+            int gn, gp; bool gi;
+            village.goal(villageCtx(), gn, gp, gi);
             if (gn >= 0) { goalP = crowd->body(gn).pos; goal = true; }
+            if (gi) { goalP = {village.errand.ix, 0.f, village.errand.iz}; goal = true; }
             if (gp >= 0) { goalP = pois[size_t(gp)].p; goal = true; }
             if (goal) {
               float r = rel(bearingTo(goalP));

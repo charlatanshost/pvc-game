@@ -57,7 +57,7 @@ Three in-order SYCL queues on the PVC:
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation, per-frame GPU bake |
 | `dialogue.hpp` | What NPCs say: facts (`TalkInfo`), written lines (`npcSay`), the language model's prompt (`npcPrompt`) and reply checks (`npcClean`, `npcCheck`) |
-| `errand.hpp` | Errands (deliver, visit, orbs), each villager's memory, village gossip (`Village`); the lines for them (`TalkSpecial`) |
+| `errand.hpp` | Errands (deliver, visit, orbs, fetch), each villager's memory, village gossip (`Village`); the lines for them (`TalkSpecial`) |
 | `llm.hpp` | `DialogueLLM`: optional language model (llama.cpp) on a CPU worker thread, prompt prefix cache |
 | `npc.hpp` | NPCs: GPU movement (`npcTick`), host posing, one batched GPU bake for all of them (`NpcCrowd`) |
 | `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
@@ -176,7 +176,8 @@ Per sample, `generate` makes one camera ray per pixel. Then, for each bounce (4 
 | `meshHit` | closest mesh hit (our BVH or Embree) |
 | `sdfHit` | march the SDF up to the mesh hit; normals from `sdfNormal()` |
 | `npcHit` | NPCs, primary rays and first bounce only (skipped when none are drawn): see "NPCs" below |
-| `chars` | character hits only: color and gloss (`characterSurface`) into `charAlb_` / `hitUV_`, so `shade` carries no character code |
+| `itemRays` / `shadowItem` | the errand item (fetch errands; `itemHit` in scene.hpp: bounding sphere, then a short march of the item alone), first two bounces, only while one lies in the world |
+| `chars` | character and item hits only: color and gloss (`characterSurface`, `itemAlbedo`) into `charAlb_` / `hitUV_`, so `shade` carries no character or item code |
 | `shade` | materials, emission, light sampling (next-event estimation, see below), scatter (diffuse or metal lobe), Russian roulette. Appends survivors and shadow rays to compact queues. On the first sample's first bounce it also writes the denoiser's G-buffer |
 | `shadowMesh` / `shadowNpc` / `shadowSdf` | shadow rays, each with its own max distance (`shT_`); unblocked ones add their light |
 
@@ -322,7 +323,8 @@ The bake is enqueued on `q`, so it is ordered with rendering.
   - The host reads the bodies back each frame, and the player's physics (`stepPlayer`) pushes the player out of each drawn NPC.
 - **Talking (main.cpp, `npcSay`):** E near an NPC (2.6 m) starts a conversation; each E gives the next line: a greeting with their name, then in turn a hint to the nearest orb (compass direction and distance from them), a tip about the nearest undiscovered point of interest, and small talk that depends on the hour, weather, their age and whether they're heading home. Walking 3.5 m away or 9 s of silence ends it. The box is drawn by the HUD.
   - Errands and memory (errand.hpp, `Village`): the first line may instead finish an errand that ends with this villager, or recall what they told you last time (an orb you since found, a place you visited); the second may be a reminder of their errand, gossip about the last finished errand, or a new errand. These are `TalkSpecial` lines: a written line, a task for the model and the words a reply must contain. Offers, reminders and thanks are `writtenOnly`.
-  - `Village::update` runs every frame (reaching the errand's place, collecting its orbs); `Village::goal` gives the compass its magenta mark. The village state is saved in the game file (`errand`, `favors`, `news`, `villager` lines).
+  - `Village::update` runs every frame (reaching the errand's place, collecting its orbs, picking up a fetch item); `Village::goal` gives the compass its magenta mark. The village state is saved in the game file (`errand`, `fetch`, `favors`, `news`, `villager` lines).
+  - Fetch errands: `Village::placeItem` picks one of the three places nearest the giver and a spiral of spots 5–17 m from it, keeping the first that `VillageCtx::clearSpot` accepts (main.cpp: `Terrain::clearSpot`, which wants dry, gently sloped ground away from trees and rocks, plus distance from props and houses). If none is clear, the villager asks a different favor. The host uploads `WorldState::item` (`ItemState`) when the item appears or is picked up; `itemShape` draws the 8 kinds from a few primitives each, and `grassTrace` leaves no blades within 0.9 m of it.
 - **Language model (optional, `llm.hpp`):** with `PVC_HAVE_LLM`, the line is asked of Bonsai 8B (1-bit) on a CPU worker thread; the box shows "..." for about 1 s.
   - The game chooses the topic and the facts; the prompt (`npcPrompt`, Qwen3 chat format, thinking off) has fixed instructions and four examples, then the villager (name, age, personality, time, weather) and the task.
   - The fixed part stays in the model's cache: only the last turn (about 60 tokens) is read per line. A warm-up prompt at load fills it.
@@ -349,6 +351,6 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - **New per-pixel pass:** a kernel on `q` between the path tracer and the tonemap in `main.cpp`.
 - **New game rule:** `gameTick` (device) and the game block of the main loop (host), plus text in the HUD.
 - **New character feature:** emit more primitives in `buildCharacter`. Rendering cost stays flat because of the per-frame bake.
-- **New object most rays never come near** (NPCs, lamps): give it its own ray pass with a cheap bounding test (`npcHit`/`shadowNpc`, `lampsHit`) instead of adding it to `scene()`, whose code every march step pays for.
+- **New object most rays never come near** (NPCs, lamps, the errand item): give it its own ray pass with a cheap bounding test (`npcHit`/`shadowNpc`, `itemRays`/`shadowItem`, `lampsHit`) instead of adding it to `scene()`, whose code every march step pays for. Not in `sdfHit`/`shadowSdf`/`shade` either: they are at their register limit, and code that never runs still costs there (see FINDINGS, "errand item").
 - **New view worth guarding:** add a line to `VIEWS` in `tests/golden.sh` and run it with `--update <name>`.
 - **New NPC behavior:** `npcTick` (npc.hpp, one work-item per NPC); add fields to `NpcState`.

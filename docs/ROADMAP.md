@@ -79,7 +79,8 @@ More character detail comes later.
    - Dialogue, next: let the player type a question; let the model word errand lines once it keeps roles straight (a bigger or better-prompted model).
    - Village houses: done (2026-12-08). `house` scene lines; procedural meshes (timber frame, tiled roof, windows, open doorway, door lantern) on leveled ground. Villagers walk in through their door at bedtime and out in the morning; windows glow while they're up. About 0.2 ms at 1080p.
    - Errands and memory: done (2026-12-08). Villagers ask favors (deliver an item to another villager, visit a place and report back, find more orbs and show them), one at a time, shown under the compass with a marker; they remember the orb or place they pointed you to and your help, and gossip about finished errands. Saved with the game.
-   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames), errands with items placed in the world.
+   - Fetch errands: done (2026-12-08). A villager left something (honey, eggs, a book...) at a place near them; it lies on clear ground a few meters from the landmark, drawn as a small object with the grass trampled around it; walk up to it to pick it up and bring it back.
+   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames). Life-sim ideas: villagers with daily needs that become errands, items you keep (an inventory), gifts and friendship.
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
    - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.

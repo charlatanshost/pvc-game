@@ -3,6 +3,7 @@
 // the same checks as the language model's replies (npcCheck).
 // Build and run: tests/errand_test.sh
 #include "../errand.hpp"
+#include <cmath>
 #include <cstdio>
 
 static int fails = 0;
@@ -20,7 +21,11 @@ int main() {
   c.names = {"Rosa", "Bram", "Ida", "Olav"};
   c.pois = {titleCase("NORTH CAPE"), titleCase("GREY CRAGS")};
   c.alive = 0xff; c.collected = 0; c.orbsLeft = 8;
-  int kinds[4] = {};
+  c.poiX = {0.f, 300.f}; c.poiZ = {200.f, -50.f};
+  c.npcX = {10.f, 20.f, 30.f, 40.f}; c.npcZ = {0.f, 0.f, 5.f, 5.f};
+  int spots = 0;
+  c.clearSpot = [&](float x, float z) { ++spots; return (int(std::floor(x)) + int(std::floor(z))) % 3 == 0; };  // most spots blocked
+  int kinds[5] = {};
   for (uint32_t seed = 1; seed <= 40; ++seed) {
     Village v; v.resize(4); c.seed = seed; c.collected = 0; c.discovered = 0;
     TalkSpecial s;
@@ -37,13 +42,30 @@ int main() {
     if (kind == kErrDeliver) {
       int to = v.errand.target;
       CHECK(to != 0);
-      int npc, poi; v.goal(c, npc, poi); CHECK(npc == to);
+      int npc, poi; bool item; v.goal(c, npc, poi, item); CHECK(npc == to && !item);
       CHECK(v.greeting(c, to, s)); CHECK(say(c.names[to], s));  // delivered
     } else if (kind == kErrVisit) {
       CHECK(!v.greeting(c, 0, s) || s.must.empty() || s.must[0] != c.pois[v.errand.poi]);  // not done before going there
       CHECK(v.update(c, v.errand.poi) != "");
       c.discovered |= 1u << v.errand.poi;
       CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // told about it
+    } else if (kind == kErrFetch) {
+      const Errand &e = v.errand;
+      CHECK(e.poi >= 0 && e.poi < 2);
+      float dx = e.ix - c.poiX[e.poi], dz = e.iz - c.poiZ[e.poi], r = std::sqrt(dx * dx + dz * dz);
+      CHECK(r >= 4.9f && r <= 18.f);  // near the place
+      CHECK((int(std::floor(e.ix)) + int(std::floor(e.iz))) % 3 == 0);  // in a clear spot
+      float x, z; int it; CHECK(v.itemInWorld(x, z, it) && x == e.ix && it == e.item);
+      int npc, poi; bool item; v.goal(c, npc, poi, item); CHECK(item && npc < 0);
+      c.px = e.ix + 3.f; c.pz = e.iz;
+      CHECK(v.update(c, -1) == "");  // not close enough
+      CHECK(!v.greeting(c, 0, s) || s.must.empty() || s.must[0] != kErrandItems[e.item][1]);  // no thanks yet
+      c.px = e.ix + 1.f;
+      CHECK(v.update(c, -1) != "");  // picked up
+      CHECK(!v.itemInWorld(x, z, it));
+      v.goal(c, npc, poi, item); CHECK(npc == 0 && !item);
+      CHECK(v.hudLine(c).find("BRING") != std::string::npos);
+      CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // brought back
     } else {
       int need = v.errand.count;
       CHECK(v.update(c, -1) == "");
@@ -70,8 +92,15 @@ int main() {
     v.mem[1].poiTold = 0; c.discovered |= 1u;
     CHECK(v.greeting(c, 1, s)); CHECK(say("Bram", s));
   }
-  printf("errand kinds offered: deliver %d, visit %d, orbs %d\n", kinds[1], kinds[2], kinds[3]);
-  CHECK(kinds[1] && kinds[2] && kinds[3]);
+  printf("errand kinds offered: deliver %d, visit %d, orbs %d, fetch %d (%d spots tried)\n", kinds[1], kinds[2], kinds[3], kinds[4], spots);
+  CHECK(kinds[1] && kinds[2] && kinds[3] && kinds[4]);
+  {  // nowhere clear: another kind of errand instead
+    VillageCtx b = c; b.orbsLeft = 0; b.clearSpot = [](float, float) { return false; };
+    for (uint32_t seed = 1; seed <= 20; ++seed) {
+      Village v; v.resize(4); b.seed = seed; v.mem[0].talks = 1; TalkSpecial s;
+      CHECK(v.secondLine(b, 0, s) && v.errand.kind != kErrFetch && v.errand.kind != kErrNone);
+    }
+  }
   // the checks catch what they should
   {
     TalkInfo t{}; t.name = "Rosa"; t.special = true;

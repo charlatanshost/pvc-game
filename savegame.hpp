@@ -40,6 +40,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   const Village &v = d.village;
   const Errand &e = v.errand, &n = v.news;
   fprintf(f, "errand %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, v.favors);
+  if (e.kind == kErrFetch) fprintf(f, "fetch %.3f %.3f\n", e.ix, e.iz);  // where the item lies
   fprintf(f, "news %d %d %d %d %d %d\n", v.newsId, n.kind, n.giver, n.target, n.poi, n.item);
   for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: talks, orb told, place told, helped, news heard, errands given
     const NpcMemory &m = v.mem[i];
@@ -73,8 +74,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "errand")) {
       Errand &e = d.village.errand;
       sscanf(v, "%d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached);
-      if (e.kind < kErrNone || e.kind > kErrOrbs || e.item < 0 || e.item >= kErrandItemCount) e = Errand{};
-    } else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
+      if (e.kind < kErrNone || e.kind > kErrFetch || e.item < 0 || e.item >= kErrandItemCount) e = Errand{};
+    } else if (!strcmp(key, "fetch")) sscanf(v, "%f %f", &d.village.errand.ix, &d.village.errand.iz);
+    else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
     else if (!strcmp(key, "news")) {
       Errand &n = d.village.news;
       sscanf(v, "%d %d %d %d %d %d", &d.village.newsId, &n.kind, &n.giver, &n.target, &n.poi, &n.item);

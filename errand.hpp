@@ -5,6 +5,8 @@
 //   visit    go to a point of interest, then come back and tell them (done when you
 //            walk within 12 m of it, then talk to them)
 //   orbs     find N more orbs, then come back and show them
+//   fetch    they left something at a point of interest: it lies on the ground a few
+//            meters from it; walk up to it to pick it up, then bring it back to them
 // Villagers remember what they told you (the orb or place they pointed you to) and
 // what you did for them, and the village gossips: after an errand is done, everyone
 // else mentions it once.
@@ -15,21 +17,26 @@
 // main.cpp shows it. Saved with the game (savegame.hpp).
 #pragma once
 #include "dialogue.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
-enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3 };
+enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4 };
 
 struct Errand {
   int kind = kErrNone;
   int giver = -1, target = -1;  // villagers (deliver: from giver to target)
-  int poi = -1;                 // visit: which point of interest
-  int item = 0;                 // deliver: what (kErrandItems)
+  int poi = -1;                 // visit, fetch: which point of interest
+  int item = 0;                 // deliver, fetch: what (kErrandItems)
   int count = 0, start = 0;     // orbs: how many more, and the orbs collected when asked
-  int reached = 0;              // visit: been there
+  int reached = 0;              // visit: been there; fetch: picked it up
+  float ix = 0.f, iz = 0.f;     // fetch: where it lies
 };
+constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the item up
 
 struct NpcMemory {
   int talks = 0;        // lines heard from them (0 = never met)
@@ -54,6 +61,10 @@ struct VillageCtx {
   uint32_t alive = 0;                // bit k: orb k still out there
   int collected = 0, orbsLeft = 0;
   uint32_t seed = 1;                 // varies the choices
+  std::vector<float> poiX, poiZ;     // where the points of interest are (fetch; empty: no fetch errands)
+  std::vector<float> npcX, npcZ;     // where the villagers are now (fetch: places near the giver first)
+  float px = 0.f, pz = 0.f;          // the player
+  std::function<bool(float x, float z)> clearSpot;  // room for an item there? (unset: anywhere)
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -80,6 +91,7 @@ struct Village {
         case kErrDeliver: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver;
         case kErrVisit: return e.giver >= 0 && e.giver < nNpc && e.poi >= 0 && e.poi < nPoi;
         case kErrOrbs: return e.giver >= 0 && e.giver < nNpc && e.count > 0;
+        case kErrFetch: return e.giver >= 0 && e.giver < nNpc && e.poi >= 0 && e.poi < nPoi;
         default: return false;
       }
     };
@@ -92,15 +104,23 @@ struct Village {
   }
   void reset() { *this = Village{}; }
 
-  // The errand's goal right now, for the compass: a villager (npc >= 0) or a place (poi >= 0).
-  void goal(const VillageCtx &c, int &npc, int &poi) const {
-    npc = poi = -1;
+  // The errand's goal right now, for the compass: a villager (npc >= 0), a place (poi >= 0)
+  // or the item to fetch (item: at errand.ix, iz).
+  void goal(const VillageCtx &c, int &npc, int &poi, bool &item) const {
+    npc = poi = -1; item = false;
     switch (errand.kind) {
       case kErrDeliver: npc = errand.target; break;
       case kErrVisit: if (errand.reached) npc = errand.giver; else poi = errand.poi; break;
       case kErrOrbs: if (c.collected >= errand.start + errand.count) npc = errand.giver; break;
+      case kErrFetch: if (errand.reached) npc = errand.giver; else item = true; break;
       default: break;
     }
+  }
+  // The fetch item lying in the world (false: none to draw).
+  bool itemInWorld(float &x, float &z, int &kind) const {
+    if (errand.kind != kErrFetch || errand.reached) return false;
+    x = errand.ix; z = errand.iz; kind = errand.item;
+    return true;
   }
   // One line for the HUD ("" without an errand).
   std::string hudLine(const VillageCtx &c) const {
@@ -118,6 +138,10 @@ struct Village {
         else snprintf(b, sizeof b, "ERRAND: SHOW %s YOUR ORBS", c.names[e.giver]);
         break;
       }
+      case kErrFetch:
+        if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s BACK TO %s", kErrandItems[e.item][0], c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: FETCH %s'S %s FROM %s", c.names[e.giver], kErrandItems[e.item][0], c.pois[e.poi].c_str());
+        break;
       default: return "";
     }
     std::string s = b;
@@ -129,6 +153,15 @@ struct Village {
     if (errand.kind == kErrVisit && !errand.reached && poiNear == errand.poi) {
       errand.reached = 1;
       return "NOW TELL " + std::string(c.names[errand.giver]) + " ABOUT IT";
+    }
+    if (errand.kind == kErrFetch && !errand.reached) {
+      float dx = c.px - errand.ix, dz = c.pz - errand.iz;
+      if (dx * dx + dz * dz < kPickupReach * kPickupReach) {
+        errand.reached = 1;
+        std::string m = "FOUND THE " + std::string(kErrandItems[errand.item][0]) + " - BRING IT TO " + c.names[errand.giver];
+        for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+        return m;
+      }
     }
     if (errand.kind == kErrOrbs && errand.reached == 0 && c.collected >= errand.start + errand.count) {
       errand.reached = 1;  // (reused as "told the player")
@@ -151,6 +184,17 @@ struct Village {
                                                                 : "A %s, and %s thought of me! Thank you for bringing it.", item, from);
       snprintf(t, sizeof t, "thank the traveller warmly: they just brought you a %s from %s.", item, from);
       s = {w, t, {word, from, "thank"}, -1};
+      s.writtenOnly = true;
+      finish(i);
+      return true;
+    }
+    if (errand.giver == i && errand.kind == kErrFetch && errand.reached) {
+      const char *item = kErrandItems[errand.item][0], *word = kErrandItems[errand.item][1];
+      const std::string &p = c.pois[errand.poi];
+      const uint32_t v = talkHash(uint32_t(i) * 17u + uint32_t(errand.item)) % 2u;
+      snprintf(w, sizeof w, v ? "My %s! You found it at %s. Thank you so much!" : "Oh, you brought back my %s from %s! I owe you one.", item, p.c_str());
+      snprintf(t, sizeof t, "thank the traveller warmly: they found the %s you left at %s and brought it back to you.", item, p.c_str());
+      s = {w, t, {word, p}, -1};
       s.writtenOnly = true;
       finish(i);
       return true;
@@ -211,6 +255,14 @@ struct Village {
           s = {w, t, {kErrandItems[errand.item][1], to}, -1};
           break;
         }
+        case kErrFetch: {
+          const char *item = kErrandItems[errand.item][0];
+          const std::string &p = c.pois[errand.poi];
+          snprintf(w, sizeof w, "Any luck finding my %s? I'm sure I left it at %s.", item, p.c_str());
+          snprintf(t, sizeof t, "ask the traveller if they have found the %s you left at %s.", item, p.c_str());
+          s = {w, t, {kErrandItems[errand.item][1], p}, -1};
+          break;
+        }
         case kErrVisit: {
           const std::string &p = c.pois[errand.poi];
           snprintf(w, sizeof w, "Have you been to %s yet? I'm dying to hear.", p.c_str());
@@ -236,6 +288,13 @@ struct Village {
         snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard from %s that they brought %s a %s, and that it was kind of them.",
                  g, c.names[news.target], kErrandItems[news.item][0]);
         s = {w, t, {g, c.names[news.target], kErrandItems[news.item][1]}, -1};
+      } else if (news.kind == kErrFetch) {
+        const char *item = kErrandItems[news.item][0];
+        const std::string &p = c.pois[news.poi];
+        snprintf(w, sizeof w, "%s says you found the %s they left at %s. Good eyes!", g, item, p.c_str());
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard from %s that they found the %s %s had left at %s.",
+                 g, item, g, p.c_str());
+        s = {w, t, {g, kErrandItems[news.item][1], p}, -1};
       } else if (news.kind == kErrVisit) {
         snprintf(w, sizeof w, "I hear you went all the way to %s for %s!", c.pois[news.poi].c_str(), g);
         snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard they went all the way to %s for %s.", c.pois[news.poi].c_str(), g);
@@ -249,6 +308,26 @@ struct Village {
     }
     if (errand.kind == kErrNone && m.errands < 3 && lastHelped_ != i) {  // a new errand
       if (offer(c, i, s)) { ++m.errands; return true; }
+    }
+    return false;
+  }
+
+  // Fetch (public for tests): one of the three places nearest the giver, and a clear spot 5-17 m from it.
+  static bool placeItem(const VillageCtx &c, int i, uint32_t h, Errand &e) {
+    const int np = int(c.pois.size());
+    const float gx = size_t(i) < c.npcX.size() ? c.npcX[size_t(i)] : 0.f, gz = size_t(i) < c.npcZ.size() ? c.npcZ[size_t(i)] : 0.f;
+    std::vector<int> order(static_cast<size_t>(np));
+    for (int k = 0; k < np; ++k) order[size_t(k)] = k;
+    auto d2 = [&](int k) { float dx = c.poiX[size_t(k)] - gx, dz = c.poiZ[size_t(k)] - gz; return dx * dx + dz * dz; };
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return d2(a) < d2(b); });
+    const int near = std::min(np, 3), first = int((h >> 4) % uint32_t(near));
+    for (int k = 0; k < near; ++k) {
+      const int poi = order[size_t((first + k) % near)];
+      for (int a = 0; a < 32; ++a) {  // a spiral of candidate spots around it
+        float ang = 6.2832f * float((h >> 8) % 360u) / 360.f + 2.39996f * float(a), r = 5.f + 0.4f * float(a);
+        float x = c.poiX[size_t(poi)] + r * std::cos(ang), z = c.poiZ[size_t(poi)] + r * std::sin(ang);
+        if (!c.clearSpot || c.clearSpot(x, z)) { e.poi = poi; e.ix = x; e.iz = z; e.item = int((h >> 20) % kErrandItemCount); return true; }
+      }
     }
     return false;
   }
@@ -270,12 +349,15 @@ struct Village {
     const int n = int(c.names.size());
     uint32_t h = talkHash(c.seed * 2654435761u + uint32_t(i) * 977u + uint32_t(mem[size_t(i)].errands) * 131u);
     // what's possible: deliver needs someone else; visit needs a place; orbs need orbs left
-    int kinds[3], nk = 0;
+    int kinds[4], nk = 0;
     if (n > 1) kinds[nk++] = kErrDeliver;
     if (!c.pois.empty()) kinds[nk++] = kErrVisit;
     if (c.orbsLeft > 0) kinds[nk++] = kErrOrbs;
+    if (c.poiX.size() == c.pois.size() && !c.pois.empty()) kinds[nk++] = kErrFetch;
     if (!nk) return false;
     Errand e; e.kind = kinds[h % uint32_t(nk)]; e.giver = i;
+    if (e.kind == kErrFetch && !placeItem(c, i, h, e)) e.kind = c.pois.empty() ? kErrDeliver : kErrVisit;
+    if (e.kind == kErrDeliver && n < 2) return false;
     char w[200], t[256];
     if (e.kind == kErrDeliver) {
       e.target = int((uint32_t(i) + 1u + (h >> 4) % uint32_t(n - 1)) % uint32_t(n));
@@ -285,6 +367,15 @@ struct Village {
                                            : "Would you bring this %s to %s? I'd go myself, but I'm needed here.", item, to);
       snprintf(t, sizeof t, "ask the traveller a favor: take this %s to %s, who lives here in the village. You hand it over now.", item, to);
       s = {w, t, {kErrandItems[e.item][1], to}, -1};
+    } else if (e.kind == kErrFetch) {
+      const char *item = kErrandItems[e.item][0];
+      const std::string &p = c.pois[e.poi];
+      const float age = size_t(i) < c.ages.size() ? c.ages[size_t(i)] : 40.f;
+      if (age > 55.f) snprintf(w, sizeof w, "I left my %s at %s, and my knees won't take me back there. Would you fetch it for me?", item, p.c_str());
+      else snprintf(w, sizeof w, (h >> 13) & 1u ? "I put my %s down at %s and walked off without it! Would you bring it back for me?"
+                                              : "Silly me, I left my %s at %s. Could you fetch it? I'd be so grateful.", item, p.c_str());
+      snprintf(t, sizeof t, "ask the traveller a favor: you left your %s at %s; would they fetch it and bring it back to you.", item, p.c_str());
+      s = {w, t, {kErrandItems[e.item][1], p}, -1};
     } else if (e.kind == kErrVisit) {
       // somewhere they haven't been, if there is such a place
       int np = int(c.pois.size()), pick = int((h >> 4) % uint32_t(np));

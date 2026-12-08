@@ -50,6 +50,7 @@ class WavefrontPT {
  public:
   MarchLimits limits;
   int npcs = 0;  // NPCs drawn this frame (0: their passes are skipped)
+  bool item = false;  // an errand item lies in the world (false: its passes are skipped)
   WavefrontPT(sycl::queue &q, int w, int h) : q_(q), w_(w), h_(h), n_(size_t(w) * h) {
     profile_ = q_.has_property<sycl::property::queue::enable_profiling>();
     for (int k = 0; k < 2; ++k) {
@@ -116,6 +117,7 @@ class WavefrontPT {
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
         if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
+        if (item && b <= 1) itemRays(cur, cnt, b);  // like the NPCs: deeper bounces hardly see a small object
         charSurface(cur, cnt);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
         if (matSort) sortByMaterial(cnt);
@@ -125,6 +127,7 @@ class WavefrontPT {
 #endif
         if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
         if (npcs > 0) shadowNpc(shCnt(s, b));
+        if (item && b <= 1) shadowItem(shCnt(s, b));
         shadowSdf(shCnt(s, b), t);
       }
     }
@@ -145,13 +148,13 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort"};
-    double ms[14] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort", "item"};
+    double ms[15] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
     printf("  stages per frame:");
-    for (int k = 0; k < 14; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    for (int k = 0; k < 15; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
   }
@@ -291,6 +294,31 @@ class WavefrontPT {
       if (npcMarch(so[i], sd[i], sycl::fmin(range, stm[i]), th, who)) spid[i] = -1;  // blocked
     }));
   }
+  // The errand item (scene.hpp itemHit): small kernels of its own, like the NPCs. Even its
+  // bounding-sphere test inside scene() cost 0.3 ms a frame, and its code in sdfHit and
+  // shadowSdf as much again (those kernels are at their register limit).
+  void itemRays(int cur, const int *cnt, int bounce) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    size_t n = n_;
+    float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
+    rec(14, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt) return;
+      float th; V3 nh;
+      if (itemHit(o[i], d[i], hm[i] >= 0 ? ht[i] : range, th, nh)) { ht[i] = th; hm[i] = 17; hn[i] = nh; }
+    }));
+  }
+  void shadowItem(const int *cnt) {
+    V3 *so = shO_, *sd = shD_; int *spid = shPid_; float *stm = shT_;
+    size_t n = n_;
+    float range = limits.shadowRange;
+    rec(14, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt || spid[i] < 0) return;
+      float th; V3 nh;
+      if (itemHit(so[i], sd[i], sycl::fmin(range, stm[i]), th, nh)) spid[i] = -1;  // blocked
+    }));
+  }
   // Character hits get their surface here, in a small kernel of their own: shade is a
   // big kernel at its register limit, and character code in it (per-lane lookups into
   // whichever character was hit) made it about 1.5 ms slower even with no character in view.
@@ -300,8 +328,10 @@ class WavefrontPT {
     size_t n = n_;
     rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
-      if (i >= n || int(i) >= *cnt || hm[i] != 7) return;
-      SurfaceProps s = characterSurface(characterRef(hmm[i]), o[i] + d[i] * ht[i]);
+      if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
+      const V3 p = o[i] + d[i] * ht[i];
+      if (hm[i] == 17) { ca[i] = itemAlbedo(p); huv[i] = {0.f, 1.f}; return; }  // the errand item: matte
+      SurfaceProps s = characterSurface(characterRef(hmm[i]), p);
       ca[i] = s.albedo; huv[i] = {s.metallic, s.roughness};
     }));
   }
@@ -439,7 +469,7 @@ class WavefrontPT {
         } else {
           V3 p = o[i] + rd * ht[i], nn = hn[i];
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
-          SurfaceProps sp = mat == 7 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
+          SurfaceProps sp = mat == 7 || mat == 17 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
                                      : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
           if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gb.pos) {

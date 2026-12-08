@@ -73,6 +73,11 @@ constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
 // on a post when postY < pos.y), drawn analytically and lit by sky.lamps.
 struct PointLight { V3 pos; float radius; V3 emit; int orb; float postY, _p[3]; };
 constexpr int kMaxLights = 64;
+// An errand item lying on the ground (errand.hpp, fetch errands).
+struct ItemState {
+  V3 pos; float cosY, sinY;  // on the ground; its yaw
+  int kind, on, _p[2];       // kErrandItems index; on 0: none
+};
 struct WorldState {
   BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
   PropInstance props[kMaxProps];   // instances: all kPropRender first, then kPropCollide
@@ -90,6 +95,7 @@ struct WorldState {
   // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
+  ItemState item;                  // an errand item on the ground (fetch); uploaded when it changes
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;
@@ -405,6 +411,134 @@ static inline float orbsDistance(V3 p, float t) {
   float ext = sp * hg;  // distance to the lattice's xz box
   float bx = sycl::fmax(sycl::fabs(lx) - ext, 0.f), bz = sycl::fmax(sycl::fabs(lz) - ext, 0.f);
   return sycl::fmax(lb, sycl::sqrt(bx * bx + bz * bz)) - w.orbRadius;
+}
+
+// ---- an errand item on the ground (fetch errands) ----------------------------------
+// Small objects made of a few primitives, in item space (meters, y up from the ground),
+// drawn kItemScale times life size so they can be seen from a few meters away.
+// part: which piece is nearest (its color comes from itemAlbedo).
+static constexpr float kItemScale = 1.4f, kItemBound = 0.36f;  // bound: world radius around itemPos + (0, 0.12, 0)
+static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
+  float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
+  return sycl::fmin(sycl::fmax(dx, dy), 0.f) + sycl::sqrt(sycl::fmax(dx, 0.f) * sycl::fmax(dx, 0.f) + sycl::fmax(dy, 0.f) * sycl::fmax(dy, 0.f));
+}
+static inline float sdEllipsoid(V3 p, V3 r) {  // a bound-safe approximation (Inigo Quilez)
+  V3 a{p.x / r.x, p.y / r.y, p.z / r.z}, b{p.x / (r.x * r.x), p.y / (r.y * r.y), p.z / (r.z * r.z)};
+  float k0 = len(a), k1 = len(b);
+  return k1 > 1e-6f ? k0 * (k0 - 1.f) / k1 : -sycl::fmin(r.x, sycl::fmin(r.y, r.z));
+}
+static inline float sdTorusY(V3 p, float R, float r) {  // lying flat
+  float a = sycl::sqrt(p.x * p.x + p.z * p.z) - R;
+  return sycl::sqrt(a * a + p.y * p.y) - r;
+}
+static inline float itemShape(int kind, V3 q, int &part) {
+  float d = 1e30f; part = 0;
+  auto add = [&](float di, int pi) { if (di < d) { d = di; part = pi; } };
+  switch (kind) {
+    case 0:   // jar of honey: amber glass, a cloth cap tied with string
+    case 6: { // pot of jam: shorter, dark red, a white cap
+      const float h = kind == 0 ? 0.13f : 0.1f;
+      add(sdCyl(q, kind == 0 ? 0.062f : 0.055f, 0.f, h) - 0.008f, 0);
+      add(sdCyl(q, 0.07f, h, h + 0.022f) - 0.004f, 1);
+      add(sdTorusY(q - V3{0.f, h - 0.004f, 0.f}, 0.066f, 0.004f), 2);
+      break;
+    }
+    case 1: { // letter: a bundle of envelopes tied crosswise
+      add(sdBox(q - V3{0.f, 0.022f, 0.f}, {0.11f, 0.02f, 0.075f}) - 0.003f, 0);
+      add(sdBox(q - V3{0.f, 0.022f, 0.f}, {0.008f, 0.0245f, 0.0785f}), 1);
+      add(sdBox(q - V3{0.f, 0.022f, 0.f}, {0.1135f, 0.0245f, 0.008f}), 1);
+      break;
+    }
+    case 2: { // basket of eggs: a wicker bowl with a handle, eggs inside
+      float bowl = sycl::fmax(sdCyl(q, 0.13f, 0.f, 0.1f) - 0.006f, -(sdCyl(q, 0.115f, 0.015f, 0.2f)));
+      add(bowl, 0);
+      V3 hq{q.x, q.y - 0.1f, q.z};
+      const float ring = sycl::sqrt(hq.x * hq.x + hq.y * hq.y) - 0.12f;
+      add(sycl::fmax(sycl::sqrt(ring * ring + hq.z * hq.z) - 0.009f, -hq.y), 0);
+      for (int k = 0; k < 4; ++k) {
+        float a = 1.5708f * k + 0.4f, c, sn = sycl::sincos(a, &c);
+        add(sdEllipsoid(q - V3{0.055f * c, 0.06f, 0.055f * sn}, {0.03f, 0.042f, 0.03f}), 1);
+      }
+      break;
+    }
+    case 3: { // loaf of bread, scored on top
+      float loaf = sdEllipsoid(q - V3{0.f, 0.045f, 0.f}, {0.14f, 0.07f, 0.08f});
+      loaf = sycl::fmax(loaf, -q.y);
+      const float u = q.x * 14.f + 0.5f, sc = sycl::fabs(u - sycl::floor(u) - 0.5f) / 14.f - 0.006f;  // three cuts across
+      add(sycl::fmax(loaf, -sycl::fmax(sc, 0.103f - q.y)), 0);
+      break;
+    }
+    case 4: { // wool scarf: a coil with a tail hanging out
+      add(sdTorusY(q - V3{0.f, 0.03f, 0.f}, 0.07f, 0.032f), 0);
+      add(sdTorusY(q - V3{0.f, 0.075f, 0.f}, 0.055f, 0.028f), 0);
+      add(sdBox(q - V3{0.13f, 0.012f, 0.03f}, {0.07f, 0.008f, 0.035f}) - 0.004f, 1);
+      break;
+    }
+    case 5: { // bag of apples: a burlap sack, apples spilling out
+      add(sdEllipsoid(q - V3{0.f, 0.09f, 0.f}, {0.11f, 0.1f, 0.1f}), 0);
+      add(sdRoundCone(q, V3{0.f, 0.17f, 0.f}, V3{0.f, 0.21f, 0.f}, 0.035f, 0.045f), 0);
+      add(sdCyl(q, 0.04f, 0.172f, 0.182f) - 0.003f, 2);
+      add(len(q - V3{0.15f, 0.036f, 0.03f}) - 0.036f, 1);
+      add(len(q - V3{0.12f, 0.034f, -0.07f}) - 0.034f, 1);
+      break;
+    }
+    default: { // book: a cloth cover around the pages
+      V3 b = q - V3{0.f, 0.025f, 0.f};
+      float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
+      add(cover, 0);
+      add(sdBox(b - V3{0.004f, 0.f, 0.f}, {0.094f, 0.019f, 0.132f}), 1);
+      break;
+    }
+  }
+  return d;
+}
+static inline V3 itemLocal(const WorldState &w, V3 p) {
+  V3 d = (p - w.item.pos) * (1.f / kItemScale);
+  return {w.item.cosY * d.x - w.item.sinY * d.z, d.y, w.item.sinY * d.x + w.item.cosY * d.z};
+}
+// The item is not part of scene(): testing it there, even only its bounding sphere,
+// cost 0.3 ms per 1080p frame with no item in the world. Rays test it once instead:
+// the bounding sphere, then a short march of the item alone (itemHit).
+static inline float itemDistance(const WorldState &w, V3 p) {
+  int part;
+  return itemShape(w.item.kind, itemLocal(w, p), part) * kItemScale;
+}
+// Item hit before tMax (tHit, nHit; mat 17).
+static inline bool itemHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nHit) {
+  const WorldState &w = gWorld.get();
+  if (!w.item.on) return false;
+  V3 oc = ro - (w.item.pos + V3{0.f, 0.12f, 0.f});
+  float b = dot(oc, rd), c = dot(oc, oc) - kItemBound * kItemBound, disc = b * b - c;
+  if (disc <= 0.f) return false;
+  float sq = sycl::sqrt(disc), t = sycl::fmax(-b - sq, 0.f), t1 = sycl::fmin(-b + sq, tMax);
+  for (int k = 0; k < 48 && t < t1; ++k) {
+    float h = itemDistance(w, ro + rd * t);
+    if (h < 0.0005f) {
+      const V3 p = ro + rd * t; const float e = 0.0008f;
+      nHit = norm(V3{itemDistance(w, p + V3{e, 0, 0}) - itemDistance(w, p - V3{e, 0, 0}),
+                     itemDistance(w, p + V3{0, e, 0}) - itemDistance(w, p - V3{0, e, 0}),
+                     itemDistance(w, p + V3{0, 0, e}) - itemDistance(w, p - V3{0, 0, e})});
+      tHit = t;
+      return true;
+    }
+    t += h;
+  }
+  return false;
+}
+static inline V3 itemAlbedo(V3 p) {
+  const WorldState &w = gWorld.get();
+  int part; itemShape(w.item.kind, itemLocal(w, p), part);
+  switch (w.item.kind * 4 + part) {
+    case 0: return {0.85f, 0.5f, 0.08f};  case 1: return {0.7f, 0.12f, 0.1f};  case 2: return {0.85f, 0.8f, 0.6f};   // honey
+    case 4: return {0.9f, 0.88f, 0.8f};   case 5: return {0.55f, 0.35f, 0.2f};                                     // letter
+    case 8: return {0.6f, 0.42f, 0.2f};   case 9: return {0.93f, 0.85f, 0.7f};                                     // eggs
+    case 12: return {0.72f, 0.45f, 0.18f};                                                                         // bread
+    case 16: return {0.65f, 0.12f, 0.12f}; case 17: return {0.12f, 0.3f, 0.15f};                                  // scarf
+    case 20: return {0.6f, 0.5f, 0.33f};  case 21: return {0.7f, 0.08f, 0.06f}; case 22: return {0.45f, 0.3f, 0.15f}; // apples
+    case 24: return {0.4f, 0.03f, 0.08f}; case 25: return {0.92f, 0.92f, 0.9f}; case 26: return {0.85f, 0.8f, 0.6f}; // jam
+    case 28: return {0.15f, 0.25f, 0.55f}; case 29: return {0.93f, 0.9f, 0.8f};                                   // book
+    default: return {0.7f, 0.7f, 0.7f};
+  }
 }
 
 // ---- sampled lights (orbs, lamps, the red sphere) -------------------------------
@@ -830,16 +964,21 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
   bool found = false;
   flower = false;
   const float hScale = kGrassH * (0.45f + 0.55f * amount);
+  const WorldState &gw = gWorld.get();
+  const float itemX = gw.item.on ? gw.item.pos.x : 1e9f, itemZ = gw.item.pos.z;
   for (int k = 0; k < kGrassMaxCells; ++k) {
     // a blade may lean out of its column: keep going a little past the first hit
     if (enter > best + 0.04f) break;
     uint32_t hc = thash(uint32_t(cx) * 73856093u ^ uint32_t(cz) * 19349663u);
     float gy = terrainH(tv, (cx + 0.5f) * C, (cz + 0.5f) * C) - 0.03f;
+    // trampled around an errand item, so it can be seen
+    const float ex = (cx + 0.5f) * C - itemX, ez = (cz + 0.5f) * C - itemZ;
+    const float colAmount = ex * ex + ez * ez < 0.8f ? -1.f : amount;
     // wind: gusts rolling across the field along +x+z (per column: blades are 11 cm apart at most)
     const float gust = 0.5f + 0.5f * sycl::sin(time * 1.3f - 0.35f * (cx + 0.5f) * C - 0.2f * (cz + 0.5f) * C);
     for (int b = 0; b < kGrassBlades; ++b) {
       uint32_t h = thash(hc + uint32_t(b) * 0x9e3779b9u), h2 = thash(h), h3 = thash(h2);
-      if (hashUnit(h3) > amount) continue;  // sparser grass
+      if (hashUnit(h3) > colAmount) continue;  // sparser grass
       // flowers: in patches, the first blade of some columns is a straight stem with a head;
       // it stays near its column's center so the head never leaves the column (the walk
       // only tests blades rooted in the columns the ray crosses)
@@ -1038,7 +1177,8 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
 
 // material ids: 0 floor, 1 pillars, 2 blue glossy sphere, 3 red emissive sphere,
 // 4 mesh (its own material comes from MeshHitInfo::mat / the MaterialSet), 5 baked prop, 6 orb, 7 character,
-// open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass; 14 lamp bulb, 15 lamp post
+// open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass; 14 lamp bulb, 15 lamp post,
+// 16 flowers, 17 errand item
 static inline V3 albedoOf(int mat, V3 p) {
   switch (mat) {
     case 0: { int cx = (int)sycl::floor(p.x), cz = (int)sycl::floor(p.z);
@@ -1256,11 +1396,12 @@ static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p) {
   else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
   return s;
 }
-// kChars = false: without characters (the wavefront path tracer shades them in their own pass).
+// kChars = false: without characters and the errand item (the wavefront path tracer shades them in their own pass).
 template <bool kChars = true>
 static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float tu, float tv, int meshMat) {
   if (mat == 4) return evalMaterial(mesh.mats, meshMat, tu, tv);
   if (kChars && mat == 7) return characterSurface(characterRef(meshMat), p);
+  if (kChars && mat == 17) return {itemAlbedo(p), {0, 0, 0}, 0.f, 1.f};  // the errand item
   SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
   // rain: wet ground, rock and bark get darker with a faint glossy coat
   const float wet = gWorld.get().sky.wet;
@@ -1374,6 +1515,7 @@ static inline Hit hitScene(const MeshView &mesh, V3 ro, V3 rd, float t, int step
   else if (meshHit) out = {tm, 4, dot(mh.n, rd) > 0.f ? -mh.n : mh.n, mh.tu, mh.tv, mh.mat};  // face the viewer
   float tl = out.mat >= 0 ? out.t : 1e30f; int ml; V3 nl;
   if (lampsHit(ro, rd, tl, ml, nl)) out = {tl, ml, nl, 0, 0, 0};
+  if (itemHit(ro, rd, out.mat >= 0 ? out.t : maxd, tl, nl)) out = {tl, 17, nl, 0, 0, 0};
   return out;
 }
 
@@ -1383,7 +1525,8 @@ static inline bool occluded(const MeshView &mesh, V3 ro, V3 rd, float t, float m
   if (traceMesh(mesh, ro, rd, tm, mh, true)) return true;
   int m;
   march(ro, rd, t, m, 96, maxd);
-  return m >= 0;
+  float ti; V3 ni;
+  return m >= 0 || itemHit(ro, rd, maxd, ti, ni);
 }
 
 // ---- mode 1: raymarch + analytic lighting ------------------------------------

@@ -353,6 +353,7 @@ class Terrain {
  public:
   TerrainView view{};
   std::vector<float> hostH;  // heights, for placing things on the ground from the host
+  std::vector<TerrainCell> hostCells;  // the trees and rocks (one per object cell), same as on the GPU
 
   // clear: xz points (with radius in .y) where no trees may grow (spawn, orbs).
   // paths: polylines (x, z in each V3's x, z) drawn as sunken dirt tracks.
@@ -685,8 +686,10 @@ class Terrain {
     q.memcpy(m2.data(), max2_, sizeof(float) * m2.size()).wait();
     float top = -1e30f;
     for (float v : m2) top = std::max(top, v);
-    std::vector<TerrainCell> hc(size_t(on) * on);
+    std::vector<TerrainCell> &hc = hostCells;
+    hc.resize(size_t(on) * on);
     q.memcpy(hc.data(), cells_, sizeof(TerrainCell) * hc.size()).wait();
+    on_ = on; ocell_ = ocell; water_ = water;
     int nObj[6] = {};
     for (auto &c : hc) nObj[c.type]++;
     if (getenv("PVC_LIST_OBJ"))  // test views: objects near the start
@@ -723,6 +726,27 @@ class Terrain {
     const float *r0 = hostH.data() + size_t(j) * res_ + i;
     return (r0[0] * (1 - u) + r0[1] * u) * (1 - v) + (r0[res_] * (1 - u) + r0[res_ + 1] * u) * v;
   }
+  // Room for something of radius r lying at (x, z): dry land (no deeper than a
+  // puddle's edge), fairly flat, and clear of every tree and rock's footprint.
+  bool clearSpot(float x, float z, float r) const {
+    float h = heightAt(x, z);
+    if (h < water_ + 0.4f) return false;
+    for (int k = 0; k < 4; ++k) {  // flat: the ground within r + 0.5 m varies by less than 0.35 m
+      float a = 1.5708f * k, e = r + 0.5f;
+      if (std::fabs(heightAt(x + e * std::cos(a), z + e * std::sin(a)) - h) > 0.35f) return false;
+    }
+    int ci = int(std::floor((x - x0_) / ocell_)), cj = int(std::floor((z - z0_) / ocell_));
+    for (int b = -1; b <= 1; ++b)
+      for (int a = -1; a <= 1; ++a) {
+        int i = ci + a, j = cj + b;
+        if (i < 0 || j < 0 || i >= on_ || j >= on_) continue;
+        const TerrainCell &c = hostCells[size_t(j) * on_ + i];
+        if (c.type == kObjNone) continue;
+        float dx = x - c.x, dz = z - c.z, reach = objectReach(c.type, c.size) + r + 0.3f;
+        if (dx * dx + dz * dz < reach * reach) return false;
+      }
+    return true;
+  }
 
  private:
   sycl::queue &q_;
@@ -734,4 +758,5 @@ class Terrain {
   ErosionResult er_;
   sycl::half *path_ = nullptr;
   int res_; float cell_, x0_, z0_;
+  int on_ = 0; float ocell_ = 8.f, water_ = 0.f;
 };

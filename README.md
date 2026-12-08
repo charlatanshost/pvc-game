@@ -152,6 +152,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
+| `PVC_ITEM` | off | `kind,x,z`: puts errand item `kind` (0-7: honey, letter, eggs, bread, scarf, apples, jam, book) on the ground there, for test views |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -255,6 +256,9 @@ Talk to villagers (E) more than once and they'll ask favors, one errand at a tim
 - **Deliver:** take something (a jar of honey, a letter, a book...) to another villager.
 - **Visit:** go to one of the island's places, then come back and tell them about it.
 - **Orbs:** find two or three more orbs, then come back and show them.
+- **Fetch:** they left something at one of the places near them. It lies on the ground a
+  few meters from the landmark (the grass is trampled around it). Walk up to it to pick
+  it up, then bring it back.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
