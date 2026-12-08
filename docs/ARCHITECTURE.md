@@ -143,7 +143,7 @@ Water is a plane at y = 0 in `scene()`. It is not in `sceneSolid()`, so you can 
 
 **Grass** (`grassOnRay`, `grassTrace` in scene.hpp, material 13):
 - Not in `scene()`: millions of thin blades would make every ray take tiny steps.
-- After `sdfHit` finds a terrain hit within `sky.grassR` (40 m) of the camera, it walks only the stretch of the ray inside the 0.5 m grass layer, column by column on an 11 cm grid (2D DDA, at most 48 columns).
+- After `sdfHit` finds a terrain hit within `sky.grassR` (40 m) of the camera (camera rays only; bounce rays land on the grass-tinted ground), it walks only the stretch of the ray inside the 0.5 m grass layer, column by column on an 11 cm grid (2D DDA, at most 48 columns).
 - Each column has up to 3 blades (hashed position, height, lean, wind sway). A blade is a tapering tube from root to tip, tested against the ray in closed form (closest points of two lines). Blades are never thinner than about a pixel.
 - Rays that start inside the layer (bounce and shadow rays from the ground or blades) walk out of it the same way, so grass shades the ground and itself.
 - Density follows the terrain colors (`grassCover`: none on beaches, rock, snow; thin on dirt) and fades out towards `grassR`. Beyond that, the ground color is blended toward the grass color.

@@ -823,21 +823,24 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
     if (enter > best + 0.04f) break;
     uint32_t hc = thash(uint32_t(cx) * 73856093u ^ uint32_t(cz) * 19349663u);
     float gy = terrainH(tv, (cx + 0.5f) * C, (cz + 0.5f) * C) - 0.03f;
+    // wind: gusts rolling across the field along +x+z (per column: blades are 11 cm apart at most)
+    const float gust = 0.5f + 0.5f * sycl::sin(time * 1.3f - 0.35f * (cx + 0.5f) * C - 0.2f * (cz + 0.5f) * C);
     for (int b = 0; b < kGrassBlades; ++b) {
       uint32_t h = thash(hc + uint32_t(b) * 0x9e3779b9u), h2 = thash(h), h3 = thash(h2);
       if (hashUnit(h3) > amount) continue;  // sparser grass
       // flowers: in patches, the first blade of some columns is a straight stem with a head;
       // it stays near its column's center so the head never leaves the column (the walk
       // only tests blades rooted in the columns the ray crosses)
-      const bool isFlower = b == 0 && hashUnit(h >> 3) < flowerPatch((cx + 0.5f) * C, (cz + 0.5f) * C);
+      // (flowerPatch is at most 0.6: most columns skip its two noise lookups)
+      const float fu = hashUnit(h >> 3);
+      const bool isFlower = b == 0 && fu < 0.6f && fu < flowerPatch((cx + 0.5f) * C, (cz + 0.5f) * C);
       const float spread = isFlower ? 0.1f : 0.6f;
       V3 B{(cx + 0.5f - 0.5f * spread + spread * hashUnit(h)) * C, gy, (cz + 0.5f - 0.5f * spread + spread * hashUnit(h2)) * C};
       float hb = hScale * (0.45f + 0.55f * hashUnit(h3 >> 7));
-      float ang = 6.2832f * hashUnit(h2 >> 5), lean = (isFlower ? 0.04f : 0.22f) * hb;
-      // wind: gusts rolling across the field along +x+z
-      float gust = 0.5f + 0.5f * sycl::sin(time * 1.3f - 0.35f * B.x - 0.2f * B.z);
+      float ang = 6.2832f * hashUnit(h2 >> 5), lean = (isFlower ? 0.04f : 0.22f) * hb, ac;
+      const float as = sycl::sincos(ang, &ac);
       float sway = ((0.06f + 0.1f * gust) * hb + 0.02f * hb * sycl::sin(time * 4.1f + 9.f * hashUnit(h))) * (isFlower ? 0.25f : 1.f);
-      V3 u{sycl::cos(ang) * lean + 0.8f * sway, hb, sycl::sin(ang) * lean + 0.6f * sway};
+      V3 u{ac * lean + 0.8f * sway, hb, as * lean + 0.6f * sway};
       V3 w0 = o - B;
       float bu = dot(d, u), cu = dot(u, u), dw = dot(d, w0), eu = dot(u, w0);
       float den = cu - bu * bu;

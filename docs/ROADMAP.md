@@ -52,7 +52,8 @@ More character detail comes later.
    - Done: per-tile slope bound and empty-cell skip distance, about 5% faster. Over-relaxed stepping is available but no faster (see FINDINGS.md).
    - Tried (2026-12-08): ray-directional step bounds for terrain, max tiles and water. 15–40% fewer steps but slower: the march loop is short of registers (FINDINGS.md). Forcing the small register file for all kernels gained about 0.4 ms instead.
    - Done (2026-12-08): trees and rocks. Their steps were mostly the conservative empty-cell bound; a clearance map fixed that (about 0.7 ms meadow, 1.7 ms trees view). Doing it showed the terrain bound was invalid on steep ground (erosion needles up to 100 m, and a x0.5 step that assumed gentle slopes); both are fixed, and correct steep terrain costs about what the trees saved (FINDINGS.md).
-   - Remaining: grass (about 1.1 ms in the meadow view); cheaper steps near steep slopes (an analytic per-tile heightfield tracer within the same register budget); birch crowns overestimate their distance by up to 0.45 m.
+   - Done (2026-12-08): grass for camera rays only, 0.6–1.0 ms per frame (FINDINGS.md).
+   - Remaining: cheaper steps near steep slopes (an analytic per-tile heightfield tracer within the same register budget); birch crowns overestimate their distance by up to 0.45 m.
 2. **Grass, clouds and weather** (done)
    - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
    - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.

@@ -314,6 +314,9 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 
 **Grass (open world, 720p game view)**
 - 12.0 → 13.9 ms with a 40 m radius: sdfHit +0.95 ms, shadowSdf +0.3 ms, the rest in shading and denoising.
+- **Grass for camera rays only** (2026-12-08, 1080p, path tracer): grass cost 1.7 ms in the meadow and 2.6 ms in the game view (`PVC_GRASS=0`), almost all of it executing the walk (with a 1 m radius the code costs nothing). Only 31% of walks hit a blade; the rest walk about 12 columns (10 with blades tested) and end on the ground. Bounce rays now skip the walk: they land on ground whose color already blends toward grass, and the images match within 0.1/255 on average. Frames: meadow 17.14 → 16.50 ms, village 16.16 → 15.28, trees view 22.13 → 21.27, game 20.84 → 19.83.
+  - Smaller: wind gust per column instead of per blade, `sincos`, and skipping the flower-patch noise for columns that can't flower: about 0.1 ms.
+  - Measured but not kept (they change the look): 1 blade per column instead of 3 (−0.4 ms), at most 16 columns per walk (−0.4 ms), 2 blades or 24 columns (−0.2 ms). Skipping columns where the ray passes above every tip is exact but gained nothing.
 - Grass is traced separately after the march (a 2D grid walk of the thin layer in front of a terrain hit) rather than in `scene()`. Blades as SDF geometry would shrink every near-ground step to blade size.
 - The grass edge was visible as a lighter band; blending the terrain albedo toward the average grass color (`grassCover`) hides most of it.
 
