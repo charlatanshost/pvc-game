@@ -14,6 +14,8 @@
 //   curious  visit: go to a point of interest, then come back and tell them (done when
 //            you walk within 12 m of it, then talk to them)
 //   orbs     find N more orbs, then come back and show them
+//   gather   bring N of something that grows wild (herbs, mushrooms, wildflowers,
+//            berries; forage.hpp): pick them, then talk to them with enough in the bag
 // Villagers without a need may tell you about someone who has one.
 //
 // Friendship (NpcMemory::friendship, 0-100): up a little on the first talk each day, more
@@ -41,16 +43,16 @@
 #include <string>
 #include <vector>
 
-enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4, kErrBorrow = 5 };
+enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4, kErrBorrow = 5, kErrGather = 6 };
 enum { kNeedNone = 0, kNeedGift = 1, kNeedBorrow = 2, kNeedLost = 3, kNeedSick = 4, kNeedLonely = 5, kNeedCurious = 6, kNeedOrbs = 7,
-       kNeedKinds = 8 };
+       kNeedGather = 8, kNeedKinds = 9 };
 constexpr int kNeedDays = 3;  // an unmet need fades after this many days (the sick get better on their own)
 
 // What a villager needs (kind kNeedNone: nothing).
 struct NpcNeed {
   int kind = kNeedNone;
   int other = -1;   // gift, lonely: the friend; borrow: the neighbor to ask
-  int item = 0;     // gift, borrow: what
+  int item = 0;     // gift, borrow, gather: what
   int day = 0;      // the day it came up
   int hinted = 0;   // someone has told the player about it
 };
@@ -60,7 +62,7 @@ struct Errand {
   int giver = -1, target = -1;  // villagers (deliver: from giver to target)
   int poi = -1;                 // visit, fetch: which point of interest
   int item = 0;                 // deliver, fetch: what (kErrandItems)
-  int count = 0, start = 0;     // orbs: how many more, and the orbs collected when asked
+  int count = 0, start = 0;     // orbs: how many more, and the orbs collected when asked; gather: how many
   int reached = 0;              // visit: been there; fetch: picked it up; borrow: the neighbor gave it
   float ix = 0.f, iz = 0.f;     // fetch: where it lies
   int need = kNeedNone;         // the need it meets (the giver's)
@@ -91,11 +93,14 @@ constexpr int kBagMax = 9;                       // of each kind
 static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
     {"jar of honey", "honey"}, {"letter", "letter"}, {"basket of eggs", "eggs"}, {"loaf of bread", "bread"},
     {"wool scarf", "scarf"},   {"bag of apples", "apples"}, {"pot of jam", "jam"}, {"book", "book"},
-    {"bundle of herbs", "herbs"}};
-constexpr int kErrandItemCount = 8;            // given, lent and lost: the first 8
-constexpr int kItemHerbs = 8, kItemKinds = 9;  // herbs: only picked for the sick
+    {"bundle of herbs", "herbs"}, {"bunch of mushrooms", "mushrooms"}, {"bunch of wildflowers", "flowers"},
+    {"handful of berries", "berries"}};
+constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
+constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11, kItemKinds = 12;  // 8-11 grow wild
+static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
-static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8};  // what can be given (not letters)
+static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};  // what can be liked and given as presents (not letters)
+constexpr int kGiftCount = 11;
 
 // What the world looks like to the village this moment.
 struct VillageCtx {
@@ -111,6 +116,7 @@ struct VillageCtx {
   float px = 0.f, pz = 0.f;          // the player
   std::function<bool(float x, float z)> clearSpot;  // room for an item there? (unset: anywhere)
   int day = 0;                       // days since the game started
+  bool forage = false;               // things grow wild to be gathered (gather errands)
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -133,10 +139,16 @@ struct Village {
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
-  static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % 8u]; }
+  static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
   static int dislikes(const VillageCtx &c, int i) {
-    const uint32_t a = talkHash(c.seed * 31u + uint32_t(i) * 7717u) % 8u, b = 1u + talkHash(c.seed * 53u + uint32_t(i) * 337u) % 7u;
-    return kGiftItems[(a + b) % 8u];
+    const uint32_t a = talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount),
+                   b = 1u + talkHash(c.seed * 53u + uint32_t(i) * 337u) % uint32_t(kGiftCount - 1);
+    return kGiftItems[(a + b) % uint32_t(kGiftCount)];
+  }
+  // Gathering for an errand and not enough yet: what to pick (-1: not gathering).
+  int gatherKind() const {
+    if (errand.kind != kErrGather || size_t(errand.item) >= bag.size() || bag[size_t(errand.item)] >= errand.count) return -1;
+    return errand.item;
   }
   int level(int i) const { return size_t(i) < mem.size() ? friendLevel(mem[size_t(i)].friendship) : 0; }
   // A gift from someone, set when an errand is done or a close friend gives a present;
@@ -184,19 +196,21 @@ struct Village {
       uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u);
       if (d.kind != kNeedNone || (h & 0xffu) > 120u) continue;  // about half of them, each day
       if (errand.kind != kErrNone && errand.giver == i) continue;
-      int kinds[kNeedKinds], nk = 0;
+      int kinds[kNeedKinds + 1], nk = 0;
       const bool fetch = c.poiX.size() == c.pois.size() && !c.pois.empty();
       if (n > 1) { kinds[nk++] = kNeedGift; kinds[nk++] = kNeedBorrow; kinds[nk++] = kNeedLonely; }
       if (fetch) kinds[nk++] = kNeedLost;
       if (fetch && sick == 0) kinds[nk++] = kNeedSick;
       if (!c.pois.empty()) kinds[nk++] = kNeedCurious;
       if (c.orbsLeft > 0) kinds[nk++] = kNeedOrbs;
+      if (c.forage) { kinds[nk++] = kNeedGather; kinds[nk++] = kNeedGather; }  // (twice as likely: the island is full of it)
       if (!nk) continue;
       NpcNeed nd; nd.kind = kinds[(h >> 8) % uint32_t(nk)]; nd.day = c.day;
       if (nd.kind == kNeedGift || nd.kind == kNeedBorrow || nd.kind == kNeedLonely) {
         nd.other = int((uint32_t(i) + 1u + (h >> 12) % uint32_t(n - 1)) % uint32_t(n));
         nd.item = nd.kind == kNeedBorrow ? kFoodItems[(h >> 20) % 5u] : nd.kind == kNeedLonely ? 1 : int((h >> 20) % kErrandItemCount);
       }
+      if (nd.kind == kNeedGather) nd.item = kItemHerbs + int((h >> 20) % 4u);
       sick += nd.kind == kNeedSick;
       d = nd;
     }
@@ -211,6 +225,7 @@ struct Village {
         case kErrOrbs: return e.giver >= 0 && e.giver < nNpc && e.count > 0;
         case kErrFetch: return e.giver >= 0 && e.giver < nNpc && e.poi >= 0 && e.poi < nPoi;
         case kErrBorrow: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver;
+        case kErrGather: return e.giver >= 0 && e.giver < nNpc && e.item >= kItemHerbs && e.item < kItemKinds && e.count > 0;
         default: return false;
       }
     };
@@ -242,6 +257,7 @@ struct Village {
       case kErrOrbs: if (c.collected >= errand.start + errand.count) npc = errand.giver; break;
       case kErrFetch: if (errand.reached) npc = errand.giver; else item = true; break;
       case kErrBorrow: npc = errand.reached ? errand.giver : errand.target; break;
+      case kErrGather: if (gatherKind() < 0) npc = errand.giver; break;  // (while gathering, main.cpp points to the nearest)
       default: break;
     }
   }
@@ -272,6 +288,12 @@ struct Village {
         else if (e.need == kNeedSick) snprintf(b, sizeof b, "ERRAND: PICK HERBS AT %s FOR %s", c.pois[e.poi].c_str(), c.names[e.giver]);
         else snprintf(b, sizeof b, "ERRAND: FETCH %s'S %s FROM %s", c.names[e.giver], kErrandItems[e.item][0], c.pois[e.poi].c_str());
         break;
+      case kErrGather: {
+        const int have = size_t(e.item) < bag.size() ? bag[size_t(e.item)] : 0;
+        if (have >= e.count) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: GATHER %d %s FOR %s - HAVE %d", e.count, kErrandItems[e.item][1], c.names[e.giver], have);
+        break;
+      }
       case kErrBorrow:
         if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
         else snprintf(b, sizeof b, "ERRAND: ASK %s FOR %s FOR %s", c.names[e.target], kErrandItems[e.item][1], c.names[e.giver]);
@@ -296,6 +318,12 @@ struct Village {
         for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
         return m;
       }
+    }
+    if (errand.kind == kErrGather && !errand.reached && bag[size_t(errand.item)] >= errand.count) {
+      errand.reached = 1;  // (said once)
+      std::string m = "ENOUGH " + std::string(kErrandItems[errand.item][1]) + " - BRING THEM TO " + c.names[errand.giver];
+      for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+      return m;
     }
     if (errand.kind == kErrOrbs && errand.reached == 0 && c.collected >= errand.start + errand.count) {
       errand.reached = 1;  // (reused as "told the player")
@@ -333,6 +361,19 @@ struct Village {
       s = {w, t, {word, for_}, -1};
       s.writtenOnly = true;
       errand.reached = 1;
+      return true;
+    }
+    if (errand.kind == kErrGather && errand.giver == i && bag[size_t(errand.item)] >= errand.count) {
+      bag[size_t(errand.item)] -= errand.count;
+      static const char *kThanks[] = {"Herbs for my jar! That'll last me all winter. Thank you!",
+                                      "Mushrooms! Enough for a whole pot of soup. Thank you!",
+                                      "What lovely flowers! They'll brighten up the whole house. Thank you!",
+                                      "Berries! I'll have that pie baked by tonight. Thank you!"};
+      const char *word = kErrandItems[errand.item][1];
+      snprintf(t, sizeof t, "thank the traveller warmly: they gathered the %s you asked for.", word);
+      s = {kThanks[errand.item - kItemHerbs], t, {word}, -1};
+      s.writtenOnly = true;
+      finish(i);
       return true;
     }
     if (errand.kind == kErrBorrow && errand.giver == i && errand.reached) {
@@ -435,7 +476,7 @@ struct Village {
       return true;
     }
     if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
-      const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % 8u];
+      const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
       m.presentDay = c.day;
       addToBag(it, i);
       giftItem = -1;  // (the line says it)
@@ -520,6 +561,13 @@ struct Village {
           s = {w, t, {kErrandItems[errand.item][1], to}, -1};
           break;
         }
+        case kErrGather: {
+          const char *word = kErrandItems[errand.item][1];
+          snprintf(w, sizeof w, "Any luck with the %s? I need %d %s.", word, errand.count, kItemPlural[errand.item - kItemHerbs]);
+          snprintf(t, sizeof t, "remind the traveller you need %d %s.", errand.count, kItemPlural[errand.item - kItemHerbs]);
+          s = {w, t, {word}, errand.count};
+          break;
+        }
         case kErrBorrow: {
           const char *word = kErrandItems[errand.item][1], *to = c.names[errand.target];
           snprintf(w, sizeof w, "Did %s have any %s to spare?", to, word);
@@ -566,6 +614,11 @@ struct Village {
         snprintf(w, sizeof w, "I saw %s and %s together, catching up. That was your doing, I hear.", f, g);
         snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you saw %s visiting %s, and heard it was thanks to the traveller's letter.", f, g);
         s = {w, t, {f, g}, -1};
+      } else if (news.kind == kErrGather) {
+        const char *word = kErrandItems[news.item][1];
+        snprintf(w, sizeof w, "%s says you gathered %s for them. Nobody knows the woods like you!", g, word);
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard from %s that they gathered %s for %s.", g, word, g);
+        s = {w, t, {g, word}, -1};
       } else if (news.kind == kErrBorrow) {
         const char *word = kErrandItems[news.item][1], *nb = c.names[news.target];
         snprintf(w, sizeof w, "%s says you went and asked %s for %s for them. Good neighbors, the lot of you.", g, nb, word);
@@ -620,6 +673,10 @@ struct Village {
         case kNeedBorrow:
           snprintf(w, sizeof w, "%s was asking around for %s earlier.", who, kErrandItems[d.item][1]);
           snprintf(t, sizeof t, "tell the traveller that %s was asking around for %s earlier.", who, kErrandItems[d.item][1]);
+          break;
+        case kNeedGather:
+          snprintf(w, sizeof w, "%s was hoping someone would gather some %s.", who, kErrandItems[d.item][1]);
+          snprintf(t, sizeof t, "tell the traveller that %s was hoping someone would gather some %s.", who, kErrandItems[d.item][1]);
           break;
         case kNeedLost:
           snprintf(w, sizeof w, "%s has been looking all over for something they lost.", who);
@@ -709,11 +766,24 @@ struct Village {
         break;
       case kNeedCurious: if (c.pois.empty()) return false; e.kind = kErrVisit; break;
       case kNeedOrbs: if (c.orbsLeft <= 0) return false; e.kind = kErrOrbs; break;
+      case kNeedGather:
+        if (nd.item < kItemHerbs || nd.item >= kItemKinds) return false;
+        e.kind = kErrGather; e.item = nd.item; e.count = 2 + int((h >> 6) % 2u);
+        break;
       default: return false;
     }
     if ((e.kind == kErrDeliver || e.kind == kErrBorrow) && (n < 2 || e.target < 0 || e.target >= n || e.target == i)) return false;
     char w[200], t[256];
-    if (e.kind == kErrDeliver && e.need == kNeedLonely) {
+    if (e.kind == kErrGather) {
+      static const char *kAsk[] = {"My herb jar is empty. Would you gather me %d %s? They grow on the hillsides.",
+                                   "I'm making soup tonight. Could you find me %d %s? Look under the trees.",
+                                   "The house could use some color. Would you pick me %d %s from the meadows?",
+                                   "I've a mind to bake a pie. Would you bring me %d %s? They grow by the bushes."};
+      const char *pl = kItemPlural[e.item - kItemHerbs];
+      snprintf(w, sizeof w, kAsk[e.item - kItemHerbs], e.count, pl);
+      snprintf(t, sizeof t, "ask the traveller a favor: gather %d %s for you; they grow wild on the island.", e.count, pl);
+      s = {w, t, {kErrandItems[e.item][1]}, e.count};
+    } else if (e.kind == kErrDeliver && e.need == kNeedLonely) {
       const char *to = c.names[e.target];
       snprintf(w, sizeof w, "I haven't seen %s in days, and I miss them. Would you take them this letter?", to);
       snprintf(t, sizeof t, "ask the traveller a favor: you miss your friend %s; would they take this letter to %s. You hand it over now.", to, to);

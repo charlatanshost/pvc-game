@@ -314,6 +314,7 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
   - Birch crowns: the bounding sphere (radius 2.5 around y 5.7, in tree sizes) missed the lowest clusters, which are stretched 1/0.7 upward; now radius 3.1 around y 5.4. The CPU check finds no overestimate.
 - Tools for this (removed again, easy to rebuild): a CPU copy of `objectSDF` to check each type's reach and overestimate (birch crowns overestimate by up to 0.45 m; the others are exact within sampling), a dump of cells and clearance map checked against sampled object surfaces, and GPU kernels marching 200k rays with different bounds and a step-capped reference.
 - `PVC_STEPSTATS` counters now go to a shared USM buffer: the old `device_global` array was written through `const_cast` and always read 0.
+- **Plants to pick: ray passes cost by the ray arrays they read** (2026-12-08, game view, 1080p). Up to 32 items near the player (the plants within 40 m): `itemRays` + `shadowItem` for camera rays and the first bounce took 0.31 ms (game view 19.42 → 19.74). Four passes over all rays, each reading the ray arrays, cost more than the 32 sphere tests per ray. Camera rays and their shadows only: 0.16 ms (19.57). Bounce light misses the plants, which is invisible at their size.
 - **Errand item: code that never runs still costs** (2026-12-08, 1080p, path tracer, no item in the world). The item (8 small shapes, about 30 cm) first went into `scene()` behind an `on` flag and a bounding-sphere test: meadow 16.00 → 16.31 ms, village 14.85 → 15.14, all in `sdfHit` and `shadowSdf`. Moving it out of `scene()` into a per-ray test (bounding sphere, then a short march of the item alone) in `sdfHit` and `shadowSdf` cost the same: the shape code is what costs, not the step test. In kernels of its own (`itemRays`, `shadowItem`, launched only while an item lies in the world, first two bounces) and its color in `charSurface` (not `albedoOf`, which `shade` inlines): back to 15.99 / 14.84 with no item, and 0.15 ms for the item kernels with one.
 
 **Grass (open world, 720p game view)**
@@ -441,7 +442,7 @@ setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
 - With `PVC_PAUSE=1`, two runs give bit-identical images, including the open world (after the erosion fix) and the game HUD.
 - `PVC_BEAUTY=n`: n frames of plain accumulation at native resolution (no denoiser, no upscaler, paused), saved to `beauty.ppm` unless `PVC_DUMP` is set. For screenshots that should be noise-free rather than real-time.
 
-**Golden images:** `tests/golden.sh` renders 12 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift) at 640x360 and compares them with `tests/golden/*.png`. It takes about 20 s.
+**Golden images:** `tests/golden.sh` renders 13 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift, forage) at 640x360 and compares them with `tests/golden/*.png`. It takes about 20 s.
 - `tests/golden.sh --update` replaces the references after an intended change. Look at them before committing.
 - `tests/golden.sh night` runs only the views whose name contains "night".
 - Failing views write an amplified difference image to `tests/golden/diff/`.

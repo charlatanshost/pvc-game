@@ -117,7 +117,7 @@ class WavefrontPT {
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
         if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
-        if (item && b <= 1) itemRays(cur, cnt, b);  // like the NPCs: deeper bounces hardly see a small object
+        if (item && b == 0) itemRays(cur, cnt, b);  // camera rays only: bounce light hardly sees small things (0.15 ms less)
         charSurface(cur, cnt);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
         if (matSort) sortByMaterial(cnt);
@@ -127,7 +127,7 @@ class WavefrontPT {
 #endif
         if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
         if (npcs > 0) shadowNpc(shCnt(s, b));
-        if (item && b <= 1) shadowItem(shCnt(s, b));
+        if (item && b == 0) shadowItem(shCnt(s, b));  // their shadows on what the camera sees
         shadowSdf(shCnt(s, b), t);
       }
     }
@@ -298,14 +298,14 @@ class WavefrontPT {
   // bounding-sphere test inside scene() cost 0.3 ms a frame, and its code in sdfHit and
   // shadowSdf as much again (those kernels are at their register limit).
   void itemRays(int cur, const int *cnt, int bounce) {
-    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     size_t n = n_;
     float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
     rec(14, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
-      float th; V3 nh;
-      if (itemHit(o[i], d[i], hm[i] >= 0 ? ht[i] : range, th, nh)) { ht[i] = th; hm[i] = 17; hn[i] = nh; }
+      float th; V3 nh; int which;
+      if (itemHit(o[i], d[i], hm[i] >= 0 ? ht[i] : range, th, nh, which)) { ht[i] = th; hm[i] = 17; hn[i] = nh; hmm[i] = which; }
     }));
   }
   void shadowItem(const int *cnt) {
@@ -315,8 +315,8 @@ class WavefrontPT {
     rec(14, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || spid[i] < 0) return;
-      float th; V3 nh;
-      if (itemHit(so[i], sd[i], sycl::fmin(range, stm[i]), th, nh)) spid[i] = -1;  // blocked
+      float th; V3 nh; int which;
+      if (itemHit(so[i], sd[i], sycl::fmin(range, stm[i]), th, nh, which)) spid[i] = -1;  // blocked
     }));
   }
   // Character hits get their surface here, in a small kernel of their own: shade is a
@@ -330,7 +330,7 @@ class WavefrontPT {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
       const V3 p = o[i] + d[i] * ht[i];
-      if (hm[i] == 17) { ca[i] = itemAlbedo(p); huv[i] = {0.f, 1.f}; return; }  // the errand item: matte
+      if (hm[i] == 17) { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; return; }  // an item (hmm: which): matte
       SurfaceProps s = characterSurface(characterRef(hmm[i]), p);
       ca[i] = s.albedo; huv[i] = {s.metallic, s.roughness};
     }));

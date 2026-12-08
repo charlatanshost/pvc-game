@@ -153,7 +153,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
-| `PVC_ITEM` | off | `kind,x,z`: puts errand item `kind` (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs) on the ground there, for test views |
+| `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing) |
+| `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -273,6 +274,12 @@ without a need of their own may tell you about someone who has one.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
+
+**Gathering.** Things grow wild all over the island: mushrooms under trees, berries
+beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. Walk over
+one to pick it into your bag; it grows back after three days. Villagers ask you to
+gather some (the compass points to the nearest), love them as gifts, and herbs cure the
+ill.
 
 **Friends and gifts.** Each villager's friendship with you grows a little the first time
 you talk each day, more when you help them, and fades if you stay away for more than

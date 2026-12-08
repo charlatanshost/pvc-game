@@ -29,6 +29,7 @@ using namespace sycl;
 #include "character.hpp"
 #include "npc.hpp"
 #include "errand.hpp"
+#include "forage.hpp"
 #include "llm.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
@@ -468,6 +469,7 @@ int main(int argc, char **argv) {
   int day = 0;                      // days since the game started (the clock passing midnight)
   std::string toast; float toastT = 0.f;  // short message under the compass
   auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
+  Forage forage;  // things growing wild to pick (built below)
   // the village's view of the world, for errands and memories
   auto villageCtx = [&]() {
     VillageCtx c;
@@ -475,7 +477,7 @@ int main(int argc, char **argv) {
     for (auto &p : pois) c.pois.push_back(titleCase(p.name));
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
-    c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day;
+    c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
       for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
@@ -495,24 +497,61 @@ int main(int argc, char **argv) {
     }
     return c;
   };
-  // the errand item lying in the world: uploaded when it appears, moves or is picked up
-  ItemState itemUp{}; itemUp.on = -1;
-  auto uploadItem = [&]() {
-    ItemState it{};
+  // small things on the ground, drawn by their own ray passes (scene.hpp ItemsState): the
+  // errand item and the plants nearest the player. Uploaded when the list changes.
+  ItemsState itemsUp{}; itemsUp.n = -1;
+  int itemSpot[kMaxItems];  // which forage spot each drawn item is (-1: the errand item)
+  auto uploadItems = [&](V3 at) {
+    ItemsState is{};
+    auto push = [&](float x, float y, float z, float yaw, int shape, int spot) {
+      if (is.n >= kMaxItems) return;
+      ItemState &it = is.it[is.n];
+      it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
+      it.scale = spot >= 0 ? kPlantScale : kItemScale;
+      itemSpot[is.n++] = spot;
+    };
     float x, z; int kind;
     if (terrain && village.itemInWorld(x, z, kind)) {
       float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
-      it.pos = {x, terrain->heightAt(x, z) - 0.01f, z}; it.cosY = std::cos(a); it.sinY = std::sin(a); it.kind = kind; it.on = 1;
+      push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
     }
-    static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode)
-    if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) {
-      it.pos = {x, terrain->heightAt(x, z) - 0.01f, z}; it.cosY = 1.f; it.sinY = 0.f; it.kind = kind; it.on = 1;
+    static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
+    if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
+    if (game && !forage.spots.empty()) {
+      static std::vector<int> near;
+      forage.nearest(at.x, at.z, 40.f, day, kMaxItems - is.n, near);
+      for (int k : near) {
+        const ForageSpot &f = forage.spots[size_t(k)];
+        push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind, k);  // herbs grow upright (shape 12)
+      }
     }
-    if (std::memcmp(&it, &itemUp, sizeof it) == 0) return;
-    itemUp = it;
-    q.memcpy(gWorld, &itemUp, sizeof itemUp, offsetof(WorldState, item));
+    if (is.n > 0) {  // a sphere around them all, and the grass trampled around each (a mask near the player)
+      V3 lo = is.it[0].pos, hi = lo;
+      for (int k = 1; k < is.n; ++k) {
+        const V3 p = is.it[k].pos;
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+      }
+      is.c = (lo + hi) * 0.5f + V3{0.f, kItemCenterU * kPlantScale, 0.f};
+      is.r = len(hi - lo) * 0.5f + kItemBoundU * kPlantScale + kItemCenterU * kPlantScale + 0.05f;
+      const float half = 0.5f * kTrampleN * kTrampleTexel;
+      is.trampleX0 = std::floor((at.x - half) / 2.f) * 2.f; is.trampleZ0 = std::floor((at.z - half) / 2.f) * 2.f;
+      for (int k = 0; k < is.n; ++k) {
+        const V3 p = is.it[k].pos;
+        const float rt = itemSpot[k] < 0 ? 0.9f : 0.8f;
+        const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
+        const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
+        for (int jj = std::max(j0, 0); jj <= std::min(j1, kTrampleN - 1); ++jj)
+          for (int ii = std::max(i0, 0); ii <= std::min(i1, kTrampleN - 1); ++ii) {
+            const float cx = is.trampleX0 + (ii + 0.5f) * kTrampleTexel - p.x, cz = is.trampleZ0 + (jj + 0.5f) * kTrampleTexel - p.z;
+            if (cx * cx + cz * cz < rt * rt) is.trample[(jj * kTrampleN + ii) >> 5] |= 1u << (ii & 31);
+          }
+      }
+    }
+    if (std::memcmp(&is, &itemsUp, sizeof is) == 0) return;
+    itemsUp = is;
+    q.memcpy(gWorld, &itemsUp, sizeof itemsUp, offsetof(WorldState, items));
   };
-  if (getenv("PVC_ITEM")) { uploadItem(); printf("Item: ground at %.2f\n", itemUp.pos.y); }
+  if (getenv("PVC_ITEM")) { uploadItems(cam.pos); printf("Item: ground at %.2f\n", itemsUp.n > 0 ? itemsUp.it[0].pos.y : 0.f); }
   if (getenv("PVC_LIST_OBJ") && crowd && terrain) {  // test aid: where fetch errands would put their items
     VillageCtx vc = villageCtx();
     for (int i = 0; i < crowd->count(); ++i)
@@ -525,10 +564,46 @@ int main(int argc, char **argv) {
       }
   }
   if (crowd) village.resize(crowd->count());
+  // things growing wild to pick (forage.hpp): placed once, the same on every run
+  if (terrain && game && !(getenv("PVC_FORAGE") && !atoi(getenv("PVC_FORAGE")))) {  // PVC_FORAGE=0: none (for timing)
+    auto tf = std::chrono::steady_clock::now();
+    ForageWorld fw;
+    for (const TerrainCell &c : terrain->hostCells)
+      if (c.type != kObjNone && c.type != kObjRock) fw.objs.push_back({c.x, c.z, c.size, c.type});
+    fw.x0 = terrain->originX(); fw.z0 = terrain->originZ(); fw.size = terrain->extent(); fw.water = terrain->waterLevel();
+    fw.height = [&](float x, float z) { return terrain->heightAt(x, z); };
+    fw.clear = [&](float x, float z) {
+      if (!terrain->clearSpot(x, z, 0.3f, 100.f)) return false;  // away from trees and rocks, any slope
+      for (int i = 0; i < world.state.nProps; ++i) {
+        const PropInstance &pr = world.state.props[i];
+        float dx = x - pr.pos.x, dz = z - pr.pos.z, r = pr.radius + 0.6f;
+        if (dx * dx + dz * dz < r * r) return false;
+      }
+      for (const HousePlaced &h : world.houses) {
+        float dx = x - h.center.x, dz = z - h.center.z, r = std::hypot(h.info.w, h.info.d) * 0.5f + 1.f;
+        if (dx * dx + dz * dz < r * r) return false;
+      }
+      return true;
+    };
+    forage.build(terrainEntry ? terrainEntry->seed : 1u, fw);
+    printf("Forage: %zu spots (herbs %d, mushrooms %d, flowers %d, berries %d) in %.0f ms\n", forage.spots.size(), forage.count(kItemHerbs),
+           forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries),
+           std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
+  }
+  if (getenv("PVC_LIST_OBJ") && !forage.spots.empty()) {  // test aid: the plants nearest the start
+    std::vector<int> near;
+    forage.nearest(0.f, 0.f, 120.f, 0, 20, near);
+    for (int k : near) {
+      const ForageSpot &f = forage.spots[size_t(k)];
+      printf("forage %d %s at %.1f %.1f %.1f (%.0f m)\n", k, kErrandItems[f.kind][1], f.x, f.y, f.z, std::hypot(f.x, f.z));
+    }
+  }
   auto saveGame = [&]() {
     SaveData d;
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
     d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
+    for (size_t k = 0; k < forage.picked.size(); ++k)
+      if (forage.picked[k] >= 0 && day - forage.picked[k] < kRegrowDays) d.picked.push_back({int(k), forage.picked[k]});
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
@@ -542,6 +617,8 @@ int main(int argc, char **argv) {
     *gameHost = d.g;
     hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
     cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day;
+    std::fill(forage.picked.begin(), forage.picked.end(), -1);
+    for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
     village = d.village; village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
     return true;
@@ -645,6 +722,7 @@ int main(int argc, char **argv) {
         restart = false;
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0; day = 0;
+        std::fill(forage.picked.begin(), forage.picked.end(), -1);
         village.reset(); village.resize(crowd ? crowd->count() : 0);
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
@@ -681,7 +759,25 @@ int main(int argc, char **argv) {
         village.newDay(vc);  // needs fade and come up once a day
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
-        uploadItem();
+        uploadItems(gameHost->pos);
+        for (int k = 0; k < itemsUp.n; ++k) {  // walk over a plant: picked
+          const int sp = itemSpot[k];
+          if (sp < 0 || !forage.available(sp, day)) continue;
+          const ForageSpot &f = forage.spots[size_t(sp)];
+          const float dx = gameHost->pos.x - f.x, dz = gameHost->pos.z - f.z;
+          if (dx * dx + dz * dz > kPickReach * kPickReach || std::fabs(gameHost->pos.y - f.y) > 2.f) continue;
+          static int fullSpot = -1;
+          std::string m;
+          if (village.bag[size_t(f.kind)] >= kBagMax) {
+            if (fullSpot != sp) m = std::string("NO ROOM FOR MORE ") + kErrandItems[f.kind][1];
+            fullSpot = sp;
+          } else {
+            forage.picked[size_t(sp)] = day; ++village.bag[size_t(f.kind)];
+            m = std::string("PICKED A ") + kErrandItems[f.kind][0];
+          }
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          if (!m.empty()) say(m, 2.5f);
+        }
       }
       toastT -= dt;
       // animate + pose the character, upload in order with this frame's rendering
@@ -945,7 +1041,7 @@ int main(int argc, char **argv) {
     if (pathTrace && wavefront) {
       V3 *wfRad = wf->radiance;
       const V3 *dnOut = nullptr;
-      wf->item = itemUp.on == 1;  // the errand item's ray passes
+      wf->item = itemsUp.n > 0;  // the items' ray passes
       if (upscaler) {
         // internal resolution + fixed jitter -> (denoise) -> upscale to the window
         sycl::float2 jit = upscaler->nextJitter();
@@ -1100,6 +1196,11 @@ int main(int argc, char **argv) {
             village.goal(villageCtx(), gn, gp, gi);
             if (gn >= 0) { goalP = crowd->body(gn).pos; goal = true; }
             if (gi) { goalP = {village.errand.ix, 0.f, village.errand.iz}; goal = true; }
+            if (int gk = village.gatherKind(); gk >= 0) {  // gathering: the nearest of that kind
+              static int near = -1; static float nearT = 0.f;
+              if ((nearT -= dt) <= 0.f || near < 0 || !forage.available(near, day)) { near = forage.nearestOfKind(gk, g.pos.x, g.pos.z, day, 900.f); nearT = 1.f; }
+              if (near >= 0) { const ForageSpot &f = forage.spots[size_t(near)]; goalP = {f.x, f.y, f.z}; goal = true; }
+            }
             if (gp >= 0) { goalP = pois[size_t(gp)].p; goal = true; }
             if (goal) {
               float r = rel(bearingTo(goalP));

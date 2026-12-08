@@ -25,14 +25,16 @@ int main() {
   c.npcX = {10.f, 20.f, 30.f, 40.f}; c.npcZ = {0.f, 0.f, 5.f, 5.f};
   int spots = 0;
   c.clearSpot = [&](float x, float z) { ++spots; return (int(std::floor(x)) + int(std::floor(z))) % 3 == 0; };  // most spots blocked
-  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs"};
+  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs", "gather"};
+  c.forage = true;
   // every need, played through: offer, reminder, the steps, thanks, gossip
   int done[kNeedKinds] = {};
   for (uint32_t seed = 1; seed <= 24; ++seed)
     for (int need = 1; need < kNeedKinds; ++need) {
       Village v; v.resize(4); c.seed = seed; c.collected = 0; c.discovered = 0; c.day = 0; c.px = c.pz = 0.f;
       v.needDay = 0;  // no daily roll in this part
-      NpcNeed nd; nd.kind = need; nd.other = 1 + int(seed % 3u); nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : int(seed % 8u);
+      NpcNeed nd; nd.kind = need; nd.other = 1 + int(seed % 3u);
+      nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : need == kNeedGather ? kItemHerbs + int(seed % 4u) : int(seed % 8u);
       v.needs[0] = nd;
       TalkSpecial s;
       printf("seed %u, need %s\n", seed, kNeedName[need]);
@@ -42,7 +44,7 @@ int main() {
       CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s));  // the errand
       const Errand e = v.errand;
       CHECK(e.giver == 0 && e.need == need);
-      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs};
+      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs, kErrGather};
       CHECK(e.kind == kKind[need]);
       CHECK(!v.hudLine(c).empty());
       TalkSpecial r; CHECK(v.secondLine(c, 0, r)); CHECK(say("Rosa", r));  // asked again: a reminder
@@ -63,6 +65,20 @@ int main() {
         CHECK(v.errand.reached == 1 && v.errand.kind == kErrBorrow);
         v.goal(c, npc, poi, item); CHECK(npc == 0);
         CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // brought back
+      } else if (e.kind == kErrGather) {
+        CHECK(e.item == nd.item && e.count >= 2 && e.count <= 3);
+        CHECK(v.gatherKind() == e.item);
+        v.goal(c, npc, poi, item); CHECK(npc < 0 && poi < 0 && !item);  // (main.cpp points to the nearest)
+        v.bag[size_t(e.item)] = e.count - 1;
+        CHECK(v.update(c, -1) == "");
+        CHECK(!v.greeting(c, 0, s) || s.written.find("Thank") == std::string::npos);  // not enough yet
+        CHECK(v.hudLine(c).find("HAVE") != std::string::npos);
+        v.bag[size_t(e.item)] = e.count + 1;
+        CHECK(v.update(c, -1) != "");  // enough
+        CHECK(v.gatherKind() < 0);
+        v.goal(c, npc, poi, item); CHECK(npc == 0);
+        CHECK(v.greeting(c, 0, s)); CHECK(say("Rosa", s));  // handed over
+        CHECK(v.bag[size_t(e.item)] == 1);  // the one extra stays in the bag
       } else if (e.kind == kErrVisit) {
         CHECK(!v.greeting(c, 0, s) || s.must.empty() || s.must[0] != c.pois[e.poi]);  // not done before going there
         CHECK(v.update(c, e.poi) != "");

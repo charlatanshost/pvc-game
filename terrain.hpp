@@ -728,12 +728,17 @@ class Terrain {
   }
   // Room for something of radius r lying at (x, z): dry land (no deeper than a
   // puddle's edge), fairly flat, and clear of every tree and rock's footprint.
-  bool clearSpot(float x, float z, float r) const {
+  float originX() const { return x0_; }
+  float originZ() const { return z0_; }
+  float extent() const { return float(res_ - 1) * cell_; }
+  float waterLevel() const { return water_; }
+  // maxStep: how much higher or lower the ground may be just around it (0.35: nearly flat)
+  bool clearSpot(float x, float z, float r, float maxStep = 0.35f) const {
     float h = heightAt(x, z);
     if (h < water_ + 0.4f) return false;
-    for (int k = 0; k < 4; ++k) {  // flat: the ground within r + 0.5 m varies by less than 0.35 m
+    for (int k = 0; k < 4; ++k) {  // flat: the ground within r + 0.5 m varies by less than maxStep
       float a = 1.5708f * k, e = r + 0.5f;
-      if (std::fabs(heightAt(x + e * std::cos(a), z + e * std::sin(a)) - h) > 0.35f) return false;
+      if (std::fabs(heightAt(x + e * std::cos(a), z + e * std::sin(a)) - h) > maxStep) return false;
     }
     int ci = int(std::floor((x - x0_) / ocell_)), cj = int(std::floor((z - z0_) / ocell_));
     for (int b = -1; b <= 1; ++b)

@@ -17,6 +17,7 @@ struct SaveData {
   uint32_t discovered = 0;  // bit k: points of interest k found
   int day = 0;              // days since the game started
   Village village;          // errand, favors, news, what each villager remembers
+  std::vector<std::pair<int, int>> picked;  // forage spots picked (spot, day) that haven't grown back
 };
 
 inline std::string saveGamePath() {
@@ -39,6 +40,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "hour %.3f\nweather %d\nfly %d\nthirdperson %d\nview %.4f %.4f\ndiscovered %u\n", d.hour, d.weather, d.fly,
           d.thirdPerson, d.yaw, d.pitch, d.discovered);
   fprintf(f, "day %d\n", d.day);
+  for (auto &[k, pd] : d.picked) fprintf(f, "picked %d %d\n", k, pd);
   const Village &v = d.village;
   const Errand &e = v.errand, &n = v.news;
   fprintf(f, "errand %d %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, e.need, v.favors);
@@ -89,7 +91,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "errand")) {
       Errand &e = d.village.errand;
       sscanf(v, "%d %d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached, &e.need);
-      if (e.kind < kErrNone || e.kind > kErrBorrow || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
+      if (e.kind < kErrNone || e.kind > kErrGather || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
     } else if (!strcmp(key, "fetch")) sscanf(v, "%f %f", &d.village.errand.ix, &d.village.errand.iz);
     else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
     else if (!strcmp(key, "news")) {
@@ -115,6 +117,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     } else if (!strcmp(key, "needday")) sscanf(v, "%d", &d.village.needDay);
     else if (!strcmp(key, "meet")) sscanf(v, "%d %d %d", &d.village.meetA, &d.village.meetB, &d.village.meetDay);
     else if (!strcmp(key, "day")) sscanf(v, "%d", &d.day);
+    else if (!strcmp(key, "picked")) { int k, pd; if (sscanf(v, "%d %d", &k, &pd) == 2) d.picked.push_back({k, pd}); }
     else if (!strcmp(key, "bag")) {
       d.village.bag.assign(size_t(kItemKinds), 0);
       int n = 0;
