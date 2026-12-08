@@ -496,6 +496,14 @@ static inline float leafy(float d, V3 r, float f, float amp) {
 constexpr float kClusterC[6] = {1.f, 0.5f, -0.5f, -1.f, -0.5f, 0.5f};
 constexpr float kClusterS[6] = {0.f, 0.866f, 0.866f, 0.f, -0.866f, -0.866f};
 
+// PVC_STEPSTATS: steps limited by an object bound rather than a surface are counted
+// under material 0 (empty cells), 1 (above an object's top), 2 (an object's bounding
+// shape) or 3 (the bound for other cells' objects); the real surfaces stay 10-12.
+#ifdef PVC_STEPSTATS
+#define STAT_MAT(x) (mat = (x))
+#else
+#define STAT_MAT(x) ((void)0)
+#endif
 static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
   V3 q = p - V3{c.x, c.y, c.z};
   const float s = c.size;
@@ -509,7 +517,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     // Bounding cone around all tiers (with droop and bumps): convex and containing every
     // tier's end circles, so away from the foliage it's a safe, cheap distance.
     float env = sdCappedCone(q - V3{0, 4.95f * s, 0}, 3.95f * s, 2.2f * s, 0.3f * s);
-    if (env > 0.25f * s) { mat = env < trunk ? 11 : 10; return sycl::fmin(trunk, env); }
+    if (env > 0.25f * s) { mat = env < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, env); }
     const float yb = 1.4f * s, th = 1.2f * s, span = 2.1f * th;
     float rxz = sycl::sqrt(q.x * q.x + q.z * q.z);
     int i0 = sycl::clamp(int(sycl::floor((q.y - yb) / th)), 0, 4);
@@ -537,7 +545,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     // three leafy blobs on the ground, no visible wood
     const V3 C{0, 0.6f * s, 0};
     float bound = len(r - C) - 1.45f * s;
-    if (bound > 0.3f * s) { mat = 11; return bound; }
+    if (bound > 0.3f * s) { mat = 11; STAT_MAT(2); return bound; }
     float d = 1e30f;
 #pragma unroll 1
     for (int k = 0; k < 4; ++k) {
@@ -555,7 +563,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     const V3 T{0.12f * s, 2.9f * s, 0}, C{0, 4.3f * s, 0};
     float trunk = sdRoundCone(r, {0, -0.5f, 0}, T, 0.3f * s, 0.15f * s);
     float bound = len(r - C) - 2.6f * s;  // every cluster (with bumps) is inside this
-    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; return sycl::fmin(trunk, bound); }
+    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, bound); }
     float crown = len(r - (C + V3{0, 0.25f * s, 0})) - 1.4f * s;
     float wood = trunk;
 #pragma unroll 1
@@ -580,7 +588,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     float trunk = sdRoundCone(r, {0, -0.5f, 0}, top, 0.16f * s, 0.05f * s);
     const V3 C{0.15f * s, 5.7f * s, 0};
     float bound = len(r - C) - 2.5f * s;
-    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; return sycl::fmin(trunk, bound); }
+    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, bound); }
     float crown = 1e30f;
 #pragma unroll 1
     for (int k = 0; k < 5; ++k) {
@@ -617,8 +625,10 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
   mat = 12;
   return d * 0.8f;
 }
-// Distance to the object in p's cell. Objects stay kObjMargin inside their
-// cells, so the distance to the cell border (+ margin) bounds every other object.
+// Distance to the objects: the one in p's cell exactly, the others bounded. Objects
+// stay kObjMargin inside their cells, so the distance to the cell border (+ margin)
+// bounds every other object; the clearance map (2 m texels) gives a better bound away
+// from them: the gap to their footprints, or the height above their tops.
 static inline float objectsDistance(const TerrainView &tv, V3 p, int &mat) {
   float fx = (p.x - tv.x0) / tv.ocell, fz = (p.z - tv.z0) / tv.ocell;
   float flx = sycl::floor(fx), flz = sycl::floor(fz);
@@ -627,35 +637,49 @@ static inline float objectsDistance(const TerrainView &tv, V3 p, int &mat) {
   if (ci < 0 || cj < 0 || ci >= tv.on || cj >= tv.on) {
     float e = float(tv.on);
     float dx = sycl::fmax(sycl::fmax(-fx, fx - e), 0.f), dz = sycl::fmax(sycl::fmax(-fz, fz - e), 0.f);
-    return sycl::fmax(sycl::sqrt(dx * dx + dz * dz) * tv.ocell, kObjMargin);
+    STAT_MAT(0); return sycl::fmax(sycl::sqrt(dx * dx + dz * dz) * tv.ocell, kObjMargin);
   }
   float ux = fx - flx, uz = fz - flz;
   float border = sycl::fmin(sycl::fmin(ux, 1.f - ux), sycl::fmin(uz, 1.f - uz)) * tv.ocell + kObjMargin;
-  const TerrainCell c = tv.cells[cj * tv.on + ci];
+  const int cr = tv.on * kClearSub;
+  const sycl::float4 cl = tv.clear[(cj * kClearSub + sycl::min(int(uz * kClearSub), kClearSub - 1)) * cr +
+                                   ci * kClearSub + sycl::min(int(ux * kClearSub), kClearSub - 1)];
+  // other cells' objects: within x + 8 m none reaches above y, beyond that z. The max with
+  // the border bound keeps it >= kObjMargin: the marcher takes a bound near 0 as a hit,
+  // and the map's bound reaches 0 on invisible footprint edges and tops.
+  float others = sycl::fmax(sycl::fmin(sycl::fmax(cl.x(), p.y - cl.y()), cl.z()), border);
   // No object in this cell or the next emptyR - 1 rings: they are all further than
   // the rings in between plus the distance to this cell's border.
-  if (c.emptyR >= 1.f) return border + (c.emptyR - 1.f) * tv.ocell;
+  if (cl.w() >= 1.f) { STAT_MAT(0); return sycl::fmax(others, border + (cl.w() - 1.f) * tv.ocell); }
+  const TerrainCell c = tv.cells[cj * tv.on + ci];
   // Above the object: its top is a lower bound. Only used while clearly positive: the
   // marcher takes any distance below its tolerance as a hit, so a bound that
   // reaches 0 on an invisible plane (here: the object's top) would draw that plane.
-  if (p.y > c.top + 0.5f) return sycl::fmin(border, p.y - c.top);  // also: empty cell (top = -inf)
-  return sycl::fmin(objectSDF(c, p, mat), border);
+  if (p.y > c.top + 0.5f) { STAT_MAT(1); return sycl::fmin(others, p.y - c.top); }
+  float od = objectSDF(c, p, mat);
+  if (others < od) STAT_MAT(3);
+  return sycl::fmin(od, others);
 }
-// Terrain + objects. The heightfield distance is (height above ground) * 0.5,
-// which stays a safe step for slopes up to ~1.7; the coarse tiles give long
-// steps whenever the point is above everything nearby.
+// Terrain + objects. The heightfield distance is the height above the ground scaled
+// by the steepest slope nearby; the coarse tiles give long steps whenever the point
+// is above everything nearby.
 static inline float openSolid(const TerrainView &tv, V3 p, int &mat) {
   mat = 9;
   if (p.y > tv.top + 1.f) return p.y - tv.top;  // (bounds must stay well above the hit tolerance)
   float b = terrainCoarse(tv, p);
   if (b > 1.5f) return b;
   // Height above the ground, scaled by the steepest slope nearby: 1/sqrt(1 + G^2)
-  // is exact for slopes up to G. The tile's slope is only known within one tile
-  // (t1) of p, so the long-range fallback keeps the global x0.5.
+  // is exact for slopes up to G. A tile's slope (dilated by r tiles) holds within r tiles
+  // of p: steps up to 4 m use the 4 m tiles' slope, up to 16 m the 16 m tiles', up to
+  // 64 m their 9x9 dilation, up to 128 m the 128 m tiles' (packed per 4 m tile: slopeK).
+  // (A fixed x0.5 for the long steps assumed slopes below 1.7; the mountains reach 15,
+  // and rays stepped through ridges.)
   float dh = p.y - terrainH(tv, p.x, p.z);
-  int i1 = sycl::clamp(int(sycl::floor((p.x - tv.x0) / tv.t1)), 0, tv.n1 - 1), j1 = sycl::clamp(int(sycl::floor((p.z - tv.z0) / tv.t1)), 0, tv.n1 - 1);
-  float G = tv.slope1[j1 * tv.n1 + i1];
-  float d = sycl::fmax(sycl::fmin(dh * 0.95f * sycl::rsqrt(1.f + G * G), tv.t1), dh * 0.5f);
+  int i0 = sycl::clamp(int((p.x - tv.x0) * (1.f / tv.t0)), 0, tv.n0 - 1), j0 = sycl::clamp(int((p.z - tv.z0) * (1.f / tv.t0)), 0, tv.n0 - 1);
+  const sycl::vec<sycl::half, 4> kv = tv.slopeK[j0 * tv.n0 + i0];
+  const float k0 = kv.x(), k1 = kv.y(), k4 = kv.z(), k2 = kv.w();
+  float d = sycl::fmax(sycl::fmax(sycl::fmin(dh * k0, tv.t0), sycl::fmin(dh * k1, tv.t1)),
+                       sycl::fmax(sycl::fmin(dh * k4, 4.f * tv.t1), sycl::fmin(dh * k2, tv.t2)));
   int om; float od = objectsDistance(tv, p, om);
   if (od < d) { d = od; mat = om; }
   // b bounds the distance from outside only: inside an object (d < 0) it would clamp

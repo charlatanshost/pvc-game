@@ -7,8 +7,9 @@
 //   g      height gradient (dh/dx, dh/dz) per sample, for smooth normals
 //   max1   per 16 m tile: highest terrain or object top in the 3x3 tiles around it
 //   max2   the same for 128 m tiles
-//   slope1 per 16 m tile: the steepest slope in the 3x3 tiles around it, so flat
-//          ground can be marched with full-length steps
+//   slopeK per 4 m tile: step factors 0.95 / sqrt(1 + G^2) for the steepest slope G
+//          within 4, 16, 64 and 128 m (around the 4, 16, 16 and 128 m tile holding
+//          it), so flat ground can be marched with full-length steps
 //   cells  one object (or none) per 8 m cell, kept inside its cell, and how far
 //          the nearest object is (in cells), so empty land isn't marched cell by cell
 // A point above a tile's max is at least min(tile size, height above max)
@@ -27,12 +28,12 @@ enum ObjType { kObjNone = 0, kObjPine = 1, kObjOak = 2, kObjRock = 3, kObjBirch 
 struct TerrainCell { float x, y, z, top; int type; float size; uint32_t hash; float emptyR; };
 constexpr int kEmptySearch = 6;
 constexpr float kObjMargin = 0.6f;  // objects stay this far inside their cell
+constexpr int kClearSub = 4;        // clearance map texels per object cell side (2 m)
 
 struct TerrainView {
   const float *h;
   const sycl::half2 *g;
   const float *max1, *max2;
-  const float *slope1;           // per 16 m tile: steepest terrain slope in the 3x3 tiles around it
   const TerrainCell *cells;
   float x0, z0, cell; int res;   // grid min corner, sample spacing, samples per side
   float t1, t2; int n1, n2;      // coarse tile sizes and tiles per side
@@ -43,6 +44,15 @@ struct TerrainView {
   int wres; float wcell;         // its samples per side and spacing (null wear = none)
   const sycl::half *path;        // distance to the nearest path (m, capped at 8), pres^2 over the island (null = no paths)
   int pres; float pcell;
+  // Clearance map, kClearSub^2 texels per object cell: x = horizontal distance from the
+  // texel to the nearest object footprint of another cell, y = the highest top among
+  // objects less than x + 8 m away, z = horizontal distance to every other object (capped),
+  // w = the cell's emptyR. See objectsDistance.
+  const sycl::float4 *clear;
+  // Per t0 (4 m) tile, n0 per side: the step factor 0.95 / sqrt(1 + G^2) for the steepest
+  // slope G that a step of up to 4, 16, 64, 128 m can reach (see openSolid).
+  const sycl::vec<sycl::half, 4> *slopeK;
+  int n0; float t0;
 };
 constexpr float kPathHalfWidth = 0.8f;
 
@@ -179,6 +189,12 @@ static inline int objectCellIndex(const TerrainView &tv, V3 p) {
   if (ci < 0 || cj < 0 || ci >= tv.on || cj >= tv.on) return -1;
   return cj * tv.on + ci;
 }
+// how far each object type reaches sideways from its base point (a circle that holds
+// all of it, with bumps), per unit size; see objectSDF's bounds
+static inline float objectReach(int type, float s) {
+  return type == kObjPine ? 2.3f * s : type == kObjOak ? 2.7f * s : type == kObjBirch ? 2.75f * s : type == kObjRock ? 1.45f * s :
+         type == kObjBush ? 1.55f * s : 0.f;
+}
 // how far each object type reaches above its base, per unit size
 static inline float objectTop(int type, float s) {
   return type == kObjPine ? 8.9f * s : type == kObjOak ? 6.5f * s : type == kObjBirch ? 8.9f * s : type == kObjRock ? 0.8f * s :
@@ -204,13 +220,14 @@ struct ErosionParams {
   float inertia = 0.15f, capacity = 1.2f, minSlope = 0.02f, erode = 0.06f, deposit = 0.25f;
   float evaporate = 0.012f, gravity = 4.f, maxSpeed = 3.f;
 };
+constexpr float kNeedleKeep = 1.f;
 struct ErosionResult { float *delta = nullptr; sycl::half2 *wear = nullptr; int res = 0; float cell = 0.f; };
 inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float z0, float size, float half, float floorY,
                                  float water, const ErosionParams &P) {
   const int E = P.res;
   const float ec = size / (E - 1);  // grid spacing in meters
   const size_t n = size_t(E) * E;
-  float *H = sycl::malloc_device<float>(n, q), *H0 = sycl::malloc_device<float>(n, q);
+  float *H = sycl::malloc_device<float>(n, q), *H0 = sycl::malloc_device<float>(n, q), *Hn = sycl::malloc_device<float>(n, q);
   // fixed point: 2^20 per meter for height changes (about 1 um, +-2 km), 2^16 for the wear totals
   constexpr float kFix = 1048576.f, kFixW = 65536.f;
   int *D = sycl::malloc_device<int>(n, q), *ero = sycl::malloc_device<int>(n, q), *dep = sycl::malloc_device<int>(n, q);
@@ -273,6 +290,31 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
     });
     q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> k) { H[k] += D[k] * (1.f / kFix); });  // the batch's changes
   }
+  // Remove needles. A batch's drops all see the heights from its start, so many can fill
+  // the same pit "at most dh" each, and some pits grew into spikes up to 100 m tall and
+  // a few meters wide (rays stepped through them). An opening (3x3 min, then 3x3 max)
+  // takes off anything narrower than 3 samples. Only what stands more than kNeedleKeep
+  // above it is cut, only deposits, and never below the ground before erosion; and
+  // afterwards, so the rest of the island (and where trees grow) stays as it was.
+  {
+    auto at = [=](const float *a, int i, int j) { return a[size_t(sycl::clamp(j, 0, E - 1)) * E + sycl::clamp(i, 0, E - 1)]; };
+    q.parallel_for(sycl::range<2>(E, E), [=](sycl::id<2> id) {
+      int j = int(id[0]), i = int(id[1]);
+      float m = 1e30f;
+      for (int b = -1; b <= 1; ++b)
+        for (int a = -1; a <= 1; ++a) m = sycl::fmin(m, at(H, i + a, j + b));
+      Hn[size_t(j) * E + i] = m;
+    });
+    q.parallel_for(sycl::range<2>(E, E), [=](sycl::id<2> id) {
+      int j = int(id[0]), i = int(id[1]);
+      size_t k = size_t(j) * E + i;
+      float m = -1e30f;
+      for (int b = -1; b <= 1; ++b)
+        for (int a = -1; a <= 1; ++a) m = sycl::fmax(m, at(Hn, i + a, j + b));
+      float h = H[k], h0 = H0[k];
+      if (h > h0) H[k] = sycl::fmax(sycl::fmin(h, m + kNeedleKeep), h0);
+    });
+  }
   // results: height change, and a wear map (blurred 3x3 so it reads as areas, not drop tracks)
   ErosionResult R;
   R.res = E; R.cell = ec;
@@ -292,7 +334,7 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
   });
   q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> k) { H0[k] = H[k] - H0[k]; });
   q.wait();
-  sycl::free(H, q); sycl::free(D, q); sycl::free(ero, q); sycl::free(dep, q);
+  sycl::free(H, q); sycl::free(Hn, q); sycl::free(D, q); sycl::free(ero, q); sycl::free(dep, q);
   return R;
 }
 
@@ -321,6 +363,7 @@ class Terrain {
     const float half = 0.5f * res * cell, floorY = -25.f, water = 0.f;
     const float t1 = 16.f, t2 = 128.f, ocell = 8.f;
     const int n1 = int(std::ceil(res * cell / t1)), n2 = int(std::ceil(res * cell / t2)), on = int(res * cell / ocell);
+    const float tf = 4.f; const int n0 = int(std::ceil(res * cell / tf));
     size_t n = size_t(res) * res;
     h_ = sycl::malloc_device<float>(n, q);
     g_ = sycl::malloc_device<sycl::half2>(n, q);
@@ -330,7 +373,14 @@ class Terrain {
     max2_ = sycl::malloc_device<float>(n2 * n2, q);
     rawS_ = sycl::malloc_device<float>(n1 * n1, q);
     slope1_ = sycl::malloc_device<float>(n1 * n1, q);
+    rawS2_ = sycl::malloc_device<float>(n2 * n2, q);
+    slope4_ = sycl::malloc_device<float>(n1 * n1, q);
+    slope0_ = sycl::malloc_device<float>(size_t(n0) * n0, q);
+    rawS0_ = sycl::malloc_device<float>(size_t(n0) * n0, q);
+    slopeK_ = sycl::malloc_device<sycl::vec<sycl::half, 4>>(size_t(n0) * n0, q);
+    slope2_ = sycl::malloc_device<float>(n2 * n2, q);
     cells_ = sycl::malloc_device<TerrainCell>(size_t(on) * on, q);
+    clear_ = sycl::malloc_device<sycl::float4>(size_t(on) * on * kClearSub * kClearSub, q);
     V3 *clearDev = sycl::malloc_device<V3>(std::max<size_t>(clear.size(), 1), q);
     if (!clear.empty()) q.memcpy(clearDev, clear.data(), sizeof(V3) * clear.size());
     int nClear = int(clear.size());
@@ -501,8 +551,69 @@ class Terrain {
       }
       cells[cj * on + ci].emptyR = float(r);  // kEmptySearch + 1: nothing nearby
     });
-    // 6. steepest slope per 16 m tile (forward differences per axis, so it also
+    // 6. clearance map (see TerrainView::clear): exact footprint distances to the objects
+    //    of the other cells within kEmptySearch rings; anything further is at least that far
+    {
+      sycl::float4 *cl = clear_;
+      const int cr = on * kClearSub; const float cc = ocell / kClearSub;
+      q.parallel_for(sycl::range<2>(cr, cr), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        int ci = ti / kClearSub, cj = tj / kClearSub;
+        float ax = x0 + ti * cc, az = z0 + tj * cc;  // texel square [ax, ax + cc] x [az, az + cc]
+        const float cap = kEmptySearch * ocell, X = 8.f;
+        auto gap = [&](const TerrainCell &c) {
+          float dx = sycl::fmax(sycl::fmax(ax - c.x, c.x - ax - cc), 0.f), dz = sycl::fmax(sycl::fmax(az - c.z, c.z - az - cc), 0.f);
+          return sycl::fmax(sycl::sqrt(dx * dx + dz * dz) - objectReach(c.type, c.size), 0.f);
+        };
+        float G = cap;
+        for (int b = -kEmptySearch; b <= kEmptySearch; ++b)
+          for (int a = -kEmptySearch; a <= kEmptySearch; ++a) {
+            int x = ci + a, y = cj + b;
+            if ((a == 0 && b == 0) || x < 0 || y < 0 || x >= on || y >= on) continue;
+            const TerrainCell c = cells[y * on + x];
+            if (c.type != kObjNone) G = sycl::fmin(G, gap(c));
+          }
+        float T = -1e30f, F = cap;
+        for (int b = -kEmptySearch; b <= kEmptySearch; ++b)
+          for (int a = -kEmptySearch; a <= kEmptySearch; ++a) {
+            int x = ci + a, y = cj + b;
+            if ((a == 0 && b == 0) || x < 0 || y < 0 || x >= on || y >= on) continue;
+            const TerrainCell c = cells[y * on + x];
+            if (c.type == kObjNone) continue;
+            float g = gap(c);
+            if (g < G + X) T = sycl::fmax(T, c.top); else F = sycl::fmin(F, g);
+          }
+        cl[size_t(tj) * cr + ti] = sycl::float4{G, T, F, cells[cj * on + ci].emptyR};
+      });
+    }
+    // 7. steepest slope per 16 m tile (forward differences per axis, so it also
     //    bounds the bilinear interpolation between samples), then 3x3 dilation
+    //    (and the same per 4 m tile)
+    {
+      float *raw0 = rawS0_, *dil0 = slope0_;
+      q.parallel_for(sycl::range<2>(n0, n0), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        int s0 = int(ti * tf / cell), s1 = sycl::min(int((ti + 1) * tf / cell) + 1, res - 2);
+        int u0 = int(tj * tf / cell), u1 = sycl::min(int((tj + 1) * tf / cell) + 1, res - 2);
+        float g2 = 0.f;  // per bilinear cell: |grad| <= |(max x edge, max z edge)|
+        for (int j = u0; j <= u1; ++j)
+          for (int i = s0; i <= s1; ++i) {
+            const float *c = h + size_t(j) * res + i;
+            float gx = sycl::fmax(sycl::fabs(c[1] - c[0]), sycl::fabs(c[res + 1] - c[res]));
+            float gz = sycl::fmax(sycl::fabs(c[res] - c[0]), sycl::fabs(c[res + 1] - c[1]));
+            g2 = sycl::fmax(g2, gx * gx + gz * gz);
+          }
+        raw0[size_t(tj) * n0 + ti] = sycl::sqrt(g2) / cell;
+      });
+      q.parallel_for(sycl::range<2>(n0, n0), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        float m = 0.f;
+        for (int b = -1; b <= 1; ++b)
+          for (int a = -1; a <= 1; ++a)
+            m = sycl::fmax(m, raw0[size_t(sycl::clamp(tj + b, 0, n0 - 1)) * n0 + sycl::clamp(ti + a, 0, n0 - 1)]);
+        dil0[size_t(tj) * n0 + ti] = m;
+      });
+    }
     {
       float *raw = rawS_, *dil = slope1_;
       int nt = n1; float tsz = t1;
@@ -510,14 +621,15 @@ class Terrain {
         int tj = int(id[0]), ti = int(id[1]);
         int s0 = int(ti * tsz / cell), s1 = sycl::min(int((ti + 1) * tsz / cell) + 1, res - 2);
         int u0 = int(tj * tsz / cell), u1 = sycl::min(int((tj + 1) * tsz / cell) + 1, res - 2);
-        float gx = 0.f, gz = 0.f;
+        float g2 = 0.f;  // per bilinear cell: |grad| <= |(max x edge, max z edge)|
         for (int j = u0; j <= u1; ++j)
           for (int i = s0; i <= s1; ++i) {
-            float h0 = h[size_t(j) * res + i];
-            gx = sycl::fmax(gx, sycl::fabs(h[size_t(j) * res + i + 1] - h0));
-            gz = sycl::fmax(gz, sycl::fabs(h[size_t(j + 1) * res + i] - h0));
+            const float *c = h + size_t(j) * res + i;
+            float gx = sycl::fmax(sycl::fabs(c[1] - c[0]), sycl::fabs(c[res + 1] - c[res]));
+            float gz = sycl::fmax(sycl::fabs(c[res] - c[0]), sycl::fabs(c[res + 1] - c[1]));
+            g2 = sycl::fmax(g2, gx * gx + gz * gz);
           }
-        raw[tj * nt + ti] = sycl::sqrt(gx * gx + gz * gz) / cell;
+        raw[tj * nt + ti] = sycl::sqrt(g2) / cell;
       });
       q.parallel_for(sycl::range<2>(nt, nt), [=](sycl::id<2> id) {
         int tj = int(id[0]), ti = int(id[1]);
@@ -526,6 +638,43 @@ class Terrain {
           for (int a = -1; a <= 1; ++a)
             m = sycl::fmax(m, raw[sycl::clamp(tj + b, 0, nt - 1) * nt + sycl::clamp(ti + a, 0, nt - 1)]);
         dil[tj * nt + ti] = m;
+      });
+      // 9x9 dilation (steps up to 4 tiles)
+      float *dil4 = slope4_;
+      q.parallel_for(sycl::range<2>(nt, nt), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        float m = 0.f;
+        for (int b = -4; b <= 4; ++b)
+          for (int a = -4; a <= 4; ++a)
+            m = sycl::fmax(m, raw[sycl::clamp(tj + b, 0, nt - 1) * nt + sycl::clamp(ti + a, 0, nt - 1)]);
+        dil4[tj * nt + ti] = m;
+      });
+      // 128 m tiles: the steepest 16 m tile inside, then 3x3 dilation
+      float *raw2 = rawS2_, *dil2 = slope2_;
+      const int per = int(t2 / t1), m1 = n1;
+      q.parallel_for(sycl::range<2>(n2, n2), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        float m = 0.f;
+        for (int b = tj * per; b < sycl::min((tj + 1) * per, m1); ++b)
+          for (int a = ti * per; a < sycl::min((ti + 1) * per, m1); ++a) m = sycl::fmax(m, raw[b * m1 + a]);
+        raw2[tj * n2 + ti] = m;
+      });
+      q.parallel_for(sycl::range<2>(n2, n2), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        float m = 0.f;
+        for (int b = -1; b <= 1; ++b)
+          for (int a = -1; a <= 1; ++a)
+            m = sycl::fmax(m, raw2[sycl::clamp(tj + b, 0, n2 - 1) * n2 + sycl::clamp(ti + a, 0, n2 - 1)]);
+        dil2[tj * n2 + ti] = m;
+      });
+      // pack the four levels per 4 m tile as step factors (half: 0.95 leaves room for its rounding)
+      auto *K = slopeK_; const float *s0p = slope0_, *s1p = slope1_, *s4p = slope4_, *s2p = slope2_;
+      const int per1 = int(t1 / tf), per2 = int(t2 / tf);
+      q.parallel_for(sycl::range<2>(n0, n0), [=](sycl::id<2> id) {
+        int tj = int(id[0]), ti = int(id[1]);
+        int a1 = sycl::min(tj / per1, n1 - 1) * n1 + sycl::min(ti / per1, n1 - 1), a2 = sycl::min(tj / per2, n2 - 1) * n2 + sycl::min(ti / per2, n2 - 1);
+        auto k = [](float G) { return sycl::half(0.95f * sycl::rsqrt(1.f + G * G)); };
+        K[size_t(tj) * n0 + ti] = sycl::vec<sycl::half, 4>{k(s0p[size_t(tj) * n0 + ti]), k(s1p[a1]), k(s4p[a1]), k(s2p[a2])};
       });
     }
     q.wait();
@@ -544,8 +693,8 @@ class Terrain {
       for (auto &c : hc)
         if (c.type != kObjNone && c.x * c.x + c.z * c.z < 40.f * 40.f)
           printf("obj type %d at %.1f %.1f %.1f size %.2f\n", c.type, c.x, c.y, c.z, c.size);
-    view = TerrainView{h_, g_, max1_, max2_, slope1_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f,
-                       er_.wear, er_.res, er_.cell, path_, P, pc};
+    view = TerrainView{h_, g_, max1_, max2_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f,
+                       er_.wear, er_.res, er_.cell, path_, P, pc, clear_, slopeK_, n0, tf};
     if (er_.delta) {  // a few numbers to tune the erosion by
       std::vector<float> dl(size_t(er_.res) * er_.res);
       q.memcpy(dl.data(), er_.delta, sizeof(float) * dl.size()).wait();
@@ -561,7 +710,7 @@ class Terrain {
   }
   ~Terrain() {
     q_.wait();
-    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)cells_}) sycl::free(p, q_);
+    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)rawS2_, (void *)slope2_, (void *)slope4_, (void *)slope0_, (void *)rawS0_, (void *)slopeK_, (void *)cells_, (void *)clear_}) sycl::free(p, q_);
     if (er_.delta) sycl::free(er_.delta, q_);
     if (er_.wear) sycl::free(er_.wear, q_);
     if (path_) sycl::free(path_, q_);
@@ -577,9 +726,11 @@ class Terrain {
 
  private:
   sycl::queue &q_;
-  float *h_, *raw1_, *max1_, *raw2_, *max2_, *rawS_, *slope1_;
+  float *h_, *raw1_, *max1_, *raw2_, *max2_, *rawS_, *slope1_, *rawS2_, *slope2_, *slope4_, *slope0_, *rawS0_;
+  sycl::vec<sycl::half, 4> *slopeK_;
   sycl::half2 *g_;
   TerrainCell *cells_;
+  sycl::float4 *clear_;
   ErosionResult er_;
   sycl::half *path_ = nullptr;
   int res_; float cell_, x0_, z0_;
