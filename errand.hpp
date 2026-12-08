@@ -1,0 +1,312 @@
+// Errands and the villagers' memory (host only, no GPU work).
+//
+// A villager can ask the player a favor (one errand at a time):
+//   deliver  take an item to another villager (done when you talk to them)
+//   visit    go to a point of interest, then come back and tell them (done when you
+//            walk within 12 m of it, then talk to them)
+//   orbs     find N more orbs, then come back and show them
+// Villagers remember what they told you (the orb or place they pointed you to) and
+// what you did for them, and the village gossips: after an errand is done, everyone
+// else mentions it once.
+//
+// Each line is a Special: the written line (always available), the task for the
+// language model, and the words its reply must contain (dialogue.hpp checks them).
+// Village::greeting / Village::secondLine pick the line and update the state;
+// main.cpp shows it. Saved with the game (savegame.hpp).
+#pragma once
+#include "dialogue.hpp"
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3 };
+
+struct Errand {
+  int kind = kErrNone;
+  int giver = -1, target = -1;  // villagers (deliver: from giver to target)
+  int poi = -1;                 // visit: which point of interest
+  int item = 0;                 // deliver: what (kErrandItems)
+  int count = 0, start = 0;     // orbs: how many more, and the orbs collected when asked
+  int reached = 0;              // visit: been there
+};
+
+struct NpcMemory {
+  int talks = 0;        // lines heard from them (0 = never met)
+  int orbTold = -1;     // the orb they last pointed you to
+  int poiTold = -1;     // the place they last suggested
+  int helped = 0;       // errands you did for them
+  int heardNews = 0;    // the latest village news they've passed on (news id)
+  int errands = 0;      // errands they've given
+};
+
+static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
+    {"jar of honey", "honey"}, {"letter", "letter"}, {"basket of eggs", "eggs"}, {"loaf of bread", "bread"},
+    {"wool scarf", "scarf"},   {"bag of apples", "apples"}, {"pot of jam", "jam"}, {"book", "book"}};
+constexpr int kErrandItemCount = 8;
+
+// What the world looks like to the village this moment.
+struct VillageCtx {
+  std::vector<const char *> names;   // villager names
+  std::vector<float> ages;           // and ages (empty: all 40)
+  std::vector<std::string> pois;     // point of interest names, as people say them ("Grey Crags")
+  uint32_t discovered = 0;           // bit k: poi k found
+  uint32_t alive = 0;                // bit k: orb k still out there
+  int collected = 0, orbsLeft = 0;
+  uint32_t seed = 1;                 // varies the choices
+};
+
+// Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
+static inline std::string titleCase(const std::string &s) {
+  std::string o = s;
+  for (size_t k = 0; k < o.size(); ++k)
+    o[k] = (k == 0 || o[k - 1] == ' ') ? char(std::toupper((unsigned char)o[k])) : char(std::tolower((unsigned char)o[k]));
+  return o;
+}
+
+struct Village {
+  Errand errand;
+  std::vector<NpcMemory> mem;
+  int favors = 0;
+  // the latest news: an errand done (its copy) and an id that grows
+  Errand news; int newsId = 0;
+
+  void resize(int n) { mem.resize(size_t(n)); }
+  // After loading: drop an errand or news that names villagers or places this scene doesn't have.
+  void validate(int nNpc, int nPoi) {
+    mem.resize(size_t(nNpc));
+    auto ok = [&](const Errand &e) {
+      switch (e.kind) {
+        case kErrDeliver: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver;
+        case kErrVisit: return e.giver >= 0 && e.giver < nNpc && e.poi >= 0 && e.poi < nPoi;
+        case kErrOrbs: return e.giver >= 0 && e.giver < nNpc && e.count > 0;
+        default: return false;
+      }
+    };
+    if (errand.kind != kErrNone && !ok(errand)) errand = Errand{};
+    if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
+    for (auto &m : mem) {
+      if (m.poiTold >= nPoi) m.poiTold = -1;
+      if (m.orbTold >= 32) m.orbTold = -1;
+    }
+  }
+  void reset() { *this = Village{}; }
+
+  // The errand's goal right now, for the compass: a villager (npc >= 0) or a place (poi >= 0).
+  void goal(const VillageCtx &c, int &npc, int &poi) const {
+    npc = poi = -1;
+    switch (errand.kind) {
+      case kErrDeliver: npc = errand.target; break;
+      case kErrVisit: if (errand.reached) npc = errand.giver; else poi = errand.poi; break;
+      case kErrOrbs: if (c.collected >= errand.start + errand.count) npc = errand.giver; break;
+      default: break;
+    }
+  }
+  // One line for the HUD ("" without an errand).
+  std::string hudLine(const VillageCtx &c) const {
+    char b[128];
+    const Errand &e = errand;
+    switch (e.kind) {
+      case kErrDeliver: snprintf(b, sizeof b, "ERRAND: TAKE THE %s TO %s", kErrandItems[e.item][0], c.names[e.target]); break;
+      case kErrVisit:
+        if (e.reached) snprintf(b, sizeof b, "ERRAND: TELL %s ABOUT %s", c.names[e.giver], c.pois[e.poi].c_str());
+        else snprintf(b, sizeof b, "ERRAND: GO TO %s FOR %s", c.pois[e.poi].c_str(), c.names[e.giver]);
+        break;
+      case kErrOrbs: {
+        int left = e.start + e.count - c.collected;
+        if (left > 0) snprintf(b, sizeof b, "ERRAND: FIND %d MORE ORB%s FOR %s", left, left == 1 ? "" : "S", c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: SHOW %s YOUR ORBS", c.names[e.giver]);
+        break;
+      }
+      default: return "";
+    }
+    std::string s = b;
+    for (char &ch : s) ch = char(std::toupper((unsigned char)ch));
+    return s;
+  }
+  // Called every frame with the player's progress: returns a message when a step is done.
+  std::string update(const VillageCtx &c, int poiNear) {
+    if (errand.kind == kErrVisit && !errand.reached && poiNear == errand.poi) {
+      errand.reached = 1;
+      return "NOW TELL " + std::string(c.names[errand.giver]) + " ABOUT IT";
+    }
+    if (errand.kind == kErrOrbs && errand.reached == 0 && c.collected >= errand.start + errand.count) {
+      errand.reached = 1;  // (reused as "told the player")
+      return "GO AND SHOW " + std::string(c.names[errand.giver]) + " YOUR ORBS";
+    }
+    return "";
+  }
+
+  // The first line of a conversation with villager i: finishing an errand, a memory,
+  // or nothing special (the normal greeting). May finish the errand.
+  bool greeting(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    const char *me = c.names[i];
+    char w[200], t[256];
+    // an errand that ends with them
+    if (errand.kind == kErrDeliver && errand.target == i) {
+      const char *item = kErrandItems[errand.item][0], *word = kErrandItems[errand.item][1], *from = c.names[errand.giver];
+      const uint32_t v = talkHash(uint32_t(i) * 31u + uint32_t(errand.item)) % 3u;
+      snprintf(w, sizeof w, v == 0 ? "A %s from %s? For me? Oh, how lovely. Thank you!" : v == 1 ? "Is that a %s? From %s! Thank you, that's kind of you both."
+                                                                : "A %s, and %s thought of me! Thank you for bringing it.", item, from);
+      snprintf(t, sizeof t, "thank the traveller warmly: they just brought you a %s from %s.", item, from);
+      s = {w, t, {word, from, "thank"}, -1};
+      s.writtenOnly = true;
+      finish(i);
+      return true;
+    }
+    if (errand.giver == i && ((errand.kind == kErrVisit && errand.reached) ||
+                              (errand.kind == kErrOrbs && c.collected >= errand.start + errand.count))) {
+      if (errand.kind == kErrVisit) {
+        const std::string &p = c.pois[errand.poi];
+        snprintf(w, sizeof w, "You went all the way to %s for me? Thank you! It's like I'd seen it myself.", p.c_str());
+        snprintf(t, sizeof t, "thank the traveller: they went to %s for you, as you asked, and came back to tell you about it.", p.c_str());
+        s = {w, t, {p, "thank"}, -1};
+      } else {
+        s = {"Look at those orbs glow! Thank you for bringing them to show me.",
+             "thank the traveller for coming back to show you the glowing orbs they found, as you asked.", {"orb", "thank"}, -1};
+      }
+      s.writtenOnly = true;
+      finish(i);
+      return true;
+    }
+    if (!m.talks) return false;  // first meeting: the normal hello
+    // remembering last time
+    if (m.orbTold >= 0) {
+      const bool found = !(c.alive >> m.orbTold & 1u);
+      m.orbTold = -1;
+      if (found) s = {"Hello again! You found the orb I told you about. Well done!",
+                      "greet the traveller again and say well done: they found the glowing orb you told them about last time.", {"orb"}, -1};
+      else s = {"Hello again! Any luck with that orb I told you about?",
+                "greet the traveller again and ask whether they found the glowing orb you told them about last time.", {"orb"}, -1};
+      return true;
+    }
+    if (m.poiTold >= 0 && (c.discovered >> m.poiTold & 1u)) {
+      const std::string &p = c.pois[m.poiTold];
+      m.poiTold = -1;
+      snprintf(w, sizeof w, "Hello again! So you made it to %s. Worth the walk?", p.c_str());
+      snprintf(t, sizeof t, "greet the traveller again; they went to %s since you suggested it. Ask if it was worth it.", p.c_str());
+      s = {w, t, {p}, -1};
+      return true;
+    }
+    if (m.helped && (talkHash(uint32_t(m.talks) + 7u * uint32_t(i)) & 1u)) {
+      s = {"Hello again! I haven't forgotten your help, you know.",
+           "greet the traveller again and say you still remember the favor they did for you.", {}, -1};
+      return true;
+    }
+    (void)me;
+    return false;
+  }
+
+  // The second line: a reminder of the errand they gave, gossip, or a new errand.
+  bool secondLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    char w[200], t[256];
+    if (errand.kind != kErrNone && errand.giver == i) {  // a reminder
+      switch (errand.kind) {
+        case kErrDeliver: {
+          const char *item = kErrandItems[errand.item][0], *to = c.names[errand.target];
+          snprintf(w, sizeof w, "Don't forget my %s for %s!", item, to);
+          snprintf(t, sizeof t, "remind the traveller to take your %s to %s.", item, to);
+          s = {w, t, {kErrandItems[errand.item][1], to}, -1};
+          break;
+        }
+        case kErrVisit: {
+          const std::string &p = c.pois[errand.poi];
+          snprintf(w, sizeof w, "Have you been to %s yet? I'm dying to hear.", p.c_str());
+          snprintf(t, sizeof t, "ask the traveller if they have been to %s yet, as you asked.", p.c_str());
+          s = {w, t, {p}, -1};
+          break;
+        }
+        default: {
+          int left = std::max(errand.start + errand.count - c.collected, 1);
+          snprintf(w, sizeof w, "%d more orb%s, then come and show me!", left, left == 1 ? "" : "s");
+          snprintf(t, sizeof t, "remind the traveller to find %d more glowing orb%s and come back to show you.", left, left == 1 ? "" : "s");
+          s = {w, t, {"orb"}, left};
+        }
+      }
+      s.writtenOnly = true;
+      return true;
+    }
+    if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
+      m.heardNews = newsId;
+      const char *g = c.names[news.giver];
+      if (news.kind == kErrDeliver) {
+        snprintf(w, sizeof w, "%s says you brought %s a %s. That was kind of you.", g, c.names[news.target], kErrandItems[news.item][0]);
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard from %s that they brought %s a %s, and that it was kind of them.",
+                 g, c.names[news.target], kErrandItems[news.item][0]);
+        s = {w, t, {g, c.names[news.target], kErrandItems[news.item][1]}, -1};
+      } else if (news.kind == kErrVisit) {
+        snprintf(w, sizeof w, "I hear you went all the way to %s for %s!", c.pois[news.poi].c_str(), g);
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard they went all the way to %s for %s.", c.pois[news.poi].c_str(), g);
+        s = {w, t, {c.pois[news.poi], g}, -1};
+      } else {
+        snprintf(w, sizeof w, "%s told me you showed them the orbs you found!", g);
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that %s told you they came back to show %s the glowing orbs they found.", g, g);
+        s = {w, t, {g, "orb"}, -1};
+      }
+      return true;
+    }
+    if (errand.kind == kErrNone && m.errands < 3 && lastHelped_ != i) {  // a new errand
+      if (offer(c, i, s)) { ++m.errands; return true; }
+    }
+    return false;
+  }
+
+ private:
+  int lastHelped_ = -1;  // they just thanked you: no new errand in the same breath
+
+  void finish(int who) {
+    ++favors;
+    ++mem[size_t(errand.giver)].helped;
+    news = errand; ++newsId;
+    mem[size_t(errand.giver)].heardNews = mem[size_t(who)].heardNews = newsId;
+    if (errand.target >= 0) mem[size_t(errand.target)].heardNews = newsId;
+    lastHelped_ = who;
+    errand = Errand{};
+  }
+
+  bool offer(const VillageCtx &c, int i, TalkSpecial &s) {
+    const int n = int(c.names.size());
+    uint32_t h = talkHash(c.seed * 2654435761u + uint32_t(i) * 977u + uint32_t(mem[size_t(i)].errands) * 131u);
+    // what's possible: deliver needs someone else; visit needs a place; orbs need orbs left
+    int kinds[3], nk = 0;
+    if (n > 1) kinds[nk++] = kErrDeliver;
+    if (!c.pois.empty()) kinds[nk++] = kErrVisit;
+    if (c.orbsLeft > 0) kinds[nk++] = kErrOrbs;
+    if (!nk) return false;
+    Errand e; e.kind = kinds[h % uint32_t(nk)]; e.giver = i;
+    char w[200], t[256];
+    if (e.kind == kErrDeliver) {
+      e.target = int((uint32_t(i) + 1u + (h >> 4) % uint32_t(n - 1)) % uint32_t(n));
+      e.item = int((h >> 9) % kErrandItemCount);
+      const char *item = kErrandItems[e.item][0], *to = c.names[e.target];
+      snprintf(w, sizeof w, (h >> 13) & 1u ? "Could you do me a favor? Take this %s to %s for me. You'll find them about the village."
+                                           : "Would you bring this %s to %s? I'd go myself, but I'm needed here.", item, to);
+      snprintf(t, sizeof t, "ask the traveller a favor: take this %s to %s, who lives here in the village. You hand it over now.", item, to);
+      s = {w, t, {kErrandItems[e.item][1], to}, -1};
+    } else if (e.kind == kErrVisit) {
+      // somewhere they haven't been, if there is such a place
+      int np = int(c.pois.size()), pick = int((h >> 4) % uint32_t(np));
+      for (int k = 0; k < np; ++k) if (!(c.discovered >> ((pick + k) % np) & 1u)) { pick = (pick + k) % np; break; }
+      e.poi = pick;
+      const std::string &p = c.pois[e.poi];
+      const float age = size_t(i) < c.ages.size() ? c.ages[size_t(i)] : 40.f;
+      const char *why = age > 55.f ? "My legs won't take me that far." : (h >> 12) & 1u ? "I never seem to find the time." : "I've always wondered what it's like.";
+      const char *whyT = age > 55.f ? "you are too old to walk that far" : (h >> 12) & 1u ? "you never find the time" : "you have always wondered what it is like";
+      snprintf(w, sizeof w, "Would you go and see %s for me? %s Then come back and tell me.", p.c_str(), why);
+      snprintf(t, sizeof t, "ask the traveller a favor: go to %s (%s), then come back and tell you about it. Do not say where it is.", p.c_str(), whyT);
+      s = {w, t, {p}, -1};
+    } else {
+      e.count = std::min(c.orbsLeft, 2 + int((h >> 4) % 2u));
+      e.start = c.collected;
+      snprintf(w, sizeof w, (h >> 13) & 1u ? "Those glowing orbs... If you find %d more, come back and show me?"
+                                           : "I've never seen one of those orbs up close. Find %d more and bring them by?", e.count);
+      snprintf(t, sizeof t, "ask the traveller a favor: find %d more of the glowing orbs and come back to show you.", e.count);
+      s = {w, t, {"orb"}, e.count};
+    }
+    s.writtenOnly = true;
+    errand = e;
+    return true;
+  }
+};

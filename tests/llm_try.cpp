@@ -2,6 +2,7 @@
 // model's line (and whether it passed the checks) for a set of situations.
 //   tests/llm_try.sh [model.gguf]
 #include "../dialogue.hpp"
+#include "../errand.hpp"
 #include "../llm.hpp"
 #include <cstdlib>
 
@@ -32,4 +33,45 @@ int main(int argc, char **argv) {
              clean.c_str(), npcSay(t).c_str());
     }
   printf("passed %d/%d, mean %.0f ms\n", pass, total, ms / total);
+  // errands, memories and gossip (errand.hpp): one conversation of each kind per villager
+  VillageCtx vc;
+  for (const Case &c : cases) { vc.names.push_back(c.name); vc.ages.push_back(c.age); }
+  vc.pois = {"Mirror Lake", "High Peak", "North Cape", "Grey Crags"};
+  vc.alive = 0xff; vc.collected = 3; vc.orbsLeft = 22;
+  std::vector<std::pair<int, TalkSpecial>> lines;
+  for (uint32_t seed = 1; lines.size() < 40 && seed < 40; ++seed) {
+    Village v; v.resize(4); vc.seed = seed; vc.collected = 3;
+    const int i = int(seed % 4);
+    TalkSpecial sp;
+    v.mem[size_t(i)].talks = 1;
+    if (!v.secondLine(vc, i, sp)) continue;
+    lines.push_back({i, sp});                                     // the offer
+    if (v.secondLine(vc, i, sp)) lines.push_back({i, sp});         // a reminder
+    int who = i;
+    if (v.errand.kind == kErrDeliver) who = v.errand.target;
+    else if (v.errand.kind == kErrVisit) v.update(vc, v.errand.poi);
+    else vc.collected += v.errand.count;
+    if (v.greeting(vc, who, sp)) lines.push_back({who, sp});       // done
+    int other = (i + 2) % 4 == who ? (i + 3) % 4 : (i + 2) % 4;
+    v.mem[size_t(other)].talks = 1;
+    if (v.secondLine(vc, other, sp)) lines.push_back({other, sp}); // gossip
+    v.mem[size_t(other)].orbTold = 1; if (seed % 2) vc.alive &= ~2u;
+    if (v.greeting(vc, other, sp)) lines.push_back({other, sp});   // remembering an orb
+    vc.alive = 0xff;
+  }
+  int pass2 = 0; float ms2 = 0;
+  int nModel = 0;
+  for (auto &[i, sp] : lines) {
+    if (sp.writtenOnly) continue;  // the game never asks the model for these
+    ++nModel;
+    const Case &c = cases[i];
+    TalkInfo t{};
+    t.name = c.name; t.age = c.age; t.trait = npcTrait(c.trait); t.line = 1; t.met = 1;
+    t.hour = c.hour; t.weather = c.weather; t.rain = c.rain; t.special = true; t.sp = sp;
+    std::string clean = npcClean(llm.askWait(npcPrompt(t), 60, 7), c.name);
+    bool ok = npcCheck(t, clean);
+    pass2 += ok; ms2 += llm.lastMs();
+    printf("%-5s E %s %5.0f ms | %s\n       template: %s\n", c.name, ok ? "OK  " : "FAIL", llm.lastMs(), clean.c_str(), sp.written.c_str());
+  }
+  printf("memory and gossip lines passed %d/%d, mean %.0f ms\n", pass2, nModel, ms2 / std::max(nModel, 1));
 }

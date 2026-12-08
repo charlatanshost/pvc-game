@@ -28,6 +28,7 @@ using namespace sycl;
 #include "savegame.hpp"
 #include "character.hpp"
 #include "npc.hpp"
+#include "errand.hpp"
 #include "llm.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
@@ -370,7 +371,8 @@ int main(int argc, char **argv) {
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
-  std::vector<int> talkCount;  // lines heard from each NPC (0 = never met)
+  int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
+  Village village;             // errands, what each villager remembers (errand.hpp); saved with the game
   // Optional: villagers' lines from a 1-bit language model on the CPU (llm.hpp, dialogue.hpp).
   // PVC_LLM=0 turns it off; PVC_LLM_MODEL picks the file. Without it, the hand-written lines.
   std::unique_ptr<DialogueLLM> llm;
@@ -459,10 +461,20 @@ int main(int argc, char **argv) {
   uint32_t discovered = 0;          // points of interest found (bit per poi)
   std::string toast; float toastT = 0.f;  // short message under the compass
   auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
+  // the village's view of the world, for errands and memories
+  auto villageCtx = [&]() {
+    VillageCtx c;
+    if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.names.push_back(crowd->name(i)); c.ages.push_back(crowd->age(i)); }
+    for (auto &p : pois) c.pois.push_back(titleCase(p.name));
+    c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
+    c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
+    return c;
+  };
+  if (crowd) village.resize(crowd->count());
   auto saveGame = [&]() {
     SaveData d;
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
-    d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered;
+    d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village;
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
@@ -476,6 +488,7 @@ int main(int argc, char **argv) {
     *gameHost = d.g;
     hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
     cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered;
+    village = d.village; village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
     return true;
   };
@@ -576,6 +589,7 @@ int main(int argc, char **argv) {
         restart = false;
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0;
+        village.reset(); village.resize(crowd ? crowd->count() : 0);
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
       }
@@ -600,6 +614,15 @@ int main(int argc, char **argv) {
       for (size_t k = 0; k < pois.size(); ++k) {
         float dx = gameHost->pos.x - pois[k].p.x, dz = gameHost->pos.z - pois[k].p.z;
         if (!(discovered >> k & 1u) && dx * dx + dz * dz < 144.f) { discovered |= 1u << k; say("DISCOVERED: " + pois[k].name, 4.f); }
+      }
+      if (crowd) {  // errand steps: reaching the place, finding the orbs
+        int near = -1;
+        for (size_t k = 0; k < pois.size(); ++k) {
+          float dx = gameHost->pos.x - pois[k].p.x, dz = gameHost->pos.z - pois[k].p.z;
+          if (dx * dx + dz * dz < 144.f) near = int(k);
+        }
+        std::string m = village.update(villageCtx(), near);
+        if (!m.empty()) say(m, 4.f);
       }
       toastT -= dt;
       // animate + pose the character, upload in order with this frame's rendering
@@ -665,7 +688,6 @@ int main(int argc, char **argv) {
           for (int i = 0; i < crowd->count(); ++i)
             printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
                    crowd->body(i).pos.y, crowd->body(i).pos.z, crowd->brain(i).wake, crowd->brain(i).bed);
-        if (talkCount.size() != size_t(crowd->count())) talkCount.assign(crowd->count(), 0);
         if (talkPressed && nearNpc >= 0 && !talkReq) {
           const bool fresh = talkT <= 0.f || nearNpc != talkNpc;  // a new conversation starts with hello
           talkNpc = nearNpc;
@@ -674,28 +696,41 @@ int main(int argc, char **argv) {
           TalkInfo ti{};
           ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
-          ti.line = talkLine;
-          ti.met = talkCount[talkNpc] > 0;
+          NpcMemory &mem = village.mem[size_t(talkNpc)];
+          ti.met = mem.talks > 0;
+          // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
+          if (talkLine == 0) talkNormal = 0;
+          const int favorsBefore = village.favors;
+          {
+            VillageCtx vc = villageCtx();
+            ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp);
+          }
+          ti.line = talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
+          if (village.favors > favorsBefore) say("FAVOR DONE: " + std::string(crowd->name(talkNpc)) + " THANKS YOU", 4.f);
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f;
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
           auto bearing = [&](V3 p) { return std::atan2(p.x - ns.pos.x, p.z - ns.pos.z) * 57.29578f; };
           auto flat = [&](V3 p) { float dx = p.x - ns.pos.x, dz = p.z - ns.pos.z; return std::sqrt(dx * dx + dz * dz); };
+          int orbK = -1, poiK = -1;
           for (int k = 0; k < kOrbs; ++k) {
             if (!(gameHost->alive >> k & 1u)) continue;
             int oi = k / kOrbGrid - kOrbGrid / 2, oj = k % kOrbGrid - kOrbGrid / 2;
             V3 op{orbOrigin.x + orbSpacing * oi, 0.f, orbOrigin.z + orbSpacing * oj};
-            if (ti.orbDist < 0.f || flat(op) < ti.orbDist) { ti.orbDist = flat(op); ti.orbBearing = bearing(op); }
+            if (ti.orbDist < 0.f || flat(op) < ti.orbDist) { ti.orbDist = flat(op); ti.orbBearing = bearing(op); orbK = k; }
           }
           for (size_t k = 0; k < pois.size(); ++k)
             if (!(discovered >> k & 1u) && (!ti.poiName || flat(pois[k].p) < ti.poiDist)) {
-              ti.poiName = pois[k].name.c_str(); ti.poiDist = flat(pois[k].p); ti.poiBearing = bearing(pois[k].p);
+              ti.poiName = pois[k].name.c_str(); ti.poiDist = flat(pois[k].p); ti.poiBearing = bearing(pois[k].p); poiK = int(k);
             }
+          // they'll remember what they pointed you to
+          if (!ti.special && talkKind(ti.line) == kTalkOrb && !ti.won && orbK >= 0) mem.orbTold = orbK;
+          if (!ti.special && talkKind(ti.line) == kTalkPlace && poiK >= 0) mem.poiTold = poiK;
           talkInfo = ti;
           talkFallback = npcSay(ti);
-          ++talkCount[talkNpc];
+          ++mem.talks;
           talkT = 9.f;
-          if (llm && llm->ready()) {
+          if (llm && llm->ready() && !(ti.special && ti.sp.writtenOnly)) {
             talkReq = llm->ask(npcPrompt(ti), 60, talkHash(frameCounter));
             talkAsked = std::chrono::steady_clock::now();
             talkText = "...";
@@ -909,7 +944,9 @@ int main(int argc, char **argv) {
         char l0[96], l1[96], l2[96];
         char clock[32] = "";
         if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
-        snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s", g.collected, kOrbs, g.time, clock, fly ? "   FLY" : "");
+        char favors[24] = "";
+        if (village.favors) snprintf(favors, sizeof favors, "   FAVORS %d", village.favors);
+        snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");
         snprintf(l1, sizeof l1, "%s", g.won ? "ALL ORBS FOUND!  R = PLAY AGAIN"
                                     : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  F FLY  V VIEW  TAB CHARACTER"
                                                 : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
@@ -958,6 +995,19 @@ int main(int argc, char **argv) {
             L.rect(xOf(r) - u, cy + u, 2 * u, 2 * u, found ? 0xffd040 : 0x9a9a9a);
             if (std::fabs(r) < aheadR) { aheadR = std::fabs(r); ahead = &pois[k]; }
           }
+          // the errand's goal: a magenta marker, and its line under the compass
+          V3 goalP{}; bool goal = false;
+          if (crowd) {
+            int gn, gp;
+            village.goal(villageCtx(), gn, gp);
+            if (gn >= 0) { goalP = crowd->body(gn).pos; goal = true; }
+            if (gp >= 0) { goalP = pois[size_t(gp)].p; goal = true; }
+            if (goal) {
+              float r = rel(bearingTo(goalP));
+              r = std::fmax(-86.f, std::fmin(86.f, r));  // pinned to the edge when behind
+              L.rect(xOf(r) - u, cy + u / 2, 2 * u, chh - u, 0xff60ff);
+            }
+          }
           char info[96] = "";
           if (nearest >= 0) {
             float r = rel(bearingTo(np));
@@ -973,6 +1023,16 @@ int main(int argc, char **argv) {
             int iw = UiList::textWidth(info, u);
             L.rect(cx - iw / 2 - 2 * u, ly, iw + 4 * u, 9 * u, 0x000000, 120);
             L.text(cx - iw / 2, ly + u, u, info, ahead ? 0xffd040 : 0xc8ffe0);
+            ly += 10 * u;
+          }
+          if (std::string el = village.hudLine(villageCtx()); !el.empty()) {
+            if (goal) {
+              float dx = goalP.x - g.pos.x, dz = goalP.z - g.pos.z;
+              el += "  " + std::to_string(int(std::sqrt(dx * dx + dz * dz) + 0.5f)) + " M";
+            }
+            int ew = UiList::textWidth(el.c_str(), u);
+            L.rect(cx - ew / 2 - 2 * u, ly, ew + 4 * u, 9 * u, 0x000000, 120);
+            L.text(cx - ew / 2, ly + u, u, el.c_str(), 0xff90ff);
             ly += 10 * u;
           }
           if (toastT > 0.f && !toast.empty()) {
@@ -997,7 +1057,7 @@ int main(int argc, char **argv) {
             }
             if (!cur.empty()) lines.push_back(cur);
           } else {
-            lines.push_back(talkCount.size() > size_t(nearNpc) && talkCount[nearNpc] ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK");
+            lines.push_back(village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK");
             col = 0xc8ffe0;
           }
           int tw = 0;

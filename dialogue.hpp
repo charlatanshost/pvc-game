@@ -18,6 +18,16 @@
 #include <initializer_list>
 #include <strings.h>
 #include <string>
+#include <vector>
+
+// A line about something other than the usual topics (errands, memories, gossip; errand.hpp):
+// the written line, the task for the language model, and words its reply must contain.
+struct TalkSpecial {
+  std::string written, task;
+  std::vector<std::string> must;  // case doesn't matter; "orb" also matches "orbs"
+  int number = -1;                // the one number the reply may say (-1: none)
+  bool writtenOnly = false;       // always the written line: what the player must do or did (errand.hpp)
+};
 
 struct TalkInfo {
   const char *name; float age; const char *trait;  // trait: personality, for the model
@@ -27,6 +37,7 @@ struct TalkInfo {
   bool won; int orbsLeft;
   float orbBearing, orbDist;                       // nearest orb from the NPC (degrees, 0 = north); orbDist < 0: none left
   const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
+  bool special = false; TalkSpecial sp;            // this line is sp (instead of the topic of `line`)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -60,6 +71,7 @@ static inline const char *timeOfDay(float h) {
 
 // ---- hand-made lines (and the fallback) ----------------------------------------
 static inline std::string npcSay(const TalkInfo &t) {
+  if (t.special) return t.sp.written;
   char b[200];
   const int kind = talkKind(t.line);
   const uint32_t pick = talkHash(uint32_t(t.line) * 977u + uint32_t(t.name[0]) * 131u + uint32_t(t.age));
@@ -107,7 +119,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
       "path, near a lake, with mountains beyond.\n"
       "Rules: reply with only the villager's words, one or two short sentences, at most 30 words. Speak in the villager's "
       "own voice and personality. Say what the TASK asks. Use only the facts given: never invent other directions, "
-      "distances, places or orbs. No narration, no actions, no emoji, no quotation marks.";
+      "distances, places or orbs. The traveller runs the errands; the villager stays in the village and never finds or "
+      "fetches anything. No narration, no actions, no emoji, no quotation marks.";
   auto turn = [](const char *role, const std::string &s) { return std::string("<|im_start|>") + role + "\n" + s + "<|im_end|>\n"; };
   auto answer = [&](const std::string &s) { return turn("assistant", "<think>\n\n</think>\n\n" + s); };
   std::string p = turn("system", kSystem);
@@ -120,6 +133,10 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   p += answer("Ever been to Grey Crags? East of here, about six hundred metres. Great view, terrible climb.");
   p += turn("user", "Villager: Olav, 45, shy and gentle. Night, clear.\nTASK: make small talk.");
   p += answer("The stars are bright tonight. I like how quiet it gets.");
+  p += turn("user", "Villager: Leif, 30, curious and nosy. Afternoon, clear.\nTASK: ask the traveller a favor: find 2 more of the glowing orbs and come back to show you.");
+  p += answer("Could you find two more of those orbs and bring them by? I'd love to see one up close.");
+  p += turn("user", "Villager: Maud, 52, practical and brief. Morning, fair.\nTASK: thank the traveller warmly: they just brought you a loaf of bread from Erik.");
+  p += answer("Bread from Erik? Thank you, that's kind of you both.");
   // this request
   static const char *kSky[4] = {"clear", "fair", "cloudy", "overcast"};
   char head[256];
@@ -128,7 +145,10 @@ static inline std::string npcPrompt(const TalkInfo &t) {
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string task;
   char b[256];
-  switch (talkKind(t.line)) {
+  switch (t.special ? -1 : talkKind(t.line)) {
+    case -1:
+      task = t.sp.task;
+      break;
     case kTalkGreet:
       task = t.met ? "greet the traveller again." : "greet the traveller for the first time and say your name.";
       break;
@@ -206,6 +226,28 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
       }
     }
   r = norm;
+  if (t.special) {  // the words it must say; then no directions, distances or other numbers
+    for (const std::string &w : t.sp.must) {
+      std::string lw;
+      for (char c : w) lw += char(std::tolower((unsigned char)c));
+      size_t k = r.find(lw);
+      if (k == std::string::npos) return false;
+      r.erase(k, lw.size());  // (a place called North Cape is no direction)
+    }
+    for (const char *w : {"north", "south", "east", "west", "hundred", "thousand", "kilomet", " km", "metre", "meter", "miles"})
+      if (r.find(w) != std::string::npos) return false;
+    // roles the other way round (the model sometimes has the villager do the errand)
+    for (const char *w : {"you mentioned", "you told me", "you asked me", "i'll do it", "i will do it", "i'll take", "i found", "i'll find",
+                          "i'll show you", "i'll bring", "you're welcome", "you are welcome", "the traveller", "the traveler"})
+      if (r.find(w) != std::string::npos) return false;
+    for (size_t k = 0; k < r.size();) {
+      if (!std::isdigit((unsigned char)r[k])) { ++k; continue; }
+      int v = 0;
+      while (k < r.size() && std::isdigit((unsigned char)r[k])) v = v * 10 + (r[k++] - '0');
+      if (v != t.sp.number) return false;
+    }
+    return true;
+  }
   const int kind = talkKind(t.line);
   if (kind == kTalkPlace && t.poiName) {  // the place's name must be there; then take it out (North Cape is no direction)
     std::string pn;

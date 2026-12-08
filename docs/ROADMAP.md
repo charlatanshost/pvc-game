@@ -72,9 +72,10 @@ More character detail comes later.
    - NPCs: done (2026-12-07). `npc` scene lines; random characters who wander, avoid obstacles and each other, and stop to face the player; moved on the GPU, baked in one batched kernel, ray-traced in their own passes. About +0.75 ms for 10 in view.
    - NPC talking and daily routines: done (2026-12-07). E to talk: names, greetings, hints toward orbs and undiscovered places, small talk by time, weather and age. Routines: wake and bed hours, evening gatherings under the green's lamps, home to their door and indoors at night. The routine is a CPU script; walking stays on the GPU.
    - Villagers' lines from a language model: done (2026-12-07). Bonsai 8B (1-bit) on the CPU via llama.cpp, about 1 s per line, no frame cost; the game supplies the facts and checks the replies (README: "Talking villagers").
-   - Dialogue, next: let the player type a question; give villagers memory of earlier conversations; gossip between villagers (they share what the player did).
+   - Dialogue, next: let the player type a question; let the model word errand lines once it keeps roles straight (a bigger or better-prompted model).
    - Village houses: done (2026-12-08). `house` scene lines; procedural meshes (timber frame, tiled roof, windows, open doorway, door lantern) on leveled ground. Villagers walk in through their door at bedtime and out in the morning; windows glow while they're up. No frame cost (the village view got faster).
-   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames), remembering what they told you, simple errands (fetch quests).
+   - Errands and memory: done (2026-12-08). Villagers ask favors (deliver an item to another villager, visit a place and report back, find more orbs and show them), one at a time, shown under the compass with a marker; they remember the orb or place they pointed you to and your help, and gossip about finished errands. Saved with the game.
+   - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames), errands with items placed in the world.
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
    - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.

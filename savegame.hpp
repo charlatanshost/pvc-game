@@ -3,6 +3,7 @@
 // (PVC_NEWGAME=1 starts fresh). Test runs (PVC_DUMP) never read or write it.
 #pragma once
 #include "game.hpp"
+#include "errand.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -14,6 +15,7 @@ struct SaveData {
   int fly = 0, thirdPerson = 1;
   float yaw = 0.f, pitch = 0.f;
   uint32_t discovered = 0;  // bit k: points of interest k found
+  Village village;          // errand, favors, news, what each villager remembers
 };
 
 inline std::string saveGamePath() {
@@ -35,6 +37,14 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "orbs %d %u\nwon %d\ntimer %.2f\n", g.collected, g.alive, g.won, g.time);
   fprintf(f, "hour %.3f\nweather %d\nfly %d\nthirdperson %d\nview %.4f %.4f\ndiscovered %u\n", d.hour, d.weather, d.fly,
           d.thirdPerson, d.yaw, d.pitch, d.discovered);
+  const Village &v = d.village;
+  const Errand &e = v.errand, &n = v.news;
+  fprintf(f, "errand %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, v.favors);
+  fprintf(f, "news %d %d %d %d %d %d\n", v.newsId, n.kind, n.giver, n.target, n.poi, n.item);
+  for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: talks, orb told, place told, helped, news heard, errands given
+    const NpcMemory &m = v.mem[i];
+    if (m.talks || m.errands) fprintf(f, "villager %zu %d %d %d %d %d %d\n", i, m.talks, m.orbTold, m.poiTold, m.helped, m.heardNews, m.errands);
+  }
   bool ok = fclose(f) == 0;
   return ok && rename(tmp.c_str(), path.c_str()) == 0;  // never leave a half-written save
 }
@@ -60,6 +70,22 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "thirdperson")) sscanf(v, "%d", &d.thirdPerson);
     else if (!strcmp(key, "view")) sscanf(v, "%f %f", &d.yaw, &d.pitch);
     else if (!strcmp(key, "discovered")) sscanf(v, "%u", &d.discovered);
+    else if (!strcmp(key, "errand")) {
+      Errand &e = d.village.errand;
+      sscanf(v, "%d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached);
+      if (e.kind < kErrNone || e.kind > kErrOrbs || e.item < 0 || e.item >= kErrandItemCount) e = Errand{};
+    } else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
+    else if (!strcmp(key, "news")) {
+      Errand &n = d.village.news;
+      sscanf(v, "%d %d %d %d %d %d", &d.village.newsId, &n.kind, &n.giver, &n.target, &n.poi, &n.item);
+      if (n.item < 0 || n.item >= kErrandItemCount) n.item = 0;
+    } else if (!strcmp(key, "villager")) {
+      int i = -1; NpcMemory m;
+      if (sscanf(v, "%d %d %d %d %d %d %d", &i, &m.talks, &m.orbTold, &m.poiTold, &m.helped, &m.heardNews, &m.errands) == 7 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)] = m;
+      }
+    }
   }
   fclose(f);
   d.weather = std::min(std::max(d.weather, 0), 3);

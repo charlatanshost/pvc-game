@@ -405,7 +405,8 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
   - Bonsai is a Qwen3 model: an empty `<think>` block in the assistant turn switches reasoning off.
   - oneAPI's clang identifies as IntelLLVM, which bitnet.cpp's CMake rejects; GCC works for llama.cpp.
 - **Never trust a small model with facts.** The game picks the topic and gives the facts; the model only words them. `npcCheck` caught a missing direction ("North Cape" contains "north", so place names are removed before checking) and "a few hundred meters" for an orb 23 m away.
-- Try prompts outside the game with `tests/llm_try.sh`: 16 situations, the model's line next to the written one, and pass/fail.
+- Try prompts outside the game with `tests/llm_try.sh`: 16 situations, the model's line next to the written one, and pass/fail; then errand memories and gossip.
+- **Errands: the model swaps roles** (2026-12-08). Asked to offer an errand, Bonsai 8B sometimes has the villager accept it ("Give that book to Tomas? I'll do it."), thanks itself for a delivery ("You're welcome, traveler. Hugo made that jar of honey for you."), or talks about "the traveller" to the traveller's face. Fact checks can't see that. So the lines the player acts on (offers, reminders, thanks) are always written; the model words memories and gossip, with required words (names, item, place, "thank") and a list of role-swap phrases that send a reply back to the written line. 12 of 16 of those pass; one wrong-way-round line in 16 still slipped through.
 
 ## Testing workflow
 

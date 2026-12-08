@@ -249,6 +249,20 @@ Test assets in [assets/](assets/), all Khronos glTF samples unless noted:
 | `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
 | `cutout_test.glb` | alpha cutout test, generated |
 
+## Errands and what villagers remember
+
+Talk to villagers (E) more than once and they'll ask favors, one errand at a time:
+- **Deliver:** take something (a jar of honey, a letter, a book...) to another villager.
+- **Visit:** go to one of the island's places, then come back and tell them about it.
+- **Orbs:** find two or three more orbs, then come back and show them.
+
+The errand is shown under the compass with its distance, and a magenta mark on the
+compass points to where to go next. Finished errands count as FAVORS on the HUD.
+
+Villagers remember what they told you (the orb or place they pointed you to) and ask
+about it next time, remember your help, and gossip: after you finish an errand,
+the others mention it. All of it is saved with the game.
+
 ## Talking villagers (optional language model)
 
 Villagers can phrase their lines with a language model running on the CPU:
@@ -263,11 +277,13 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 - A reply takes about 1 s; the villager shows "..." meanwhile. Frame rate is unaffected: it runs on CPU threads, not the GPU.
 - The game still decides what each line is about and supplies the facts. The model only puts them in the villager's own words and personality. A reply that gets a direction or distance wrong is replaced by the written line.
 - Without the setup, or with `PVC_LLM=0`, villagers use their written lines.
+- Errand offers, reminders and thanks are always the written lines, since they tell you what to do; the model words memories and gossip.
 
 
 ```bash
 tests/golden.sh            # render 10 fixed views and compare with tests/golden/ (about 20 s)
 tests/golden.sh --update   # accept intended changes: replace the references
+tests/errand_test.sh       # errand and village-memory logic, no GPU (under a second)
 ```
 
 Every test render is deterministic, so on this machine the images match exactly. See
