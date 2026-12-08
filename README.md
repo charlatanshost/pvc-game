@@ -155,6 +155,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
 | `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing) |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
+| `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -280,6 +281,14 @@ beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. W
 one to pick it into your bag; it grows back after three days. Villagers ask you to
 gather some (the compass points to the nearest), love them as gifts, and herbs cure the
 ill.
+
+**At work.** Most villagers have a job and go to work for part of the day: the fisher
+stands on the lake shore with a rod, the farmer hoes a strip of field, the woodcutter
+chops at a tree, the keeper of the green sweeps it. The old are retired. The talk prompt
+shows the job once you've met them (E TALK TO ANTON THE FISHER). Workers chat about the
+work, and a friend at work gives you some of it once a day: a fresh fish, a basket of
+vegetables, a bundle of firewood. These go in your bag like any gift, and helping a
+worker is often rewarded with them too.
 
 **Friends and gifts.** Each villager's friendship with you grows a little the first time
 you talk each day, more when you help them, and fades if you stay away for more than

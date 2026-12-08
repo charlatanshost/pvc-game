@@ -20,7 +20,9 @@
 // The first 6 parts and kPartAccent take their colors from the customization;
 // the rest are derived from them (see partColors in character.hpp).
 enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartEyes,
-                kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth, kNumParts };
+                kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth,
+                kPartWood, kPartMetal, kPartStraw,  // work tools (character.hpp work poses)
+                kNumParts };
 enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4, kPrimEllipsoid = 5 };
 // CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
 // `split` along a round cone's axis (0 at a, 1 at b), for sleeves and waistlines;
@@ -1477,6 +1479,7 @@ static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p) {
   else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
   else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
   else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
+  else if (part == kPartMetal) { s.metallic = 0.6f; s.roughness = 0.35f; }
   return s;
 }
 // kChars = false: without characters and the errand item (the wavefront path tracer shades them in their own pass).

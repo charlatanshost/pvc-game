@@ -37,6 +37,7 @@ VIEWS=(
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
   "gift|GOLDEN_SAVE=tests/golden/gift_save.txt PVC_AUTOTALK=1 PVC_AUTOGIVE=2 PVC_DUMP_FRAMES=80"
   "forage|GOLDEN_SAVE=tests/golden/forage_save.txt"
+  "work|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=13.81,4.20,41.09,-35.0,-10.4 PVC_DUMP_FRAMES=90"
 )
 
 fail=0; ran=0

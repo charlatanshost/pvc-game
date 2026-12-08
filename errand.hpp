@@ -82,6 +82,7 @@ struct NpcMemory {
   int likeKnown = 0;    // someone has told the player what they like
   int presentDay = -1;  // the last day they gave you a present (close friends)
   int giftDay = -1;     // the last day you gave them something
+  int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
 };
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
@@ -94,13 +95,36 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"jar of honey", "honey"}, {"letter", "letter"}, {"basket of eggs", "eggs"}, {"loaf of bread", "bread"},
     {"wool scarf", "scarf"},   {"bag of apples", "apples"}, {"pot of jam", "jam"}, {"book", "book"},
     {"bundle of herbs", "herbs"}, {"bunch of mushrooms", "mushrooms"}, {"bunch of wildflowers", "flowers"},
-    {"handful of berries", "berries"}};
+    {"handful of berries", "berries"},
+    {"fresh fish", "fish"}, {"basket of vegetables", "vegetables"}, {"bundle of firewood", "firewood"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
-constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11, kItemKinds = 12;  // 8-11 grow wild
+constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
+constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14, kItemKinds = 15;   // 12-14 from villagers' work
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
 static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};  // what can be liked and given as presents (not letters)
-constexpr int kGiftCount = 11;
+constexpr int kGiftCount = 11;  // (work products are not in it: they come from the workers)
+
+// Jobs: most villagers work part of the day (npc.hpp goes to the spot and works there;
+// main.cpp finds the spots); the old are retired. A worker at work chats about it and,
+// once a day for a friend, hands over some of what they made.
+enum { kJobNone = 0, kJobFisher = 1, kJobFarmer = 2, kJobWoodcutter = 3, kJobKeeper = 4, kJobKinds = 5 };
+[[maybe_unused]] static const char *kJobName[] = {"", "fisher", "farmer", "woodcutter", "keeper of the green"};
+[[maybe_unused]] static const char *kJobDoing[] = {"", "fishing at the lake", "hoeing the field", "chopping wood", "sweeping the green"};
+static const int kJobPose[] = {0, 1, 2, 3, 4};  // character.hpp kWorkFish, kWorkHoe, kWorkChop, kWorkSweep
+[[maybe_unused]] static const char *kJobTitle[] = {"", "FISHER", "FARMER", "WOODCUTTER", "KEEPER"};  // (the talk prompt)
+static const int kJobProduct[] = {-1, kItemFish, kItemVegetables, kItemFirewood, -1};
+static const float kJobHours[][2] = {{0.f, 0.f}, {6.5f, 11.f}, {8.f, 15.f}, {9.f, 16.f}, {7.5f, 10.5f}};
+constexpr float kRetireAge = 66.f;
+// Each villager's job, from the world seed: the working-age ones share the jobs out
+// (every job taken before any is doubled), the old are retired.
+static inline std::vector<int> assignJobs(const std::vector<float> &ages, uint32_t seed) {
+  std::vector<int> job(ages.size(), kJobNone), order;
+  for (size_t i = 0; i < ages.size(); ++i) if (ages[i] < kRetireAge) order.push_back(int(i));
+  std::sort(order.begin(), order.end(), [&](int a, int b) { return talkHash(seed * 97u + uint32_t(a) * 7919u) < talkHash(seed * 97u + uint32_t(b) * 7919u); });
+  for (size_t k = 0; k < order.size(); ++k) job[size_t(order[k])] = 1 + int((k + seed) % uint32_t(kJobKinds - 1));
+  return job;
+}
 
 // What the world looks like to the village this moment.
 struct VillageCtx {
@@ -117,6 +141,7 @@ struct VillageCtx {
   std::function<bool(float x, float z)> clearSpot;  // room for an item there? (unset: anywhere)
   int day = 0;                       // days since the game started
   bool forage = false;               // things grow wild to be gathered (gather errands)
+  std::vector<char> atWork;          // villager i is at work right now (empty: nobody)
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -137,6 +162,7 @@ struct Village {
   int needDay = -1;            // the last day needs were rolled
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
+  std::vector<int> jobs;       // per villager (assignJobs; not saved: the same every run)
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
   static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
@@ -166,7 +192,8 @@ struct Village {
     return -1;
   }
 
-  void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); }
+  void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); jobs.resize(size_t(n), kJobNone); }
+  int job(int i) const { return size_t(i) < jobs.size() ? jobs[size_t(i)] : kJobNone; }
   // Is villager i ill (stays by the door, moves slowly)?
   bool ailing(int i) const { return size_t(i) < needs.size() && needs[size_t(i)].kind == kNeedSick; }
   // A visit going on today: villager a spends the day with b.
@@ -245,7 +272,7 @@ struct Village {
       if (m.metFriend >= nNpc) m.metFriend = -1;
     }
   }
-  void reset() { *this = Village{}; }
+  void reset() { std::vector<int> j = jobs; *this = Village{}; jobs = j; }  // (jobs stay)
 
   // The errand's goal right now, for the compass: a villager (npc >= 0), a place (poi >= 0)
   // or the item to fetch (item: at errand.ix, iz).
@@ -456,6 +483,40 @@ struct Village {
       s = {"Oh, hello... forgive me, I'm feeling poorly today.",
            "greet the traveller weakly: you are ill today and feeling poorly. Keep it short.", {}, -1};
       return true;
+    }
+    // at work: some of what they made, for a friend (once a day), or a word about the work
+    if (size_t(i) < c.atWork.size() && c.atWork[size_t(i)]) {
+      const int jb = job(i), it = kJobProduct[jb];
+      const uint32_t hw = talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 53u + uint32_t(m.talks));
+      if (it >= 0 && friendLevel(m.friendship) >= 1 && m.workGiftDay != c.day) {
+        static const char *kGive[] = {"", "Good catch this morning! Here, take a fish home with you.",
+                                      "Look at these! Take a basket of vegetables, I've more than I can eat.",
+                                      "Here, a bundle of firewood for you. Keeps the chill out at night.", ""};
+        static const char *kGiveTask[] = {"", "you are fishing; give the traveller a fresh fish from your catch, as a friend.",
+                                          "you are working in your field; give the traveller a basket of your vegetables, as a friend.",
+                                          "you are chopping wood; give the traveller a bundle of firewood, as a friend.", ""};
+        m.workGiftDay = c.day;
+        addToBag(it, i);
+        giftItem = -1;  // (the line says it)
+        s = {kGive[jb], kGiveTask[jb], {kErrandItems[it][1]}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+      if (jb != kJobNone && (hw & 1u)) {
+        static const char *kWork[][3] = {
+            {"", "", ""},
+            {"Shh, you'll scare the fish! ...Only joking. Nothing's biting anyway.", "The fish are slow this morning. Patience is the whole trick.",
+             "Hello! Best spot on the lake, this. Don't tell anyone."},
+            {"Hello! These rows won't hoe themselves.", "The soil's good this year. Should be a fine harvest.", "Mind the seedlings, they've only just come up!"},
+            {"Stand back a bit, chips fly! Hello there.", "Hard work, but a warm house all winter is worth it.", "Hello! This one's a tough old tree."},
+            {"Hello! I keep the green tidy for everyone.", "Somebody has to sweep up all these leaves.", "Morning! The lamps need trimming later, too."}};
+        static const char *kWorkTask[] = {"", "you are fishing at the lake; greet the traveller and chat about the fishing.",
+                                          "you are hoeing your field; greet the traveller and chat about your crops.",
+                                          "you are chopping wood; greet the traveller and chat about the work.",
+                                          "you are sweeping the village green; greet the traveller and chat about keeping it tidy."};
+        s = {kWork[jb][(hw >> 1) % 3u], kWorkTask[jb], {}, -1};
+        return true;
+      }
     }
     // remembering last time
     if (m.orbTold >= 0) {
@@ -742,7 +803,10 @@ struct Village {
     if (errand.target >= 0 && errand.kind == kErrDeliver) mem[size_t(errand.target)].friendship = std::min(100, mem[size_t(errand.target)].friendship + kFriendHelped);
     // two times in three, the one you helped gives you something (when it's their line)
     const uint32_t h = talkHash(uint32_t(newsId) * 977u + uint32_t(errand.giver) * 31u);
-    if (who == errand.giver && h % 3u != 0u) addToBag(kGiftItems[(h >> 4) % 7u], who);  // (not herbs)
+    if (who == errand.giver && h % 3u != 0u) {  // (a worker: often some of their work; else not herbs)
+      const int jp = kJobProduct[job(who)];
+      addToBag(jp >= 0 && (h >> 12) % 2u ? jp : kGiftItems[(h >> 4) % 7u], who);
+    }
     news = errand; ++newsId;
     mem[size_t(errand.giver)].heardNews = mem[size_t(who)].heardNews = newsId;
     if (errand.target >= 0) mem[size_t(errand.target)].heardNews = newsId;

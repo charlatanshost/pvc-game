@@ -244,6 +244,55 @@ int main() {
     v.mem[1].poiTold = 0; c.discovered |= 1u;
     CHECK(v.greeting(c, 1, s)); CHECK(say("Bram", s));
   }
+  {  // jobs: shared out among the working-age, the old retired; every job taken before one is doubled
+    std::vector<float> ages = {30, 45, 70, 25, 52, 80, 38};
+    for (uint32_t seed = 1; seed < 20; ++seed) {
+      std::vector<int> j = assignJobs(ages, seed);
+      CHECK(j[2] == kJobNone && j[5] == kJobNone);
+      int count[kJobKinds] = {};
+      for (size_t i = 0; i < ages.size(); ++i) if (ages[i] < kRetireAge) { CHECK(j[i] > kJobNone && j[i] < kJobKinds); ++count[j[i]]; }
+      for (int k = 1; k < kJobKinds; ++k) CHECK(count[k] >= 1);
+    }
+  }
+  {  // at work: a friend gets some of what they made, once a day; otherwise talk about the work
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
+    v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+    c.atWork = {1, 1, 1, 1};
+    for (int i = 0; i < 4; ++i) {
+      v.mem[size_t(i)].talks = 1; v.mem[size_t(i)].friendship = 30;
+      const int before = kJobProduct[v.jobs[size_t(i)]] >= 0 ? v.bag[size_t(kJobProduct[v.jobs[size_t(i)]])] : 0;
+      bool said = v.greeting(c, i, s);
+      if (kJobProduct[v.jobs[size_t(i)]] >= 0) {
+        CHECK(said); CHECK(say(c.names[i], s));
+        CHECK(v.bag[size_t(kJobProduct[v.jobs[size_t(i)]])] == before + 1);
+        CHECK(v.mem[size_t(i)].workGiftDay == c.day);
+      }
+      int chats = 0;  // the same day: no second gift, sometimes a word about the work
+      for (int k = 0; k < 12; ++k) {
+        v.mem[size_t(i)].talks = 2 + k;
+        if (v.greeting(c, i, s)) { ++chats; CHECK(say(c.names[i], s)); }
+      }
+      CHECK(chats > 0 && chats < 12);
+      if (kJobProduct[v.jobs[size_t(i)]] >= 0) CHECK(v.bag[size_t(kJobProduct[v.jobs[size_t(i)]])] == before + 1);
+    }
+    // strangers get no gift; nobody talks shop away from work
+    v.mem[0].friendship = 0; v.mem[0].workGiftDay = -1;
+    v.greeting(c, 0, s); CHECK(v.bag[kItemFish] == 1);
+    c.atWork = {0, 0, 0, 0};
+    v.mem[1].workGiftDay = -1;
+    for (int k = 0; k < 6; ++k) { v.mem[1].talks = 20 + k; v.greeting(c, 1, s); }
+    CHECK(v.bag[kItemVegetables] == 1);
+    c.atWork.clear();
+    // a worker you help often hands over their work as the reward
+    int products = 0;
+    for (int k = 0; k < 30; ++k) {
+      v.errand = Errand{}; v.errand.kind = kErrVisit; v.errand.giver = 0; v.errand.poi = 0; v.errand.reached = 1;
+      v.newsId = k; v.bag.assign(kItemKinds, 0);
+      CHECK(v.greeting(c, 0, s));
+      products += v.bag[kItemFish];
+    }
+    CHECK(products >= 5 && products <= 20);
+  }
   // the checks catch what they should
   {
     TalkInfo t{}; t.name = "Rosa"; t.special = true;

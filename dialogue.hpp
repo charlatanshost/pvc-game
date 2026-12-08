@@ -38,6 +38,8 @@ struct TalkInfo {
   float orbBearing, orbDist;                       // nearest orb from the NPC (degrees, 0 = north); orbDist < 0: none left
   const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
   bool special = false; TalkSpecial sp;            // this line is sp (instead of the topic of `line`)
+  const char *job = nullptr;                       // their work ("fisher"; nullptr: retired)
+  const char *atWork = nullptr;                    // working right now ("fishing at the lake")
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -79,7 +81,8 @@ static inline std::string npcSay(const TalkInfo &t) {
   if (kind == kTalkGreet) {
     if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
     const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
-    snprintf(b, sizeof b, "%s I'm %s.%s", g, t.name, t.goingHome ? " I was just heading home." : " Nice to meet you.");
+    if (t.job) snprintf(b, sizeof b, "%s I'm %s, the %s round here.%s", g, t.name, t.job, t.goingHome ? " I was just heading home." : " Nice to meet you.");
+    else snprintf(b, sizeof b, "%s I'm %s.%s", g, t.name, t.goingHome ? " I was just heading home." : " Nice to meet you.");
     return b;
   }
   if (kind == kTalkOrb) {
@@ -98,6 +101,7 @@ static inline std::string npcSay(const TalkInfo &t) {
     return b;
   }
   if (t.goingHome) return one({"It's getting late. I'm off to bed.", "Time I was home. Goodnight!"});
+  if (t.atWork) { snprintf(b, sizeof b, one({"Can't stop long, I'm %s.", "All morning I've been %s. Hard work!"}), t.atWork); b[0] = char(std::toupper((unsigned char)b[0])); return b; }
   if (t.rain) return one({"This rain! My boots will never dry.", "Wet enough for you?"});
   if (t.weather == 3) return "Looks like rain's coming.";
   if (t.hour >= 20.f || t.hour < 5.f) return "I love the lamps along the path at night.";
@@ -143,6 +147,11 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   snprintf(head, sizeof head, "Villager: %s, %d, %s. %s, %s%s.%s\n", t.name, int(t.age), t.trait, timeOfDay(t.hour),
            t.rain ? "rain" : kSky[std::min(std::max(t.weather, 0), 3)],
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
+  std::string who = head;
+  if (t.job) {  // the village's fisher, farmer...; working now?
+    who.pop_back();
+    who += std::string(" You are the village ") + t.job + (t.atWork ? std::string(", ") + t.atWork + " right now." : ".") + "\n";
+  }
   std::string task;
   char b[256];
   switch (t.special ? -1 : talkKind(t.line)) {
@@ -171,7 +180,7 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     default:
       task = t.goingHome ? "say you are heading home to bed." : "make small talk.";
   }
-  p += turn("user", std::string(head) + "TASK: " + task);
+  p += turn("user", who + "TASK: " + task);
   p += "<|im_start|>assistant\n<think>\n\n</think>\n\n";
   return p;
 }

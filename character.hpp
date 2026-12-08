@@ -89,11 +89,17 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   out[kPartLips] = mul(skin, V3{0.93f, 0.8f, 0.78f} + V3{0.f, -0.06f, -0.05f} * cp.sex);
   out[kPartMouth] = mul(skin, V3{0.35f, 0.15f, 0.15f});
   out[kPartSole] = cp.shoes == kShoeSneaker ? V3{0.85f, 0.85f, 0.83f} : V3{0.06f, 0.05f, 0.05f};
+  out[kPartWood] = {0.36f, 0.24f, 0.13f};
+  out[kPartMetal] = {0.42f, 0.42f, 0.43f};
+  out[kPartStraw] = {0.62f, 0.5f, 0.27f};
   // hair greys with age (from about 40, mostly grey by 70)
   float grey = std::fmin(std::fmax((cp.age - 38.f) / 32.f, 0.f), 1.f);
   grey = grey * grey * (3.f - 2.f * grey);
   out[kPartHair] = out[kPartHair] + (V3{0.62f, 0.61f, 0.6f} - out[kPartHair]) * (0.85f * grey);
 }
+
+// Work poses (villagers at work, npc.hpp): a tool in both hands, moving in a loop.
+enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4 };
 
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
@@ -101,10 +107,16 @@ struct CharacterAnim {
   float yaw = 0.f;      // facing (radians, same convention as the camera)
   float time = 0.f;     // for idle breathing
   float air = 0.f;      // 0 grounded .. 1 airborne (smoothed)
+  int work = kWorkNone;  // set by the owner: the work pose wanted (only while standing still)
+  int workKind = kWorkNone; float workAmt = 0.f, workT = 0.f;  // the pose shown, blended in 0..1; its loop time
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
     time += dt;
+    if (work != kWorkNone && workAmt < 0.01f) workKind = work;  // (a new tool only once the old one is put away)
+    const float wt = work != kWorkNone && work == workKind && speed < 0.4f ? 1.f : 0.f;
+    workAmt += (wt - workAmt) * std::fmin(1.f, dt * 3.f);
+    workT = workAmt > 0.01f ? workT + dt : 0.f;
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
@@ -275,6 +287,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     V3 heel = ank + V3{0, -0.035f * s, -0.04f * s * fl}, toe = ank + V3{0, -0.058f * s, 0} + fwd * ((0.17f - 0.015f * f) * fl * s);
     float tr0 = 0.082f * legR * thR * s, tr1 = 0.05f * legR * (0.5f + 0.5f * thR) * s;
     if (thighPart >> kPartSplit) cone2(kPartPants, kPartSkin, 0.4f, hip, tr0, kn, tr1, 0.04f);
+    else if (cp.bottom == kBottomSkirt) cone2(kPartPants, kPartSkin, 0.6f, hip, tr0, kn, tr1, 0.04f);  // (skirt-colored where it bulges out at the hips)
     else cone(thighPart, hip, tr0, kn, tr1, 0.04f);
     ball(shinPart, kn + V3{0, 0, 0.018f * s}, 0.042f * legR * s, 0.025f);                                   // knee
     cone(shinPart, kn, 0.046f * legR * s, ank, 0.03f * s, 0.025f);                                       // shin
@@ -328,6 +341,61 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
            V3{side * 0.033f * s, shoulderY - 0.13f * s, 0.1f * w * s}, 0.005f * s, 0.004f);
   }  // (otherwise the neckline is simply where the skin of the neck meets the shirt)
 
+  // ---- work: a tool held in both hands (fishing rod, hoe, axe, broom); the arms reach for its grips
+  const float wb = an.workKind != kWorkNone ? an.workAmt : 0.f;
+  V3 grip[2] = {};  // hand targets: [0] left (side -1), [1] right
+  struct ToolPiece { int part; V3 a; float ra; V3 b; float rb; };
+  ToolPiece tool[4]; int nTool = 0;
+  if (wb > 0.f) {
+    const float T = an.workT;
+    auto P = [&](float x, float y, float z) { return V3{x * s, shoulderY + y * s, z * s}; };
+    auto fr = [](float x) { return x - std::floor(x); };
+    auto sm = [](float x) { x = std::fmin(std::fmax(x, 0.f), 1.f); return x * x * (3.f - 2.f * x); };
+    auto piece = [&](int part, V3 a, float ra, V3 b, float rb) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb}; };
+    if (an.workKind == kWorkFish) {  // rod held at the belly, its tip over the water; it bobs, and now and then a tug
+      const float pitch = 0.42f + 0.04f * std::sin(T * 0.8f) + 0.12f * std::pow(std::fmax(0.f, std::sin(T * 0.37f)), 30.f);
+      V3 B = P(0.04f, -0.55f, 0.16f), D = norm(V3{0.03f, std::sin(pitch), std::cos(pitch)});
+      grip[1] = B + D * (0.08f * s); grip[0] = B + D * (0.4f * s);
+      piece(kPartWood, B, 0.016f * s, B + D * (2.1f * s), 0.007f * s);
+    } else if (an.workKind == kWorkHoe) {  // raise, strike the ground in front, pull back
+      const float u = fr(T / 1.6f), lift = u < 0.55f ? sm(u / 0.55f) : u < 0.68f ? 1.f - sm((u - 0.55f) / 0.13f) : 0.f;
+      const float a = 0.7f + 1.3f * lift;  // handle angle from straight down toward the front
+      V3 D{0, -std::cos(a), std::sin(a)}, C = P(-0.03f, -0.42f + 0.3f * lift, 0.25f + 0.05f * lift - 0.04f * (u > 0.68f ? sm((u - 0.68f) / 0.3f) : 0.f));
+      grip[0] = C; grip[1] = C - D * (0.4f * s);
+      V3 head = C + D * (1.15f * s), blade{0, -std::sin(a), -std::cos(a)};
+      piece(kPartWood, C - D * (0.5f * s), 0.016f * s, head, 0.015f * s);
+      for (int k = -1; k <= 1; k += 2) piece(kPartMetal, head + V3{k * 0.03f * s, 0, 0}, 0.022f * s, head + V3{k * 0.03f * s, 0, 0} + blade * (0.14f * s), 0.012f * s);
+    } else if (an.workKind == kWorkChop) {  // the axe back over the right shoulder, then a swing into the trunk in front
+      const float u = fr(T / 2.f), up = u < 0.6f ? sm(u / 0.6f) : u < 0.7f ? 1.f - sm((u - 0.6f) / 0.1f) : 0.f;
+      const V3 Dr = norm(V3{0.35f, 0.75f, -0.55f}), Ds = norm(V3{-0.1f, 0.02f, 1.f});
+      V3 D = norm(Ds + (Dr - Ds) * up), G = P(0.f, -0.36f, 0.22f) + (P(0.18f, 0.12f, -0.02f) - P(0.f, -0.36f, 0.22f)) * up;
+      grip[0] = G + D * (0.02f * s); grip[1] = G + D * (0.14f * s);
+      V3 edge = Dr - D * dot(Dr, D);  // the blade leads the swing: away from the raised direction
+      edge = len(edge) > 1e-3f ? norm(edge) * -1.f : V3{0, -1, 0};
+      V3 head = G + D * (0.66f * s);
+      piece(kPartWood, G - D * (0.04f * s), 0.018f * s, G + D * (0.72f * s), 0.016f * s);
+      piece(kPartMetal, head - edge * (0.03f * s), 0.04f * s, head + edge * (0.12f * s), 0.016f * s);
+    } else if (an.workKind == kWorkSweep) {  // broom swept side to side in front
+      const float w = std::sin(6.2831853f * T / 1.4f);
+      V3 Bt{(-0.22f + 0.28f * w) * s, 0.03f * s, 0.55f * s}, Tp = P(0.05f + 0.05f * w, -0.15f, 0.15f);
+      V3 D = norm(Tp - Bt);
+      grip[1] = Tp; grip[0] = Tp + (Bt - Tp) * 0.22f;
+      piece(kPartWood, Bt + D * (0.1f * s), 0.014f * s, Tp + D * (0.15f * s), 0.014f * s);
+      piece(kPartStraw, Bt + D * (0.16f * s), 0.03f * s, Bt - D * (0.02f * s), 0.065f * s);
+    }
+  }
+  // two-bone reach: elbow and wrist for a wrist target (elbow toward `pole`)
+  auto reach = [](V3 sh, V3 target, float l1, float l2, V3 pole, V3 &el, V3 &wr) {
+    V3 d = target - sh;
+    float dist = std::fmin(std::fmax(len(d), 0.02f), (l1 + l2) * 0.999f);
+    d = norm(d);
+    float ca = std::fmin(std::fmax((l1 * l1 + dist * dist - l2 * l2) / (2.f * l1 * dist), -1.f), 1.f);
+    V3 pp = pole - d * dot(pole, d);
+    pp = len(pp) > 1e-4f ? norm(pp) : V3{0, -1, 0};
+    el = sh + d * (l1 * ca) + pp * (l1 * std::sqrt(1.f - ca * ca));
+    wr = sh + d * dist;
+  };
+
   // ---- arms, swinging opposite to the legs
   const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
@@ -340,6 +408,12 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     float bend = 0.22f + 0.35f * amt;
     V3 dir2 = norm(V3{side * spread * 0.5f, -std::cos(swing + bend), std::sin(swing + bend)});
     V3 wr = el + dir2 * fore;
+    if (wb > 0.f) {  // at work: the wrist just short of the grip, elbows down and out
+      V3 g = grip[side > 0], wt = g + norm(sh - g) * (0.06f * hs), we, ww;
+      reach(sh, wt, upper, fore, V3{side * 0.7f, -1.f, -0.3f}, we, ww);
+      el = el + (we - el) * wb; wr = wr + (ww - wr) * wb;
+      dir2 = norm(wr - el);
+    }
     if (cp.top == kTopTank) cone(kPartSkin, sh, 0.047f * armR * s, el, 0.036f * armR * s, 0.04f);
     else if (cp.top == kTopTee) cone2(kPartShirt, kPartSkin, 0.45f, sh, 0.052f * armR * s, el, 0.038f * armR * s, 0.04f);
     else cone(kPartShirt, sh, 0.052f * armR * s, el, 0.04f * armR * s, 0.04f);
@@ -355,7 +429,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     for (int k = -1; k <= 1; ++k)
       cone(kPartSkin, wr + fd * (0.012f * hs) + across * (k * 0.019f * hs), 0.014f * hs, wr + fd * (0.07f * hs) + across * (k * 0.021f * hs),
            0.012f * hs, 0.01f);
-    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air;
+    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * wb;  // (gripping at work)
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
       V3 d1 = fd * std::cos(curl) + inward * std::sin(curl), d2 = fd * std::cos(curl * 2.2f) + inward * std::sin(curl * 2.2f);
@@ -366,6 +440,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     V3 tb = wr + fd * (0.03f * hs) - across * (0.03f * hs) + inward * (0.008f * hs);
     cone(kPartSkin, tb, 0.0105f * hs, tb + fd * (0.04f * hs) - across * (0.016f * hs) + inward * (0.02f * hs), 0.008f * hs, 0.008f);
   }
+  if (wb > 0.5f)  // the tool (it appears once the hands are on their way to it)
+    for (int k = 0; k < nTool; ++k) cone(tool[k].part, tool[k].a, tool[k].ra, tool[k].b, tool[k].rb, 0.f);
 
   // ---- neck and head. Head units: hr = 0.1 m for a 1.75 m adult, origin at the skull's center,
   // x right, y up, z forward. Chin at y -0.95, eyes at +0.05, crown at +1.03: about 1/7.5 of the height.

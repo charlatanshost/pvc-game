@@ -78,7 +78,11 @@ static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd
       s.target.y = npcGround(V3{c.target.x, c.target.y + 2.f, c.target.z}, t);
       s.targetOk = npcFree(s.target, t) && sycl::fabs(s.target.y - s.pos.y) < 6.f;
     }
-    if (c.mode == kNpcAppear) { s.pos = s.target; s.speed = 0.f; }
+    if (c.mode == kNpcAppear) {  // (facing what they look at, if anything)
+      s.pos = s.target; s.speed = 0.f;
+      V3 f = c.face - s.pos;
+      if (c.faceOn && f.x * f.x + f.z * f.z > 0.01f) s.yaw = sycl::atan2(f.x, f.z);
+    }
     // others, from before this step (reads only: every work-item writes just its own body)
     V3 push{0, 0, 0};
     for (int j = 0; j < n; ++j) {
@@ -146,6 +150,19 @@ struct NpcBrain {
   uint32_t rng;
   bool ailing = false;        // ill: stays by the door, walks slowly (errand.hpp needs)
   int visit = -1;             // spending the day with this villager
+  // work (setJob): a few spots to work at in turn during working hours, each with a point to face
+  int work = kWorkNone;       // the pose at work (character.hpp)
+  float workFrom = 0.f, workTo = 0.f;
+  V3 workSpot[4], workFace[4]; int nWork = 0, workK = 0;
+  bool workNow = false;       // working hours, and free to work (not ill, nobody to visit)
+  bool toWork = false;        // the target is a work spot
+  bool atWork = false;        // standing at it, working
+  bool talking = false;
+  float progBest = 1e30f, progT = 0.f;  // walking: the closest yet to the target, and for how long no closer
+  bool appear = false;                  // (test aid) put them at the target at once
+  V3 via; bool hasVia = false;          // work beyond the houses: walk by way of this point on the green's edge
+  V3 finalTarget; bool viaLeg = false;  // heading for `via` (or a detour) first, then finalTarget
+  int detours = 0;                      // detours tried on the way to this target
 };
 
 // A group from an "npc" line.
@@ -256,6 +273,7 @@ class NpcCrowd {
     for (int i = 0; i < n_; ++i) {
       const NpcBody &s = host_[i];
       Npc &npc = npcs_[i];
+      npc.anim.work = workPose(i);
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       npc.anim.update(dt, s.speed, dir, true);
       npc.anim.yaw = s.yaw;  // the GPU turns them (also toward the player)
@@ -355,6 +373,30 @@ class NpcCrowd {
     if (b.visit != visit && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
     b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i ? visit : -1;
   }
+  // Villager i's work: the pose, the hours (from..to), up to 4 spots to stand at in turn and
+  // the point each faces (the water, a tree, along the furrow). n 0: no work.
+  // via: a point to walk by between the green and the spots (nullptr: straight there).
+  void setJob(int i, int pose, float from, float to, const V3 *spots, const V3 *faces, int n, const V3 *via = nullptr) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    b.work = pose; b.workFrom = from; b.workTo = to; b.nWork = std::min(std::max(n, 0), 4); b.workK = 0;
+    b.hasVia = via != nullptr; if (via) b.via = *via;
+    for (int k = 0; k < b.nWork; ++k) { b.workSpot[k] = spots[k]; b.workFace[k] = faces[k]; }
+    if (b.nWork && getenv("PVC_ATWORK")) {  // test aid: start at work, already working (also with the clock paused)
+      setTarget(b, b.workSpot[0], false);
+      b.toWork = b.atWork = b.appear = true; b.wait = 25.f + 35.f * npcRand(b.rng);
+      cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.workFace[0], 1, b.walkSpeed, b.serial, {0, 0}};
+      CharacterAnim &an = npcs_[i].anim;
+      an.workKind = pose; an.workAmt = 1.f; an.workT = 1.f;  // (mid-swing: the tool shows well in test views)
+    }
+  }
+  // The pose villager i is working in now (kWorkNone: not working, or turned to the player).
+  int workPose(int i) const {
+    const NpcBrain &b = brains_[i];
+    return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
+  }
+  bool atWork(int i) const { return brains_[i].atWork; }
+  bool workHours(int i) const { return brains_[i].workNow; }
 
  private:
   float groundAt(float x, float z, float fallback) const { return ground_ ? ground_(x, z) : fallback; }
@@ -364,7 +406,36 @@ class NpcCrowd {
     b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
     b.doorOk = false;
   }
-  void setTarget(NpcBrain &b, V3 p) { b.target = p; ++b.serial; }
+  // route: by way of b.via when p and where they stand are on opposite sides of it (as seen from the green)
+  void setTarget(NpcBrain &b, V3 p, bool route = true) {
+    b.target = b.finalTarget = p; b.viaLeg = false;
+    if (route && b.hasVia) {
+      const V3 at = host_[&b - brains_.data()].pos;
+      auto far = [&](V3 q) { return std::hypot(q.x - b.home.x, q.z - b.home.z) > std::hypot(b.via.x - b.home.x, b.via.z - b.home.z) + 1.f; };
+      if (far(at) != far(p)) { b.target = b.via; b.viaLeg = true; }
+    }
+    ++b.serial; b.toWork = b.atWork = false; b.progBest = 1e30f; b.progT = 0.f; b.detours = 0;
+  }
+  // Stuck on the way (a wall, a corner): a few steps aside, left then right, farther each time,
+  // then on again. false: tried enough.
+  bool detour(NpcBrain &b, const NpcBody &s) {
+    if (b.detours >= 3) return false;
+    V3 d = b.finalTarget - s.pos; d.y = 0.f;
+    const float l = len(d);
+    d = l > 1e-3f ? d * (1.f / l) : V3{1, 0, 0};
+    const float side = (b.detours & 1) ? -1.f : 1.f, w = 3.5f + 1.5f * b.detours;
+    ++b.detours;
+    V3 p = s.pos + V3{-d.z, 0, d.x} * (side * w) + d * 1.f;
+    p.y = groundAt(p.x, p.z, s.pos.y);
+    b.target = p; b.viaLeg = true; ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+    return true;
+  }
+  void dropWorkSpot(NpcBrain &b, int i, const char *why) {  // can't get there: work at the others
+    if (b.nWork <= 0) return;
+    fprintf(stderr, "npc %d: work spot %d %s\n", i, b.workK, why);
+    for (int k = b.workK; k + 1 < b.nWork; ++k) { b.workSpot[k] = b.workSpot[k + 1]; b.workFace[k] = b.workFace[k + 1]; }
+    --b.nWork; b.workK = 0;
+  }
   // Is i's friend out (not indoors, not going home), to be visited?
   bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && brains_[b.visit].phase == kNpcOut; }
   void newTarget(NpcBrain &b, bool evening) {
@@ -376,6 +447,11 @@ class NpcCrowd {
       V3 c = f.pos + V3{std::cos(a) * 1.3f, 0, std::sin(a) * 1.3f};
       c.y = groundAt(c.x, c.z, f.pos.y);
       setTarget(b, c);
+      return;
+    }
+    if (b.workNow && b.phase == kNpcOut && npcRand(b.rng) < 0.88f) {  // to work (now and then a break first)
+      setTarget(b, b.workSpot[b.workK]);
+      b.toWork = true;
       return;
     }
     if (b.ailing && b.phase == kNpcOut) {  // ill: a few steps around the door
@@ -401,14 +477,21 @@ class NpcCrowd {
     const bool evening = !night && hour >= b.bed - 2.5f;
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
+    b.talking = talking;
+    {
+      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0;
+      if (w && !b.workNow && b.phase == kNpcOut && !b.toWork) b.wait = std::fmin(b.wait, 0.5f);  // time for work: off at once
+      b.workNow = w;
+      if (b.toWork && !w && b.phase == kNpcOut) newTarget(b, evening);  // work's over before they got there
+    }
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
       if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door
         b.phase = kNpcLeaving; b.wait = 0.5f + npcRand(b.rng); b.greet = false;
-        setTarget(b, b.inside); c.mode = kNpcAppear;
+        setTarget(b, b.inside, false); c.mode = kNpcAppear;
       } else if (!night && b.house < 0 && len(cam - b.door) > kNpcHideDist) {
         b.phase = kNpcOut; b.wait = 1.f; b.greet = false;
-        setTarget(b, b.door); c.mode = kNpcAppear;
+        setTarget(b, b.door, false); c.mode = kNpcAppear;
       }
       c.target = b.target; c.serial = b.serial;
       return;
@@ -416,7 +499,9 @@ class NpcCrowd {
     if (night && b.phase == kNpcOut) { b.phase = kNpcGoingHome; setTarget(b, b.door); b.wait = std::fmin(b.wait, 0.5f); }
     if (!night && b.phase == kNpcGoingHome) { b.phase = kNpcOut; b.wait = 0.5f; }
     // the GPU found the target unreachable: another one (or another door)
-    if (checked && !s.targetOk) {
+    if (checked && !s.targetOk && b.viaLeg && detour(b, s)) {
+      // (a way round that can't be stood on: another way round)
+    } else if (checked && !s.targetOk) {
       const bool porch = b.target.x == b.door.x && b.target.z == b.door.z;
       const bool in = b.house >= 0 && b.target.x == b.inside.x && b.target.z == b.inside.z;
       if (in && b.phase != kNpcLeaving) {  // can't get into the house: live like the houseless (vanish unseen)
@@ -427,7 +512,7 @@ class NpcCrowd {
       } else if (porch) {
         if (b.house >= 0) { fprintf(stderr, "npc %d: porch of house %d unreachable\n", i, b.house); b.house = -1; }
         pickDoor(b);
-      }
+      } else if (b.toWork) dropWorkSpot(b, i, "unreachable");
       if (++b.fails > 8) { setTarget(b, s.pos); b.fails = 0; }  // nowhere to go: stay put a while
       else newTarget(b, evening);
     } else if (checked && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
@@ -445,13 +530,21 @@ class NpcCrowd {
     if (chat >= 0 && b.phase == kNpcOut && b.wait <= 0.f) b.wait = 6.f + 8.f * npcRand(b.rng);
     c.faceOn = b.greet && b.wait > 0.f;
     if (!c.faceOn && chat >= 0 && b.wait > 0.f) { c.face = host_[chat].pos; c.faceOn = 1; }
+    if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
+    if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
     if (b.wait > 0.f) {
       b.wait -= dt;
-      if (b.wait <= 0.f) newTarget(b, evening);
+      if (b.wait <= 0.f) {
+        if (b.atWork && b.nWork > 0) b.workK = (b.workK + 1) % b.nWork;  // the next spot (along the furrow, round the green)
+        newTarget(b, evening);
+      }
       c.mode = kNpcStand;
     } else {
       V3 d = b.target - s.pos; d.y = 0.f;
-      if (checked && len(d) < 0.4f) {
+      if (checked && len(d) < 0.4f && b.viaLeg) {  // past the houses: on to where they're going
+        b.viaLeg = false; b.target = b.finalTarget; ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+        c.mode = kNpcWalk;
+      } else if (checked && len(d) < 0.4f) {
         b.fails = 0;
         if (b.phase == kNpcGoingHome && b.house >= 0) {          // on the porch: in through the doorway
           b.phase = kNpcEntering; setTarget(b, b.inside); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
@@ -463,14 +556,28 @@ class NpcCrowd {
         } else if (b.phase == kNpcGoingHome) {
           if (len(cam - s.pos) > kNpcHideDist) b.phase = kNpcIndoors;  // home: in through the door
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
+        } else if (b.toWork) {                                      // at work: a good long while at this spot
+          b.atWork = true; b.wait = 25.f + 35.f * npcRand(b.rng);
         } else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
         b.wait = 0.5f + npcRand(b.rng);  // stuck: pause, then try somewhere else
         c.mode = kNpcStand;
+      } else if (len(d) < b.progBest - 0.3f) {
+        b.progBest = len(d); b.progT = 0.f;
+        c.mode = kNpcWalk;
+      } else if ((b.progT += dt) > 4.f) {  // no closer for a while (walked into a corner): a way round, else give up on it
+        if (detour(b, s)) c.mode = kNpcWalk;
+        else {
+          if (b.toWork) dropWorkSpot(b, i, "can't be walked to");
+          b.progBest = 1e30f; b.progT = 0.f;
+          b.wait = 0.5f + npcRand(b.rng);
+          c.mode = kNpcStand;
+        }
       } else c.mode = kNpcWalk;
     }
     c.target = b.target; c.serial = b.serial;
+    if (b.appear) { c.mode = kNpcAppear; b.appear = false; }
   }
 
   static constexpr float kDrawDist = 120.f;

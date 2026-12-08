@@ -54,10 +54,10 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "needday %d\nmeet %d %d %d\nbag", v.needDay, v.meetA, v.meetB, v.meetDay);
   for (int k = 0; k < kItemKinds; ++k) fprintf(f, " %d", size_t(k) < v.bag.size() ? v.bag[size_t(k)] : 0);  // count per item kind
   fprintf(f, "\n");
-  for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: friendship, last talk day, their like known, last present day, last gift day
+  for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: friendship, last talk day, their like known, last present day, last gift day, last work gift day
     const NpcMemory &m = v.mem[i];
     if (m.friendship || m.lastTalkDay >= 0 || m.likeKnown)
-      fprintf(f, "friend %zu %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay);
+      fprintf(f, "friend %zu %d %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay, m.workGiftDay);
   }
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
@@ -105,7 +105,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d %d %d %d %d %d", &i, &m.talks, &m.orbTold, &m.poiTold, &m.helped, &m.heardNews, &m.errands, &m.metFriend) >= 7 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         NpcMemory &o = d.village.mem[size_t(i)];  // (keep the friend line's fields, whichever came first)
-        m.friendship = o.friendship; m.lastTalkDay = o.lastTalkDay; m.likeKnown = o.likeKnown; m.presentDay = o.presentDay; m.giftDay = o.giftDay;
+        m.friendship = o.friendship; m.lastTalkDay = o.lastTalkDay; m.likeKnown = o.likeKnown; m.presentDay = o.presentDay; m.giftDay = o.giftDay; m.workGiftDay = o.workGiftDay;
         o = m;
       }
     } else if (!strcmp(key, "need")) {
@@ -127,11 +127,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
         d.village.bag[size_t(k)] = c; n += used;
       }
     } else if (!strcmp(key, "friend")) {
-      int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1;
-      if (sscanf(v, "%d %d %d %d %d %d", &i, &fr, &td, &lk, &pd, &gd) == 6 && i >= 0 && i < 256) {
+      int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1, wd = -1;
+      if (sscanf(v, "%d %d %d %d %d %d %d", &i, &fr, &td, &lk, &pd, &gd, &wd) >= 6 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         NpcMemory &m = d.village.mem[size_t(i)];
-        m.friendship = fr; m.lastTalkDay = td; m.likeKnown = lk; m.presentDay = pd; m.giftDay = gd;
+        m.friendship = fr; m.lastTalkDay = td; m.likeKnown = lk; m.presentDay = pd; m.giftDay = gd; m.workGiftDay = wd;
       }
     }
   }

@@ -478,6 +478,7 @@ int main(int argc, char **argv) {
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
+    if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
       for (auto &p : pois) { c.poiX.push_back(p.p.x); c.poiZ.push_back(p.p.z); }
@@ -564,6 +565,151 @@ int main(int argc, char **argv) {
       }
   }
   if (crowd) village.resize(crowd->count());
+  // villagers at work (errand.hpp jobs, npc.hpp routine): where each works, found once from the terrain
+  if (crowd && terrain && crowd->count() > 0) {
+    auto tj = std::chrono::steady_clock::now();
+    std::vector<float> ages;
+    for (int i = 0; i < crowd->count(); ++i) ages.push_back(crowd->age(i));
+    village.jobs = assignJobs(ages, terrainEntry ? terrainEntry->seed : 1u);
+    auto H = [&](float x, float z) { return terrain->heightAt(x, z); };
+    const float water = terrain->waterLevel();
+    auto clearOf = [&](float x, float z, float r) {  // away from props and houses
+      for (int k = 0; k < world.state.nProps; ++k) {
+        const PropInstance &pr = world.state.props[k];
+        float dx = x - pr.pos.x, dz = z - pr.pos.z, rr = pr.radius + r;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+      for (const HousePlaced &h : world.houses) {
+        float dx = x - h.center.x, dz = z - h.center.z, rr = std::hypot(h.info.w, h.info.d) * 0.5f + r + 0.5f;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+      return true;
+    };
+    // a walkable straight line from the green: no water, no steps, no props or houses on the way
+    auto pathOk = [&](V3 from, float x, float z) {
+      const float d = std::hypot(x - from.x, z - from.z);
+      float hp = H(from.x, from.z);
+      for (float t = 0.7f; t < d; t += 0.7f) {
+        const float px = from.x + (x - from.x) * t / d, pz = from.z + (z - from.z) * t / d, h = H(px, pz);
+        if (h < water + 0.4f || std::fabs(h - hp) > 0.35f || !clearOf(px, pz, 0.45f)) return false;
+        hp = h;
+      }
+      return true;
+    };
+    auto offPath = [&](float x, float z, float m) {  // farther than m from every footpath
+      for (auto &e : entries) {
+        if (!e.path) continue;
+        for (size_t k = 0; k + 1 < e.points.size(); ++k) {
+          const V3 a = e.points[k], b = e.points[k + 1];
+          const float ux = b.x - a.x, uz = b.z - a.z, l2 = std::max(ux * ux + uz * uz, 1e-6f);
+          const float t = std::clamp(((x - a.x) * ux + (z - a.z) * uz) / l2, 0.f, 1.f);
+          if (std::hypot(x - a.x - ux * t, z - a.z - uz * t) < m) return false;
+        }
+      }
+      return true;
+    };
+    std::vector<V3> taken;  // spots already given to someone
+    auto apart = [&](float x, float z, float d) {
+      for (V3 t : taken) if (std::hypot(t.x - x, t.z - z) < d) return false;
+      return true;
+    };
+    // the spots for job jb of villager i (up to 4, and the points they face); 0: nowhere fits
+    // (via: a point on the way, when the spots can't be walked to straight from the green)
+    auto place = [&](int i, int jb, V3 *sp, V3 *fc, V3 &via) {
+      const NpcBrain &b = crowd->brain(i);
+      const V3 c = b.home;  // the middle of the green
+      via = c;
+      int n = 0;
+      if (jb == kJobFisher) {  // the nearest lake shore (dry ground, water a few meters out), up to 3 spots along it
+        for (float r = 8.f; r < 300.f && n < 3; r += 2.f)
+          for (int a = 0; a < 96 && n < 3; ++a) {
+            const float an = 6.2831853f * a / 96.f, x = c.x + r * std::cos(an), z = c.z + r * std::sin(an), h = H(x, z);
+            if (h < water + 0.5f || h > water + 1.8f || !terrain->clearSpot(x, z, 0.3f, 0.9f) || !clearOf(x, z, 0.8f) || !apart(x, z, 8.f)) continue;
+            bool near = n == 0;  // more spots: along the same shore, apart
+            for (int k = 0; k < n; ++k) near = near || std::hypot(x - sp[k].x, z - sp[k].z) < 20.f;
+            for (int k = 0; k < n; ++k) near = near && std::hypot(x - sp[k].x, z - sp[k].z) > 4.f;
+            if (!near) continue;
+            float lo = 1e30f, la = 0.f;
+            for (int k = 0; k < 16; ++k) {
+              const float ka = 6.2831853f * k / 16.f, hw = H(x + 2.4f * std::cos(ka), z + 2.4f * std::sin(ka));
+              if (hw < lo) { lo = hw; la = ka; }
+            }
+            if (lo > water - 0.2f) continue;
+            // a lake, not a puddle in a pit: water at least 6 m out, and steep banks on one side at most
+            if (H(x + 6.f * std::cos(la), z + 6.f * std::sin(la)) > water - 0.05f) continue;
+            int bank = 0;
+            for (int k = 0; k < 8; ++k) bank += H(x + 3.f * std::cos(0.785f * k), z + 3.f * std::sin(0.785f * k)) >= h + 1.2f;
+            if (bank > 1) continue;
+            // walkable from the green: straight, or round the houses through a point on its edge
+            V3 v = c; bool okp = pathOk(c, x, z);
+            if (!okp && n == 0)
+              for (int k = 0; k < 24 && !okp; ++k) {
+                const float va = 6.2831853f * k / 24.f;
+                for (float vr : {1.1f, 1.4f, 1.8f}) {
+                  const float vx = c.x + b.radius * vr * std::cos(va), vz = c.z + b.radius * vr * std::sin(va);
+                  if (clearOf(vx, vz, 0.8f) && pathOk(c, vx, vz) && pathOk(V3{vx, 0.f, vz}, x, z)) { v = {vx, H(vx, vz), vz}; okp = true; break; }
+                }
+              }
+            if (n > 0) okp = pathOk(via.x == c.x && via.z == c.z ? c : via, x, z);
+            if (!okp) continue;
+            if (n == 0) via = v;
+            sp[n] = {x, h, z}; fc[n] = {x + 8.f * std::cos(la), h, z + 8.f * std::sin(la)}; ++n;
+          }
+      } else if (jb == kJobFarmer) {  // a flat open strip: a furrow of 4 spots, 1.3 m apart
+        for (int t = 0; t < 400 && !n; ++t) {
+          const uint32_t h = talkHash(uint32_t(i) * 7717u + uint32_t(t) * 31u);
+          const float an = 6.2831853f * (h & 1023u) / 1024.f, r = 15.f + 30.f * ((h >> 10) & 1023u) / 1024.f;
+          const float ra = 6.2831853f * ((h >> 20) & 1023u) / 1024.f, dx = std::cos(ra), dz = std::sin(ra);
+          bool ok = true;
+          for (int k = 0; k < 4 && ok; ++k) {
+            const float x = c.x + r * std::cos(an) + dx * 1.3f * k, z = c.z + r * std::sin(an) + dz * 1.3f * k;
+            ok = terrain->clearSpot(x, z, 1.2f, 0.3f) && clearOf(x, z, 1.5f) && apart(x, z, 6.f) && offPath(x, z, 3.f) && (k > 0 || pathOk(c, x, z));
+            if (ok) { sp[k] = {x, H(x, z), z}; fc[k] = {x + dx * 6.f, sp[k].y, z + dz * 6.f}; }
+          }
+          if (ok) n = 4;
+        }
+      } else if (jb == kJobWoodcutter) {  // the nearest oak (else any tree) a little way out: stand at its trunk, facing it
+        float best = 1e30f;
+        for (int pass = 0; pass < 2 && !n; ++pass)
+          for (const TerrainCell &tc : terrain->hostCells) {
+            if (pass == 0 ? tc.type != kObjOak : !(tc.type == kObjPine || tc.type == kObjBirch)) continue;
+            const float d = std::hypot(tc.x - c.x, tc.z - c.z);
+            if (d < 12.f || d > 120.f || d >= best) continue;
+            const float ux = (c.x - tc.x) / d, uz = (c.z - tc.z) / d, st = 0.25f * tc.size + 0.72f;
+            const float x = tc.x + ux * st, z = tc.z + uz * st, h = H(x, z);
+            if (h < water + 0.4f || std::fabs(h - H(tc.x, tc.z)) > 0.6f || !clearOf(x, z, 0.8f) || !apart(x, z, 5.f) || !pathOk(c, x, z)) continue;
+            best = d; sp[0] = {x, h, z}; fc[0] = {tc.x, h, tc.z}; n = 1;
+          }
+      } else if (jb == kJobKeeper) {  // round the green
+        for (int t = 0; t < 16 && n < 4; ++t) {
+          const float an = 6.2831853f * (t * 0.25f + 0.13f * (t / 4)), r = b.radius * 0.45f;
+          const float x = c.x + r * std::cos(an), z = c.z + r * std::sin(an);
+          if (!clearOf(x, z, 0.8f) || !apart(x, z, 2.f)) continue;
+          sp[n] = {x, H(x, z), z}; fc[n] = {x - 4.f * std::sin(an), sp[n].y, z + 4.f * std::cos(an)}; ++n;
+        }
+      }
+      return n;
+    };
+    for (int i = 0; i < crowd->count(); ++i) {
+      if (village.job(i) == kJobNone) continue;
+      V3 sp[4], fc[4], via; int n = 0, jb = kJobNone;
+      for (int t = 0; t < kJobKinds - 1 && !n; ++t) {  // no room for that job here: the next one
+        jb = 1 + (village.job(i) - 1 + t) % (kJobKinds - 1);
+        n = place(i, jb, sp, fc, via);
+      }
+      if (!n) jb = kJobNone;
+      village.jobs[size_t(i)] = jb;
+      for (int k = 0; k < n; ++k) taken.push_back(sp[k]);
+      const V3 home = crowd->brain(i).home;
+      crowd->setJob(i, kJobPose[jb], kJobHours[jb][0], kJobHours[jb][1], sp, fc, n, via.x != home.x || via.z != home.z ? &via : nullptr);
+      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) {
+        const V3 c = crowd->brain(i).home;
+        printf("job %s: %s, %d spots, first at %.1f %.1f %.1f facing %.1f %.1f (%.0f m from the green)%s\n", crowd->name(i), n ? kJobName[jb] : "none", n,
+               sp[0].x, sp[0].y, sp[0].z, fc[0].x, fc[0].z, n ? std::hypot(sp[0].x - c.x, sp[0].z - c.z) : 0.f, via.x != c.x || via.z != c.z ? " (by way of the green's edge)" : "");
+      }
+    }
+    printf("Jobs: placed in %.0f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tj).count());
+  }
   // things growing wild to pick (forage.hpp): placed once, the same on every run
   if (terrain && game && !(getenv("PVC_FORAGE") && !atoi(getenv("PVC_FORAGE")))) {  // PVC_FORAGE=0: none (for timing)
     auto tf = std::chrono::steady_clock::now();
@@ -619,7 +765,8 @@ int main(int argc, char **argv) {
     cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day;
     std::fill(forage.picked.begin(), forage.picked.end(), -1);
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
-    village = d.village; village.validate(crowd ? crowd->count() : 0, int(pois.size()));
+    { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
+    village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
     return true;
   };
@@ -853,6 +1000,8 @@ int main(int argc, char **argv) {
           TalkInfo ti{};
           ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
+          if (village.job(talkNpc) != kJobNone) ti.job = kJobName[village.job(talkNpc)];
+          ti.atWork = crowd->atWork(talkNpc) ? kJobDoing[village.job(talkNpc)] : nullptr;
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -955,6 +1104,7 @@ int main(int argc, char **argv) {
                  s.pos.z, b.target.x, b.target.z, s.targetOk ? "" : " (unreachable)", s.blocked ? " (blocked)" : "", b.wait,
                  std::hypot(s.pos.x - b.door.x, s.pos.z - b.door.z), b.ailing ? " ill" : "");
           if (b.visit >= 0) printf(" visiting %s %.1f m", crowd->name(b.visit), len(crowd->body(b.visit).pos - s.pos));
+          if (b.atWork) printf(" working"); else if (b.toWork) printf(" to work%s", b.viaLeg ? " (by the green's edge)" : "");
           printf("\n");
         }
       }
@@ -1275,6 +1425,7 @@ int main(int argc, char **argv) {
             if (!cur.empty()) lines.push_back(cur);
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
+            if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];
             if (village.level(nearNpc) > 0) p += std::string("  - ") + kFriendLevel[village.level(nearNpc)];  // (no brackets in the font)
             lines.push_back(p);
             col = 0xc8ffe0;
