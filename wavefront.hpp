@@ -318,8 +318,8 @@ class WavefrontPT {
         // albedo from afar (terrainAlbedo's noise costs too much here): grass, rock on
         // steep slopes, snow high up, beach by the water
         const float slope = 1.f - nq.y, wl = w.terrain.water;
-        V3 alb = vlerp(V3{0.11f, 0.19f, 0.05f}, V3{0.31f, 0.29f, 0.26f}, tsmooth(0.15f, 0.3f, slope));
-        alb = vlerp(alb, V3{0.85f, 0.87f, 0.9f}, tsmooth(100.f, 120.f, q.y) * (1.f - tsmooth(0.35f, 0.5f, slope)));
+        V3 alb = vlerp(seasonGrass(V3{0.11f, 0.19f, 0.05f}, 0.5f), V3{0.31f, 0.29f, 0.26f}, tsmooth(0.15f, 0.3f, slope));
+        alb = vlerp(alb, V3{0.85f, 0.87f, 0.9f}, sycl::fmax(tsmooth(100.f, 120.f, q.y) * (1.f - tsmooth(0.35f, 0.5f, slope)), gWorld.get().sky.snow * (1.f - tsmooth(0.2f, 0.35f, slope))));
         alb = vlerp(alb, V3{0.6f, 0.54f, 0.4f}, 1.f - tsmooth(wl + 0.8f, wl + 2.2f, q.y));
         c = mul(alb, lit);
       }
@@ -536,6 +536,7 @@ class WavefrontPT {
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
           SurfaceProps sp = mat == 7 || mat == 17 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
                                      : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
+          seasonSurface(sp, mat, p, nn);  // snow (winter)
           if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gWorld.get().sky.furnace) { sp.albedo = V3{1, 1, 1}; sp.metallic = 0.f; sp.emissive = V3{0, 0, 0}; }  // white furnace test
           if (gb.pos) {

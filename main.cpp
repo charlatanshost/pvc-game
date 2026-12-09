@@ -469,6 +469,7 @@ int main(int argc, char **argv) {
   // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door.
   struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; };
   std::vector<StoryThing> storyThings;
+  std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -602,6 +603,7 @@ int main(int argc, char **argv) {
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
+    c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
     if (homeIdx >= 0) { c.home = true; c.homeX = world.houses[size_t(homeIdx)].door.x; c.homeZ = world.houses[size_t(homeIdx)].door.z; }
@@ -665,6 +667,10 @@ int main(int argc, char **argv) {
       if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
         push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f) : w.amt);
     static const bool storyAll = getenv("PVC_STORYALL");  // test aid: every story done
+    static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));  // test aid: every day
+    if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
+      for (StoryThing &t : feastThings)
+        if (std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
     for (StoryThing &t : storyThings)  // the boat, scarecrow, bench, flowers: once their story is done
       if ((storyAll || village.storyDone(t.who)) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
         if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
@@ -960,6 +966,18 @@ int main(int argc, char **argv) {
         if (st >= 0 && !done && (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))) printf("story thing for %s: no room\n", crowd->name(i));
       }
     }
+    if (fireOn) {  // the harvest feast's two tables: outside the ring that gathers round the fire, long side to it
+      for (float r = 5.f; r < 7.6f && feastThings.size() < 2; r += 0.5f)
+        for (int a = 0; a < 24 && feastThings.size() < 2; ++a) {
+          const float an = 6.2831853f * (a + 0.5f) / 24.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+          if (!terrain->clearSpot(x, z, 1.2f, 0.25f) || !propsClear(x, z, 1.3f) || !apart(x, z, 2.2f) || !offPath(x, z, 1.4f)) continue;
+          if (!feastThings.empty() && std::hypot(x - feastThings[0].p.x, z - feastThings[0].p.z) < 1.4f * r) continue;  // (well round the ring from the first)
+          feastThings.push_back({{x, H(x, z) - 0.02f, z}, std::atan2(fireP.x - x, fireP.z - z), 27, -1, 1.2f, false});
+          taken.push_back(feastThings.back().p);
+          if (crowd) crowd->setAvoid(feastThings.back().p, 1.2f);
+        }
+      if (getenv("PVC_LIST_OBJ")) for (const StoryThing &t : feastThings) printf("feast table at %.1f %.1f\n", t.p.x, t.p.z);
+    }
     workDay = day;
     if (!workThings.empty()) uploadItems(cam.pos, &cam);  // (the game uploads them every frame; without it, now)
     printf("Jobs: placed in %.0f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tj).count());
@@ -1028,6 +1046,7 @@ int main(int argc, char **argv) {
     return true;
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
+  if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
   bool keys[256] = {};
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
@@ -1470,7 +1489,7 @@ int main(int argc, char **argv) {
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             if (!m.empty()) say(m, 4.f);
           }
-          ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f;
+          ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
           auto bearing = [&](V3 p) { return std::atan2(p.x - ns.pos.x, p.z - ns.pos.z) * 57.29578f; };
@@ -1553,6 +1572,12 @@ int main(int argc, char **argv) {
         }
         static int festSaid = -1, festRise = -1;  // lantern night: said once each
         if (festPhase == 3 && festSaid != day) { festSaid = day; say("LANTERN NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
+        static int feastSaid = -1, seasonSaid = day;  // the harvest feast, a new season: said once each
+        if (fireOn && feastPhase(day, hour) == 3 && feastSaid != day) { feastSaid = day; say("THE HARVEST FEAST - THE VILLAGE IS EATING TOGETHER ON THE GREEN", 4.5f); }
+        if (seasonSaid != day) {
+          if (seasonOf(day) != seasonOf(seasonSaid)) say(std::string(kSeasonName[seasonOf(day)]) + " HAS COME", 4.f);
+          seasonSaid = day;
+        }
         if (festPhase == 3 && hour >= kFestivalRelease && festRise != day) { festRise = day; say("THE LANTERNS ARE RISING", 4.f); }
         static bool owned = false;
         if (village.homeOwned() != owned) {
@@ -1568,7 +1593,11 @@ int main(int argc, char **argv) {
           }
         }
       }
-      crowd->setGather(festPhase == 3, fireP, kFestivalTo);  // lantern night: everyone round the fire
+      {  // lantern night, the harvest feast: everyone round the fire
+        static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));
+        const int fp = !fireOn ? 0 : feastAll ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : 0) : feastPhase(day, hour);
+        crowd->setGather(festPhase == 3 || fp == 3, fireP, fp == 3 ? kFeastTo : kFestivalTo);
+      }
       { const auto w0 = std::chrono::steady_clock::now();
         crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
         hostWaitNpc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
@@ -1635,6 +1664,12 @@ int main(int argc, char **argv) {
       wetness += (rain - wetness) * std::min(1.f, dt * 0.1f);
       if (getenv("PVC_CLOUDS")) wetness = rain;
       st.wet = wetness;
+      {  // the season (errand.hpp): PVC_SEASON=phase pins it (0 spring, 1 summer, 2 autumn, 3 winter; 3.5 midwinter)
+        static const char *seasonEnv = getenv("PVC_SEASON");
+        const float ph = seasonEnv ? std::fmod(float(atof(seasonEnv)), 4.f) : (float(day % kYearDays) + hour / 24.f) / float(kSeasonDays);
+        const SeasonLook sl = seasonLook(ph);
+        st.fresh = sl.fresh; st.dry = sl.dry; st.turn = sl.turn; st.wither = sl.wither; st.snow = sl.snow; st.bloom = sl.bloom;
+      }
       st.fog *= 1.f + 5.f * rain;
       // atmosphere: valley fog thickest around dawn, some at night and in rain; haze for light shafts
       {
@@ -1809,7 +1844,7 @@ int main(int argc, char **argv) {
       } else {
         char l0[96], l1[96], l2[96];
         char clock[48] = "";
-        if (openWorld && game) snprintf(clock, sizeof clock, "   DAY %d  %02d:%02d  %s", day + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
+        if (openWorld && game) snprintf(clock, sizeof clock, "   %s %d  %02d:%02d  %s", kSeasonName[seasonOf(day)], day % kSeasonDays + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         else if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         char favors[24] = "";
         if (village.favors) snprintf(favors, sizeof favors, "   FAVORS %d", village.favors);

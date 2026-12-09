@@ -39,6 +39,11 @@ SHOTS=(
   "49_tree_crowns|PVC_GAME=0 PVC_CAM=14.5,6.5,-22,190,5 PVC_TIME=10"
   "50_firelight|SAVE=tests/golden/firelight_save.txt PVC_DUMP_FRAMES=60"
   "51_fire_smoke|SAVE=screenshots/fixtures/fire_smoke_save.txt PVC_DUMP_FRAMES=60"
+  "52_harvest_feast|NOPAUSE=1 PVC_FEAST=1 PVC_GAME=0 PVC_SEASON=2.9 PVC_TIME=12.05 PVC_CAM=-18.5,6.2,28.5,-150,-24 PVC_DUMP_FRAMES=900"
+  "53_spring|PVC_GAME=0 PVC_SEASON=0.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
+  "54_summer|PVC_GAME=0 PVC_SEASON=1.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
+  "55_autumn|PVC_GAME=0 PVC_SEASON=2.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
+  "56_winter|PVC_GAME=0 PVC_SEASON=3.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
 )
 
 for v in "${SHOTS[@]}"; do

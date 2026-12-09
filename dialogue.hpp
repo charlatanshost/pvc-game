@@ -34,6 +34,7 @@ struct TalkInfo {
   bool goingHome;                                  // walking home to bed
   int line, met;                                   // which line of the conversation (0 = greeting); met: talked before
   float hour; int weather; bool rain;              // weather 0 clear .. 3 overcast
+  int season = 1;                                  // 0 spring .. 3 winter (errand.hpp seasonOf)
   bool won; int orbsLeft;
   float orbBearing, orbDist;                       // nearest orb from the NPC (degrees, 0 = north); orbDist < 0: none left
   const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
@@ -109,7 +110,12 @@ static inline std::string npcSay(const TalkInfo &t) {
   if (t.hour < 9.f) return one({"I'm up with the sun every day.", "Morning mist on the lake. Best time of day."});
   if (t.age > 60.f) return one({"When I was young, nobody ever found those orbs either.", "My knees don't like the hills anymore."});
   if (t.age < 30.f) return one({"I'm going to climb High Peak one day.", "Nothing ever happens here. Except you, I suppose."});
-  return one({"Lovely day for a walk.", "The trees are turning on the hill already."});
+  static const char *kSeasonTalk[4][2] = {{"Lovely day for a walk.", "Have you seen the flowers on the meadow? Spring at last."},
+                                          {"Lovely day for a walk.", "Warm enough for a swim in the lake, nearly."},
+                                          {"The trees are turning on the hill already.", "Smell that? Autumn's here."},
+                                          {"Mind the ice on the path.", "Snow on every roof. I do love winter, from indoors."}};
+  const int sn = t.season & 3;
+  return one({kSeasonTalk[sn][0], kSeasonTalk[sn][1]});
 }
 
 // ---- the language model's version ----------------------------------------------
@@ -144,7 +150,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   // this request
   static const char *kSky[4] = {"clear", "fair", "cloudy", "overcast"};
   char head[256];
-  snprintf(head, sizeof head, "Villager: %s, %d, %s. %s, %s%s.%s\n", t.name, int(t.age), t.trait, timeOfDay(t.hour),
+  static const char *kSeasonWord[4] = {"spring", "summer", "autumn", "winter"};
+  snprintf(head, sizeof head, "Villager: %s, %d, %s. %s in %s, %s%s.%s\n", t.name, int(t.age), t.trait, timeOfDay(t.hour), kSeasonWord[t.season & 3],
            t.rain ? "rain" : kSky[std::min(std::max(t.weather, 0), 3)],
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string who = head;

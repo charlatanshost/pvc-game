@@ -99,7 +99,8 @@ More character detail comes later.
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); paths for the long way round in under a millisecond (a landmark heuristic, or searching on a worker thread); villagers preferring the footpaths.
    - Life-sim ideas, next:
      - More of the work to see: a jetty and boat for the fisher; the harvest, logs and catch carried home by the workers.
-     - Seasons and more festivals: the island's colors and what grows change over the year; a harvest feast after the crops come in; villagers carrying lanterns of their own to the green.
+     - Seasons: done (2026-12-09). Four seasons of a week each: the grass, leaves, flowers and snow follow the year (six tints in `SkyState`, about 0.15 ms), what grows wild follows it too, and autumn ends with a harvest feast at tables by the fire, where a dish you bring is shared.
+     - More festivals: villagers carrying lanterns of their own to the green; a midwinter one; falling snow when the weather turns in winter (it rains now); crops and work that change with the seasons.
      - Decorating, more: place furniture anywhere in your house (a chair, a rug, a table); crafting furniture at the workbench.
      - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).

@@ -808,6 +808,26 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
         }
       break;
     }
+    case 27: { // harvest feast table: a trestle table, a cloth runner, loaves, a pie, a bowl of apples, pumpkins (one under it)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.45f, 0.f}, {1.f, 0.5f, 0.45f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.72f, 0.f}, {0.95f, 0.025f, 0.4f}) - 0.005f) * u, 0);              // the top
+      add(sdBox(p - V3{0.f, 0.752f, 0.f}, {0.97f, 0.004f, 0.2f}) * u, 1);                       // the runner
+      for (int k = -1; k <= 1; k += 2)
+        for (int j = -1; j <= 1; j += 2) add(sdBox(p - V3{0.75f * k, 0.35f, 0.27f * j}, {0.035f, 0.35f, 0.035f}) * u, 0);  // legs
+      add(sdBox(p - V3{0.f, 0.14f, 0.f}, {0.75f, 0.025f, 0.025f}) * u, 0);                      // the stretcher
+      add(sdEllipsoid(p - V3{-0.62f, 0.8f, 0.06f}, {0.15f, 0.065f, 0.08f}) * u, 2);              // loaves
+      add(sdEllipsoid(p - V3{-0.66f, 0.79f, -0.2f}, {0.1f, 0.05f, 0.06f}) * u, 2);
+      add((sdCyl(p - V3{0.22f, 0.f, -0.02f}, 0.14f, 0.755f, 0.8f) - 0.008f) * u, 2);             // the pie
+      add(sycl::fmax(sdCyl(p - V3{-0.22f, 0.f, -0.18f}, 0.13f, 0.75f, 0.82f), -sdCyl(p - V3{-0.22f, 0.f, -0.18f}, 0.115f, 0.765f, 0.9f)) * u, 0);  // a bowl
+      for (int k = 0; k < 4; ++k)                                                                 // apples in it
+        add((len(p - V3{-0.22f + 0.055f * sycl::cos(1.57f * k), 0.81f, -0.18f + 0.055f * sycl::sin(1.57f * k)}) - 0.04f) * u, 3);
+      add(sdEllipsoid(p - V3{0.66f, 0.835f, 0.1f}, {0.12f, 0.085f, 0.12f}) * u, 3);              // pumpkins
+      add(sdEllipsoid(p - V3{0.4f, 0.15f, 0.05f}, {0.19f, 0.14f, 0.19f}) * u, 3);
+      add(sdEllipsoid(p - V3{0.66f, 0.8f, -0.22f}, {0.08f, 0.06f, 0.08f}) * u, 3);
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -873,6 +893,11 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 cols[5] = {{0.9f, 0.3f, 0.45f}, {0.95f, 0.82f, 0.2f}, {0.55f, 0.4f, 0.9f}, {0.95f, 0.95f, 0.92f}, {0.95f, 0.5f, 0.15f}};
     return cols[(k * 7 + 3) % 5];
   }
+  if (it.kind == 27 && part == 3) {  // the feast table: pumpkins orange (ribbed), apples red
+    const V3 m = lq * kFurnScale;
+    if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
+    return {0.7f, 0.08f, 0.06f};
+  }
   if (it.kind == 24 && part == 1 && len(lq * kFurnScale - V3{0.09f, 1.0f, 0.12f}) < 0.05f) return {0.95f, 0.85f, 0.2f};  // scarecrow's buttonhole
   switch (it.kind * 4 + part) {
     case 0: return {0.85f, 0.5f, 0.08f};  case 1: return {0.7f, 0.12f, 0.1f};  case 2: return {0.85f, 0.8f, 0.6f};   // honey
@@ -908,6 +933,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 96: return {0.42f, 0.3f, 0.18f}; case 97: return {0.62f, 0.13f, 0.1f}; case 98: return {0.66f, 0.56f, 0.38f};   // scarecrow: post, shirt, sacking
     case 99: return {0.85f, 0.72f, 0.38f};                                                                        // straw
     case 100: return {0.58f, 0.43f, 0.26f}; case 101: return {0.34f, 0.23f, 0.13f};                              // bench: boards, legs
+    case 108: return {0.45f, 0.3f, 0.17f}; case 109: return {0.85f, 0.8f, 0.68f}; case 110: return {0.72f, 0.45f, 0.18f}; // feast table: wood, cloth, baking
     case 104: return {0.16f, 0.1f, 0.06f}; case 105: return {0.38f, 0.27f, 0.16f}; case 106: return {0.12f, 0.32f, 0.08f}; // flower bed: soil, logs, stems
     default: return {0.7f, 0.7f, 0.7f};
   }
@@ -1294,6 +1320,31 @@ static inline V3 waterNormal(V3 p, float t) {
 }
 static inline V3 vlerp(V3 a, V3 b, float t) { return a + (b - a) * t; }
 // grass cover 0..1 at p (see grassAmount below; n1, n2: terrainAlbedo's noises)
+// ---- Seasons (SkyState fresh, dry, snow; errand.hpp seasonLook) ------------------
+// Grass color through the year: brighter young green in spring, straw from late summer
+// (v: 0..1, varies it blade to blade), duller under snow.
+static inline V3 seasonGrass(V3 c, float v) {
+  const SkyState &sk = gWorld.get().sky;
+  c = c * (1.f + 0.25f * sk.fresh) + V3{0.02f, 0.035f, 0.f} * sk.fresh;
+  c = vlerp(c, V3{0.3f, 0.26f, 0.11f} * (0.8f + 0.4f * v), sk.dry * (0.6f + 0.35f * v));
+  return c * (1.f - 0.25f * sk.snow);
+}
+// Snow lying on whatever faces up: ground, rocks, roofs and fences, the tops of crowns.
+// Patchy as it comes and goes (noise against the cover), none under water or on lamps.
+static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
+  const SkyState &sk = gWorld.get().sky;
+  if (sk.snow <= 0.f || mat == 6 || mat == 7 || mat == 8 || (mat >= 14 && mat != 15)) return;
+  const WorldState &w = gWorld.get();
+  if (!w.open || p.y < w.terrain.water + 0.05f) return;
+  const float nz = gnoise(p.x * 1.3f + 0.5f * p.y, p.z * 1.3f, 91u) + 0.4f * gnoise(p.x * 6.f, p.z * 6.f - p.y, 92u);
+  const float up = mat == 9 ? tsmooth(0.55f, 0.8f, n.y + 0.12f * nz) : tsmooth(0.25f, 0.75f, n.y + 0.25f * nz);
+  float k = up * tsmooth(0.f, 0.3f, sk.snow * 1.4f - 0.4f + 0.3f * nz);
+  if (mat == 13) k = sycl::fmax(k, 0.7f * sk.snow);  // blades poking through: frosted
+  if (k <= 0.f) return;
+  if (mat == 9) k *= 1.f - 0.5f * (1.f - tsmooth(kPathHalfWidth - 0.4f, kPathHalfWidth + 0.3f, pathDist(w.terrain, p.x, p.z) + 0.3f * nz));  // trodden paths
+  s.albedo = vlerp(s.albedo, V3{0.8f, 0.82f, 0.86f}, k);
+  s.metallic *= 1.f - k; s.roughness += (0.8f - s.roughness) * k;
+}
 static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
   float a = tsmooth(0.8f, 0.9f, n.y);
   sycl::float2 wr = terrainWear(tv, p.x, p.z);
@@ -1302,6 +1353,7 @@ static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, floa
   a *= 1.f - tsmooth(80.f, 95.f, p.y + 12.f * n1);
   a *= 1.f - 0.85f * tsmooth(0.25f, 0.6f, n2 + 0.3f * n1);
   a *= tsmooth(kPathHalfWidth - 0.1f, kPathHalfWidth + 0.5f, pathDist(tv, p.x, p.z) + 0.25f * n2);  // trodden paths
+  a *= 1.f - 0.9f * gWorld.get().sky.snow;  // winter: flattened under the snow
   return a * (0.55f + 0.45f * tsmooth(-0.4f, 0.5f, n1));
 }
 static inline V3 terrainAlbedo(V3 p) {
@@ -1319,7 +1371,7 @@ static inline V3 terrainAlbedo(V3 p) {
   c = c * (1.f - 0.35f * gully * tsmooth(0.1f, 0.3f, slope));  // channel streaks down the rock
   // seen from afar, grass looks like a darker green: blend toward it so the ground
   // matches the blades near the camera (and soil between blades is shaded)
-  c = vlerp(c, V3{0.1f, 0.17f, 0.04f}, 0.6f * grassCover(tv, p, n, n1, n2));
+  c = vlerp(c, seasonGrass(V3{0.1f, 0.17f, 0.04f}, 0.5f), 0.6f * grassCover(tv, p, n, n1, n2));
   // paths: packed brown earth, small pale stones in the middle
   float pd = pathDist(tv, p.x, p.z);
   if (pd < kPathHalfWidth + 0.8f) {
@@ -1364,9 +1416,18 @@ static inline V3 objectAlbedo(int mat, V3 p) {
   else if (c.type == kObjBush) col = vlerp(V3{0.07f, 0.15f, 0.04f}, V3{0.15f, 0.22f, 0.05f}, v);
   else if (c.type == kObjBirch) col = vlerp(V3{0.2f, 0.32f, 0.07f}, V3{0.32f, 0.38f, 0.08f}, v);
   else col = vlerp(V3{0.12f, 0.23f, 0.05f}, V3{0.24f, 0.29f, 0.06f}, v);
-  // about 1 in 9 broadleaf trees is turning: golden to rust
-  float aut = hashUnit(thash(c.hash ^ 0xa511e9b3u));
-  if (c.type != kObjPine && aut < 0.11f) col = vlerp(V3{0.55f, 0.36f, 0.06f}, V3{0.5f, 0.16f, 0.04f}, aut * 9.f);
+  // the season (SkyState): young leaves lighter in spring; a share of broadleaf trees turned,
+  // golden to rust (birches yellow), going brown in winter (about 1 in 9 in summer)
+  if (c.type != kObjPine) {
+    const SkyState &sk = gWorld.get().sky;
+    const float aut = hashUnit(thash(c.hash ^ 0xa511e9b3u));
+    col = col * (1.f + 0.3f * sk.fresh) + V3{0.025f, 0.03f, 0.f} * sk.fresh;
+    if (aut < sk.turn) {
+      const float k = aut / sycl::fmax(sk.turn, 0.01f);
+      V3 t = c.type == kObjBirch ? vlerp(V3{0.62f, 0.48f, 0.08f}, V3{0.58f, 0.36f, 0.05f}, k) : vlerp(V3{0.55f, 0.36f, 0.06f}, V3{0.5f, 0.16f, 0.04f}, k);
+      col = vlerp(t, V3{0.24f, 0.15f, 0.08f}, sk.wither);
+    }
+  }
   if (c.type == kObjOak || c.type == kObjBirch) {
     // baked crowns (crowns.hpp): darker down in the crevices between clumps, lighter and
     // yellower on the outer tips, each clump a little different
@@ -1415,7 +1476,7 @@ static inline float grassAt(const TerrainView &tv, const SkyState &sk, V3 p, V3 
 }
 
 // Share of flowering columns at (x, z): patches a few meters wide, most meadow has none.
-static inline float flowerPatch(float x, float z) {
+static inline float flowerPatch(float x, float z) {  // (times the season's bloom)
   return 0.6f * tsmooth(0.25f, 0.65f, gnoise(x * 0.35f, z * 0.35f, 83u) + 0.25f * gnoise(x * 1.7f, z * 1.7f, 84u));
 }
 // First blade hit on the ray o + d*t for t in [ta, tb], or false. amount from grassAt.
@@ -1435,6 +1496,7 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
   flower = false;
   const float hScale = kGrassH * (0.45f + 0.55f * amount);
   const ItemsState &is = gWorld.get().items;
+  const float bloom = gWorld.get().sky.bloom;
   for (int k = 0; k < kGrassMaxCells; ++k) {
     // a blade may lean out of its column: keep going a little past the first hit
     if (enter > best + 0.04f) break;
@@ -1456,7 +1518,7 @@ static inline bool grassTrace(const TerrainView &tv, V3 o, V3 d, float ta, float
       // only tests blades rooted in the columns the ray crosses)
       // (flowerPatch is at most 0.6: most columns skip its two noise lookups)
       const float fu = hashUnit(h >> 3);
-      const bool isFlower = b == 0 && fu < 0.6f && fu < flowerPatch((cx + 0.5f) * C, (cz + 0.5f) * C);
+      const bool isFlower = b == 0 && fu < 0.6f * bloom && fu < bloom * flowerPatch((cx + 0.5f) * C, (cz + 0.5f) * C);
       const float spread = isFlower ? 0.1f : 0.6f;
       V3 B{(cx + 0.5f - 0.5f * spread + spread * hashUnit(h)) * C, gy, (cz + 0.5f - 0.5f * spread + spread * hashUnit(h2)) * C};
       float hb = hScale * (0.45f + 0.55f * hashUnit(h3 >> 7));
@@ -1538,7 +1600,7 @@ static inline V3 grassAlbedo(V3 p) {
   uint32_t h = thash(uint32_t(int(sycl::floor(p.x / kGrassCell))) * 73856093u ^ uint32_t(int(sycl::floor(p.z / kGrassCell))) * 19349663u);
   float v = hashUnit(h), dry = tsmooth(0.2f, 0.7f, gnoise(p.x * 0.05f, p.z * 0.05f, 81u) + 0.3f * v);
   V3 c = vlerp(V3{0.1f, 0.22f, 0.04f}, V3{0.2f, 0.32f, 0.06f}, v);
-  c = vlerp(c, V3{0.36f, 0.33f, 0.12f}, dry * 0.7f);
+  c = seasonGrass(vlerp(c, V3{0.36f, 0.33f, 0.12f}, dry * 0.7f), v);
   return c * (0.35f + 0.65f * s);  // darker near the roots (cheap ambient occlusion)
 }
 
@@ -2097,6 +2159,7 @@ static inline V3 shadeRaymarch(const MeshView &mesh, V3 ro, V3 rd, float t) {
   V3 p = ro + rd * d, n = hit.n;
   V3 L = gWorld.get().sky.lightDir;
   SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
+  seasonSurface(s, hit.mat, p, n);
   if (hit.mat == 8) applyWater(s, p, rd, n, t);
   float diff = sycl::fmax(dot(n, L), 0.f) * softShadow(mesh, p + n * 0.002f, L, t);
   V3 h = norm(L - rd);
@@ -2117,6 +2180,7 @@ static inline V3 tracePath(const MeshView &mesh, V3 ro, V3 rd, float t, Rng &rng
     if (hit.mat < 0) { rad = rad + mul(thr, skyColor(rd) + (spec ? skyDirect(rd) : V3{0, 0, 0})); break; }
     V3 p = ro + rd * hit.t, n = hit.n;
     SurfaceProps s = surfaceOf(mesh, hit.mat, p, hit.tu, hit.tv, hit.meshMat);
+    seasonSurface(s, hit.mat, p, n);
     if (hit.mat == 8) applyWater(s, p, rd, n, t);
     if (spec || bounce == 0 || !isSampledLight(hit.mat)) rad = rad + mul(thr, s.emissive);
     if (endsPath(hit.mat)) break;  // pure light sources

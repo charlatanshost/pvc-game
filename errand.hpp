@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -91,6 +92,7 @@ struct NpcMemory {
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
   int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
   int festDay = -1;     // the last day they talked about lantern night (not saved)
+  int feastDay = -1;    // ... and the harvest feast (not saved)
   int story = 0;        // chapters of their story done (kStoryChapters: all, its result is in the world)
   int storyDay = -1;    // the day the last one was done (the next waits for the next day)
 };
@@ -170,6 +172,56 @@ static inline bool isFestivalDay(int day) { return day % kFestivalEvery == kFest
 static inline int festivalPhase(int day, float hour) {
   if (isFestivalDay(day)) return hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0;
   return isFestivalDay(day + 1) ? 1 : 0;
+}
+
+// The year: four seasons of kSeasonDays days, from the first day of spring (day 0).
+constexpr int kSeasonDays = 7, kYearDays = 4 * kSeasonDays;
+enum { kSpring = 0, kSummer = 1, kAutumn = 2, kWinter = 3 };
+static const char *kSeasonName[] = {"SPRING", "SUMMER", "AUTUMN", "WINTER"};
+static inline int seasonOf(int day) { return (day % kYearDays + kYearDays) % kYearDays / kSeasonDays; }
+// What grows wild when (forage.hpp): herbs all year, flowers in spring and summer,
+// berries in summer and autumn, mushrooms in spring and autumn. Errands only ask for
+// what will still be growing two days on.
+static inline bool inSeason(int item, int day) {
+  const int s = seasonOf(day);
+  switch (item) {
+    case kItemFlowers: return s == kSpring || s == kSummer;
+    case kItemBerries: return s == kSummer || s == kAutumn;
+    case kItemMushrooms: return s == kSpring || s == kAutumn;
+    default: return true;
+  }
+}
+static inline bool inSeasonAhead(int item, int day) { return inSeason(item, day) && inSeason(item, day + 2); }
+static inline bool recipeInSeason(const Recipe &r, int day) {
+  for (int k = 0; k < 3; ++k) if (r.in[k] >= 0 && !inSeasonAhead(r.in[k], day)) return false;
+  return true;
+}
+// The harvest feast: autumn's last day, round midday on the green. Tables by the fire,
+// the whole village there; bring a dish of your own to share.
+constexpr float kFeastFrom = 12.f, kFeastTo = 16.f;
+constexpr int kFriendFeast = 4;  // a dish shared at the feast: this much with everyone
+static inline bool isFeastDay(int day) { return day % kYearDays == 3 * kSeasonDays - 1; }
+// 0: not soon, 1: tomorrow, 2: today (not yet), 3: now
+static inline int feastPhase(int day, float hour) {
+  if (isFeastDay(day)) return hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0;
+  return isFeastDay(day + 1) ? 1 : 0;
+}
+// How the island looks at year phase ph (0..4: spring .. winter, fractional within each),
+// for the shaders (SkyState): a few tints rather than the calendar.
+struct SeasonLook { float fresh, dry, turn, wither, snow, bloom; };
+static inline SeasonLook seasonLook(float ph) {
+  auto ss = [](float a, float b, float x) { float t = std::min(std::max((x - a) / (b - a), 0.f), 1.f); return t * t * (3.f - 2.f * t); };
+  const float back = ss(3.82f, 4.f, ph);  // the last hours of winter: spring returns
+  SeasonLook l;
+  l.fresh = std::max(1.f - ss(0.6f, 1.2f, ph), back);              // spring: bright young green
+  l.dry = ss(1.3f, 1.9f, ph) * (1.f - back);                      // late summer on: straw-colored grass
+  l.turn = 0.11f + 0.84f * ss(1.95f, 2.6f, ph) * (1.f - back);    // share of broadleaf trees turned (a few already in summer)
+  if (ph < 1.f) l.turn *= ss(0.5f, 1.f, ph);                      // (none in spring)
+  l.wither = ss(2.75f, 3.15f, ph) * (1.f - back);                 // turned leaves gone brown
+  l.snow = ss(3.f, 3.15f, ph) * (1.f - ss(3.72f, 3.95f, ph));     // winter: snow lies, then thaws
+  // flowers: most in spring, fewer in summer, the last in early autumn, none in winter
+  l.bloom = ph < 1.5f ? 1.3f - 0.4f * ss(0.5f, 1.5f, ph) : ph < 2.5f ? 0.9f * (1.f - ss(1.6f, 2.4f, ph)) : 1.3f * ss(3.85f, 4.f, ph);
+  return l;
 }
 
 // What the world looks like to the village this moment.
@@ -268,6 +320,7 @@ struct VillageCtx {
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
   float homeX = 0.f, homeZ = 0.f;
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
+  int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -288,6 +341,7 @@ struct Village {
   int needDay = -1;            // the last day needs were rolled
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
+  int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   std::vector<int> jobs;       // per villager (assignJobs; not saved: the same every run)
   // a place of your own: given when you're friendly with kHomeFriends villagers
   int homeDay = -1;            // the day it became yours (-1: not yet)
@@ -445,8 +499,17 @@ struct Village {
         nd.other = int((uint32_t(i) + 1u + (h >> 12) % uint32_t(n - 1)) % uint32_t(n));
         nd.item = nd.kind == kNeedBorrow ? kFoodItems[(h >> 20) % 5u] : nd.kind == kNeedLonely ? 1 : int((h >> 20) % kErrandItemCount);
       }
-      if (nd.kind == kNeedGather) nd.item = kItemHerbs + int((h >> 20) % 4u);
-      if (nd.kind == kNeedMeal) nd.item = kItemDish + int((h >> 20) % uint32_t(kDishCount));
+      if (nd.kind == kNeedGather) {  // what's growing now (herbs always are)
+        int wild[4], nw = 0;
+        for (int k = kItemHerbs; k <= kItemBerries; ++k) if (inSeasonAhead(k, c.day)) wild[nw++] = k;
+        nd.item = wild[(h >> 20) % uint32_t(nw)];
+      }
+      if (nd.kind == kNeedMeal) {  // a dish that can be cooked from what's growing now
+        int dish[kDishCount], nd2 = 0;
+        for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day)) dish[nd2++] = kItemDish + k;
+        if (!nd2) continue;
+        nd.item = dish[(h >> 20) % uint32_t(nd2)];
+      }
       sick += nd.kind == kNeedSick;
       d = nd;
     }
@@ -746,6 +809,20 @@ struct Village {
       finish(i);
       return true;
     }
+    // the harvest feast, now: the first villager you greet takes a dish of yours for the table (once a feast)
+    if (c.feast == 3 && feastShared != c.day) {
+      int dish = -1;
+      for (int k = 0; k < kDishCount && dish < 0; ++k) if (bag[size_t(kItemDish + k)] > 0) dish = kItemDish + k;
+      if (dish >= 0) {  // shared with everyone: a little more friendship all round
+        --bag[size_t(dish)]; feastShared = c.day; m.feastDay = c.day;
+        for (NpcMemory &o : mem) o.friendship = std::min(100, o.friendship + kFriendFeast);
+        char w[200];
+        snprintf(w, sizeof w, "Is that %s %s? For the table? Everyone will want some. Thank you! Come, sit with us.",
+                 strchr("aeiou", kErrandItems[dish][0][0]) ? "an" : "a", kErrandItems[dish][0]);
+        s = {w, "", {}, -1}; s.writtenOnly = true;
+        return true;
+      }
+    }
     if (!m.talks) return false;  // first meeting: the normal hello
     if (m.metFriend >= 0 && m.metFriend < int(c.names.size())) {  // the friend came
       const char *f = c.names[m.metFriend];
@@ -794,6 +871,18 @@ struct Village {
       snprintf(t, sizeof t, "you have come to call on the traveller at their new home: say hello and give them a %s you brought.", kErrandItems[it][0]);
       s = {w, t, {kErrandItems[it][1]}, -1};
       s.writtenOnly = true;
+      return true;
+    }
+    // the harvest feast, now: glad you came (once a day each)
+    if (c.feast == 3 && m.feastDay != c.day) {
+      m.feastDay = c.day;
+      static const char *kNow[] = {"Happy harvest! Help yourself, there's more bread than we'll ever eat.",
+                                   "You came! The whole village at one table. This is the best day of the autumn.",
+                                   "Try the pie, it's the last of the berries. Winter's coming, but today we eat!"};
+      s = {kNow[talkHash(uint32_t(c.day) * 23u + uint32_t(i) * 101u + c.seed) % 3u],
+           "it's the harvest feast: the village is eating together at long tables by the fire on the green, the last day of autumn. Greet the traveller warmly and offer them food.",
+           {"harvest"}, -1};
+      m.friendship = std::min(100, m.friendship + kFriendTalk);
       return true;
     }
     // lantern night, now: glad you came (once a day each)
@@ -973,8 +1062,8 @@ struct Village {
     switch (st.kind) {
       case kErrBring:
         if (st.item == kItemFirewood) { for (int j = 0; j < int(c.names.size()); ++j) if (j != i && job(j) == kJobWoodcutter) return true; return false; }
-        return st.item < kItemHerbs || st.item > kItemBerries || c.forage;
-      case kErrMeal: return c.cooking;
+        return st.item < kItemHerbs || st.item > kItemBerries || (c.forage && inSeasonAhead(st.item, c.day));
+      case kErrMeal: return c.cooking && (!isDish(st.item) || recipeInSeason(kRecipes[st.item - kItemDish], c.day));
       case kErrVisit: return !c.pois.empty();
       default: return storyOther(c, i, st.woodcutter) >= 0;
     }
@@ -1352,6 +1441,15 @@ struct Village {
         mem[size_t(j)].likeKnown = 1;
         return true;
       }
+    // the harvest feast soon: tomorrow, or today (once a day each)
+    if ((c.feast == 1 || c.feast == 2) && m.feastDay != c.day) {
+      m.feastDay = c.day;
+      if (c.feast == 1) s = {"Tomorrow's the harvest feast! Noon on the green, and everyone brings something. Cook a dish if you can!",
+                             "tell the traveller that tomorrow is the harvest feast: noon on the green, everyone brings something to eat. Invite them, and suggest they cook a dish.", {"feast", "tomorrow"}, -1};
+      else s = {"It's the harvest feast today! We set the tables at noon, on the green by the fire. Bring a dish if you've cooked one.",
+                "tell the traveller that today is the harvest feast, from noon at the tables on the green by the fire. Invite them, and say a dish to share is welcome.", {"feast"}, -1};
+      return true;
+    }
     // lantern night soon: tomorrow, or tonight (once a day each)
     if ((c.festival == 1 || c.festival == 2) && m.festDay != c.day) {
       m.festDay = c.day;

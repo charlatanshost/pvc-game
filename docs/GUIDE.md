@@ -153,6 +153,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed) as if all were done, for test views |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
+| `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
+| `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
+| `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter) |
+| `PVC_PLAYER_SCENE` | off | `1`: draw the player inside `scene()` as before, instead of in the character passes (A/B timing) |
 | `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
 | `PVC_FURNACE` | off | `1`: white furnace test (uniform white sky, everything white, no sun or lamps): prints how far the raw image is from 1 everywhere, then exits. `2`: the same measurement of the scene as it is. `PVC_FURNACE_FRAMES` (256) frames, `PVC_FURNACE_OUT=file.ppm` a deviation map. Not with upscaling (use 1280x720). |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position (`2`: runs, as with Shift) |
@@ -369,6 +373,20 @@ villagers invite you. From half past seven in the evening the village gathers in
 round the fire on the green, under twelve paper lanterns. At ten the lanterns are let go
 one by one and rise into the sky, drifting with the wind. Everyone stays till half past
 eleven, and each villager you greet there is glad you came.
+
+The year has four seasons of a week each, starting with spring; the clock in the HUD shows
+the season and its day ("AUTUMN 3"). Spring's grass is a bright young green with the most
+flowers; by late summer the grass is drying to straw; in autumn most broadleaf trees turn
+gold and rust, and the meadow flowers are gone; in winter snow lies on the ground, the roofs
+and the treetops (it comes and thaws over a day), and the turned leaves go brown. What grows
+wild follows the seasons: herbs all year, wildflowers in spring and summer, berries in summer
+and autumn, mushrooms in spring and autumn. Villagers only ask for what will still be growing
+for a couple of days, and a story chapter that needs flowers waits for them to come back.
+
+Autumn's last day is the harvest feast. Villagers invite you the day before and that
+morning; at noon two tables of bread, pies, apples and pumpkins are set beside the fire and
+the village gathers there till four. Bring a dish you cooked: the first villager you greet
+takes it for the table, and everyone likes you a little more.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,

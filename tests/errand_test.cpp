@@ -454,6 +454,24 @@ int main() {
       CHECK(got == 1);
     }
   }
+  {  // seasons: what grows when, the feast, and nothing out of season asked for
+    CHECK(seasonOf(0) == kSpring && seasonOf(7) == kSummer && seasonOf(20) == kAutumn && seasonOf(21) == kWinter && seasonOf(28) == kSpring);
+    CHECK(inSeason(kItemFlowers, 3) && !inSeason(kItemFlowers, 15) && inSeason(kItemBerries, 15) && !inSeason(kItemBerries, 22));
+    CHECK(inSeason(kItemHerbs, 22) && !inSeason(kItemMushrooms, 22) && !inSeasonAhead(kItemFlowers, 12));
+    CHECK(isFeastDay(20) && isFeastDay(48) && !isFeastDay(21) && feastPhase(19, 10.f) == 1 && feastPhase(20, 13.f) == 3 && feastPhase(20, 17.f) == 0);
+    const SeasonLook sp = seasonLook(0.5f), wi = seasonLook(3.5f);
+    CHECK(sp.fresh > 0.9f && sp.snow == 0.f && sp.turn < 0.01f && wi.snow > 0.9f && wi.bloom == 0.f);
+    VillageCtx wc = c; wc.forage = true; wc.cooking = true;
+    int asked[kItemKinds] = {};
+    for (int d = 21; d < 26; ++d) {  // winter: gather errands only for herbs, meals only from herbs and what villagers make
+      Village v; v.resize(int(wc.names.size()));
+      wc.day = d; v.newDay(wc);
+      for (const NpcNeed &nd : v.needs) if (nd.kind == kNeedGather || nd.kind == kNeedMeal) ++asked[size_t(nd.item)];
+    }
+    CHECK(asked[kItemFlowers] == 0 && asked[kItemBerries] == 0 && asked[kItemMushrooms] == 0);
+    CHECK(asked[kItemDish + 0] == 0 && asked[kItemDish + 1] == 0 && asked[kItemDish + 3] == 0);  // (mushroom soup, berry pie, herb tea with flowers)
+    printf("seasons: winter needs: herbs %d, grilled fish %d, stew %d\n", asked[kItemHerbs], asked[kItemDish + 2], asked[kItemDish + 4]);
+  }
   {  // stories: each played through, a chapter a day; the woodcutter has none and helps
     VillageCtx sc = c;
     sc.names = {"Rosa", "Bram", "Ida", "Olav", "Mara"}; sc.ages = {40, 40, 40, 40, 72};
@@ -461,7 +479,7 @@ int main() {
     sc.seed = 3; sc.cooking = true; sc.forage = true;
     static const int kKindOf[] = {kStoryBoat, kStoryScarecrow, -1, kStoryBench, kStoryFriends};
     for (int g : {0, 1, 3, 4}) {  // fisher, farmer, keeper, the retired (2, Ida: the woodcutter)
-      Village v; v.resize(5); sc.day = 10; v.needDay = sc.day;
+      Village v; v.resize(5); sc.day = 8; v.needDay = sc.day;  // (summer: what the stories ask for grows all three days)
       v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper, kJobNone};
       CHECK(v.storyKind(sc, g) == kKindOf[g] && v.storyKind(sc, 2) == -1);
       TalkSpecial s;

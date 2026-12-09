@@ -64,6 +64,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 49_tree_crowns.png | oak crowns, baked: leaf clumps with dark crevices and lighter tips, leaf texture up close, swaying in the wind |
 | 50_firelight.png | late evening at the cooking fire: flickering flames under the pot, and the lantern you carry after dark |
 | 51_fire_smoke.png | the fire's smoke rising into the night, lit warm from below, with sparks over the flames |
+| 52_harvest_feast.png | the harvest feast, autumn's last day: the village round the fire at noon, tables of bread, pie, apples and pumpkins |
+| 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
 

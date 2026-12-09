@@ -33,6 +33,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/48_villager_stories.png"><img src="screenshots/thumbs/48_villager_stories.jpg" alt="A bench by the fire and other things villagers made in their stories"></a><br><sub><b>Villagers' stories:</b> help a villager through three chapters, and what they make stays in the village.</sub></td>
 <td><a href="screenshots/life_sim/49_tree_crowns.png"><img src="screenshots/thumbs/49_tree_crowns.jpg" alt="Broadleaf trees with leafy crowns on a meadow"></a><br><sub><b>Trees</b> with baked leafy crowns that sway in the wind.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/55_autumn.png"><img src="screenshots/thumbs/seasons_grid.jpg" alt="The village green in spring, summer, autumn and winter"></a><br><sub><b>Seasons:</b> a week each. Flowers in spring, trees turn in autumn, snow in winter, and what grows wild changes.</sub></td>
+<td><a href="screenshots/life_sim/52_harvest_feast.png"><img src="screenshots/thumbs/52_harvest_feast.jpg" alt="Villagers round the fire at noon, with tables of food beside them"></a><br><sub><b>The harvest feast</b> on autumn's last day: bring a dish to share.</sub></td>
+<td><a href="screenshots/life_sim/56_winter.png"><img src="screenshots/thumbs/56_winter.jpg" alt="The village under snow"></a><br><sub><b>Winter:</b> snow on the ground, the roofs and the trees.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

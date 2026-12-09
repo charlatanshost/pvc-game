@@ -4,7 +4,7 @@
 //   berries      beside bushes
 //   herbs        on hillsides and high ground
 //   wildflowers  in low, flat meadows
-// Walk over one to pick it (main.cpp); it grows back after kRegrowDays. The nearest
+// Walk over one to pick it (main.cpp); it grows back after kRegrowDays, in its season. The nearest
 // ones are drawn as items (scene.hpp ItemsState, own ray kernels): they are not in
 // scene(), and nothing draws or tests the thousands of others.
 #pragma once
@@ -88,7 +88,9 @@ class Forage {
     for (size_t k = 0; k < spots.size(); ++k) order_[size_t(fill[size_t(cellOf[k])]++)] = int(k);
   }
 
-  bool available(int i, int day) const { return picked[size_t(i)] < 0 || day - picked[size_t(i)] >= kRegrowDays; }
+  bool available(int i, int day) const {  // in season (errand.hpp inSeason) and grown back
+    return inSeason(spots[size_t(i)].kind, day) && (picked[size_t(i)] < 0 || day - picked[size_t(i)] >= kRegrowDays);
+  }
 
   // Spots that can be picked within radius of (px, pz), nearest first, at most max.
   void nearest(float px, float pz, float radius, int day, int max, std::vector<int> &out) const {

@@ -33,6 +33,9 @@ struct SkyState {
   const float *shMap;          // sun shadow map: per texel, the occluder's coordinate along lightDir (null = none)
   int shN; float shTexel;      // texels per side, texel size (m)
   V3 shC; V3 shU; V3 shV;      // map center (snapped to texels) and its axes (both perpendicular to lightDir)
+  // the season (errand.hpp seasonLook), each 0..1: spring's young green, dry grass, the share of
+  // broadleaf trees turned (golden to rust), turned leaves gone brown, snow cover; bloom: flowers (0..1.3)
+  float fresh, dry, turn, wither, snow, bloom;
 };
 
 // ---- clouds -------------------------------------------------------------------
