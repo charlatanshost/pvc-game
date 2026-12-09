@@ -8,6 +8,7 @@
 #include <sycl/sycl.hpp>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <chrono>
 #include <cmath>
@@ -80,7 +81,25 @@ int main(int argc, char **argv) {
   Display *dpy = XOpenDisplay(nullptr);
   if (!dpy) { fprintf(stderr, "no X display\n"); return 1; }
   int scr = DefaultScreen(dpy);
-  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), 0, 0, W, H, 0, 0, 0);
+  // Open inside the desktop's work area (_NET_WORKAREA: the screen minus its panels and dock), and
+  // say so in the size hints: at (0, 0) a desktop's top bar could cover the window's top strip,
+  // where the compass is.
+  int wx = 0, wy = 0;
+  {
+    Atom wa = XInternAtom(dpy, "_NET_WORKAREA", True), type; int fmt; unsigned long n = 0, rest = 0;
+    unsigned char *data = nullptr;
+    if (wa != None && XGetWindowProperty(dpy, RootWindow(dpy, scr), wa, 0, 4, False, XA_CARDINAL, &type, &fmt, &n,
+                                         &rest, &data) == Success && data && n >= 4 && fmt == 32) {
+      const long *v = reinterpret_cast<const long *>(data);  // x, y, width, height
+      wx = int(v[0]) + std::max(0, int(v[2] - W) / 2); wy = int(v[1]) + std::max(0, int(v[3] - H) / 2);
+    }
+    if (data) XFree(data);
+  }
+  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), wx, wy, W, H, 0, 0, 0);
+  {
+    XSizeHints hints{}; hints.flags = PPosition | PSize; hints.x = wx; hints.y = wy; hints.width = W; hints.height = H;
+    XSetWMNormalHints(dpy, win, &hints);
+  }
   XStoreName(dpy, win, "PVC compute renderer");
   XSelectInput(dpy, win, KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
                          PointerMotionMask | StructureNotifyMask);
@@ -900,7 +919,7 @@ int main(int argc, char **argv) {
     gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
     *gameHost = d.g;
     hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
-    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day;
+    cam.yaw = std::remainder(d.yaw, 6.2831853f); cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day;
     std::fill(forage.picked.begin(), forage.picked.end(), -1);
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
     if (d.work.size() == workThings.size())  // (placed the same way every run; a different count: a different island, start fresh)
@@ -984,7 +1003,7 @@ int main(int argc, char **argv) {
         if (dragging) {
           if (customizing) previewSpin += (e.xmotion.x - lastX) * 0.01f;  // turn the character
           else {
-            cam.yaw += (e.xmotion.x - lastX) * 0.005f;
+            cam.yaw = std::remainder(cam.yaw + (e.xmotion.x - lastX) * 0.005f, 6.2831853f);  // kept in -pi..pi
             cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (e.xmotion.y - lastY) * 0.005f));
           }
           lastX = e.xmotion.x; lastY = e.xmotion.y;
@@ -1627,7 +1646,7 @@ int main(int argc, char **argv) {
           L.rect(cx - cw / 2, cy, cw, chh, 0x000000, 150);
           L.rect(cx - u / 2, cy, std::max(u / 2, 1) + u / 2, chh, 0xffffff, 120);  // center line
           const float head = cam.yaw * 57.29578f;
-          auto rel = [&](float b) { return std::fmod(b - head + 900.f, 360.f) - 180.f; };
+          auto rel = [&](float b) { return std::remainder(b - head, 360.f); };  // -180..180, however far you've turned
           auto xOf = [&](float r) { return cx + int(r / 90.f * (cw / 2)); };
           auto bearingTo = [&](V3 p) { return std::atan2(p.x - g.pos.x, p.z - g.pos.z) * 57.29578f; };
           for (int b = 0; b < 360; b += 15) {
