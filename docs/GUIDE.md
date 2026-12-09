@@ -53,8 +53,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest |
-| 1-9 | while talking: give that bag slot; recipes open: cook; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench |
+| 1-9 | while talking: give that bag slot; recipes open: cook; workbench open: make; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -200,7 +200,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   ```
   house  -38 24  90 3
   ```
-- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest and a lantern inside. One per scene. `assets/open.txt` has one by the path, east of the green.
+- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest, a workbench and a lantern inside. One per scene. `assets/open.txt` has one by the path, east of the green.
   ```
   home  -6 38  225 6
   ```
@@ -291,7 +291,7 @@ and a half days; when one is ripe, the farmer's next spell of work there harvest
 sows it again. By the cooking fire stands a woodpile: each spell of the woodcutter's adds
 logs, and the fire burns some every night and one for each dish cooked there. The fisher
 hangs each fish caught on a drying rack up the bank, and it's empty again the next morning.
-(The crops, the pile and the rack start fresh each time the game starts.)
+All of it is kept in the saved game.
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
 on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the
@@ -324,6 +324,10 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
 - the chest: press E to open it. 1-9 puts one of that bag slot in, Shift+1-9 takes one
   of that chest slot out. It holds up to 99 of each kind, and it's how to reach the 10th
   and later kinds in your bag (put some away and the rest move up).
+- the workbench, under the side window: press E to see what it makes, then 1-4 to make one
+  into your bag: a flower wreath (3 wildflowers, herbs), a herb sachet (2 herbs,
+  wildflowers), a carved wooden bird (2 firewood) or a wooden spoon (firewood). Anything you
+  made is a gift every villager is touched by, nearly as much as a dish you cooked.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present.
@@ -351,7 +355,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ## Tests
 
 ```bash
-tests/golden.sh            # render 17 fixed views and compare with tests/golden/ (about 30 s)
+tests/golden.sh            # render 18 fixed views and compare with tests/golden/ (about 30 s)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 ```

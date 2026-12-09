@@ -399,21 +399,22 @@ int main(int argc, char **argv) {
   auto nearFireAt = [&](float x, float z, float r) { return fireOn && std::hypot(x - fireP.x, z - fireP.z) < r; };
   // a place of your own (a "home" line): the villagers give it to you once you're friendly
   // with enough of them (errand.hpp). Then it's furnished: a bed (E: sleep till morning, the
-  // game saves), a stove (cook as at the fire) and a chest (E: open; 1-9 put away, Shift+1-9 take out).
-  enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnN = 3 };
+  // game saves), a stove (cook as at the fire), a chest (E: open; 1-9 put away, Shift+1-9 take out)
+  // and a workbench under the side window (E: what it makes; 1-4 make one, errand.hpp kCrafts).
+  enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnBench = 3, kFurnN = 4 };
   struct Furniture { V3 p; float yaw; int shape; float reach; };
   Furniture furn[kFurnN];
   // the villagers' work, to be seen (scene.hpp shapes 17-19), placed with the jobs below:
   // crop beds beside the farmer's furrow that ripen over kGrowDays and are harvested (and sown
   // again) by the farmer's next spell of work there; a woodpile by the fire that each spell of
   // the woodcutter's adds to and the fire uses (overnight and for each dish); a rack the fisher
-  // hangs the day's catch on, a fish a spell, empty again the next day. Not saved.
+  // hangs the day's catch on, a fish a spell, empty again the next day. Saved (`work` lines).
   struct WorkThing { V3 p; float yaw; int shape; float amt; int who; float sown; };
   std::vector<WorkThing> workThings;
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
-  bool chestOpen = false;
+  bool chestOpen = false, craftOpen = false;
   V3 porch{};  // where a friend calling on you waits
   for (int h = 0; h < int(world.houses.size()); ++h) {
     const HousePlaced &hp = world.houses[size_t(h)];
@@ -425,6 +426,9 @@ int main(int argc, char **argv) {
     furn[kFurnBed] = {at(-W + 1.f, -D + 0.5f), hp.yaw, 14, 1.8f};                       // along the back wall: the bed in one corner,
     furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
     furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
+    furn[kFurnBench] = {at(W - 0.34f, 0.5f), std::atan2(-side.x, -side.z), 20, 1.3f};         // the workbench by the side window (towards the door, clear of the chest), facing in
+    if (getenv("PVC_LIST_OBJ"))
+      for (int k = 0; k < kFurnN; ++k) printf("furniture %d (shape %d) at %.2f %.2f %.2f yaw %.2f\n", k, furn[k].shape, furn[k].p.x, furn[k].p.y, furn[k].p.z, furn[k].yaw);
     porch = hp.door + hp.out * 1.8f;
     porch.y = terrain->heightAt(porch.x, porch.z);
   }
@@ -851,6 +855,7 @@ int main(int argc, char **argv) {
     d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
     for (size_t k = 0; k < forage.picked.size(); ++k)
       if (forage.picked[k] >= 0 && day - forage.picked[k] < kRegrowDays) d.picked.push_back({int(k), forage.picked[k]});
+    for (const WorkThing &w : workThings) d.work.push_back({w.amt, w.sown});
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
@@ -866,6 +871,8 @@ int main(int argc, char **argv) {
     cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day;
     std::fill(forage.picked.begin(), forage.picked.end(), -1);
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
+    if (d.work.size() == workThings.size())  // (placed the same way every run; a different count: a different island, start fresh)
+      for (size_t k = 0; k < workThings.size(); ++k) { workThings[k].amt = d.work[k].first; workThings[k].sown = d.work[k].second; }
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
@@ -1128,6 +1135,7 @@ int main(int argc, char **argv) {
         nearFire = nearFireAt(me.x, me.z, 2.4f) || nearFurn == kFurnStove;  // (the stove cooks like the fire)
         if (!nearFire) cookOpen = false;
         if (nearFurn != kFurnChest) chestOpen = false;
+        if (nearFurn != kFurnBench) craftOpen = false;
         const bool noTalk = nearNpc < 0 && talkNpc < 0;
         if (talkPressed && noTalk && nearFurn == kFurnBed) {  // sleep: from 8 pm, till 7 in the morning; then save
           talkPressed = false;
@@ -1149,6 +1157,18 @@ int main(int argc, char **argv) {
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
           say(m, 2.5f);
           if (talkLog) printf("chest %d%s: %s\n", giveKey + 1, shiftDown ? " (shift)" : "", m.c_str());
+          giveKey = -1;
+        }
+        if (talkPressed && noTalk && nearFurn == kFurnBench) { craftOpen = !craftOpen; talkPressed = false; }
+        if (craftOpen && giveKey >= 0) {  // 1-4: make one
+          if (giveKey < kCraftCount) {
+            const int r = giveKey, res = village.craft(r);
+            std::string m = res == 0 ? std::string("MADE A ") + kErrandItems[kItemCraft + r][0]
+                          : res == 1 ? "YOU NEED " + Village::craftText(r) : std::string("NO ROOM FOR MORE ") + kErrandItems[kItemCraft + r][1];
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 3.f);
+            if (talkLog) printf("craft %d: %s\n", r, m.c_str());
+          }
           giveKey = -1;
         }
         if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; talkPressed = false; }
@@ -1625,6 +1645,13 @@ int main(int argc, char **argv) {
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCook(r) ? 0xc8ffe0 : 0x8a8a8a);
             }
+          } else if (talkNpc < 0 && craftOpen) {  // the workbench: what it makes, the ones the bag has the makings of in green
+            lines.push_back("WORKBENCH - PRESS A NUMBER"); cols.push_back(0xffd040);
+            for (int r = 0; r < kCraftCount; ++r) {
+              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemCraft + r][0] + "  - " + Village::craftText(r));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(village.canCraft(r) ? 0xc8ffe0 : 0x8a8a8a);
+            }
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;
@@ -1637,7 +1664,8 @@ int main(int argc, char **argv) {
             }
             if (!nk) { lines.push_back("EMPTY"); cols.push_back(0x8a8a8a); }
           } else if (talkNpc < 0 && nearNpc < 0) {
-            lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE" : "E  COOK AT THE FIRE");
+            lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"
+                            : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : "E  COOK AT THE FIRE");
             col = 0xc8ffe0;
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));

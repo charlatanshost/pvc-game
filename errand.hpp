@@ -102,12 +102,15 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"handful of berries", "berries"},
     {"fresh fish", "fish"}, {"basket of vegetables", "vegetables"}, {"bundle of firewood", "firewood"},
     {"bowl of mushroom soup", "soup"}, {"berry pie", "pie"}, {"grilled fish", "fish"}, {"cup of herb tea", "tea"},
-    {"pot of vegetable stew", "stew"}};
+    {"pot of vegetable stew", "stew"},
+    {"flower wreath", "wreath"}, {"herb sachet", "sachet"}, {"carved wooden bird", "bird"}, {"wooden spoon", "spoon"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
-constexpr int kItemDish = 15, kDishCount = 5, kItemKinds = 20;           // 15-19 cooked at the fire
+constexpr int kItemDish = 15, kDishCount = 5;                            // 15-19 cooked at the fire
+constexpr int kItemCraft = 20, kCraftCount = 4, kItemKinds = 24;          // 20-23 made at the workbench at home
 static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
+static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
 struct Recipe { int in[3], n[3]; const char *words; };  // words: the ingredients, as said ("mushrooms and vegetables")
 static const Recipe kRecipes[kDishCount] = {
@@ -117,6 +120,13 @@ static const Recipe kRecipes[kDishCount] = {
     {{kItemHerbs, kItemFlowers, -1}, {1, 1, 0}, "herbs and wildflowers"},
     {{kItemVegetables, kItemFirewood, -1}, {2, 1, 0}, "vegetables and firewood"}};
 constexpr int kFriendDish = 9;  // a dish you cooked: liked by everyone, nearly as much as their favorite thing
+// What the workbench makes, one per crafted thing (kItemCraft + k).
+static const Recipe kCrafts[kCraftCount] = {
+    {{kItemFlowers, kItemHerbs, -1}, {3, 1, 0}, "wildflowers and herbs"},
+    {{kItemHerbs, kItemFlowers, -1}, {2, 1, 0}, "herbs and a few flowers"},
+    {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
+    {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
+constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
 static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};  // what can be liked and given as presents (not letters)
@@ -219,33 +229,39 @@ struct Village {
 
   // Cooking at the fire: can the bag make recipe r (0..kDishCount-1)? cook: 0 done (the
   // ingredients go, the dish goes in the bag), 1 something's missing, 2 no room for another.
-  bool canCook(int r) const {
-    if (r < 0 || r >= kDishCount) return false;
+  // The workbench at home works the same way (canCraft, craft: kCrafts, items kItemCraft + r).
+  bool canMake(const Recipe &rc) const {
     for (int k = 0; k < 3; ++k)
-      if (kRecipes[r].in[k] >= 0 && (size_t(kRecipes[r].in[k]) >= bag.size() || bag[size_t(kRecipes[r].in[k])] < kRecipes[r].n[k])) return false;
+      if (rc.in[k] >= 0 && (size_t(rc.in[k]) >= bag.size() || bag[size_t(rc.in[k])] < rc.n[k])) return false;
     return true;
   }
-  int cook(int r) {
-    if (!canCook(r)) return 1;
+  int make(const Recipe &rc, int out) {
+    if (!canMake(rc)) return 1;
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(kItemDish + r)] >= kBagMax) return 2;
-    for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] >= 0) bag[size_t(kRecipes[r].in[k])] -= kRecipes[r].n[k];
-    ++bag[size_t(kItemDish + r)];
+    if (bag[size_t(out)] >= kBagMax) return 2;
+    for (int k = 0; k < 3; ++k) if (rc.in[k] >= 0) bag[size_t(rc.in[k])] -= rc.n[k];
+    ++bag[size_t(out)];
     return 0;
   }
-  // What recipe r takes, for the menu ("2 VEGETABLES, FIREWOOD").
-  static std::string recipeText(int r) {
+  bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
+  int cook(int r) { return r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1; }
+  bool canCraft(int r) const { return r >= 0 && r < kCraftCount && canMake(kCrafts[r]); }
+  int craft(int r) { return r >= 0 && r < kCraftCount ? make(kCrafts[r], kItemCraft + r) : 1; }
+  // What a recipe takes, for the menu ("2 VEGETABLES, FIREWOOD").
+  static std::string makeText(const Recipe &rc) {
     std::string t;
     for (int k = 0; k < 3; ++k) {
-      const int it = kRecipes[r].in[k];
+      const int it = rc.in[k];
       if (it < 0) continue;
       if (!t.empty()) t += ", ";
-      if (kRecipes[r].n[k] > 1) t += std::to_string(kRecipes[r].n[k]) + " ";
+      if (rc.n[k] > 1) t += std::to_string(rc.n[k]) + " ";
       t += kErrandItems[it][1];
     }
     for (char &ch : t) ch = char(std::toupper((unsigned char)ch));
     return t;
   }
+  static std::string recipeText(int r) { return makeText(kRecipes[r]); }
+  static std::string craftText(int r) { return makeText(kCrafts[r]); }
 
   bool homeOwned() const { return homeDay >= 0; }
   int friendlyCount() const { int n = 0; for (const NpcMemory &m : mem) n += friendLevel(m.friendship) >= 1; return n; }
@@ -738,6 +754,10 @@ struct Village {
       df = kFriendDish;
       snprintf(w, sizeof w, "A %s, and you cooked it yourself? It smells wonderful. Thank you!", what);
       snprintf(t, sizeof t, "the traveller gives you some %s they cooked themselves. Be delighted.", word);
+    } else if (isCraft(item)) {  // made by hand: everyone likes that too
+      df = kFriendCraft;
+      snprintf(w, sizeof w, "A %s? Did you make this yourself? I'll treasure it. Thank you!", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s they made themselves. Be touched and thank them.", what);
     } else if (item == likes(c, i)) {
       df = kFriendLiked; m.likeKnown = 1;
       snprintf(w, sizeof w, "A %s! Oh, my favorite. How did you know?", what);

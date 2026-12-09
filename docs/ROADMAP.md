@@ -87,12 +87,13 @@ More character detail comes later.
    - Cooking: done (2026-12-08). A cooking fire on the green, five recipes from gathered and worked things, dishes as gifts everyone loves, and a meal need (cook for someone too tired to).
    - A place of your own: done (2026-12-08). An empty house by the path (`home` scene line) that the village gives you once you're friendly with three villagers. Inside: a bed (sleep from 8 pm till morning; the game saves), a stove (cooks like the fire), a chest (storage beyond the bag; putting kinds away also brings the 10th and later kinds in the bag within reach of 1-9) and a lantern. Friends call on you some afternoons with a housewarming present. Furniture is drawn as items: no cost outside the house.
    - Path finding: done (2026-12-08). A 0.5 m walk grid of the 256 m around the village, built on the GPU in 6 ms (one work-item per cell), with connected regions labeled; villagers get an A* path to each target, straightened into a few waypoints that the GPU walks one after another. Replaces the work route's waypoint; work spots only need to be reachable, not in a straight line, so the woodcutter is back at the nearest tree behind the new house. Usually under 0.1 ms a search; 4 ms at worst (a long way round a lake).
-   - The work made visible: done (2026-12-08). Crop beds beside each farmer's furrow (cabbages ripening over 2.5 days, harvested and sown again by the farmer's next spell there), a woodpile by the fire (the woodcutter's spells add logs; the night and each dish burn some) and a fish drying rack up the fisher's bank (a fish a spell, empty each morning). Item shapes 17-19 with an amount; 0.06 ms in the game view, 0.26 ms with the woodpile in view.
+   - The work made visible: done (2026-12-08). Crop beds beside each farmer's furrow (cabbages ripening over 2.5 days, harvested and sown again by the farmer's next spell there), a woodpile by the fire (the woodcutter's spells add logs; the night and each dish burn some) and a fish drying rack up the fisher's bank (a fish a spell, empty each morning), all saved. Item shapes 17-19 with an amount; 0.06 ms in the game view, 0.26 ms with the woodpile in view.
+   - Crafting at home: done (2026-12-08). A workbench in your house (item shape 20) makes a flower wreath, a herb sachet, a carved wooden bird and a wooden spoon from gathered things and firewood; anything you made is a gift every villager likes (`kFriendCraft`, a little under a dish).
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); paths for the long way round in under a millisecond (a landmark heuristic, or searching on a worker thread); villagers preferring the footpaths.
    - Life-sim ideas, next:
-     - More of the work to see: a jetty and boat for the fisher; the harvest, logs and catch saved with the game, and carried home by the workers.
+     - More of the work to see: a jetty and boat for the fisher; the harvest, logs and catch carried home by the workers.
      - Seasons and festivals: the island's colors and what grows change over the year; a harvest feast or lantern night on the green that the villagers gather for.
-     - Crafting at home: a workbench that turns gathered things into gifts and furniture (a wreath, a basket, a chair).
+     - Crafting furniture at the workbench (a basket, a chair), for decorating.
      - Decorating: place furniture and crafted things in your house; villagers notice and comment.
      - Deeper friendships: villagers' own stories that unfold over several days, and best friends who come along on a walk.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
@@ -125,6 +126,11 @@ More character detail comes later.
    - Stream heightfield tiles around the player (a clipmap) instead of one fixed 2 km grid. The bake is fast enough (about 50 ms for 16M samples) to regenerate tiles on the fly.
    - Caves and overhangs: a sparse 3D SDF brick layer on top of the heightfield.
    - More tree species.
+10. **More GPUs (future hardware)**
+   - The user owns a Max 1550 (OAM module: 128 Xe cores, 128 GB HBM2e, up to about 600 W, passively cooled). Not installed yet: it needs an OAM-to-PCIe carrier, power and cooling. A second Max 1100 with an Xe Link bridge is the other option.
+   - First step, either way: a device-selection option (which Level Zero device renders), so the current single-device renderer can run and be measured on the new card. The 1550 shows up as two devices (one per stack) in the driver's default flat mode.
+   - Split-frame path tracing: every device traces interleaved tiles of each frame with its own copy of the world (terrain, bakes, BVH, per-frame `gWorld`); one device gathers the halves and runs denoise, upscale and post. A half frame is a few MB, fine over PCIe; Xe Link (or the 1550's stack link) matters once more is exchanged (denoiser halos per pass, shared NPC bakes). Expect about 1.7-1.9x on the path-tracing stages; alternate-frame rendering would break the temporal history.
+   - A device of its own for the rest: the language model (much faster than the CPU's ~1 s a line, and room for a bigger model), NPC bakes, the walk grid and path searches.
 
 ## Known limitations and ideas
 

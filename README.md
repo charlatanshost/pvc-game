@@ -21,7 +21,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/40_farm_crops.png"><img src="screenshots/thumbs/40_farm_crops.jpg" alt="The farmer's crop beds, from young plants to ripe cabbages"></a><br><sub><b>The work shows:</b> crops ripen and are harvested, the woodpile grows.</sub></td>
 <td><a href="screenshots/life_sim/33_gathering.png"><img src="screenshots/thumbs/33_gathering.jpg" alt="Mushrooms, berries and flowers to gather"></a><br><sub><b>Gather</b> mushrooms, berries, herbs and wildflowers.</sub></td>
-<td><a href="screenshots/life_sim/37_your_home.png"><img src="screenshots/thumbs/37_your_home.jpg" alt="Inside the player's house"></a><br><sub><b>A place of your own:</b> a bed, a stove and a chest.</sub></td>
+<td><a href="screenshots/life_sim/37_your_home.png"><img src="screenshots/thumbs/37_your_home.jpg" alt="Inside the player's house"></a><br><sub><b>A place of your own:</b> a bed, a stove, a chest and a workbench to make gifts at.</sub></td>
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/39_friend_visits.png"><img src="screenshots/thumbs/39_friend_visits.jpg" alt="A friend visits with a gift"></a><br><sub><b>Friendship.</b> Give gifts, and friends come to visit.</sub></td>

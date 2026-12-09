@@ -323,6 +323,20 @@ int main() {
     v.needs[3] = NpcNeed{kNeedMeal, -1, kItemDish + 1, 0, 0}; v.mem[0].talks = 1;
     CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s)); CHECK(s.must[0] == "Olav");  // a hint
   }
+  {  // the workbench: crafts use the ingredients, a full bag refuses, a crafted thing is a gift everyone likes
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
+    v.bag[kItemFlowers] = 4; v.bag[kItemHerbs] = 1; v.bag[kItemFirewood] = 3;
+    CHECK(v.canCraft(0) && !v.canCraft(1) && v.canCraft(2) && !v.canCraft(4));
+    CHECK(v.craft(0) == 0 && v.bag[kItemFlowers] == 1 && v.bag[kItemHerbs] == 0 && v.bag[kItemCraft] == 1);
+    CHECK(v.craft(0) == 1);  // nothing left to make it with
+    v.bag[kItemCraft + 3] = kBagMax;
+    CHECK(v.craft(3) == 2 && v.bag[kItemFirewood] == 3);  // no room: nothing used
+    CHECK(v.craft(2) == 0 && v.bag[kItemFirewood] == 1 && v.bag[kItemCraft + 2] == 1);
+    CHECK(Village::craftText(0) == "3 FLOWERS, HERBS" && Village::craftText(3) == "FIREWOOD");
+    v.mem[2].talks = 1; const int f0 = v.mem[2].friendship;
+    CHECK(v.give(c, 2, kItemCraft, s)); CHECK(say("Ida", s)); CHECK(v.mem[2].friendship == f0 + kFriendCraft);
+    CHECK(s.must.size() == 1 && s.must[0] == "wreath");
+  }
   {  // a place of your own: a word about the empty house, the key once friendly with enough, the chest, friends calling
     VillageCtx h = c; h.home = true; h.homeX = 50.f; h.homeZ = 0.f; h.day = 3; h.seed = 5;
     Village v; v.resize(4); v.needDay = 3; TalkSpecial s;

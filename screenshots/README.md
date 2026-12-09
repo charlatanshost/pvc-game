@@ -54,6 +54,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 39_friend_visits.png | a friend calls on you at home with a housewarming present |
 | 40_farm_crops.png | the farmer's crop beds, from just sown to ripe cabbages |
 | 41_fish_rack.png | the fisher's catch hung to dry on a rack up the bank |
+| 42_workbench.png | the workbench at home: what it makes from what you gathered |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
 
