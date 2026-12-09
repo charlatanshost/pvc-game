@@ -222,10 +222,13 @@ class NpcCrowd {
     if (!n_) return;
     dev_ = sycl::malloc_device<NpcBody>(n_, gq_);
     host_ = sycl::malloc_host<NpcBody>(n_, gq_);
+    hostNext_ = sycl::malloc_host<NpcBody>(n_, gq_);
     cmdDev_ = sycl::malloc_device<NpcCmd>(n_, gq_);
     cmdHost_ = sycl::malloc_host<NpcCmd>(n_, gq_);
+    cmdStage_ = sycl::malloc_host<NpcCmd>(n_, gq_);
     gq_.memcpy(dev_, init.data(), sizeof(NpcBody) * n_).wait();
     std::copy(init.begin(), init.end(), host_);
+    std::copy(init.begin(), init.end(), hostNext_);
     for (int i = 0; i < n_; ++i) cmdHost_[i] = NpcCmd{init[i].pos, kNpcStand, init[i].pos, 0, brains_[i].walkSpeed, 0u, {0, 0}};
     if (ground_) {  // the walk grid: 256 m round the groups (the work spots are within 125 m)
       V3 c{0, 0, 0};
@@ -245,7 +248,7 @@ class NpcCrowd {
   ~NpcCrowd() {
     if (!dev_) return;
     gq_.wait(); q_.wait();
-    sycl::free(dev_, gq_); sycl::free(host_, gq_); sycl::free(cmdDev_, gq_); sycl::free(cmdHost_, gq_);
+    for (void *p : {(void *)dev_, (void *)host_, (void *)hostNext_, (void *)cmdDev_, (void *)cmdHost_, (void *)cmdStage_}) sycl::free(p, gq_);
     for (void *p : {(void *)grids_, (void *)upDev_, (void *)upHost_, (void *)worldHost_}) sycl::free(p, q_);
   }
   int count() const { return n_; }
@@ -253,14 +256,21 @@ class NpcCrowd {
   // One step: the brains decide (CPU), the bodies walk (GPU), and the bodies are
   // read back. dt 0: frozen (paused, customizer).
   // hour: time of day; talking: NPC in a conversation with the player (-1 none).
+  // Pipelined: this frame uses the walk queued last frame (done long ago: it ran ahead of
+  // that frame's render) and queues the next. Waiting for this frame's walk instead meant
+  // waiting for the whole previous render queued before it: 14 ms with the GPU then idle
+  // while the CPU posed and submitted the next frame (FINDINGS.md).
   void tick(float dt, V3 player, V3 cam, float tAnim, float hour, int talking = -1) {
     if (!n_) return;
+    if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
     dt = std::fmin(dt, 0.05f);
     if (dt > 0.f)
       for (int i = 0; i < n_; ++i) think(i, dt, player, cam, hour, i == talking);
-    gq_.memcpy(cmdDev_, cmdHost_, sizeof(NpcCmd) * n_);
+    std::copy(cmdHost_, cmdHost_ + n_, cmdStage_);  // (the copy runs later: cmdHost_ may change meanwhile)
+    gq_.memcpy(cmdDev_, cmdStage_, sizeof(NpcCmd) * n_);
     npcWalk(gq_, dev_, cmdDev_, n_, dt, tAnim);
-    gq_.memcpy(host_, dev_, sizeof(NpcBody) * n_).wait();
+    readEv_ = gq_.memcpy(hostNext_, dev_, sizeof(NpcBody) * n_);
+    pending_ = true;
     for (int i = 0; i < n_; ++i) if (cmdHost_[i].mode == kNpcAppear) cmdHost_[i].mode = kNpcStand;  // once
   }
 
@@ -687,8 +697,9 @@ class NpcCrowd {
   std::function<float(float, float)> ground_;
   uint32_t seed_ = 0;
   std::vector<NpcHome> homes_;
-  NpcBody *dev_ = nullptr, *host_ = nullptr;
-  NpcCmd *cmdDev_ = nullptr, *cmdHost_ = nullptr;
+  NpcBody *dev_ = nullptr, *host_ = nullptr, *hostNext_ = nullptr;  // hostNext_: the walk in flight's readback
+  NpcCmd *cmdDev_ = nullptr, *cmdHost_ = nullptr, *cmdStage_ = nullptr;
+  sycl::event readEv_; bool pending_ = false;
   sycl::half *grids_ = nullptr;
   Upload *upDev_ = nullptr, *upHost_ = nullptr;
   WorldPart *worldHost_ = nullptr;

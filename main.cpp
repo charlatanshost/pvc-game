@@ -1019,6 +1019,7 @@ int main(int argc, char **argv) {
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
   float tAnim = 0.f;
+  double hostWaitGame = 0.0, hostWaitNpc = 0.0;  // PVC_PROFILE: host time in the game step's readback and the NPC tick
   int frames = 0;
   uint32_t frameCounter = 0, accumFrames = 0;
   event done[2], renderPrev[2], renderStart[2];
@@ -1175,7 +1176,9 @@ int main(int argc, char **argv) {
                    moveSpeed, spawn};
       jumpPressed = false;
       gameTick(gameQ, gameDev, in);
-      gameQ.memcpy(gameHost, gameDev, sizeof(GameState)).wait();
+      { const auto w0 = std::chrono::steady_clock::now();
+        gameQ.memcpy(gameHost, gameDev, sizeof(GameState)).wait();
+        hostWaitGame += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
       cam.pos = gameHost->camPos;
       // points of interest within 12 m are discovered
       for (size_t k = 0; k < pois.size(); ++k) {
@@ -1532,7 +1535,9 @@ int main(int argc, char **argv) {
         }
       }
       crowd->setGather(festPhase == 3, fireP, kFestivalTo);  // lantern night: everyone round the fire
-      crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
+      { const auto w0 = std::chrono::steady_clock::now();
+        crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
+        hostWaitNpc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
       static float npcLogT = 0.f;
       if (npcLog && (npcLogT += ndt) >= 2.f) {
@@ -2047,6 +2052,8 @@ int main(int argc, char **argv) {
           printf("per frame: render kernel %.2f ms | copy to host %.2f ms | present (CPU) %.2f ms | wall %.2f ms | GPU busy %.0f%%\n",
                  kSum / n, cSum / n, pSum / n, wSum / n, 100.0 * (kSum + cSum) / wSum);
           wf->printStageTimes(120);
+          printf("  host per frame: game step + readback %.2f ms | NPC tick %.2f ms\n", hostWaitGame / n, hostWaitNpc / n);
+          hostWaitGame = hostWaitNpc = 0.0;
           if (post && postOn && autoExpo) printf("  auto exposure: scene log-average %.3f, factor %.2f\n", post->lastLogAvg(), post->lastFactor());
 #ifdef PVC_STEPSTATS
           {

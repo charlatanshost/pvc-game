@@ -63,7 +63,7 @@ More character detail comes later.
    - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
    - Later: light the Lantern model's glass, campfires with flicker, lights on the player (a carried lantern), a light grid if there are hundreds of lights.
 4. **Environment looks** (done 2026-12-07, in the user's order)
-   - Better trees: first pass done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p). The user wants to come back to trees later (more realistic crowns, cheaper broadleaf crowns, wind sway).
+   - Better trees: first pass done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p). The user wants to come back to trees later (more realistic crowns, cheaper broadleaf crowns, wind sway). Second pass done (2026-12-09): oak and birch crowns baked into 3D distance grids (leaf clumps with crevices, a shade grid, leaf texture up close), wind sway for all trees, bark furrows; 0.3-1.4 ms faster at 1080p.
    - Terrain erosion: done. 2M GPU droplets on a 1024² grid at bake time (about 30 ms); carved channels, sediment-filled valleys, wear-driven materials. No per-frame cost.
    - Bloom, auto exposure, grading: done (post.hpp, about 0.3 ms).
    - Ground detail: done. Flower patches in the grass, bushes, faceted mossy rocks, and `path` lines in scene files (sunken dirt tracks kept clear of trees). No measurable frame cost.
@@ -158,6 +158,7 @@ More character detail comes later.
 - The character costs about 3 ms at 720p in third person. Options: per-limb sub-grids, or a coarser grid for shadow rays.
 - Baked props cost about 0.5 ms each; a shared sparse brick atlas could cut that.
 - Possible: run the mesh and SDF kernels concurrently (different queues) to overlap memory-bound and ALU-bound work.
+- The GPU was busy about 86% of the frame (1080p village view, 2026-12-09). Done: the NPC walk is pipelined, 16.06 → 15.24 ms wall in the village view (94% busy). Left: the player's tick waits 0.5 ms behind the render in game mode; pipelining it too gave 19.62 → 19.13 ms but adds a frame of movement latency and a camera that lags mouse turns, so it wasn't kept (it would need the third-person camera recomputed on the host from the current yaw).
 
 **Customizer**
 - Ideas: more hair styles, clothing pieces (hats, jackets as extra primitives), free color pickers (HSV) beside the palettes, several save slots, studio lighting/backdrop for the preview.

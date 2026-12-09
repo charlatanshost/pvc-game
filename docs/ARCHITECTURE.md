@@ -29,7 +29,7 @@ only displays finished frames.
 Three in-order SYCL queues on the PVC:
 - **`q`** renders. Everything that changes world data for the current frame
   (character upload and bake) is enqueued here too, so it is ordered with rendering and can't race it.
-- **`gameQ`** runs the tiny physics tick, so it doesn't wait behind the previous frame's rendering.
+- **`gameQ`** runs the tiny physics tick and the NPC walk. On the Max 1100 it still runs behind work already queued on `q` (one compute engine): a read-back of its results waits for the previous frame's render. The NPC walk is therefore pipelined (each frame uses the walk queued the frame before); the player's tick is read back at once (`PVC_PROFILE` prints the host's wait as `game step + readback`).
 - **`copyQ`** copies finished frames to host memory, overlapping the next frame's rendering.
 
 ## Source files
@@ -49,6 +49,7 @@ Three in-order SYCL queues on the PVC:
 | `gltf.hpp` | glTF 2.0 loader (cgltf + stb_image), parallel texture decode |
 | `bake.hpp` | Mesh to SDF baking on the GPU, baked grid sampling |
 | `terrain.hpp` | Open world: noise, island heightfield bake, tree/rock cells, coarse max tiles, terrain queries |
+| `crowns.hpp` | Oak and birch crowns: built from lobes and leaf clumps on the host, baked into 3D distance and shade grids on the GPU, looked up by `objectSDF` |
 | `sky.hpp` | Atmosphere (single scattering) sky table on the GPU, time of day → sun/moon/light/exposure |
 | `world.hpp` | Scene files: loads each model once, bakes it, places `model` (traced) and `prop` (baked SDF) entries |
 | `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures |
@@ -126,10 +127,12 @@ A scene file with a `terrain` line sets `WorldState::open`, and `sceneSolid()` t
 - **Ground detail:** bushes (`kObjBush`) fill some empty cells, more at forest edges. Rocks are ellipsoids cut by 5 random planes, mossy on top. Flowers live in `grassTrace`: in noise patches (`flowerPatch`) the first blade of a column becomes a straight stem with a sphere head, returned as material 16 (`flowerAlbedo`: one palette color per clump).
 - **Tree shapes** (`objectSDF` in scene.hpp), all varied per tree by its hash:
   - Pine: trunk plus 5 stacked capped cones with drooping, ragged skirts, smooth-unioned. A bounding cone skips the tiers when a point isn't near the foliage.
-  - Oak: trunk, branches (only evaluated below the crown's middle, where they can be seen), and a crown of a core plus 6 clusters (radius, height, distance from hash; directions turned by the tree's yaw).
-  - Birch: slender leaning trunk with white bark and dark marks, a tall crown of 5 upright clusters.
-  - Leafy bumps (`leafy()`): two octaves of sine products, added only near the surface and faded out between 25 and 50 m from the camera.
-  - Colors: per-tree hue, lighter outer tips, about 1 in 9 broadleaf trees in autumn colors.
+  - Oak: trunk, three branches (only evaluated below the crown's middle and within 1.55 sizes of the trunk top) and a baked crown.
+  - Birch: slender leaning trunk with white bark and dark marks, and a tall, narrow baked crown.
+  - Baked crowns (crowns.hpp): 8 variants per type, built at startup (4 ms, 16.9 MB). `crownShape` makes each on the host: oaks a core, 6-8 lobes round it and one on top; birches 6-7 small lobes stacked up a leaning axis, stretched upward. Leaf clumps (spheres, about 28 per lobe on a jittered Fibonacci sphere) sit on each lobe where no other lobe covers it, some left out as gaps. `bakeCrowns` samples, on a grid of about 0.085 tree sizes, the smooth union of the clumps over the lobes' inner mass plus two octaves of value-noise bumps, then lowers each value to at most a neighbor's plus the spacing (24 passes) so the slope along each axis is at most 1, and keeps a lower bound. A second grid holds the shade: how far out of the inner mass a point is, and its clump's tint. `objectSDF` picks the variant by hash bits, mirrors it by another, turns it by the tree's yaw and scales by its size; `crownDist` is a trilinear lookup (outside the box: the distance to the box plus most of the margin the crown keeps inside it).
+  - Wind (`treeSway`): pines, oaks and birches bend along +x+z by up to `kSwayMax` (0.14 sizes) at the top, as the square of the height, each at its own phase, in gusts rolling across the island (`sky.cloudTime`, frozen when paused). Away from a tree, the still tree's bounds less `kSwayMax` are returned first, which spares the sines.
+  - Leafy bumps (`leafy()`): on pines and bushes, two octaves of sine products, added only near the surface and faded out between 25 and 50 m from the camera.
+  - Colors: per-tree hue, about 1 in 9 broadleaf trees in autumn colors. Broadleaf crowns take their shade from the grid (dark crevices, lighter yellower tips, a tint per clump) and, within 45 m, a leaf texture of 3D value noise on the swaying crown (in the albedo: the denoiser keeps it). Oak bark has furrows (noise stretched up the trunk).
 - **Coarse max tiles:** for 16 m and 128 m tiles, the highest terrain or object top in the 3x3 tiles around each tile.
 - **Slope tiles** (`slopeK`, one half4 per 4 m tile): the steepest terrain slope G within reach of a step of up to 4, 16, 64 and 128 m (4 m and 16 m tiles dilated 3x3, 16 m tiles dilated 9x9, 128 m tiles dilated 3x3), stored as the step factor 0.95 / sqrt(1 + G²).
 - **Clearance map** (`clear`, a float4 per 2 m texel, 4x4 per object cell): the horizontal gap from the texel to the nearest footprint (`objectReach`) of another cell's object, the highest top among objects within that gap + 8 m, the gap to all the others, and the cell's `emptyR`.
@@ -332,7 +335,7 @@ The bake is enqueued on `q`, so it is ordered with rendering.
   - Search (CPU): weighted A* (octile heuristic times 1.5), each step costing its length, up to 3 times more within 0.8 m of something (paths keep off walls and trunks). The cells are then straightened: from each kept point, on to the farthest cell within 16 m in plain sight (`sight`: every quarter meter walkable, 0.4 m of room, no step over 0.3 m).
   - `block` takes cells out (the cooking fire, from `setAvoid`). Job placement uses `reachable` from the middle of the green.
   - Test aids: `PVC_WALKDUMP=x,z,r` prints the grid around a point at startup; `PVC_PATHDBG=1` prints each search (length, A* time, cells expanded, waypoints).
-- **Walking (GPU, `npcWalk` on `gameQ`):** one work-item per NPC, against `collideDist` like the player.
+- **Walking (GPU, `npcWalk` on `gameQ`):** one work-item per NPC, against `collideDist` like the player. `NpcCrowd::tick` reads back the walk queued last frame (into `hostNext_`, swapped with `host_`) and queues the next, so the CPU never waits behind a render; the commands are staged (`cmdStage_`) because `cmdHost_` may change before the copy runs.
   - Each step probes 0.7 m ahead (straight, then ±35°, then ±75°) for ground that is free, dry and not too steep, and pushes away from NPCs closer than 1 m.
   - Ground height comes from a short downward march.
   - The host reads the bodies back each frame, and the player's physics (`stepPlayer`) pushes the player out of each drawn NPC.

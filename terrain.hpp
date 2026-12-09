@@ -53,6 +53,9 @@ struct TerrainView {
   // slope G that a step of up to 4, 16, 64, 128 m can reach (see openSolid).
   const sycl::vec<sycl::half, 4> *slopeK;
   int n0; float t0;
+  // baked broadleaf crowns (crowns.hpp): distances and shade, kCrownTotal voxels each
+  const sycl::half *crown;
+  const sycl::half2 *crownShade;
 };
 constexpr float kPathHalfWidth = 0.8f;
 
@@ -70,6 +73,7 @@ static inline uint32_t thash2(int x, int y, uint32_t s) {
   return thash(uint32_t(x) * 0x8da6b343u ^ thash(uint32_t(y) * 0xd8163841u ^ s));
 }
 static inline float hashUnit(uint32_t h) { return float(h & 0xffffffu) * (1.f / 16777216.f); }
+#include "crowns.hpp"  // (uses the hash helpers above)
 // 2D gradient noise, roughly in [-1, 1]
 static inline float gnoise(float x, float y, uint32_t s) {
   float fx = sycl::floor(x), fy = sycl::floor(y);
@@ -698,6 +702,33 @@ class Terrain {
           printf("obj type %d at %.1f %.1f %.1f size %.2f\n", c.type, c.x, c.y, c.z, c.size);
     view = TerrainView{h_, g_, max1_, max2_, cells_, x0, z0, cell, res, t1, t2, n1, n2, ocell, on, top, water, floorY, 0.f,
                        er_.wear, er_.res, er_.cell, path_, P, pc, clear_, slopeK_, n0, tf};
+    crown_ = sycl::malloc_device<sycl::half>(kCrownTotal, q);
+    crownShade_ = sycl::malloc_device<sycl::half2>(kCrownTotal, q);
+    const float crownMs = bakeCrowns(q, crown_, crownShade_);
+    view.crown = crown_; view.crownShade = crownShade_;
+    if (getenv("PVC_CROWN_CHECK")) {  // test aid: the steepest slope of the baked distances along each axis, near the surface
+      std::vector<sycl::half> g(kCrownTotal);
+      q.memcpy(g.data(), crown_, sizeof(sycl::half) * kCrownTotal).wait();
+      for (int t = 0; t < 2; ++t) {
+        const int nx = kCrownN[t][0], ny = kCrownN[t][1], nz = kCrownN[t][2];
+        const float hx = (kCrownHi[t][0] - kCrownLo[t][0]) / (nx - 1), hy = (kCrownHi[t][1] - kCrownLo[t][1]) / (ny - 1), hz = (kCrownHi[t][2] - kCrownLo[t][2]) / (nz - 1);
+        float worst = 0.f; double sum = 0.0; long cnt = 0;
+        for (int v = 0; v < kCrownVariants; ++v) {
+          const sycl::half *b = g.data() + crownOffset(t, v);
+          for (int z = 0; z + 1 < nz; ++z) for (int y = 0; y + 1 < ny; ++y) for (int x = 0; x + 1 < nx; ++x) {
+            const size_t i = (size_t(z) * ny + y) * nx + x;
+            const float d0 = float(b[i]);
+            if (std::fabs(d0) > 0.5f) continue;
+            const float gx = (float(b[i + 1]) - d0) / hx, gy = (float(b[i + nx]) - d0) / hy, gz = (float(b[i + size_t(nx) * ny]) - d0) / hz;
+            const float gl = std::sqrt(gx * gx + gy * gy + gz * gz);
+            worst = std::max({worst, std::fabs(gx), std::fabs(gy), std::fabs(gz)}); sum += gl; ++cnt;
+          }
+        }
+        printf("Crown check: type %d, near the surface: mean gradient %.2f, steepest along an axis %.2f\n", t, sum / std::max(cnt, 1L), worst);
+      }
+    }
+    printf("Crowns: %d oak and %d birch variants, %.1f MB, baked in %.0f ms\n", kCrownVariants, kCrownVariants,
+           kCrownTotal * (sizeof(sycl::half) + sizeof(sycl::half2)) / 1048576.0, crownMs);
     if (er_.delta) {  // a few numbers to tune the erosion by
       std::vector<float> dl(size_t(er_.res) * er_.res);
       q.memcpy(dl.data(), er_.delta, sizeof(float) * dl.size()).wait();
@@ -713,7 +744,7 @@ class Terrain {
   }
   ~Terrain() {
     q_.wait();
-    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)rawS2_, (void *)slope2_, (void *)slope4_, (void *)slope0_, (void *)rawS0_, (void *)slopeK_, (void *)cells_, (void *)clear_}) sycl::free(p, q_);
+    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)rawS2_, (void *)slope2_, (void *)slope4_, (void *)slope0_, (void *)rawS0_, (void *)slopeK_, (void *)cells_, (void *)clear_, (void *)crown_, (void *)crownShade_}) if (p) sycl::free(p, q_);
     if (er_.delta) sycl::free(er_.delta, q_);
     if (er_.wear) sycl::free(er_.wear, q_);
     if (path_) sycl::free(path_, q_);
@@ -762,6 +793,8 @@ class Terrain {
   sycl::float4 *clear_;
   ErosionResult er_;
   sycl::half *path_ = nullptr;
+  sycl::half *crown_ = nullptr;
+  sycl::half2 *crownShade_ = nullptr;
   int res_; float cell_, x0_, z0_;
   int on_ = 0; float ocell_ = 8.f, water_ = 0.f;
 };

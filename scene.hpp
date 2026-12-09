@@ -1012,10 +1012,41 @@ constexpr float kClusterS[6] = {0.f, 0.866f, 0.866f, 0.f, -0.866f, -0.866f};
 #else
 #define STAT_MAT(x) ((void)0)
 #endif
+// Wind: a tree bends along the wind (+x+z, as the grass), more the higher up (as the square
+// of the height over objectTop), swinging at its own phase while gusts roll across the island.
+// At most kSwayMax tree sizes at the top, so the shear steepens the field by under 5%
+// (objectSDF scales by kSwayLip) and crowns stay inside objectReach. The clock is the
+// animation's (sky.cloudTime): frozen when paused.
+constexpr float kSwayMax = 0.14f, kSwayLip = 0.95f;
+static inline V3 treeSway(const TerrainCell &c, V3 q) {
+  if (c.type == kObjRock || c.type == kObjBush) return q;
+  const float t = gWorld.get().sky.cloudTime, ph = 6.2831853f * hashUnit(c.hash >> 5);
+  const float gust = 0.65f + 0.35f * sycl::sin(t * 0.45f - 0.03f * (c.x + 0.6f * c.z));  // (a breeze between the gusts)
+  const float a = c.size * gust * (0.5f * kSwayMax) * (1.f + 0.6f * sycl::sin(t * 1.7f + ph) + 0.4f * sycl::sin(t * 2.9f + 1.3f * ph));
+  const float hy = sycl::clamp(q.y / objectTop(c.type, c.size), 0.f, 1.f), m = a * hy * hy * 0.7071f;
+  return V3{q.x - m, q.y, q.z - m};
+}
+// A broadleaf tree's crown lookup: which baked variant (crowns.hpp), and p in its grid's
+// frame (tree sizes: turned by the tree's yaw, mirrored by a hash bit). r: the turned point (meters).
+static inline int crownVariant(uint32_t h) { return int((h >> 11) % uint32_t(kCrownVariants)); }
+static inline V3 crownPoint(uint32_t h, V3 r, float s) {
+  V3 g = r * (1.f / s);
+  if ((h >> 15) & 1u) g.z = -g.z;
+  return g;
+}
 static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
-  V3 q = p - V3{c.x, c.y, c.z};
   const float s = c.size;
   const uint32_t h = c.hash;
+  // Away from a tree, its still shape's bounds (crowns.hpp: the baked crowns' extents) less the most the wind moves it (kSwayMax)
+  // are a bound too, and spare the sway's sines (most calls). Only while clearly positive.
+  const V3 q0 = p - V3{c.x, c.y, c.z};
+  if (c.type == kObjPine || c.type == kObjOak || c.type == kObjBirch) {
+    const float b = c.type == kObjPine ? sycl::fmin(sdCappedCone(q0 - V3{0, 4.95f * s, 0}, 3.95f * s, 2.2f * s, 0.3f * s), sdCyl(q0, 0.25f * s, -0.5f, 7.6f * s))
+                  : c.type == kObjOak  ? sycl::fmin(sdCyl(q0, 2.6f * s, 2.25f * s, 6.45f * s), sdCyl(q0, 0.45f * s, -0.5f, 3.1f * s))
+                                       : sycl::fmin(sdCyl(q0, 2.1f * s, 2.3f * s, 8.85f * s), sdCyl(q0, 0.42f * s, -0.5f, 7.1f * s));
+    if (b > 0.4f * s) { mat = 11; STAT_MAT(2); return b - kSwayMax * s; }
+  }
+  V3 q = treeSway(c, q0);
   // leaf bumps fade out with distance from the camera (sub-pixel there, and costly:
   // near-surface steps shrink inside the bump band)
   const float lod = 1.f - tsmooth(25.f, 50.f, len(p - gWorld.get().sky.cam));
@@ -1025,7 +1056,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     // Bounding cone around all tiers (with droop and bumps): convex and containing every
     // tier's end circles, so away from the foliage it's a safe, cheap distance.
     float env = sdCappedCone(q - V3{0, 4.95f * s, 0}, 3.95f * s, 2.2f * s, 0.3f * s);
-    if (env > 0.25f * s) { mat = env < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, env); }
+    if (env > 0.25f * s) { mat = env < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, env) * kSwayLip; }
     const float yb = 1.4f * s, th = 1.2f * s, span = 2.1f * th;
     float rxz = sycl::sqrt(q.x * q.x + q.z * q.z);
     int i0 = sycl::clamp(int(sycl::floor((q.y - yb) / th)), 0, 4);
@@ -1045,7 +1076,7 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     }
     fol = leafy(fol * 0.94f, q, 3.6f / s, 0.16f * s * lod);  // 0.94: the droop's slope is at most 0.36
     mat = fol < trunk ? 11 : 10;
-    return sycl::fmin(trunk, fol);
+    return sycl::fmin(trunk, fol) * kSwayLip;
   }
   float ang = hashUnit(h) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
   V3 r{ca * q.x - sa * q.z, q.y, sa * q.x + ca * q.z};
@@ -1067,49 +1098,29 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
     return leafy(d, r, 7.f / s, 0.1f * s * lod);  // amp * freq <= 0.7 keeps the bound safe
   }
   if (c.type == kObjOak) {
-    // trunk, three branches, and a crown of 6 clusters around a core (sizes per tree)
+    // trunk, three branches up into the crown, and the baked crown (crowns.hpp)
     const V3 T{0.12f * s, 2.9f * s, 0}, C{0, 4.3f * s, 0};
-    float trunk = sdRoundCone(r, {0, -0.5f, 0}, T, 0.3f * s, 0.15f * s);
-    float bound = len(r - C) - 2.6f * s;  // every cluster (with bumps) is inside this
-    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, bound); }
-    float crown = len(r - (C + V3{0, 0.25f * s, 0})) - 1.4f * s;
-    float wood = trunk;
+    float wood = sdRoundCone(r, {0, -0.5f, 0}, T, 0.3f * s, 0.15f * s);
+    const float leaves = crownDist(gWorld.get().terrain.crown, 0, crownVariant(h), crownPoint(h, r, s)) * s;
+    // the branches end within 1.4 tree sizes of T: further out, that's their bound (only
+    // while clearly positive: the marcher would take the sphere's surface for a hit)
+    const float bt = len(r - T) - 1.55f * s;
+    if (bt > 0.3f * s) wood = sycl::fmin(wood, bt);
+    else if (r.y < C.y - 0.2f)  // (above that, they're buried in the leaves)
 #pragma unroll 1
-    for (int k = 0; k < 6; ++k) {
-      uint32_t hk = thash(h + uint32_t(k) * 0x9e3779b9u);  // one hash, three 10-bit numbers
-      const float u10 = 1.f / 1023.f;
-      float rho = (0.8f + 0.35f * u10 * float(hk & 1023u)) * s, y = (-0.6f + 1.2f * u10 * float((hk >> 10) & 1023u)) * s;
-      float rad = (0.75f + 0.3f * u10 * float((hk >> 20) & 1023u)) * s;
-      V3 P = C + V3{kClusterC[k] * rho, y, kClusterS[k] * rho};
-      crown = smin(crown, len(r - P) - rad, 0.55f * s);
-      // branches end inside the crown; above its middle they are buried in leaves
-      if ((k & 1) && r.y < C.y - 0.2f * s)
+      for (int k = 1; k < 6; k += 2) {
+        const V3 P = C + V3{kClusterC[k] * 0.95f * s, 0.f, kClusterS[k] * 0.95f * s};
         wood = sycl::fmin(wood, sdRoundCone(r, T, T + (P - T) * 0.8f, 0.12f * s, 0.04f * s));
-    }
-    crown = leafy(crown, r, 2.4f / s, 0.2f * s * lod);
-    mat = crown < wood ? 11 : 10;
-    return sycl::fmin(wood, crown);
+      }
+    mat = leaves < wood ? 11 : 10;
+    return sycl::fmin(wood, leaves) * kSwayLip;
   }
   if (c.type == kObjBirch) {
-    // slender leaning trunk; tall, airy crown of 5 small upright clusters
-    const V3 top{0.25f * s, 7.f * s, 0};
-    float trunk = sdRoundCone(r, {0, -0.5f, 0}, top, 0.16f * s, 0.05f * s);
-    const V3 C{0.15f * s, 5.4f * s, 0};  // holds the lowest cluster (stretched 1/0.7 upward)
-    float bound = len(r - C) - 3.1f * s;
-    if (bound > 0.4f * s) { mat = bound < trunk ? 11 : 10; STAT_MAT(2); return sycl::fmin(trunk, bound); }
-    float crown = 1e30f;
-#pragma unroll 1
-    for (int k = 0; k < 5; ++k) {
-      uint32_t hk = thash(h + uint32_t(k) * 0x85ebca6bu);
-      const float u10 = 1.f / 1023.f;
-      float y = (3.9f + 0.75f * k + 0.3f * u10 * float(hk & 1023u)) * s;
-      float rho = (0.3f + 0.4f * u10 * float((hk >> 10) & 1023u)) * s, rad = (0.95f - 0.06f * k) * s;
-      V3 P = r - V3{0.25f * s * y / (7.f * s) + kClusterC[k] * rho, y, kClusterS[k] * rho};
-      crown = smin(crown, len(V3{P.x, P.y * 0.7f, P.z}) * 0.7f - rad * 0.7f, 0.5f * s);  // stretched upward
-    }
-    crown = leafy(crown, r, 3.6f / s, 0.16f * s * lod);
-    mat = crown < trunk ? 11 : 10;
-    return sycl::fmin(trunk, crown);
+    // slender leaning trunk; tall, airy baked crown (crowns.hpp)
+    const float trunk = sdRoundCone(r, {0, -0.5f, 0}, {0.25f * s, 7.f * s, 0}, 0.16f * s, 0.05f * s);
+    const float leaves = crownDist(gWorld.get().terrain.crown, 1, crownVariant(h), crownPoint(h, r, s)) * s;
+    mat = leaves < trunk ? 11 : 10;
+    return sycl::fmin(trunk, leaves) * kSwayLip;
   }
   // rock: a bumpy ellipsoid, partly buried
   V3 cr = r - V3{0, -0.15f * s, 0};
@@ -1268,7 +1279,9 @@ static inline V3 objectAlbedo(int mat, V3 p) {
       V3 b = vlerp(V3{0.72f, 0.7f, 0.66f}, V3{0.08f, 0.07f, 0.06f}, mark);
       return vlerp(V3{0.18f, 0.15f, 0.12f}, b, tsmooth(0.f, 0.8f, hy));
     }
-    return V3{0.22f, 0.15f, 0.09f} * (0.8f + 0.3f * nz);
+    // bark: furrows running up the trunk (noise stretched along it), darker in the cracks
+    const float fur = crownNoise(V3{(p.x - c.x) * 14.f, p.y * 1.6f, (p.z - c.z) * 14.f}) + 0.5f * crownNoise(V3{(p.x - c.x) * 30.f, p.y * 4.f, (p.z - c.z) * 30.f});
+    return V3{0.22f, 0.15f, 0.09f} * (0.8f + 0.3f * nz) * (0.62f + 0.45f * tsmooth(-0.5f, 0.6f, fur));
   }
   V3 col;
   if (c.type == kObjPine) col = vlerp(V3{0.04f, 0.11f, 0.05f}, V3{0.08f, 0.17f, 0.07f}, v);
@@ -1278,9 +1291,28 @@ static inline V3 objectAlbedo(int mat, V3 p) {
   // about 1 in 9 broadleaf trees is turning: golden to rust
   float aut = hashUnit(thash(c.hash ^ 0xa511e9b3u));
   if (c.type != kObjPine && aut < 0.11f) col = vlerp(V3{0.55f, 0.36f, 0.06f}, V3{0.5f, 0.16f, 0.04f}, aut * 9.f);
-  // sunlit outer tips are lighter and yellower than the inside of the crown
-  float tip = tsmooth(-0.2f, 0.6f, nz + 0.35f * gnoise(p.x * 6.f, p.z * 6.f + p.y * 6.f, 10u));
-  col = col * (0.8f + 0.35f * tip) + V3{0.025f, 0.03f, 0.f} * tip;
+  if (c.type == kObjOak || c.type == kObjBirch) {
+    // baked crowns (crowns.hpp): darker down in the crevices between clumps, lighter and
+    // yellower on the outer tips, each clump a little different
+    const V3 q = treeSway(c, p - V3{c.x, c.y, c.z});
+    const float ang = hashUnit(c.hash) * 6.2831853f, ca = sycl::cos(ang), sa = sycl::sin(ang);
+    const V3 r{ca * q.x - sa * q.z, q.y, sa * q.x + ca * q.z};
+    const sycl::float2 sh = crownShade(tv.crownShade, c.type == kObjOak ? 0 : 1, crownVariant(c.hash), crownPoint(c.hash, r, c.size));
+    const float tip = sh.x() * (0.75f + 0.25f * tsmooth(-0.5f, 0.5f, nz));
+    col = col * (0.5f + 0.62f * tip) * (0.86f + 0.28f * sh.y()) + V3{0.03f, 0.035f, 0.f} * tip * sh.y();
+    // leaves: light faces and dark gaps a few cm across (in the albedo: the denoiser keeps
+    // it, where a bumpy normal's lighting was smoothed away), fading out with distance
+    const float near = 1.f - tsmooth(15.f, 45.f, len(p - gWorld.get().sky.cam));
+    if (near > 0.f) {
+      const V3 lp = q + V3{37.f * hashUnit(c.hash >> 3), 0.f, 0.f};  // (on the swaying crown, so the leaves don't slide over it)
+      const float lf = crownNoise(lp * 12.f) + 0.6f * crownNoise(lp * 27.f + V3{7.3f, 2.1f, 4.4f});
+      col = col * (1.f + near * (0.38f * tsmooth(-0.7f, 0.7f, lf) - 0.22f));
+    }
+  } else {
+    // sunlit outer tips are lighter and yellower than the inside of the crown
+    float tip = tsmooth(-0.2f, 0.6f, nz + 0.35f * gnoise(p.x * 6.f, p.z * 6.f + p.y * 6.f, 10u));
+    col = col * (0.8f + 0.35f * tip) + V3{0.025f, 0.03f, 0.f} * tip;
+  }
   return col * (0.9f + 0.12f * tsmooth(2.f, 7.f, hy));
 }
 
