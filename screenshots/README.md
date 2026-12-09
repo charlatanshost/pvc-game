@@ -59,6 +59,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 44_shelf.png | your shelf: what you made, on show (villagers who call notice it) |
 | 45_lantern_night.png | lantern night: the village gathered round the fire under paper lanterns |
 | 46_lanterns_rising.png | lantern night at ten: the lanterns let go, rising over the village |
+| 47_talk_choices.png | talking: what you can say after the hello (what did you need, any news, what do you like, give a gift, goodbye) |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
 

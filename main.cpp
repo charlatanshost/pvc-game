@@ -486,6 +486,8 @@ int main(int argc, char **argv) {
   // PVC_LLM=0 turns it off; PVC_LLM_MODEL picks the file. Without it, the hand-written lines.
   std::unique_ptr<DialogueLLM> llm;
   TalkInfo talkInfo{};
+  bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
+  constexpr float kTalkHold = 20.f;    // a conversation ends after this long without a word (time to read the choices)
   int talkReq = 0;                     // model request in flight (0 none): the box shows "..."
   std::chrono::steady_clock::time_point talkAsked;
   std::string talkFallback;            // the hand-written line, if the model is late or its reply fails the checks
@@ -1223,7 +1225,9 @@ int main(int argc, char **argv) {
         static int talkFrames = 0;
         if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
         static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
-        if (autoTalk && autoGive > 0 && talkFrames == 70) giveKey = autoGive - 1;
+        if (autoTalk && autoGive > 0 && talkFrames == 70) { giftMode = true; giveKey = autoGive - 1; }
+        static const int autoAsk = getenv("PVC_AUTOASK") ? atoi(getenv("PVC_AUTOASK")) : 0;  // test: choose n (1-5) after the first line
+        if (autoTalk && autoAsk > 0 && talkFrames == 70) giveKey = autoAsk - 1;
         // the cooking fire: E beside it (with nobody to talk to) opens the recipes; 1-5 cooks one
         nearFurn = -1;  // at home: the bed, stove or chest in reach (the nearest)
         if (homeIdx >= 0 && village.homeOwned()) {
@@ -1304,10 +1308,23 @@ int main(int argc, char **argv) {
           for (int i = 0; i < crowd->count(); ++i)
             printf("npc %d %s age %.0f at %.1f %.1f %.1f wake %.1f bed %.1f\n", i, crowd->name(i), crowd->age(i), crowd->body(i).pos.x,
                    crowd->body(i).pos.y, crowd->body(i).pos.z, crowd->brain(i).wake, crowd->brain(i).bed);
-        if (talkPressed && nearNpc >= 0 && !talkReq) {
-          const bool fresh = talkT <= 0.f || nearNpc != talkNpc;  // a new conversation starts with hello
-          talkNpc = nearNpc;
-          talkLine = fresh ? 0 : talkLine + 1;
+        // What to say. E: hello, then "any news" (as before). While talking, 1-5 choose:
+        // 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give), 5 goodbye.
+        int ask = -1;  // 0 E, 1 need, 2 news, 3 like
+        if (talkPressed && giftMode) { giftMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
+        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && giveKey >= 0) {
+          const int ch = giveKey + 1;
+          giveKey = -1;
+          if (ch <= 3) ask = ch;
+          else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
+          else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
+        }
+        if (ask >= 0) {
+          const int who = ask == 0 ? nearNpc : talkNpc;
+          const bool fresh = talkT <= 0.f || who != talkNpc;  // a new conversation starts with hello
+          talkNpc = who;
+          talkLine = fresh ? 0 : ask == 0 || ask == 2 ? talkLine + 1 : talkLine;  // (counts hello and news)
           const NpcBody &ns = crowd->body(talkNpc);
           TalkInfo ti{};
           ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
@@ -1321,9 +1338,11 @@ int main(int argc, char **argv) {
           const int favorsBefore = village.favors;
           {
             VillageCtx vc = villageCtx();
-            ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp);
+            if (ask == 1) ti.special = village.askNeed(vc, talkNpc, ti.sp);
+            else if (ask == 3) { village.askLike(vc, talkNpc, ti.sp); ti.special = true; }
+            else ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp, false);
           }
-          ti.line = talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
+          ti.line = ask == 1 || ask == 3 ? 1 : talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
           {
             std::string m;
             if (village.favors > favorsBefore) m = "FAVOR DONE: " + std::string(crowd->name(talkNpc)) + " THANKS YOU";
@@ -1354,7 +1373,7 @@ int main(int argc, char **argv) {
           talkInfo = ti;
           talkFallback = npcSay(ti);
           ++mem.talks;
-          talkT = 9.f;
+          talkT = kTalkHold;
           if (llm && llm->ready() && !(ti.special && ti.sp.writtenOnly)) {
             talkReq = llm->ask(npcPrompt(ti), 60, talkHash(frameCounter));
             talkAsked = std::chrono::steady_clock::now();
@@ -1371,12 +1390,12 @@ int main(int argc, char **argv) {
             std::string c = npcClean(reply, talkInfo.name);
             bool ok = npcCheck(talkInfo, c);
             talkText = ok ? c : talkFallback;
-            talkReq = 0; talkT = 9.f;
+            talkReq = 0; talkT = kTalkHold;
             if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
           } else if (waited > 5.f) {
-            talkText = talkFallback; talkReq = 0; talkT = 9.f;  // too slow: its answer is dropped
+            talkText = talkFallback; talkReq = 0; talkT = kTalkHold;  // too slow: its answer is dropped
             if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
-          } else talkT = std::max(talkT, 9.f);
+          } else talkT = std::max(talkT, kTalkHold);
         }
         if (giveKey >= 0 && !talkReq) {  // a gift from the bag, to whoever you're talking to (or is in reach)
           const int who = talkNpc >= 0 && talkT > 0.f ? talkNpc : nearNpc, item = village.bagSlot(giveKey);
@@ -1384,7 +1403,7 @@ int main(int argc, char **argv) {
           const int favorsBefore = village.favors;
           if (who >= 0 && item >= 0 && village.give(villageCtx(), who, item, gs)) {
             if (talkNpc != who) talkLine = 0;
-            talkNpc = who; talkText = gs.written; talkT = 9.f;
+            talkNpc = who; talkText = gs.written; talkT = kTalkHold; giftMode = false;
             std::string m = std::string(village.favors > favorsBefore ? "FAVOR DONE: " : "") + "GAVE " + crowd->name(who) + " THE " + kErrandItems[item][0];
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 4.f);
@@ -1394,7 +1413,7 @@ int main(int argc, char **argv) {
         if (talkNpc >= 0) {
           V3 d = crowd->body(talkNpc).pos - me; d.y = 0.f;
           talkT -= dt;
-          if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; }
+          if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; giftMode = false; }
         }
       }
       talkPressed = false; giveKey = -1;
@@ -1782,7 +1801,7 @@ int main(int argc, char **argv) {
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
         if (game && village.bagSlot(0) >= 0) {
-          std::string b = crowd && (talkNpc >= 0 || nearNpc >= 0) ? "GIVE:" : "BAG:";
+          std::string b = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0)) ? "GIVE:" : "BAG:";
           for (int k = 0; k < 9; ++k) {
             const int it = village.bagSlot(k);
             if (it < 0) break;
@@ -1851,6 +1870,25 @@ int main(int argc, char **argv) {
               cur += (cur.empty() ? "" : " ") + word; word.clear();
             }
             if (!cur.empty()) lines.push_back(cur);
+            if (!talkReq && giftMode) {  // what to give: the bag, 1-9
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[0] = 0xffd040;
+              lines.push_back("GIVE WHAT?  E: BACK"); cols.push_back(0xffd040);
+              for (int k = 0; k < 9; ++k) {
+                const int it = village.bagSlot(k);
+                if (it < 0) break;
+                std::string l = std::to_string(k + 1) + "  " + kErrandItems[it][0];
+                if (village.bag[size_t(it)] > 1) l += " X" + std::to_string(village.bag[size_t(it)]);
+                for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+                lines.push_back(l); cols.push_back(0xc8ffe0);
+              }
+            } else if (!talkReq) {  // the choices
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[0] = 0xffd040;
+              const bool canGive = village.bagSlot(0) >= 0;
+              const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
+              for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
+            }
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
             if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];

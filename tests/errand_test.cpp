@@ -49,6 +49,12 @@ int main() {
       CHECK(e.kind == kKind[need]);
       CHECK(!v.hudLine(c).empty());
       TalkSpecial r; CHECK(v.secondLine(c, 0, r)); CHECK(say("Rosa", r));  // asked again: a reminder
+      {  // "What did you need?": the giver reminds you; anyone else says who asked for what
+        TalkSpecial q; CHECK(v.askNeed(c, 0, q) && q.written == r.written);
+        const int o = e.target == 3 ? 2 : 3;
+        CHECK(v.askNeed(c, o, q)); CHECK(say(c.names[o], q)); CHECK(q.written.find("Rosa") != std::string::npos);
+        CHECK(v.errand.kind == e.kind && v.errand.giver == 0);  // (nothing changed)
+      }
       int npc, poi; bool item;
       if (e.kind == kErrDeliver) {
         CHECK(e.target == nd.other);
@@ -447,6 +453,18 @@ int main() {
       }
       CHECK(got == 1);
     }
+  }
+  {  // asking: what they like (a friend tells, a stranger doesn't), and what they need
+    Village v; v.resize(4); c.seed = 5; v.needDay = 0;
+    TalkSpecial s;
+    v.askLike(c, 1, s); CHECK(say("Bram", s)); CHECK(!v.mem[1].likeKnown);
+    v.mem[1].friendship = 25;
+    v.askLike(c, 1, s); CHECK(say("Bram", s)); CHECK(v.mem[1].likeKnown);
+    CHECK(s.written.find(kErrandItems[Village::likes(c, 1)][0]) != std::string::npos);
+    CHECK(v.askNeed(c, 1, s)); CHECK(say("Bram", s)); CHECK(v.errand.kind == kErrNone);  // no need: nothing to do
+    NpcNeed nd; nd.kind = kNeedCurious; v.needs[1] = nd;
+    CHECK(v.askNeed(c, 1, s)); CHECK(say("Bram", s)); CHECK(v.errand.kind == kErrVisit && v.errand.giver == 1);  // a need: the errand
+    TalkSpecial n; CHECK(!v.secondLine(c, 1, n, false) || n.written != s.written);  // news without the reminder
   }
   // the checks catch what they should
   {

@@ -53,8 +53,9 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf |
-| 1-9 | while talking: give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf |
+| 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -120,6 +121,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
 | `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
+| `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-5) after the first line (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -256,8 +258,8 @@ Test assets in [assets/](../assets/), all Khronos glTF samples unless noted:
 ## Villagers' needs, errands and what they remember
 
 Every day (DAY on the HUD; a day lasts 12 minutes) some villagers come to need
-something. Talk to them (E) more than once and they'll ask you for help, one errand at
-a time:
+something. Talk to them and ask what they need (1, or E again for their news) and they'll
+ask you for help, one errand at a time:
 - **A gift for a friend:** take something (a jar of honey, a book...) to another villager.
 - **Missing a friend:** take a letter to a friend they haven't seen in days. The friend
   then goes over and spends the day with them.
@@ -272,6 +274,12 @@ a time:
 
 A need left alone fades after three days (the ill get better on their own). Villagers
 without a need of their own may tell you about someone who has one.
+
+**Talking.** After the hello, the box lists what you can say: 1 WHAT DID YOU NEED? (whoever
+gave you the errand reminds you of it; anyone else tells you who asked you for what; with
+no errand going, they ask for help if they need it), 2 ANY NEWS? (gossip, who needs a hand,
+orb hints, places, small talk: what E gives too), 3 WHAT DO YOU LIKE?, 4 GIVE A GIFT...
+and 5 GOODBYE.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
@@ -315,8 +323,9 @@ you talk each day, more when you help them, and fades if you stay away for more 
 three days. The talk prompt shows where you stand (FRIENDLY, FRIEND, CLOSE FRIEND);
 friends greet you warmly and close friends give you a present every few days. Helping
 often earns a gift as well. What you're given goes in your bag (bottom right): while
-talking to someone, press 1-9 to give them that item. Everyone has something they love
-and something they don't (the others let slip what someone loves); a loved gift counts
+talking to someone, choose 4 (give a gift), then 1-9 gives them that item. Everyone has
+something they love and something they don't. The others let slip what someone loves, or
+ask (3, what do you like): once you're FRIENDLY they'll tell you both. A loved gift counts
 for a lot. Food someone needs to borrow, or herbs for someone ill, meets their need on
 the spot.
 

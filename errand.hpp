@@ -830,72 +830,157 @@ struct Village {
     return true;
   }
 
+  // The reminder of the errand villager i gave you (false: they didn't give it).
+  bool reminder(const VillageCtx &c, int i, TalkSpecial &s) const {
+    if (errand.kind == kErrNone || errand.giver != i) return false;
+    char w[200], t[256];
+    switch (errand.kind) {
+      case kErrDeliver: {
+        const char *item = kErrandItems[errand.item][0], *to = c.names[errand.target];
+        snprintf(w, sizeof w, "Don't forget my %s for %s!", item, to);
+        snprintf(t, sizeof t, "remind the traveller to take your %s to %s.", item, to);
+        s = {w, t, {kErrandItems[errand.item][1], to}, -1};
+        break;
+      }
+      case kErrGather: {
+        const char *word = kErrandItems[errand.item][1];
+        snprintf(w, sizeof w, "Any luck with the %s? I need %d %s.", word, errand.count, kItemPlural[errand.item - kItemHerbs]);
+        snprintf(t, sizeof t, "remind the traveller you need %d %s.", errand.count, kItemPlural[errand.item - kItemHerbs]);
+        s = {w, t, {word}, errand.count};
+        break;
+      }
+      case kErrMeal: {
+        const char *word = kErrandItems[errand.item][1];
+        snprintf(w, sizeof w, "Any luck with that %s? It takes %s, cooked on the village fire.", kErrandItems[errand.item][0], kRecipes[errand.item - kItemDish].words);
+        snprintf(t, sizeof t, "remind the traveller of the %s you asked them to cook for you on the village fire.", word);
+        s = {w, t, {word}, -1};
+        s.writtenOnly = true;
+        break;
+      }
+      case kErrBorrow: {
+        const char *word = kErrandItems[errand.item][1], *to = c.names[errand.target];
+        snprintf(w, sizeof w, "Did %s have any %s to spare?", to, word);
+        snprintf(t, sizeof t, "ask the traveller whether %s had any %s to spare for you.", to, word);
+        s = {w, t, {word, to}, -1};
+        break;
+      }
+      case kErrFetch: {
+        const char *item = kErrandItems[errand.item][0];
+        const std::string &p = c.pois[errand.poi];
+        if (errand.need == kNeedSick) {
+          snprintf(w, sizeof w, "The herbs grow out by %s... I'd be so grateful.", p.c_str());
+          snprintf(t, sizeof t, "you are ill; weakly remind the traveller of the herbs that grow at %s.", p.c_str());
+          s = {w, t, {"herbs", p}, -1};
+          break;
+        }
+        snprintf(w, sizeof w, "Any luck finding my %s? I'm sure I left it at %s.", item, p.c_str());
+        snprintf(t, sizeof t, "ask the traveller if they have found the %s you left at %s.", item, p.c_str());
+        s = {w, t, {kErrandItems[errand.item][1], p}, -1};
+        break;
+      }
+      case kErrVisit: {
+        const std::string &p = c.pois[errand.poi];
+        snprintf(w, sizeof w, "Have you been to %s yet? I'm dying to hear.", p.c_str());
+        snprintf(t, sizeof t, "ask the traveller if they have been to %s yet, as you asked.", p.c_str());
+        s = {w, t, {p}, -1};
+        break;
+      }
+      default: {
+        int left = std::max(errand.start + errand.count - c.collected, 1);
+        snprintf(w, sizeof w, "%d more orb%s, then come and show me!", left, left == 1 ? "" : "s");
+        snprintf(t, sizeof t, "remind the traveller to find %d more glowing orb%s and come back to show you.", left, left == 1 ? "" : "s");
+        s = {w, t, {"orb"}, left};
+      }
+    }
+    s.writtenOnly = true;
+    return true;
+  }
+
+  // The player asks "What did you need?": the reminder from whoever gave the errand; anyone
+  // else says who asked for what. With no errand, their need if they have one (a new errand).
+  bool askNeed(const VillageCtx &c, int i, TalkSpecial &s) {
+    char w[240];
+    if (errand.kind != kErrNone) {
+      if (reminder(c, i, s)) return true;
+      std::vector<std::string> must{c.names[errand.giver]};
+      int num = -1;
+      snprintf(w, sizeof w, "Me? Nothing. But didn't %s ask you to %s?", c.names[errand.giver], errandPhrase(c, &must, &num).c_str());
+      s = {w, "", must, num};
+    } else if (lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone && offer(c, i, s)) {
+      ++mem[size_t(i)].errands;
+      return true;
+    } else if (lastHelped_ == i) {
+      s = {"You've done more than enough for me today. Thank you!", "", {}, -1};
+    } else {
+      s = {"Me? Nothing at all, but it's kind of you to ask.", "", {}, -1};
+    }
+    s.writtenOnly = true;
+    return true;
+  }
+  // The player asks "What do you like?": a friend tells (their favorite and the one thing not
+  // to give them); before that they keep it to themselves.
+  void askLike(const VillageCtx &c, int i, TalkSpecial &s) {
+    char w[240];
+    if (level(i) >= 1) {
+      snprintf(w, sizeof w, "Nothing makes my day like a %s. Just please, never a %s!", kErrandItems[likes(c, i)][0], kErrandItems[dislikes(c, i)][0]);
+      mem[size_t(i)].likeKnown = 1;
+    } else {
+      snprintf(w, sizeof w, "Ha! Ask me again once we know each other a little better.");
+    }
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+  }
+  // The errand in words, as someone other than the giver puts it ("them": the giver).
+  // must, num (optional): the place named and the number said, for npcCheck.
+  std::string errandPhrase(const VillageCtx &c, std::vector<std::string> *must = nullptr, int *num = nullptr) const {
+    char b[200];
+    const Errand &e = errand;
+    const bool atPoi = e.kind == kErrVisit || (e.kind == kErrFetch && !e.reached);  // (the phrase names the place)
+    if (must && atPoi) must->push_back(c.pois[e.poi]);
+    const char *item = kErrandItems[e.item][0], *word = kErrandItems[e.item][1];
+    switch (e.kind) {
+      case kErrDeliver: snprintf(b, sizeof b, "take their %s to %s", item, c.names[e.target]); break;
+      case kErrVisit:
+        if (e.reached) snprintf(b, sizeof b, "tell them all about %s", c.pois[e.poi].c_str());
+        else snprintf(b, sizeof b, "go to %s for them", c.pois[e.poi].c_str());
+        break;
+      case kErrOrbs: {
+        int left = e.start + e.count - c.collected;
+        if (left > 0) snprintf(b, sizeof b, "find %d more glowing orb%s and show them", left, left == 1 ? "" : "s");
+        if (num && left > 0) *num = left;
+        else snprintf(b, sizeof b, "show them the orbs you found");
+        break;
+      }
+      case kErrFetch:
+        if (e.need == kNeedSick) snprintf(b, sizeof b, e.reached ? "bring them the herbs" : "pick herbs for them at %s", c.pois[e.poi].c_str());
+        else if (e.reached) snprintf(b, sizeof b, "bring them back their %s", item);
+        else snprintf(b, sizeof b, "find the %s they left at %s", item, c.pois[e.poi].c_str());
+        break;
+      case kErrGather: {
+        const int have = size_t(e.item) < bag.size() ? bag[size_t(e.item)] : 0;
+        if (have >= e.count) snprintf(b, sizeof b, "bring them the %s", word);
+        else { snprintf(b, sizeof b, "gather %d %s for them", e.count, kItemPlural[e.item - kItemHerbs]); if (num) *num = e.count; }
+        break;
+      }
+      case kErrMeal:
+        if (hasMeal()) snprintf(b, sizeof b, "bring them the %s", item);
+        else snprintf(b, sizeof b, "cook them a %s on the village fire", item);
+        break;
+      case kErrBorrow:
+        if (e.reached) snprintf(b, sizeof b, "bring them the %s", word);
+        else snprintf(b, sizeof b, "ask %s for some %s for them", c.names[e.target], word);
+        break;
+      default: return "";
+    }
+    return b;
+  }
+
   // The second line: a reminder of the errand they gave, gossip, or a new errand.
-  bool secondLine(const VillageCtx &c, int i, TalkSpecial &s) {
+  // remind = false: no reminder (the player can ask for one: askNeed).
+  bool secondLine(const VillageCtx &c, int i, TalkSpecial &s, bool remind = true) {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
-    if (errand.kind != kErrNone && errand.giver == i) {  // a reminder
-      switch (errand.kind) {
-        case kErrDeliver: {
-          const char *item = kErrandItems[errand.item][0], *to = c.names[errand.target];
-          snprintf(w, sizeof w, "Don't forget my %s for %s!", item, to);
-          snprintf(t, sizeof t, "remind the traveller to take your %s to %s.", item, to);
-          s = {w, t, {kErrandItems[errand.item][1], to}, -1};
-          break;
-        }
-        case kErrGather: {
-          const char *word = kErrandItems[errand.item][1];
-          snprintf(w, sizeof w, "Any luck with the %s? I need %d %s.", word, errand.count, kItemPlural[errand.item - kItemHerbs]);
-          snprintf(t, sizeof t, "remind the traveller you need %d %s.", errand.count, kItemPlural[errand.item - kItemHerbs]);
-          s = {w, t, {word}, errand.count};
-          break;
-        }
-        case kErrMeal: {
-          const char *word = kErrandItems[errand.item][1];
-          snprintf(w, sizeof w, "Any luck with that %s? It takes %s, cooked on the village fire.", kErrandItems[errand.item][0], kRecipes[errand.item - kItemDish].words);
-          snprintf(t, sizeof t, "remind the traveller of the %s you asked them to cook for you on the village fire.", word);
-          s = {w, t, {word}, -1};
-          s.writtenOnly = true;
-          break;
-        }
-        case kErrBorrow: {
-          const char *word = kErrandItems[errand.item][1], *to = c.names[errand.target];
-          snprintf(w, sizeof w, "Did %s have any %s to spare?", to, word);
-          snprintf(t, sizeof t, "ask the traveller whether %s had any %s to spare for you.", to, word);
-          s = {w, t, {word, to}, -1};
-          break;
-        }
-        case kErrFetch: {
-          const char *item = kErrandItems[errand.item][0];
-          const std::string &p = c.pois[errand.poi];
-          if (errand.need == kNeedSick) {
-            snprintf(w, sizeof w, "The herbs grow out by %s... I'd be so grateful.", p.c_str());
-            snprintf(t, sizeof t, "you are ill; weakly remind the traveller of the herbs that grow at %s.", p.c_str());
-            s = {w, t, {"herbs", p}, -1};
-            break;
-          }
-          snprintf(w, sizeof w, "Any luck finding my %s? I'm sure I left it at %s.", item, p.c_str());
-          snprintf(t, sizeof t, "ask the traveller if they have found the %s you left at %s.", item, p.c_str());
-          s = {w, t, {kErrandItems[errand.item][1], p}, -1};
-          break;
-        }
-        case kErrVisit: {
-          const std::string &p = c.pois[errand.poi];
-          snprintf(w, sizeof w, "Have you been to %s yet? I'm dying to hear.", p.c_str());
-          snprintf(t, sizeof t, "ask the traveller if they have been to %s yet, as you asked.", p.c_str());
-          s = {w, t, {p}, -1};
-          break;
-        }
-        default: {
-          int left = std::max(errand.start + errand.count - c.collected, 1);
-          snprintf(w, sizeof w, "%d more orb%s, then come and show me!", left, left == 1 ? "" : "s");
-          snprintf(t, sizeof t, "remind the traveller to find %d more glowing orb%s and come back to show you.", left, left == 1 ? "" : "s");
-          s = {w, t, {"orb"}, left};
-        }
-      }
-      s.writtenOnly = true;
-      return true;
-    }
+    if (remind && reminder(c, i, s)) return true;
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];

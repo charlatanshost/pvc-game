@@ -34,6 +34,7 @@ SHOTS=(
   "44_shelf|SAVE=tests/golden/shelf_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "45_lantern_night|NOPAUSE=1 PVC_FESTIVAL=1 PVC_GAME=0 PVC_TIME=19.6 PVC_CAM=-14,6.5,30,-139,-12 PVC_DUMP_FRAMES=900"
   "46_lanterns_rising|NOPAUSE=1 PVC_FESTIVAL=1 PVC_GAME=0 PVC_TIME=21.7 PVC_CAM=-8,4.0,36,-145,16 PVC_DUMP_FRAMES=1000"
+  "47_talk_choices|SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
 )
 
 for v in "${SHOTS[@]}"; do
