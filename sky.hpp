@@ -18,7 +18,7 @@ struct SkyState {
   V3 moonDir; float _p0;
   V3 moonDisk; float _p1;
   const sycl::float4 *lut;     // null: the fixed gallery sky
-  int lutW, lutH, _p2;
+  int lutW, lutH, furnace;       // furnace: 1 = white furnace test (PVC_FURNACE): sky 1 everywhere, all white
   V3 cam; float grassR;        // camera position; grass is drawn within grassR of it (0 = none)
   const float *clouds;         // cloud map: tileable noise, cloudN^2 texels of cloudCell meters (null = no clouds)
   int cloudN; float cloudCell;

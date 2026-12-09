@@ -148,6 +148,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
+| `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
+| `PVC_FURNACE` | off | `1`: white furnace test (uniform white sky, everything white, no sun or lamps): prints how far the raw image is from 1 everywhere, then exits. `2`: the same measurement of the scene as it is. `PVC_FURNACE_FRAMES` (256) frames, `PVC_FURNACE_OUT=file.ppm` a deviation map. Not with upscaling (use 1280x720). |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene

@@ -471,6 +471,7 @@ class WavefrontPT {
           SurfaceProps sp = mat == 7 || mat == 17 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
                                      : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
           if (mat == 8) applyWater(sp, p, rd, nn, t);
+          if (gWorld.get().sky.furnace) { sp.albedo = V3{1, 1, 1}; sp.metallic = 0.f; sp.emissive = V3{0, 0, 0}; }  // white furnace test
           if (gb.pos) {
             // One NaN normal would poison its neighbors' filter weights in every
             // denoiser pass (spreading black areas), so store a safe one. Under

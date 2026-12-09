@@ -1486,6 +1486,7 @@ static constexpr int kMaxBounces = 4;
 // Sky radiance seen along rd (no sun disk: sun light comes from next-event estimation).
 static inline V3 skyColor(V3 rd) {
   const SkyState &sk = gWorld.get().sky;
+  if (sk.furnace) return V3{1.f, 1.f, 1.f};
   if (!sk.lut) return V3{0.55f, 0.7f, 0.95f} * (1.f - 0.5f * rd.y);
   return skyLookup(sk, rd);
 }
@@ -1493,7 +1494,7 @@ static inline V3 skyColor(V3 rd) {
 // (Diffuse bounces get the sun through next-event estimation instead.)
 static inline V3 skyDirect(V3 rd) {
   const SkyState &sk = gWorld.get().sky;
-  if (!sk.lut) return {0, 0, 0};
+  if (!sk.lut || sk.furnace) return {0, 0, 0};
   V3 c{0, 0, 0};
   if (dot(rd, sk.sunDir) > 0.99995f) c = c + sk.sunDisk;
   if (dot(rd, sk.moonDir) > 0.99993f) c = c + sk.moonDisk;

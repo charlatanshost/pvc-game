@@ -1201,6 +1201,7 @@ int main(int argc, char **argv) {
     // NPCs: move on the GPU, then pose and bake the ones worth drawing
     static const bool matSort = getenv("PVC_MATSORT") && atoi(getenv("PVC_MATSORT"));  // experiment, see FINDINGS
     if (wf) wf->matSort = matSort;
+    static const uint32_t seedOff = getenv("PVC_SEED") ? uint32_t(atoi(getenv("PVC_SEED"))) * 7919u : 0u;  // test aid: other noise
     if (crowd) {
       float ndt = (animPaused || customizing) ? 0.f : dt;  // frozen when paused (repeatable test views)
       static const bool prof = getenv("PVC_PROFILE") != nullptr;
@@ -1506,6 +1507,14 @@ int main(int argc, char **argv) {
           st.shU = U; st.shV = Vv; st.shC = U * cu + Vv * cv + L * dot(cam.pos, L);
         }
       }
+      static const bool furnace = getenv("PVC_FURNACE") && atoi(getenv("PVC_FURNACE")) == 1;  // (2: only measure the scene as it is)
+      if (furnace) {  // white furnace test: a uniform white sky, no sun, fog, clouds or lamps; every surface white
+        st.furnace = 1; st.lightCol = st.sunDisk = st.moonDisk = V3{0, 0, 0};
+        st.fog = st.valley = st.shaft = 0.f; st.cover = 0.f; st.clouds = nullptr; st.night = 0.f; st.lamps = 0.f;
+        if (wf) wf->atmosphere = false;
+        world.state.lamp0 = world.state.nLights;
+        q.memcpy(gWorld, &world.state.lamp0, sizeof(int), offsetof(WorldState, lamp0));
+      }
       skyLut->update(st.sunDir, st.moonDir);
       q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
       exposure = st.exposure; night = st.night;
@@ -1520,7 +1529,7 @@ int main(int argc, char **argv) {
     float blend = 1.f / float(accumFrames + 1);
     if (!animPaused) blend = std::fmax(blend, 0.2f);
 
-    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter), blend, exposure, rain, night};
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, rain, night};
     uint32_t *out = dev[cur];
     V3 *acc = accum;
     MeshView mesh = meshView;
@@ -1552,6 +1561,41 @@ int main(int argc, char **argv) {
       } else {
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed);
         denoiseReset = true;
+      }
+      if (static const int furnaceN = getenv("PVC_FURNACE") && atoi(getenv("PVC_FURNACE")) ? (getenv("PVC_FURNACE_FRAMES") ? atoi(getenv("PVC_FURNACE_FRAMES")) : 256) : 0; furnaceN > 0 && !upscaler) {
+        // White furnace: average the raw radiance (no denoiser) over furnaceN frames; every pixel should be 1
+        static std::vector<double> acc(size_t(W) * H * 3, 0.0);
+        static std::vector<V3> host(size_t(W) * H);
+        static int done = 0;
+        q.memcpy(host.data(), wfRad, sizeof(V3) * host.size()).wait();
+        for (size_t k = 0; k < host.size(); ++k) { acc[3 * k] += host[k].x / spp; acc[3 * k + 1] += host[k].y / spp; acc[3 * k + 2] += host[k].z / spp; }
+        if (++done == furnaceN) {
+          std::vector<double> lum(host.size());
+          double sum = 0;
+          for (size_t k = 0; k < host.size(); ++k) { lum[k] = (acc[3 * k] + acc[3 * k + 1] + acc[3 * k + 2]) / (3.0 * furnaceN); sum += lum[k]; }
+          std::vector<double> sorted = lum; std::sort(sorted.begin(), sorted.end());
+          auto pct = [&](double p) { return sorted[size_t(p * double(sorted.size() - 1))]; };
+          size_t in1 = 0, in5 = 0;
+          for (double v : lum) { in1 += std::fabs(v - 1.0) < 0.01; in5 += std::fabs(v - 1.0) < 0.05; }
+          printf("FURNACE %d frames x %d spp: mean %.4f | min %.3f p1 %.3f p10 %.3f median %.4f p90 %.3f p99 %.3f max %.3f | within 1%%: %.1f%%, 5%%: %.1f%%\n",
+                 furnaceN, spp, sum / double(lum.size()), sorted.front(), pct(0.01), pct(0.1), pct(0.5), pct(0.9), pct(0.99), sorted.back(),
+                 100.0 * double(in1) / double(lum.size()), 100.0 * double(in5) / double(lum.size()));
+          if (const char *fo = getenv("PVC_FURNACE_OUT")) {  // deviation map: grey = 1, darker = energy lost, red = gained
+            FILE *f = fopen(fo, "wb");
+            if (f) {
+              fprintf(f, "P6 %d %d 255\n", W, H);
+              for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                  const double v = lum[size_t(y) * W + x];
+                  const int g = int(std::clamp(128.0 * v, 0.0, 255.0)), r = v > 1.02 ? 255 : g;
+                  fputc(r, f); fputc(g, f); fputc(g, f);
+                }
+              fclose(f);
+            }
+          }
+          fflush(stdout);
+          std::exit(0);
+        }
       }
       // the final HDR image: denoised/upscaled, or the running average
       if (!dnOut) {
