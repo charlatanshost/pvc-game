@@ -828,6 +828,50 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdEllipsoid(p - V3{0.66f, 0.8f, -0.22f}, {0.08f, 0.06f, 0.08f}) * u, 3);
       break;
     }
+    case 28: { // garden bed: a plank border round a soil mound, a crop in a grid (amt: kGardenAmt)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.4f, 0.f}, {0.66f, 0.42f, 0.46f});
+      if (far > 0.05f) { d = far * u; break; }
+      const int crop = int(sycl::floor(amt * 0.25f)); float g = amt - 4.f * float(crop); g = g >= 2.f ? g - 2.f : g;  // (2: watered today)
+      add(sycl::fmax(sdBox(p - V3{0.f, 0.1f, 0.f}, {0.62f, 0.1f, 0.42f}), -sdBox(p - V3{0.f, 0.15f, 0.f}, {0.57f, 0.1f, 0.37f})) * u, 1);  // planks
+      add((sdBox(p - V3{0.f, 0.07f, 0.f}, {0.57f, 0.07f, 0.37f}) - 0.015f) * u, 0);                               // soil
+      if (crop < 1 || g <= 0.f) break;
+      // one plant per cell, only the nearest: each keeps 2.5 cm clear of its cell's edge, so the distance to the
+      // edge plus that bounds every neighbor (rays don't step into one unseen)
+      const float cx = crop == 1 ? 0.19f : 0.38f, cz = crop == 1 ? 0.185f : 0.37f;
+      const int nx = crop == 1 ? 6 : 3, nz = crop == 1 ? 4 : 2;
+      const int ix = sycl::min(sycl::max(int(sycl::floor(p.x / cx + 0.5f * nx)), 0), nx - 1), iz = sycl::min(sycl::max(int(sycl::floor(p.z / cz + 0.5f * nz)), 0), nz - 1);
+      const V3 c{(float(ix) + 0.5f - 0.5f * nx) * cx, 0.16f, (float(iz) + 0.5f - 0.5f * nz) * cz};
+      const V3 l = p - c;
+      const float edge = sycl::fmax(sycl::fmin(0.5f * cx - sycl::fabs(l.x), 0.5f * cz - sycl::fabs(l.z)), 0.f) + 0.025f;
+      const float h = float((ix * 7 + iz * 3) % 5) * 0.06f;  // a little variety
+      float dp = 1e30f; int pp = 2;
+      auto plant = [&](float di, int pi) { if (di < dp) { dp = di; pp = pi; } };
+      if (crop == 1) {         // carrots: a feathery tuft, orange shoulders showing when ripe
+        const float th = (0.05f + 0.12f * g) * (0.9f + h);
+        for (int k = 0; k < 4; ++k) {  // fronds splayed outward
+          const float a = 1.571f * k + 7.f * h, ca = sycl::cos(a), sa = sycl::sin(a);
+          plant(sdRoundCone(l, V3{0.008f * ca, 0.01f, 0.008f * sa}, V3{0.05f * ca * (0.5f + g), th, 0.05f * sa * (0.5f + g)}, 0.006f, 0.016f), 2);
+        }
+        if (g > 0.65f) plant(sdCyl(l, 0.028f, -0.03f, 0.016f) - 0.004f, 3);
+      } else if (crop == 2) {  // tomatoes: a staked plant, red fruit once it's well on
+        const float hh = 0.12f + 0.42f * g, sz = 0.5f + 0.5f * g;
+        if (g > 0.2f) plant(sdBox(l - V3{0.07f, 0.3f, 0.f}, {0.01f, 0.3f, 0.01f}), 1);
+        plant(sdEllipsoid(l - V3{0.f, 0.3f * hh, 0.f}, {0.11f * sz, 0.32f * hh, 0.11f * sz}), 2);  // a bushy plant: two clumps
+        plant(sdEllipsoid(l - V3{0.01f, 0.72f * hh, -0.01f}, {0.085f * sz, 0.3f * hh, 0.085f * sz}), 2);
+        if (g > 0.6f)
+          for (int k = 0; k < 3; ++k) {
+            const float a = 2.094f * k + 5.f * h;
+            plant(len(l - V3{0.095f * sycl::cos(a) * sz, hh * (0.3f + 0.22f * k), 0.095f * sycl::sin(a) * sz}) - 0.036f * g, 3);
+          }
+      } else {                 // pumpkin: broad leaves, the fruit swelling beside them
+        const float sz = 0.4f + 0.6f * g, r = 0.03f + 0.09f * g;
+        plant(sdEllipsoid(l - V3{-0.05f, 0.07f * sz, -0.04f}, {0.11f * sz, 0.08f * sz, 0.11f * sz}), 2);
+        if (g > 0.3f) plant(sdEllipsoid(l - V3{0.03f, 0.8f * r, 0.03f}, {r, 0.8f * r, r}), 3);
+      }
+      add(sycl::fmin(dp, edge) * u, dp <= edge ? pp : 0);
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -892,6 +936,13 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const int k = sycl::min(sycl::max(int(sycl::floor(m.x / 0.17f + 3.5f)), 0), 6) * 2 + (m.z > 0.f);
     const V3 cols[5] = {{0.9f, 0.3f, 0.45f}, {0.95f, 0.82f, 0.2f}, {0.55f, 0.4f, 0.9f}, {0.95f, 0.95f, 0.92f}, {0.95f, 0.5f, 0.15f}};
     return cols[(k * 7 + 3) % 5];
+  }
+  if (it.kind == 28) {  // the garden bed: the soil darker when watered; the crop's own colors
+    const int crop = int(sycl::floor(it.amt * 0.25f)); const bool wet = it.amt - 4.f * float(crop) >= 2.f;
+    if (part == 0) return wet ? V3{0.09f, 0.06f, 0.04f} : V3{0.2f, 0.14f, 0.09f};
+    if (part == 1) return {0.4f, 0.28f, 0.16f};
+    if (part == 2) return crop == 1 ? V3{0.18f, 0.4f, 0.08f} : crop == 2 ? V3{0.1f, 0.28f, 0.07f} : V3{0.12f, 0.3f, 0.08f};
+    return crop == 1 ? V3{0.9f, 0.42f, 0.06f} : crop == 2 ? V3{0.75f, 0.08f, 0.05f} : V3{0.78f, 0.28f, 0.03f};
   }
   if (it.kind == 27 && part == 3) {  // the feast table: pumpkins orange (ribbed), apples red
     const V3 m = lq * kFurnScale;

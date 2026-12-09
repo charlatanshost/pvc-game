@@ -470,6 +470,8 @@ int main(int argc, char **argv) {
   struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; };
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
+  std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
+  int nearBed = -1;                     // the garden bed in reach (-1: none)
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -667,6 +669,15 @@ int main(int argc, char **argv) {
       if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
         push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f) : w.amt);
     static const bool storyAll = getenv("PVC_STORYALL");  // test aid: every story done
+    if (village.homeOwned())  // your garden: amt = crop (1 carrots, 2 tomatoes, 3 pumpkin) * 4 + 2 if watered today + growth
+      for (size_t b = 0; b < gardenBeds.size() && b < village.garden.size(); ++b) {
+        StoryThing &t = gardenBeds[b]; const GardenBed &g = village.garden[b];
+        if (std::hypot(at.x - t.p.x, at.z - t.p.z) > 90.f) continue;
+        if (!t.avoided && crowd) crowd->setAvoid(t.p, t.keepOut);  // (walked round once it's there)
+        t.avoided = true;
+        const float amt = g.crop < 0 ? 0.f : 4.f * float(g.crop - kItemCarrots + 1) + (g.watered == day ? 2.f : 0.f) + std::max(village.gardenGrowth(int(b), day), 0.01f);
+        push(t.p.x, t.p.y, t.p.z, t.yaw, 28, -4, amt);
+      }
     static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));  // test aid: every day
     if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
       for (StoryThing &t : feastThings)
@@ -978,6 +989,19 @@ int main(int argc, char **argv) {
         }
       if (getenv("PVC_LIST_OBJ")) for (const StoryThing &t : feastThings) printf("feast table at %.1f %.1f\n", t.p.x, t.p.z);
     }
+    if (homeIdx >= 0) {  // your garden: beds in a row in front of the house, either side of the door, long side to it
+      const HousePlaced &hp = world.houses[size_t(homeIdx)];
+      const V3 side{hp.out.z, 0.f, -hp.out.x};
+      for (float out = 2.4f; out < 5.f && int(gardenBeds.size()) < kGardenBeds; out += 1.3f)
+        for (float along : {1.9f, -1.9f, 3.3f, -3.3f, 4.7f, -4.7f}) {
+          if (int(gardenBeds.size()) >= kGardenBeds) break;
+          const V3 c = hp.door + side * along + hp.out * out;
+          if (!terrain->clearSpot(c.x, c.z, 0.8f, 0.3f) || !propsClear(c.x, c.z, 0.8f, &hp) || !apart(c.x, c.z, 1.3f) || !offPath(c.x, c.z, 0.9f) || nearFireAt(c.x, c.z, 3.f)) continue;
+          gardenBeds.push_back({{c.x, H(c.x, c.z) - 0.02f, c.z}, hp.yaw, 28, -1, 0.8f, false});
+          taken.push_back(gardenBeds.back().p);
+        }
+      if (getenv("PVC_LIST_OBJ")) for (const StoryThing &t : gardenBeds) printf("garden bed at %.2f %.2f\n", t.p.x, t.p.z);
+    }
     workDay = day;
     if (!workThings.empty()) uploadItems(cam.pos, &cam);  // (the game uploads them every frame; without it, now)
     printf("Jobs: placed in %.0f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tj).count());
@@ -1248,6 +1272,13 @@ int main(int argc, char **argv) {
               if (what && getenv("PVC_NPCLOG")) printf("work: %s %s (%.0f)\n", crowd->name(who), what, w.amt);
             }
           }
+          {  // the garden: each day that ends, watered beds grow (rain waters them); out of season, unripe ones wither
+            static int gDay = day; static bool gRain = false;
+            gRain = gRain || rain > 0.5f;
+            int withered = 0;
+            for (; gDay < day; ++gDay, gRain = false) withered += village.gardenDayEnd(gDay, gRain);
+            if (withered && village.homeOwned()) say("THE SEASON HAS TURNED - YOUR GARDEN'S UNRIPE CROPS HAVE WITHERED", 4.f);
+          }
           if (day != workDay) {  // a new day: the night's fire burned logs, yesterday's catch is gone
             for (WorkThing &w : workThings)
               if (w.shape == 18) w.amt = std::max(w.amt - 6.f, 0.f);
@@ -1375,6 +1406,14 @@ int main(int argc, char **argv) {
             if (dk < furn[k].reach && dk < best && std::fabs(me.y - furn[k].p.y) < 2.f) { best = dk; nearFurn = k; }
           }
         }
+        nearBed = -1;  // your garden: the bed in reach
+        if (nearFurn < 0 && village.homeOwned()) {
+          float best = 1.3f;
+          for (size_t b = 0; b < gardenBeds.size(); ++b) {
+            const float db = std::hypot(me.x - gardenBeds[b].p.x, me.z - gardenBeds[b].p.z);
+            if (db < best) { best = db; nearBed = int(b); }
+          }
+        }
         nearFire = nearFireAt(me.x, me.z, 2.4f) || nearFurn == kFurnStove;  // (the stove cooks like the fire)
         if (!nearFire) cookOpen = false;
         if (nearFurn != kFurnChest) chestOpen = false;
@@ -1390,6 +1429,20 @@ int main(int argc, char **argv) {
             say(saved ? "YOU SLEPT TILL MORNING - GAME SAVED" : "YOU SLEPT TILL MORNING", 3.5f);
             if (talkLog) printf("slept: day %d hour %.1f%s\n", day, hour, saved ? " (saved)" : "");
           } else say("NOT TIRED YET - BEDTIME IS AFTER 8 PM", 3.f);
+        }
+        if (talkPressed && noTalk && nearBed >= 0) {  // plant, water or harvest
+          talkPressed = false;
+          const int crop = village.garden[size_t(nearBed)].crop >= 0 ? village.garden[size_t(nearBed)].crop : gardenCrop(day);
+          const int res = village.gardenAct(nearBed, day, rain > 0.5f);
+          const std::string what = crop >= 0 ? kGrownPlural[crop - kItemCarrots] : "";
+          std::string m = res == kGardenPlanted ? "YOU PLANTED " + what + (rain > 0.5f ? " - THE RAIN WATERS THEM" : " - WATER THEM EACH DAY")
+                        : res == kGardenWatered ? "YOU WATERED THE " + what
+                        : res == kGardenHarvested ? "YOU HARVESTED " + std::to_string(kGardenYield) + " " + (crop == kItemPumpkin ? "pumpkins" : crop == kItemTomatoes ? "baskets of tomatoes" : "bunches of carrots")
+                        : res == kGardenFull ? "NO ROOM IN THE BAG FOR MORE " + what
+                        : res == kGardenWinter ? "NOTHING WILL GROW TILL SPRING" : "THE " + what + " ARE WATERED FOR TODAY";
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          say(m, 3.f);
+          if (talkLog) printf("garden %d: %s\n", nearBed, m.c_str());
         }
         if (talkPressed && noTalk && nearFurn == kFurnChest) { chestOpen = !chestOpen; talkPressed = false; }
         if (chestOpen && giveKey >= 0) {  // 1-9: put one of that bag slot in; Shift: take one of that chest slot out
@@ -1974,7 +2027,7 @@ int main(int argc, char **argv) {
           L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0)) {
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -2012,6 +2065,14 @@ int main(int argc, char **argv) {
               lines.push_back(l); cols.push_back(k < 9 ? 0xc8ffe0 : 0x8a8a8a); ++nk;
             }
             if (!nk) { lines.push_back("EMPTY"); cols.push_back(0x8a8a8a); }
+          } else if (talkNpc < 0 && nearNpc < 0 && nearBed >= 0) {  // the garden: what E does here
+            const GardenBed &g = village.garden[size_t(nearBed)];
+            const char *crop = kGrownPlural[(g.crop >= 0 ? g.crop : std::max(gardenCrop(day), kItemCarrots)) - kItemCarrots];
+            std::string l = g.ripe() ? std::string("E  HARVEST THE ") + crop
+                          : g.crop >= 0 ? (g.watered == day || rain > 0.5f ? std::string("THE ") + crop + " ARE WATERED FOR TODAY" : std::string("E  WATER THE ") + crop)
+                          : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
+            for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+            lines.push_back(l); col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0) {
             lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"
                             : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : nearFurn == kFurnShelf ? "E  YOUR SHELF" : "E  COOK AT THE FIRE");

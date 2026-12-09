@@ -44,6 +44,7 @@ SHOTS=(
   "54_summer|PVC_GAME=0 PVC_SEASON=1.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
   "55_autumn|PVC_GAME=0 PVC_SEASON=2.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
   "56_winter|PVC_GAME=0 PVC_SEASON=3.5 PVC_CAM=-3,8.5,6,-48,-11 PVC_TIME=10"
+  "57_garden|SAVE=screenshots/fixtures/garden_save.txt"
 )
 
 for v in "${SHOTS[@]}"; do

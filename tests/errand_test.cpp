@@ -454,6 +454,26 @@ int main() {
       CHECK(got == 1);
     }
   }
+  {  // the garden: plant, water, grow, harvest; withers out of season; cooks as vegetables
+    Village v; v.resize(3); v.bag.assign(kItemKinds, 0);
+    CHECK(v.gardenAct(0, 2, false) == kGardenPlanted && v.garden[0].crop == kItemCarrots);
+    CHECK(v.gardenAct(0, 2, false) == kGardenWatered && v.gardenAct(0, 2, false) == kGardenAlready);
+    v.gardenDayEnd(2, false); CHECK(v.garden[0].grown == 1);
+    v.gardenDayEnd(3, false); CHECK(v.garden[0].grown == 1);   // not watered: no growth
+    v.gardenDayEnd(4, true);  CHECK(v.garden[0].grown == 2);   // rain waters it
+    CHECK(v.gardenAct(0, 5, false) == kGardenWatered); v.gardenDayEnd(5, false);
+    CHECK(v.garden[0].ripe() && v.gardenGrowth(0, 6) == 1.f);
+    v.gardenDayEnd(6, false); CHECK(v.garden[0].ripe());       // ripe carrots keep into summer
+    CHECK(v.gardenAct(0, 7, false) == kGardenHarvested && v.bag[kItemCarrots] == kGardenYield && v.garden[0].crop < 0);
+    CHECK(v.gardenAct(1, 12, false) == kGardenPlanted && v.garden[1].crop == kItemTomatoes);
+    v.gardenAct(1, 13, false); CHECK(v.gardenDayEnd(13, false) == 1 && v.garden[1].crop < 0);  // summer's over: withered
+    CHECK(v.gardenAct(2, 22, false) == kGardenWinter && v.garden[2].crop < 0);
+    // stew wants 2 vegetables and firewood: carrots will do
+    v.bag[kItemFirewood] = 1; CHECK(v.canCook(4) && v.cook(4) == 0 && v.bag[kItemCarrots] == kGardenYield - 2 && v.bag[kItemDish + 4] == 1);
+    VillageCtx gc = c; gc.day = 30; TalkSpecial gs;
+    const int before = v.mem[0].friendship;
+    CHECK(v.give(gc, 0, kItemCarrots, gs) && v.mem[0].friendship == before + kFriendGrown); say("Rosa", gs);
+  }
   {  // seasons: what grows when, the feast, and nothing out of season asked for
     CHECK(seasonOf(0) == kSpring && seasonOf(7) == kSummer && seasonOf(20) == kAutumn && seasonOf(21) == kWinter && seasonOf(28) == kSpring);
     CHECK(inSeason(kItemFlowers, 3) && !inSeason(kItemFlowers, 15) && inSeason(kItemBerries, 15) && !inSeason(kItemBerries, 22));

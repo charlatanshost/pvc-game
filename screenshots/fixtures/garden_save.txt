@@ -1,0 +1,20 @@
+# fixture for screenshots/render.sh (garden): summer, your house and its garden: ripe tomatoes, tomatoes watered today, carrots kept from spring
+pos -12.6 5 33.2
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10
+weather 1
+fly 0
+thirdperson 0
+view 0.785 -0.6
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+day 10
+garden 0 25 3 -1
+garden 1 24 3 -1
+garden 2 25 1 10

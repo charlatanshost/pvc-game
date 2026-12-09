@@ -113,12 +113,16 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"fresh fish", "fish"}, {"basket of vegetables", "vegetables"}, {"bundle of firewood", "firewood"},
     {"bowl of mushroom soup", "soup"}, {"berry pie", "pie"}, {"grilled fish", "fish"}, {"cup of herb tea", "tea"},
     {"pot of vegetable stew", "stew"},
-    {"flower wreath", "wreath"}, {"herb sachet", "sachet"}, {"carved wooden bird", "bird"}, {"wooden spoon", "spoon"}};
+    {"flower wreath", "wreath"}, {"herb sachet", "sachet"}, {"carved wooden bird", "bird"}, {"wooden spoon", "spoon"},
+    {"bunch of carrots", "carrots"}, {"basket of tomatoes", "tomatoes"}, {"pumpkin", "pumpkin"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
 constexpr int kItemDish = 15, kDishCount = 5;                            // 15-19 cooked at the fire
-constexpr int kItemCraft = 20, kCraftCount = 4, kItemKinds = 24;          // 20-23 made at the workbench at home
+constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
+constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
+constexpr int kItemKinds = 27;
+static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
 static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
@@ -137,6 +141,7 @@ static const Recipe kCrafts[kCraftCount] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
 constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
+constexpr int kFriendGrown = 6;  // something from your garden
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
 static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};  // what can be liked and given as presents (not letters)
@@ -206,6 +211,23 @@ static inline int feastPhase(int day, float hour) {
   if (isFeastDay(day)) return hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0;
   return isFeastDay(day + 1) ? 1 : 0;
 }
+// Your garden (main.cpp places the beds beside your house; they're yours with it). Each
+// season has its crop (winter: none). Plant with E, water once a day (rain does it for you);
+// ripe after kGardenGrow watered days, harvested for kGardenYield. A crop still growing when
+// its season ends withers. Home-grown vegetables cook like the farmer's.
+constexpr int kGardenBeds = 3, kGardenGrow = 3, kGardenYield = 3;
+static inline int gardenCrop(int day) {
+  switch (seasonOf(day)) { case kSpring: return kItemCarrots; case kSummer: return kItemTomatoes; case kAutumn: return kItemPumpkin; default: return -1; }
+}
+struct GardenBed {
+  int crop = -1;      // what's growing (an item, kItemCarrots..), -1: nothing
+  int grown = 0;      // watered days so far (ripe at kGardenGrow)
+  int watered = -1;   // the day it was last watered
+  bool ripe() const { return crop >= 0 && grown >= kGardenGrow; }
+};
+enum { kGardenPlanted, kGardenWatered, kGardenHarvested, kGardenAlready, kGardenWinter, kGardenFull };
+static const char *kGrownPlural[] = {"carrots", "tomatoes", "pumpkins"};  // kItemCarrots..kItemPumpkin
+
 // How the island looks at year phase ph (0..4: spring .. winter, fractional within each),
 // for the shaders (SkyState): a few tints rather than the calendar.
 struct SeasonLook { float fresh, dry, turn, wither, snow, bloom; };
@@ -342,6 +364,45 @@ struct Village {
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
+  std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
+
+  // E at garden bed b: plant the season's crop, water it, or harvest it (a kGarden* result).
+  int gardenAct(int b, int day, bool rain) {
+    if (b < 0 || b >= int(garden.size())) return kGardenAlready;
+    GardenBed &g = garden[size_t(b)];
+    bag.resize(size_t(kItemKinds));
+    if (g.ripe()) {
+      if (bag[size_t(g.crop)] + kGardenYield > kBagMax) return kGardenFull;
+      bag[size_t(g.crop)] += kGardenYield; g = GardenBed{};
+      return kGardenHarvested;
+    }
+    if (g.crop < 0) {
+      if (gardenCrop(day) < 0) return kGardenWinter;
+      g = GardenBed{}; g.crop = gardenCrop(day);
+      if (rain) g.watered = day;
+      return kGardenPlanted;
+    }
+    if (g.watered == day || rain) { g.watered = day; return kGardenAlready; }
+    g.watered = day;
+    return kGardenWatered;
+  }
+  // A day has ended (ended: that day, rained: it rained that day): watered beds grow; a crop
+  // out of season tomorrow withers unless it's ripe. Returns how many withered.
+  int gardenDayEnd(int ended, bool rained) {
+    int withered = 0;
+    for (GardenBed &g : garden) {
+      if (g.crop < 0) continue;
+      if (!g.ripe() && (g.watered == ended || rained)) ++g.grown;
+      if (!g.ripe() && gardenCrop(ended + 1) != g.crop) { g = GardenBed{}; ++withered; }
+    }
+    return withered;
+  }
+  // For drawing: 0 nothing, else growth 0..1 (1: ripe)
+  float gardenGrowth(int b, int day) const {
+    const GardenBed &g = garden[size_t(b)];
+    if (g.crop < 0) return 0.f;
+    return std::min(1.f, (float(g.grown) + (g.watered == day ? 0.35f : 0.f)) / float(kGardenGrow));
+  }
   std::vector<int> jobs;       // per villager (assignJobs; not saved: the same every run)
   // a place of your own: given when you're friendly with kHomeFriends villagers
   int homeDay = -1;            // the day it became yours (-1: not yet)
@@ -381,16 +442,29 @@ struct Village {
   // Cooking at the fire: can the bag make recipe r (0..kDishCount-1)? cook: 0 done (the
   // ingredients go, the dish goes in the bag), 1 something's missing, 2 no room for another.
   // The workbench at home works the same way (canCraft, craft: kCrafts, items kItemCraft + r).
+  // (vegetables: the farmer's, or any from your garden)
+  int have(int item) const {
+    int n = size_t(item) < bag.size() ? bag[size_t(item)] : 0;
+    if (item == kItemVegetables) for (int g = kItemCarrots; g <= kItemPumpkin; ++g) n += size_t(g) < bag.size() ? bag[size_t(g)] : 0;
+    return n;
+  }
   bool canMake(const Recipe &rc) const {
     for (int k = 0; k < 3; ++k)
-      if (rc.in[k] >= 0 && (size_t(rc.in[k]) >= bag.size() || bag[size_t(rc.in[k])] < rc.n[k])) return false;
+      if (rc.in[k] >= 0 && have(rc.in[k]) < rc.n[k]) return false;
     return true;
   }
   int make(const Recipe &rc, int out) {
     if (!canMake(rc)) return 1;
     bag.resize(size_t(kItemKinds));
     if (bag[size_t(out)] >= kBagMax) return 2;
-    for (int k = 0; k < 3; ++k) if (rc.in[k] >= 0) bag[size_t(rc.in[k])] -= rc.n[k];
+    for (int k = 0; k < 3; ++k) {
+      if (rc.in[k] < 0) continue;
+      int need = rc.n[k];
+      const int from = std::min(need, bag[size_t(rc.in[k])]);
+      bag[size_t(rc.in[k])] -= from; need -= from;
+      if (rc.in[k] == kItemVegetables)  // the rest from the garden's
+        for (int g = kItemCarrots; g <= kItemPumpkin && need > 0; ++g) { const int t = std::min(need, bag[size_t(g)]); bag[size_t(g)] -= t; need -= t; }
+    }
     ++bag[size_t(out)];
     return 0;
   }
@@ -527,6 +601,7 @@ struct Village {
   // After loading: drop an errand or news that names villagers or places this scene doesn't have.
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
+    garden.resize(size_t(kGardenBeds));
     auto ok = [&](const Errand &e) {
       switch (e.kind) {
         case kErrDeliver: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver;
@@ -813,6 +888,7 @@ struct Village {
     if (c.feast == 3 && feastShared != c.day) {
       int dish = -1;
       for (int k = 0; k < kDishCount && dish < 0; ++k) if (bag[size_t(kItemDish + k)] > 0) dish = kItemDish + k;
+      for (int k = kItemPumpkin; k >= kItemCarrots && dish < 0; --k) if (bag[size_t(k)] > 0) dish = k;  // (or from your garden)
       if (dish >= 0) {  // shared with everyone: a little more friendship all round
         --bag[size_t(dish)]; feastShared = c.day; m.feastDay = c.day;
         for (NpcMemory &o : mem) o.friendship = std::min(100, o.friendship + kFriendFeast);
@@ -1009,6 +1085,10 @@ struct Village {
       df = kFriendDish;
       snprintf(w, sizeof w, "A %s, and you cooked it yourself? It smells wonderful. Thank you!", what);
       snprintf(t, sizeof t, "the traveller gives you some %s they cooked themselves. Be delighted.", word);
+    } else if (isGrown(item)) {  // home-grown
+      df = kFriendGrown;
+      snprintf(w, sizeof w, "From your own garden? Look at that %s! Thank you, I'll cook something good with it.", word);
+      snprintf(t, sizeof t, "the traveller gives you a %s they grew in their own garden. Be pleased and thank them.", what);
     } else if (isCraft(item)) {  // made by hand: everyone likes that too
       df = kFriendCraft;
       snprintf(w, sizeof w, "A %s? Did you make this yourself? I'll treasure it. Thank you!", what);

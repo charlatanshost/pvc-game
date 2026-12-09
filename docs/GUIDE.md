@@ -53,7 +53,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf; at a garden bed: plant, water, harvest |
 | 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
@@ -382,6 +382,13 @@ and the treetops (it comes and thaws over a day), and the turned leaves go brown
 wild follows the seasons: herbs all year, wildflowers in spring and summer, berries in summer
 and autumn, mushrooms in spring and autumn. Villagers only ask for what will still be growing
 for a couple of days, and a story chapter that needs flowers waits for them to come back.
+
+Once the house is yours, so are the three garden beds in front of it. Press E at a bed to
+plant the season's crop (carrots in spring, tomatoes in summer, pumpkins in autumn; nothing
+grows in winter), then water it once a day: E again, or let the rain do it. After three
+watered days it's ripe, and E harvests three. Ripe crops keep, but anything still growing
+when its season ends withers. Home-grown vegetables cook in any recipe that wants
+vegetables, make a welcome present, and can go on the feast table if you haven't cooked.
 
 Autumn's last day is the harvest feast. Villagers invite you the day before and that
 morning; at noon two tables of bread, pies, apples and pumpkins are set beside the fire and

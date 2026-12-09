@@ -69,6 +69,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "\nvisit %d %d %d\nshow", v.visitor, v.visitDay, v.visitDone);
     for (int k = 0; k < kCraftCount; ++k) fprintf(f, " %d", v.onShow[k]);  // what you made, on show (the wreath, then the shelf)
     fprintf(f, "\n");
+    for (size_t b = 0; b < v.garden.size(); ++b)  // your garden: bed, crop, watered days so far, the day last watered
+      if (v.garden[b].crop >= 0) fprintf(f, "garden %zu %d %d %d\n", b, v.garden[b].crop, v.garden[b].grown, v.garden[b].watered);
   }
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
@@ -136,6 +138,13 @@ inline bool readSave(SaveData &d, const std::string &path) {
       int a[kCraftCount] = {}, n = 0;
       for (int k = 0; k < kCraftCount; ++k) { int c, used; if (sscanf(v + n, "%d%n", &c, &used) != 1) break; a[k] = c != 0; n += used; }
       for (int k = 0; k < kCraftCount; ++k) d.village.onShow[k] = a[k];
+    }
+    else if (!strcmp(key, "garden")) {
+      int b = -1; GardenBed g;
+      if (sscanf(v, "%d %d %d %d", &b, &g.crop, &g.grown, &g.watered) == 4 && b >= 0 && b < kGardenBeds && isGrown(g.crop)) {
+        d.village.garden.resize(size_t(kGardenBeds));
+        d.village.garden[size_t(b)] = g;
+      }
     }
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {
