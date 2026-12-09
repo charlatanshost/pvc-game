@@ -42,6 +42,7 @@ VIEWS=(
   "home|GOLDEN_SAVE=tests/golden/home_save.txt"
   "chest|GOLDEN_SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "craft|GOLDEN_SAVE=tests/golden/craft_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
+  "shelf|GOLDEN_SAVE=tests/golden/shelf_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
 )
 
 fail=0; ran=0

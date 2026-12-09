@@ -85,6 +85,7 @@ struct NpcMemory {
   int presentDay = -1;  // the last day they gave you a present (close friends)
   int giftDay = -1;     // the last day you gave them something
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
+  int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
 };
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
@@ -198,6 +199,7 @@ struct Village {
   int homeDay = -1;            // the day it became yours (-1: not yet)
   std::vector<int> chest = std::vector<int>(kItemKinds, 0);  // what's stored in it: a count per item kind
   int visitor = -1, visitDay = -1, visitDone = 0;  // a friend calling on you that afternoon; done: they've said hello
+  int onShow[kCraftCount] = {};  // things you made, on show at home: the wreath on the door, the rest on the shelf
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
   static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
@@ -264,6 +266,18 @@ struct Village {
   static std::string craftText(int r) { return makeText(kCrafts[r]); }
 
   bool homeOwned() const { return homeDay >= 0; }
+  // Put crafted thing r on show from the bag, or take it down into the bag: 0 put up, 1 taken
+  // down, -1 none in the bag to put up, -2 no room in the bag.
+  int showToggle(int r) {
+    if (r < 0 || r >= kCraftCount) return -1;
+    bag.resize(size_t(kItemKinds));
+    int &b = bag[size_t(kItemCraft + r)];
+    if (onShow[r]) { if (b >= kBagMax) return -2; ++b; onShow[r] = 0; return 1; }
+    if (b <= 0) return -1;
+    --b; onShow[r] = 1;
+    return 0;
+  }
+  int shownCount() const { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
   int friendlyCount() const { int n = 0; for (const NpcMemory &m : mem) n += friendLevel(m.friendship) >= 1; return n; }
   // The chest: the k-th kind of thing in it (k from 0), -1: none.
   int chestSlot(int k) const {
@@ -636,6 +650,19 @@ struct Village {
       addToBag(it, i);
       giftItem = -1;  // (the line says it)
       m.friendship = std::min(100, m.friendship + kFriendGift);
+      int shelf = -1;  // something you made on the shelf, if any: they notice it
+      for (int k = 1; k < kCraftCount; ++k)
+        if (onShow[k] && (shelf < 0 || talkHash(uint32_t(c.day) * 7u + uint32_t(k)) % 2u)) shelf = k;
+      if (shelf >= 0) {
+        snprintf(w, sizeof w, "I brought you a %s! Oh, and is that a %s on your shelf? Did you make it? It's lovely.",
+                 kErrandItems[it][0], kErrandItems[kItemCraft + shelf][0]);
+        snprintf(t, sizeof t, "you have come to call on the traveller at their new home: give them a %s you brought, and admire the %s they made, on their shelf.",
+                 kErrandItems[it][0], kErrandItems[kItemCraft + shelf][0]);
+        s = {w, t, {kErrandItems[it][1], kErrandItems[kItemCraft + shelf][1]}, -1};
+        s.writtenOnly = true;
+        m.friendship = std::min(100, m.friendship + 1);  // (a little closer for being shown it)
+        return true;
+      }
       snprintf(w, sizeof w, "I was passing and thought I'd see how you're settling in. I brought you a %s!", kErrandItems[it][0]);
       snprintf(t, sizeof t, "you have come to call on the traveller at their new home: say hello and give them a %s you brought.", kErrandItems[it][0]);
       s = {w, t, {kErrandItems[it][1]}, -1};
@@ -950,6 +977,16 @@ struct Village {
         mem[size_t(j)].likeKnown = 1;
         return true;
       }
+    // your door's wreath: noticed now and then (at most once a day each)
+    if (homeOwned() && onShow[0] && talkHash(uint32_t(c.day) * 613u + uint32_t(i) * 97u + c.seed) % 3u == 0u && m.wreathDay != c.day) {
+      m.wreathDay = c.day;
+      static const char *kWreath[] = {"I walked past your house this morning. That wreath on your door is lovely! Did you make it yourself?",
+                                      "Your door looks so cheerful with that wreath on it. It brightens the whole path.",
+                                      "I saw the flower wreath on your door. My grandmother used to make those every spring."};
+      s = {kWreath[talkHash(uint32_t(i) * 31u + c.seed) % 3u],
+           "tell the traveller you walked past their house and admired the flower wreath on their door; ask if they made it.", {"wreath"}, -1};
+      return true;
+    }
     // the empty house: a word about it now and then, until it's yours
     if (c.home && !homeOwned() && talkHash(uint32_t(m.talks) * 5u + uint32_t(i) * 11u) % 3u == 0u) {
       const int f = friendlyCount();

@@ -53,8 +53,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench |
-| 1-9 | while talking: give that bag slot; recipes open: cook; workbench open: make; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| E | talk to the villager in front of you (again for more); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf |
+| 1-9 | while talking: give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -200,7 +200,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   ```
   house  -38 24  90 3
   ```
-- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest, a workbench and a lantern inside. One per scene. `assets/open.txt` has one by the path, east of the green.
+- **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest, a workbench, a shelf and a lantern inside (its windows are clear glass). One per scene. `assets/open.txt` has one by the path, east of the green.
   ```
   home  -6 38  225 6
   ```
@@ -328,6 +328,10 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   into your bag: a flower wreath (3 wildflowers, herbs), a herb sachet (2 herbs,
   wildflowers), a carved wooden bird (2 firewood) or a wooden spoon (firewood). Anything you
   made is a gift every villager is touched by, nearly as much as a dish you cooked.
+- the shelf, on the other side wall: press E, then 1-4 to put something you made on show
+  (from your bag) or take it down again. The wreath hangs on your front door, where
+  passers-by see it; the rest go on the shelf. Villagers mention the wreath now and then, and
+  a friend who calls on you admires what's on your shelf.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present.
@@ -355,7 +359,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ## Tests
 
 ```bash
-tests/golden.sh            # render 18 fixed views and compare with tests/golden/ (about 30 s)
+tests/golden.sh            # render 19 fixed views and compare with tests/golden/ (about 30 s)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 ```

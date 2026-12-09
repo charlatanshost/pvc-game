@@ -213,6 +213,21 @@ inline V3 houseLantern(const HouseInfo &hi) {
   return {hi.doorX + sx, 2.25f, hi.d * 0.5f + 0.3f};
 }
 
+// Where a wreath can hang beside the door at eye height (local x on the front wall), clear of
+// the front window and the wall's end; false: no room either side.
+inline bool houseWreathX(const HouseInfo &hi, float &x) {
+  const float W = hi.w * 0.5f, t = kHouseWall;
+  const float left = (hi.doorX - kHouseDoorW * 0.5f) - (-W + t), right = (W - t) - (hi.doorX + kHouseDoorW * 0.5f);
+  const bool win = std::max(left, right) > 1.4f;  // (as makeHouse: a window on the wider side, wc wide 0.9)
+  const float wc = left > right ? (-W + t + left * 0.5f) : (hi.doorX + kHouseDoorW * 0.5f + right * 0.5f);
+  for (float s : {left > right ? 1.f : -1.f, left > right ? -1.f : 1.f}) {  // the narrower side first
+    const float c = hi.doorX + s * (kHouseDoorW * 0.5f + 0.33f);
+    if (std::fabs(c) > W - t - 0.3f || (win && std::fabs(c - wc) < 0.45f + 0.3f)) continue;
+    x = c; return true;
+  }
+  return false;
+}
+
 inline std::vector<Tri> makeHouse(uint32_t style, MaterialSet &ms, HouseInfo &info) {
   using namespace house_detail;
   auto R = [&](uint32_t k) { return houseRand(style, k); };

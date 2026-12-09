@@ -337,6 +337,32 @@ int main() {
     CHECK(v.give(c, 2, kItemCraft, s)); CHECK(say("Ida", s)); CHECK(v.mem[2].friendship == f0 + kFriendCraft);
     CHECK(s.must.size() == 1 && s.must[0] == "wreath");
   }
+  {  // on show at home: put up from the bag and taken down again; the wreath and the shelf get noticed
+    Village v; v.resize(4); v.needDay = 0; v.homeDay = 0; TalkSpecial s;
+    CHECK(v.showToggle(0) == -1);  // none made yet
+    v.bag[kItemCraft] = 1; v.bag[kItemCraft + 2] = 1;
+    CHECK(v.showToggle(0) == 0 && v.onShow[0] && v.bag[kItemCraft] == 0);
+    CHECK(v.showToggle(2) == 0 && v.shownCount() == 2);
+    v.bag[kItemCraft + 2] = kBagMax;
+    CHECK(v.showToggle(2) == -2 && v.onShow[2]);  // no room in the bag to take it down
+    v.bag[kItemCraft + 2] = 0;
+    CHECK(v.showToggle(2) == 1 && !v.onShow[2] && v.bag[kItemCraft + 2] == 1);
+    CHECK(v.showToggle(2) == 0);
+    VillageCtx hc = c; hc.home = true;
+    int wreathLines = 0;
+    for (int day = 1; day <= 12; ++day) {
+      hc.day = day;
+      for (int i = 0; i < 4; ++i) {
+        v.mem[size_t(i)].talks = 1;
+        if (v.secondLine(hc, i, s) && s.must.size() == 1 && s.must[0] == "wreath") { ++wreathLines; CHECK(say("Rosa", s)); }
+      }
+    }
+    CHECK(wreathLines >= 4 && wreathLines <= 36);  // now and then, at most once a day each
+    v.mem[1].friendship = 60; v.visitor = 1; v.visitDay = 3; v.visitDone = 0; hc.day = 3;
+    hc.npcX.assign(4, hc.homeX); hc.npcZ.assign(4, hc.homeZ);
+    CHECK(v.greeting(hc, 1, s)); CHECK(say("Bram", s));
+    CHECK(s.must.size() == 2 && s.must[1] == "bird" && v.visitDone == 1);  // the visitor admires the bird on the shelf
+  }
   {  // a place of your own: a word about the empty house, the key once friendly with enough, the chest, friends calling
     VillageCtx h = c; h.home = true; h.homeX = 50.f; h.homeZ = 0.f; h.day = 3; h.seed = 5;
     Village v; v.resize(4); v.needDay = 3; TalkSpecial s;

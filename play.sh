@@ -4,7 +4,7 @@
 #   ./play.sh                    1280x720 window
 #   ./play.sh 960 720            other window size (width height)
 #   ./play.sh open [w h]         the open world (assets/open.txt)
-#   PVC_MODEL=assets/DamagedHelmet.glb ./play.sh     any option from README.md
+#   PVC_MODEL=assets/DamagedHelmet.glb ./play.sh     any option from docs/GUIDE.md
 set -e
 cd "$(dirname "$0")"
 source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1 || true

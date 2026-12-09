@@ -611,6 +611,47 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdEllipsoid(p - V3{0.27f, 0.955f, -0.12f}, {0.05f, 0.012f, 0.03f}) * u, 3);           // its tail
       break;
     }
+    case 21: { // wall shelf on two brackets, and what's on show on it (amt: bits 1 sachet, 2 bird, 3 spoon)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.12f, 0.f}, {0.53f, 0.18f, 0.16f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 1.12f, 0.f}, {0.5f, 0.018f, 0.13f}) - 0.004f) * u, 0);
+      for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{0.4f * k, 1.03f, -0.08f}, {0.018f, 0.075f, 0.045f}) * u, 0);
+      const int bits = int(amt + 0.5f);
+      if (bits & 2) {  // a herb sachet: a little cloth bag tied at the neck
+        add(sdEllipsoid(p - V3{-0.3f, 1.2f, 0.f}, {0.055f, 0.065f, 0.05f}) * u, 1);
+        add(sdRoundCone(p, V3{-0.3f, 1.25f, 0.f}, V3{-0.3f, 1.3f, 0.f}, 0.022f, 0.032f) * u, 1);
+        add(sdTorusY(p - V3{-0.3f, 1.255f, 0.f}, 0.024f, 0.006f) * u, 3);
+      }
+      if (bits & 4) {  // a carved bird
+        add(sdEllipsoid(p - V3{0.f, 1.19f, 0.f}, {0.08f, 0.05f, 0.045f}) * u, 2);
+        add((len(p - V3{0.07f, 1.245f, 0.f}) - 0.034f) * u, 2);
+        add(sdEllipsoid(p - V3{-0.085f, 1.2f, 0.f}, {0.05f, 0.012f, 0.03f}) * u, 2);
+        add(sdRoundCone(p, V3{0.1f, 1.245f, 0.f}, V3{0.125f, 1.24f, 0.f}, 0.01f, 0.003f) * u, 3);  // beak
+      }
+      if (bits & 8) {  // a wooden spoon, laid across
+        add(sdRoundCone(p, V3{0.2f, 1.15f, 0.06f}, V3{0.36f, 1.15f, -0.02f}, 0.01f, 0.008f) * u, 2);
+        add(sdEllipsoid(p - V3{0.41f, 1.152f, -0.045f}, {0.045f, 0.014f, 0.032f}) * u, 2);
+      }
+      break;
+    }
+    case 22: { // flower wreath, hung flat on a wall (local z: out of the wall): leaves round a ring, flowers, a red bow
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.27f, 0.27f, 0.08f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 r{p.x, p.y - 0.2f, p.z};
+      const float a = sycl::sqrt(r.x * r.x + r.y * r.y) - 0.19f;
+      add((sycl::sqrt(a * a + r.z * r.z) - 0.045f) * u, 0);
+      for (int k = 0; k < 8; ++k) {
+        const float an = 0.785f * k + 0.3f;
+        add((len(r - V3{0.19f * sycl::cos(an), 0.19f * sycl::sin(an), 0.035f}) - 0.03f) * u, 1 + (k & 1));
+      }
+      for (int k = -1; k <= 1; k += 2) {
+        add(sdEllipsoid(r - V3{0.045f * k, -0.2f, 0.05f}, {0.045f, 0.025f, 0.012f}) * u, 3);
+        add(sdRoundCone(r, V3{0.01f * k, -0.21f, 0.05f}, V3{0.04f * k, -0.3f, 0.045f}, 0.012f, 0.008f) * u, 3);
+      }
+      break;
+    }
     // the villagers' work, in meters at kFurnScale like the furniture (amt: how far along)
     case 17: { // crop bed: two ridges of tilled soil along x, three cabbages on each (amt: growth 0..1, ripe at 1)
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
@@ -756,6 +797,10 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 56: return {0.36f, 0.22f, 0.11f}; case 57: return {0.82f, 0.8f, 0.74f}; case 58: return {0.5f, 0.12f, 0.1f};  // bed: wood, linen, quilt
     case 60: return {0.42f, 0.26f, 0.12f}; case 61: return {0.1f, 0.1f, 0.11f};                                  // chest: wood, iron
     case 64: return {0.07f, 0.07f, 0.075f}; case 65: return {0.55f, 0.4f, 0.15f}; case 66: return {0.62f, 0.3f, 0.14f}; // stove: iron, brass, copper
+    case 84: return {0.42f, 0.28f, 0.15f}; case 85: return {0.6f, 0.5f, 0.75f}; case 86: return {0.78f, 0.62f, 0.42f}; // shelf: wood, sachet, carved
+    case 87: return {0.7f, 0.62f, 0.45f};                                                                         // twine
+    case 88: return {0.1f, 0.28f, 0.08f}; case 89: return {0.95f, 0.8f, 0.2f}; case 90: return {0.9f, 0.45f, 0.6f};    // wreath: leaves, flowers
+    case 91: return {0.7f, 0.08f, 0.08f};                                                                         // its bow
     case 80: return {0.55f, 0.4f, 0.24f}; case 81: return {0.3f, 0.19f, 0.1f}; case 82: return {0.45f, 0.45f, 0.47f}; // bench: top, legs, steel
     case 83: return {0.78f, 0.62f, 0.42f};                                                                        // carved wood
     case 68: return {0.12f, 0.085f, 0.06f}; case 69: return {0.12f, 0.3f, 0.08f}; case 70: return {0.48f, 0.64f, 0.3f};   // crops: soil, leaves, heads

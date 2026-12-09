@@ -89,12 +89,12 @@ More character detail comes later.
    - Path finding: done (2026-12-08). A 0.5 m walk grid of the 256 m around the village, built on the GPU in 6 ms (one work-item per cell), with connected regions labeled; villagers get an A* path to each target, straightened into a few waypoints that the GPU walks one after another. Replaces the work route's waypoint; work spots only need to be reachable, not in a straight line, so the woodcutter is back at the nearest tree behind the new house. Usually under 0.1 ms a search; 4 ms at worst (a long way round a lake).
    - The work made visible: done (2026-12-08). Crop beds beside each farmer's furrow (cabbages ripening over 2.5 days, harvested and sown again by the farmer's next spell there), a woodpile by the fire (the woodcutter's spells add logs; the night and each dish burn some) and a fish drying rack up the fisher's bank (a fish a spell, empty each morning), all saved. Item shapes 17-19 with an amount; 0.06 ms in the game view, 0.26 ms with the woodpile in view.
    - Crafting at home: done (2026-12-08). A workbench in your house (item shape 20) makes a flower wreath, a herb sachet, a carved wooden bird and a wooden spoon from gathered things and firewood; anything you made is a gift every villager likes (`kFriendCraft`, a little under a dish).
+   - Things on show: done (2026-12-08). A shelf in your house for what you made, and the wreath on your front door; villagers notice the wreath and visiting friends admire the shelf. Your home's windows are now clear glass (you see out, sunlight comes in), and the test props (helmet, boombox) are gone from the island.
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); paths for the long way round in under a millisecond (a landmark heuristic, or searching on a worker thread); villagers preferring the footpaths.
    - Life-sim ideas, next:
      - More of the work to see: a jetty and boat for the fisher; the harvest, logs and catch carried home by the workers.
      - Seasons and festivals: the island's colors and what grows change over the year; a harvest feast or lantern night on the green that the villagers gather for.
-     - Crafting furniture at the workbench (a basket, a chair), for decorating.
-     - Decorating: place furniture and crafted things in your house; villagers notice and comment.
+     - Decorating, more: place furniture anywhere in your house (a chair, a rug, a table); crafting furniture at the workbench.
      - Deeper friendships: villagers' own stories that unfold over several days, and best friends who come along on a walk.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**

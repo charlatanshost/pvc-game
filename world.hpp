@@ -189,6 +189,10 @@ class World {
     for (const SceneEntry &e : entries)
       if (e.house && models_.count(e.file) && models_[e.file].ok) {
         materials.mats.push_back(materials.mats[houseInfo_[e.file].glassMat]);
+        if (e.home) {  // your home's panes are clear: you see out, daylight comes in (a cutout that's never there;
+          Material &g = materials.mats.back();  // the collision bake uses the house's own material, so they still stop you)
+          g.alpha = 0.f; g.alphaCutoff = 0.5f;
+        }
         houseGlass_.push_back(int(materials.mats.size()) - 1);
       }
     uploadMaterials();
