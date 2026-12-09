@@ -72,10 +72,13 @@ class WalkGrid {
   }
   // Nobody walks within r of p (the cooking fire).
   void block(V3 p, float r) {
-    for (int j = 0; j < n; ++j)
-      for (int i = 0; i < n; ++i)
+    if (!ok()) return;
+    const int i0 = std::max(int(std::floor((p.x - r - x0) / cell)), 0), i1 = std::min(int(std::floor((p.x + r - x0) / cell)), n - 1);
+    const int j0 = std::max(int(std::floor((p.z - r - z0) / cell)), 0), j1 = std::min(int(std::floor((p.z + r - z0) / cell)), n - 1);
+    for (int j = j0; j <= j1; ++j)
+      for (int i = i0; i <= i1; ++i)
         if (std::hypot(x0 + (i + 0.5f) * cell - p.x, z0 + (j + 0.5f) * cell - p.z) < r) h[size_t(j) * n + i] = kNone;
-    label();
+    stale_ = true;  // (labelled again when next asked: several blocks in a row cost one flood fill)
   }
   int walkable() const { int c = 0; for (float v : h) c += v != kNone; return c; }
 
@@ -97,6 +100,7 @@ class WalkGrid {
   // Can one walk from a to b? (Outside the grid: who knows, so yes.)
   bool reachable(V3 a, V3 b) const {
     if (!inside(a.x, a.z) || !inside(b.x, b.z)) return true;
+    fresh();
     const int ka = snap(a.x, a.z), kb = snap(b.x, b.z);
     return ka >= 0 && kb >= 0 && region[size_t(ka)] == region[size_t(kb)];
   }
@@ -119,6 +123,7 @@ class WalkGrid {
   int routeImpl(V3 a, V3 b, std::vector<V3> &out) {
     out.clear();
     if (!inside(a.x, a.z) || !inside(b.x, b.z)) return -1;
+    fresh();
     const int ka = snap(a.x, a.z), kb = snap(b.x, b.z);
     if (ka < 0 || kb < 0 || region[size_t(ka)] != region[size_t(kb)]) return 0;
     if (ka == kb || sight(a, b)) { out.push_back(b); return 1; }
@@ -151,6 +156,7 @@ class WalkGrid {
  public:
   // (test aid) the cells within r of (x, z) as text: '.' in the same region as (rx, rz), 'o' another, '#' none
   void dump(float x, float z, float r, float rx, float rz) const {
+    fresh();
     const int k0 = snap(rx, rz, 3.f), reg = k0 >= 0 ? region[size_t(k0)] : -2;
     for (float zz = z + r; zz >= z - r; zz -= cell) {
       for (float xx = x - r; xx <= x + r; xx += cell) {
@@ -182,7 +188,10 @@ class WalkGrid {
       if (step(k, m, 0.42f)) f(m, 1.41421f);
     }
   }
+  bool stale_ = false;
+  void fresh() const { if (stale_) const_cast<WalkGrid *>(this)->label(); }
   void label() {
+    stale_ = false;
     region.assign(h.size(), -1);
     int next = 0;
     std::vector<int> stack;

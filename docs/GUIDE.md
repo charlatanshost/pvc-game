@@ -146,6 +146,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
+| `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -284,6 +285,13 @@ shows the job once you've met them (E TALK TO ANTON THE FISHER). Workers chat ab
 work, and a friend at work gives you some of it once a day: a fresh fish, a basket of
 vegetables, a bundle of firewood. These go in your bag like any gift, and helping a
 worker is often rewarded with them too.
+
+The work shows. Beside the farmer's furrow are four beds of cabbages that ripen over two
+and a half days; when one is ripe, the farmer's next spell of work there harvests it and
+sows it again. By the cooking fire stands a woodpile: each spell of the woodcutter's adds
+logs, and the fire burns some every night and one for each dish cooked there. The fisher
+hangs each fish caught on a drying rack up the bank, and it's empty again the next morning.
+(The crops, the pile and the rack start fresh each time the game starts.)
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
 on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the

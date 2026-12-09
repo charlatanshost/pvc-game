@@ -83,7 +83,7 @@ constexpr float kTrampleTexel = 0.5f;  // the grass trample mask: kTrampleN^2 te
 struct ItemState {
   V3 pos; float cosY, sinY;  // on the ground; its yaw
   int kind; float scale;     // shape (itemShape); times life size (kItemScale, kPlantScale)
-  int _p[2];
+  float amt; int _p;         // how much of it there is (the work things: growth, logs, fish)
 };
 struct ItemsState {
   int n; float trampleX0, trampleZ0; int _p0;  // items it[0, n); the mask's corner
@@ -447,7 +447,7 @@ static inline float sdTorusY(V3 p, float R, float r) {  // lying flat
   float a = sycl::sqrt(p.x * p.x + p.z * p.z) - R;
   return sycl::sqrt(a * a + p.y * p.y) - r;
 }
-static inline float itemShape(int kind, V3 q, int &part) {
+static inline float itemShape(int kind, V3 q, float amt, int &part) {
   float d = 1e30f; part = 0;
   auto add = [&](float di, int pi) { if (di < d) { d = di; part = pi; } };
   switch (kind) {
@@ -593,6 +593,73 @@ static inline float itemShape(int kind, V3 q, int &part) {
       add(sycl::fmax(sdCyl(p - V3{0.1f, 0.f, 0.03f}, 0.12f, 0.74f, 0.9f) - 0.01f, -sdCyl(p - V3{0.1f, 0.f, 0.03f}, 0.1f, 0.78f, 1.f)) * u, 2);  // pot
       break;
     }
+    // the villagers' work, in meters at kFurnScale like the furniture (amt: how far along)
+    case 17: { // crop bed: two ridges of tilled soil along x, three cabbages on each (amt: growth 0..1, ripe at 1)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.13f, 0.f}, {0.66f, 0.22f, 0.52f});  // (far from it all: one box, not 30 ellipsoids)
+      if (far > 0.05f) { d = far * u; break; }
+      for (int r = -1; r <= 1; r += 2)
+        add((sdBox(p - V3{0.f, -0.03f, 0.25f * r}, {0.58f, 0.07f, 0.1f}) - 0.045f) * u, 0);
+      const float g = sycl::fmin(sycl::fmax(amt, 0.f), 1.f);
+      // the plants on this ridge nearest p: the one in its cell and the next one along (they may touch)
+      const int col = sycl::min(sycl::max(int(sycl::floor(p.x / 0.4f + 1.5f)), 0), 2), col2 = p.x > -0.4f + 0.4f * float(col) ? col + 1 : col - 1;
+      if (g > 0.08f)
+        for (int t = 0; t < 2; ++t) {
+          const int k = (t ? col2 : col) + (p.z > 0.f ? 3 : 0);
+          if ((t ? col2 : col) < 0 || (t ? col2 : col) > 2) continue;
+          const float s = (0.05f + 0.15f * g) * (0.88f + 0.05f * float((k * 7) % 5));
+          const V3 c{-0.4f + 0.4f * float(k % 3), 0.09f, k < 3 ? -0.25f : 0.25f};
+          for (int l = 0; l < 5; ++l) {  // outer leaves, cupped round the middle
+            const float a = 1.2566f * l + 0.5f * float(k), ca = sycl::cos(a), sa = sycl::sin(a);
+            add(sdEllipsoid(p - c - V3{0.45f * s * ca, 0.3f * s, 0.45f * s * sa}, {0.6f * s, 0.3f * s, 0.6f * s}) * u, 1);
+          }
+          if (g > 0.4f) add((len(p - c - V3{0.f, 0.55f * s, 0.f}) - 0.55f * s * (g - 0.25f) / 0.75f) * u, 2);  // the head, filling out
+        }
+      break;
+    }
+    case 18: { // woodpile: split logs stacked between two posts, a chopping stump with the axe in it (amt: logs, up to 15)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.16f, 0.38f, 0.045f}, {0.88f, 0.39f, 0.34f});
+      if (far > 0.05f) { d = far * u; break; }
+      for (int k = -1; k <= 1; k += 2) {
+        add(sdBox(p - V3{0.62f * k, 0.36f, 0.f}, {0.035f, 0.36f, 0.035f}) * u, 2);   // posts
+        add(sdBox(p - V3{0.f, 0.035f, 0.15f * k}, {0.66f, 0.035f, 0.04f}) * u, 2);   // rails on the ground
+      }
+      const int n = sycl::min(int(amt + 0.5f), 15), full = n / 5;
+      // rows of 5, from the bottom; each log along z, its cut end to the front. The full rows: only
+      // the log in p's cell (0.22 m apart, 0.2 m thick: the nearest); the row on top, one by one
+      auto logAt = [&](int k) {
+        const float cx = -0.44f + 0.22f * float(k % 5), cy = 0.17f + 0.19f * float(k / 5);
+        const float dr = sycl::sqrt((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy)) - 0.1f, dz = sycl::fabs(p.z) - 0.24f;
+        const float d = sycl::fmin(sycl::fmax(dr, dz), 0.f) + sycl::sqrt(sycl::fmax(dr, 0.f) * sycl::fmax(dr, 0.f) + sycl::fmax(dz, 0.f) * sycl::fmax(dz, 0.f));
+        add(d * u, dz > dr ? 1 : 0);
+      };
+      if (full > 0) logAt(sycl::min(sycl::max(int(sycl::floor((p.y - 0.17f) / 0.19f + 0.5f)), 0), full - 1) * 5 +
+                          sycl::min(sycl::max(int(sycl::floor((p.x + 0.44f) / 0.22f + 0.5f)), 0), 4));
+      for (int k = full * 5; k < n; ++k) logAt(k);
+      const V3 st = p - V3{0.85f, 0.f, 0.2f};  // (inside the bounding sphere: 1.2 m round 0.4 m up)
+      add(sdCyl(st, 0.17f, 0.f, 0.34f) * u, st.y > 0.325f ? 1 : 0);                   // stump
+      add(sdRoundCone(st, V3{0.02f, 0.36f, 0.f}, V3{-0.12f, 0.7f, 0.05f}, 0.018f, 0.015f) * u, 2);  // axe handle
+      add(sdBox(st - V3{0.05f, 0.36f, 0.f}, {0.07f, 0.03f, 0.012f}) * u, 3);           // its head, in the stump
+      break;
+    }
+    case 19: { // fish drying rack: two A-frames and a pole, fish hung from it by twine (amt: fish, up to 6)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.6f, 0.f}, {0.8f, 0.6f, 0.34f});
+      if (far > 0.05f) { d = far * u; break; }
+      for (int k = -1; k <= 1; k += 2)
+        for (int l = -1; l <= 1; l += 2)
+          add(sdRoundCone(p, V3{0.7f * k, 0.f, 0.3f * l}, V3{0.7f * k, 1.15f, 0.f}, 0.03f, 0.022f) * u, 0);
+      add(sdRoundCone(p, V3{-0.76f, 1.12f, 0.f}, V3{0.76f, 1.12f, 0.f}, 0.025f, 0.025f) * u, 0);
+      const int n = sycl::min(int(amt + 0.5f), 6);
+      for (int k = 0; k < n; ++k) {
+        const V3 f = p - V3{-0.5f + 0.2f * float(k), 0.f, 0.f};
+        add(sdRoundCone(f, V3{0.f, 0.97f, 0.f}, V3{0.f, 1.11f, 0.f}, 0.004f, 0.004f) * u, 2);
+        add(sdEllipsoid(f - V3{0.f, 0.8f, 0.f}, {0.055f, 0.15f, 0.022f}) * u, 1);       // hung by the tail: head down
+        add(sdEllipsoid(f - V3{0.f, 0.97f, 0.f}, {0.05f, 0.035f, 0.01f}) * u, 1);       // tail fin
+      }
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -613,7 +680,7 @@ static inline V3 itemLocal(const ItemState &it, V3 p) {
 // each one's bounding sphere, then a short march of that item alone.
 static inline float itemDistance(const ItemState &it, V3 p) {
   int part;
-  return itemShape(it.kind, itemLocal(it, p), part) * it.scale;
+  return itemShape(it.kind, itemLocal(it, p), it.amt, part) * it.scale;
 }
 // Nearest item hit before tMax (tHit, nHit, which: its index; mat 17).
 static inline bool itemHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nHit, int &which) {
@@ -651,7 +718,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
   if (which < 0 || which >= is.n) return {0.7f, 0.7f, 0.7f};
   const ItemState &it = is.it[which];
-  int part; itemShape(it.kind, itemLocal(it, p), part);
+  int part; itemShape(it.kind, itemLocal(it, p), it.amt, part);
   switch (it.kind * 4 + part) {
     case 0: return {0.85f, 0.5f, 0.08f};  case 1: return {0.7f, 0.12f, 0.1f};  case 2: return {0.85f, 0.8f, 0.6f};   // honey
     case 4: return {0.9f, 0.88f, 0.8f};   case 5: return {0.55f, 0.35f, 0.2f};                                     // letter
@@ -671,6 +738,10 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 56: return {0.36f, 0.22f, 0.11f}; case 57: return {0.82f, 0.8f, 0.74f}; case 58: return {0.5f, 0.12f, 0.1f};  // bed: wood, linen, quilt
     case 60: return {0.42f, 0.26f, 0.12f}; case 61: return {0.1f, 0.1f, 0.11f};                                  // chest: wood, iron
     case 64: return {0.07f, 0.07f, 0.075f}; case 65: return {0.55f, 0.4f, 0.15f}; case 66: return {0.62f, 0.3f, 0.14f}; // stove: iron, brass, copper
+    case 68: return {0.12f, 0.085f, 0.06f}; case 69: return {0.12f, 0.3f, 0.08f}; case 70: return {0.48f, 0.64f, 0.3f};   // crops: soil, leaves, heads
+    case 72: return {0.3f, 0.2f, 0.12f}; case 73: return {0.72f, 0.55f, 0.32f};                                  // woodpile: bark, cut wood
+    case 74: return {0.42f, 0.34f, 0.24f}; case 75: return {0.15f, 0.15f, 0.16f};                                // posts and handle, axe head
+    case 76: return {0.38f, 0.28f, 0.17f}; case 77: return {0.55f, 0.44f, 0.3f}; case 78: return {0.7f, 0.62f, 0.45f}; // rack: wood, fish, twine
     default: return {0.7f, 0.7f, 0.7f};
   }
 }

@@ -403,9 +403,9 @@ class NpcCrowd {
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
-  // Somewhere not to wander into (the cooking fire): no target within r of p.
+  // Somewhere not to wander into (the cooking fire, the woodpile): no target within r of p.
   void setAvoid(V3 p, float r) {
-    avoid_ = p; avoidR_ = r;
+    avoid_.push_back({p.x, p.z, r});
     grid_.block(p, r);
     for (int i = 0; i < n_; ++i) {  // anyone who starts there steps out of it (appears beside it)
       V3 d = host_[i].pos - p; d.y = 0.f;
@@ -420,6 +420,8 @@ class NpcCrowd {
     }
   }
   bool workHours(int i) const { return brains_[i].workNow; }
+  // The spells of work finished since the last call: who, and at which spot.
+  void takeWorkDone(std::vector<std::pair<int, V3>> &out) { out.swap(workDone_); workDone_.clear(); }
   // Can one walk from a to b (the walk grid; outside it, or without one: yes)?
   bool reachable(V3 a, V3 b) const { return grid_.reachable(a, b); }
   const WalkGrid &walkGrid() const { return grid_; }
@@ -506,7 +508,9 @@ class NpcCrowd {
     for (int t = 0; t < 6; ++t) {  // (not into the fire)
       float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
       c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
-      if (std::hypot(c.x - avoid_.x, c.z - avoid_.z) > avoidR_) break;
+      bool clear = true;
+      for (const V3 &a : avoid_) clear = clear && std::hypot(c.x - a.x, c.z - a.y) > a.z;
+      if (clear) break;
     }
     c.y = groundAt(c.x, c.z, b.home.y);
     setTarget(b, c);
@@ -580,7 +584,10 @@ class NpcCrowd {
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) {
-        if (b.atWork && b.nWork > 0) b.workK = (b.workK + 1) % b.nWork;  // the next spot (along the furrow, round the green)
+        if (b.atWork && b.nWork > 0) {
+          workDone_.push_back({i, b.workSpot[b.workK]});  // a spell of work done there (main.cpp shows it: crops, logs, fish)
+          b.workK = (b.workK + 1) % b.nWork;              // the next spot (along the furrow, round the green)
+        }
         newTarget(b, evening);
       }
       c.mode = kNpcStand;
@@ -657,7 +664,8 @@ class NpcCrowd {
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;
-  V3 avoid_{}; float avoidR_ = 0.f;
+  std::vector<V3> avoid_;  // (x, z, r)
+  std::vector<std::pair<int, V3>> workDone_;
   WalkGrid grid_;
   sycl::event lastEv_;
 };

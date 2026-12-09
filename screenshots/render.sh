@@ -27,6 +27,8 @@ SHOTS=(
   "37_your_home|SAVE=tests/golden/home_save.txt"
   "38_home_chest|SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "39_friend_visits|SAVE=screenshots/fixtures/visit_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_DUMP_FRAMES=560"
+  "40_farm_crops|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=-34.3,3.8,47.3,40,-19 PVC_DUMP_FRAMES=90"
+  "41_fish_rack|PVC_GAME=0 PVC_ATWORK=1 PVC_WORKFULL=1 PVC_CAM=-44.9,3.0,29.6,-122,-9 PVC_DUMP_FRAMES=90"
 )
 
 for v in "${SHOTS[@]}"; do

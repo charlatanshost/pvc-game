@@ -403,6 +403,15 @@ int main(int argc, char **argv) {
   enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnN = 3 };
   struct Furniture { V3 p; float yaw; int shape; float reach; };
   Furniture furn[kFurnN];
+  // the villagers' work, to be seen (scene.hpp shapes 17-19), placed with the jobs below:
+  // crop beds beside the farmer's furrow that ripen over kGrowDays and are harvested (and sown
+  // again) by the farmer's next spell of work there; a woodpile by the fire that each spell of
+  // the woodcutter's adds to and the fire uses (overnight and for each dish); a rack the fisher
+  // hangs the day's catch on, a fish a spell, empty again the next day. Not saved.
+  struct WorkThing { V3 p; float yaw; int shape; float amt; int who; float sown; };
+  std::vector<WorkThing> workThings;
+  constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
+  int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
   bool chestOpen = false;
   V3 porch{};  // where a friend calling on you waits
@@ -553,17 +562,19 @@ int main(int argc, char **argv) {
     ItemsState is{};
     V3 vf{0, 0, 1};
     if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
-    auto push = [&](float x, float y, float z, float yaw, int shape, int spot) {
+    // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see
+    auto scaleOf = [](int spot) { return spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot <= -3 ? kFurnScale : kItemScale; };
+    auto push = [&](float x, float y, float z, float yaw, int shape, int spot, float amt = 0.f) {
       if (is.n >= kMaxItems) return;
       if (view) {
-        const float sc = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -3 ? kFurnScale : kItemScale, R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
+        const float sc = scaleOf(spot), R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
         const V3 d = V3{x, y + kItemCenterU * sc, z} - view->pos;
         const float l = len(d);
         if (l > R && dot(d, vf) < l * std::cos(std::min(1.5707f, 1.16f + std::asin(std::min(1.f, R / l))))) return;  // (1.16 rad: 66 degrees)
       }
       ItemState &it = is.it[is.n];
       it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
-      it.scale = spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -3 ? kFurnScale : kItemScale;
+      it.scale = scaleOf(spot); it.amt = amt;
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
@@ -574,6 +585,9 @@ int main(int argc, char **argv) {
     if (fireOn && std::hypot(at.x - fireP.x, at.z - fireP.z) < 90.f) push(fireP.x, fireP.y - 0.02f, fireP.z, 0.4f, 13, -2);  // the cooking fire
     if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f)
       for (const Furniture &f : furn) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3);  // the furniture at home
+    for (const WorkThing &w : workThings)  // the crops, the woodpile, the fish rack
+      if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
+        push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f) : w.amt);
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
     if (game && !forage.spots.empty()) {
@@ -598,7 +612,7 @@ int main(int argc, char **argv) {
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
         if (itemSpot[k] == -3) continue;  // (indoors: no grass)
-        const float rt = itemSpot[k] == -2 ? 1.1f : itemSpot[k] < 0 ? 0.9f : 0.8f;
+        const float rt = itemSpot[k] == -2 ? 1.1f : itemSpot[k] == -4 ? 1.f : itemSpot[k] < 0 ? 0.9f : 0.8f;
         const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
         const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
         for (int jj = std::max(j0, 0); jj <= std::min(j1, kTrampleN - 1); ++jj)
@@ -747,6 +761,54 @@ int main(int argc, char **argv) {
                sp[0].x, sp[0].y, sp[0].z, fc[0].x, fc[0].z, n ? std::hypot(sp[0].x - c.x, sp[0].z - c.z) : 0.f);
       }
     }
+    // the work to see (WorkThing): beside each farmer's furrow, by the fire, behind each fisher
+    const float now = float(day) + hour / 24.f;
+    auto addThing = [&](V3 p, float yaw, int shape, float amt, int who, float sown, float keepOut) {
+      p.y = H(p.x, p.z) - 0.02f;
+      if (getenv("PVC_WORKFULL")) amt = shape == 18 ? kPileMax : shape == 19 ? kRackMax : amt;  // test aid: a full woodpile and rack
+      workThings.push_back({p, yaw, shape, amt, who, sown});
+      taken.push_back(p);
+      crowd->setAvoid(p, keepOut);  // (no wandering into it, and the walk grid goes round)
+      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("work thing %d for %s at %.1f %.1f\n", shape, crowd->name(who), p.x, p.z);
+    };
+    for (int i = 0; i < crowd->count(); ++i) {
+      const NpcBrain &b = crowd->brain(i);
+      const int jb = village.job(i);
+      if (jb == kJobFarmer && b.nWork == 4) {  // four beds along the furrow, on whichever side is clear
+        const float ax = b.workSpot[3].x - b.workSpot[0].x, az = b.workSpot[3].z - b.workSpot[0].z, al = std::max(std::hypot(ax, az), 0.1f);
+        const float ux = ax / al, uz = az / al;
+        for (int side = 1; side >= -1; side -= 2) {
+          V3 c[4]; bool ok = true;
+          for (int k = 0; k < 4 && ok; ++k) {
+            c[k] = b.workSpot[k] + V3{-uz * 1.15f * side, 0.f, ux * 1.15f * side};
+            ok = terrain->clearSpot(c[k].x, c[k].z, 0.7f, 0.3f) && clearOf(c[k].x, c[k].z, 0.7f) && offPath(c[k].x, c[k].z, 1.5f);
+          }
+          if (!ok) continue;
+          for (int k = 0; k < 4; ++k) addThing(c[k], -std::atan2(uz, ux), 17, 0.f, i, now - kGrowDays * (0.25f + 0.3f * k), 0.75f);  // (one ripe)
+          break;
+        }
+      } else if (jb == kJobFisher && b.nWork > 0) {  // a few meters up the bank, facing the water
+        const V3 s0 = b.workSpot[0], f0 = b.workFace[0];
+        const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
+        bool done = false;
+        for (float back = 2.f; back < 5.f && !done; back += 0.5f)
+          for (int side = 0; side < 3 && !done; ++side) {
+            const float sd = side == 0 ? 0.f : side == 1 ? 1.2f : -1.2f, x = s0.x - ux * back - uz * sd, z = s0.z - uz * back + ux * sd;
+            if (H(x, z) < water + 0.4f || !terrain->clearSpot(x, z, 0.8f, 0.4f) || !clearOf(x, z, 0.9f) || !apart(x, z, 1.5f)) continue;
+            addThing({x, 0.f, z}, std::atan2(ux, uz), 19, 0.f, i, 0.f, 0.9f); done = true;
+          }
+      } else if (jb == kJobWoodcutter && fireOn && std::none_of(workThings.begin(), workThings.end(), [](const WorkThing &w) { return w.shape == 18; })) {
+        bool done = false;  // by the fire, its logs' cut ends towards it
+        for (float r = 3.4f; r < 5.5f && !done; r += 0.8f)
+          for (int a = 0; a < 16 && !done; ++a) {
+            const float an = 6.2831853f * (a + 0.5f) / 16.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+            if (!terrain->clearSpot(x, z, 0.9f, 0.35f) || !clearOf(x, z, 1.f) || !apart(x, z, 1.8f) || !offPath(x, z, 1.2f)) continue;
+            addThing({x, 0.f, z}, std::atan2(fireP.x - x, fireP.z - z), 18, 9.f, i, 0.f, 1.1f); done = true;
+          }
+      }
+    }
+    workDay = day;
+    if (!workThings.empty()) uploadItems(cam.pos, &cam);  // (the game uploads them every frame; without it, now)
     printf("Jobs: placed in %.0f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tj).count());
   }
   // things growing wild to pick (forage.hpp): placed once, the same on every run
@@ -801,7 +863,7 @@ int main(int argc, char **argv) {
     gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
     *gameHost = d.g;
     hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
-    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day;
+    cam.yaw = d.yaw; cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day;
     std::fill(forage.picked.begin(), forage.picked.end(), -1);
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
@@ -945,6 +1007,33 @@ int main(int argc, char **argv) {
         village.newDay(vc);  // needs fade and come up once a day
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
+        if (crowd) {  // the work to see: what the spells of work just finished change
+          static std::vector<std::pair<int, V3>> done;
+          crowd->takeWorkDone(done);
+          const float now = float(day) + hour / 24.f;
+          for (auto &[who, at] : done) {
+            const WorkThing *bed = nullptr;  // a farmer's: the bed beside that spot (1.15 m; the next is 1.74 m)
+            for (const WorkThing &w : workThings)
+              if (w.shape == 17 && w.who == who && std::hypot(w.p.x - at.x, w.p.z - at.z) < 1.4f) bed = &w;
+            for (WorkThing &w : workThings) {
+              const char *what = nullptr;
+              if (&w == bed && now - w.sown >= kGrowDays) {
+                w.sown = now; what = "harvested and sowed a bed";  // ripe: in, and sown again
+              } else if (w.shape == 18 && village.job(who) == kJobWoodcutter) {
+                w.amt = std::min(w.amt + 3.f, kPileMax); what = "stacked logs";
+              } else if (w.shape == 19 && w.who == who) {
+                w.amt = std::min(w.amt + 1.f, kRackMax); what = "hung up a fish";
+              }
+              if (what && getenv("PVC_NPCLOG")) printf("work: %s %s (%.0f)\n", crowd->name(who), what, w.amt);
+            }
+          }
+          if (day != workDay) {  // a new day: the night's fire burned logs, yesterday's catch is gone
+            for (WorkThing &w : workThings)
+              if (w.shape == 18) w.amt = std::max(w.amt - 6.f, 0.f);
+              else if (w.shape == 19) w.amt = 0.f;
+            workDay = day;
+          }
+        }
         uploadItems(gameHost->pos, &cam);
         static std::vector<int> reach;
         forage.nearest(gameHost->pos.x, gameHost->pos.z, kPickReach, day, 4, reach);
@@ -1066,6 +1155,8 @@ int main(int argc, char **argv) {
         if (cookOpen && giveKey >= 0) {
           if (giveKey < kDishCount) {
             const int r = giveKey, res = village.cook(r);
+            if (res == 0)
+              for (WorkThing &w : workThings) if (w.shape == 18) w.amt = std::max(w.amt - 1.f, 0.f);  // a log on the fire
             std::string m = res == 0 ? std::string("COOKED A ") + kErrandItems[kItemDish + r][0]
                           : res == 1 ? "YOU NEED " + Village::recipeText(r) : std::string("NO ROOM FOR MORE ") + kErrandItems[kItemDish + r][1];
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
