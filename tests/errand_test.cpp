@@ -431,6 +431,23 @@ int main() {
     (void)before;
     v.validate(4, 2); CHECK(v.chest.size() == size_t(kItemKinds) && v.chest[3] == kChestMax);
   }
+  {  // lantern night: every fifth day; the invitation the day before and that day, the welcome on the night, once a day each
+    CHECK(festivalPhase(2, 12.f) == 1 && festivalPhase(3, 12.f) == 2 && festivalPhase(3, 20.f) == 3 && festivalPhase(3, 23.9f) == 0);
+    CHECK(festivalPhase(8, 21.f) == 3 && festivalPhase(4, 21.f) == 0 && festivalPhase(5, 21.f) == 0);
+    for (int ph = 1; ph <= 3; ++ph) {
+      Village v; v.resize(4); v.needDay = 0;
+      VillageCtx fc = c; fc.day = 3; fc.festival = ph;
+      v.mem[1].talks = 1;  // (met before)
+      fc.day = 8;
+      int got = 0;
+      for (int k = 0; k < 3; ++k) {
+        TalkSpecial t;
+        const bool any = ph == 3 ? v.greeting(fc, 1, t) : v.secondLine(fc, 1, t);
+        if (any && !t.must.empty() && t.must[0] == "lantern") { ++got; CHECK(say("Bram", t)); }
+      }
+      CHECK(got == 1);
+    }
+  }
   // the checks catch what they should
   {
     TalkInfo t{}; t.name = "Rosa"; t.special = true;

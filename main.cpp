@@ -212,9 +212,22 @@ int main(int argc, char **argv) {
     }
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
+  constexpr int kFestLanterns = 12;
+  int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
   {
     WorldState &ws = world.state;
-    ws.nLights = ws.nLamps = 0;
+    ws.nLights = ws.nLamps = ws.lamp0 = 0;
+    for (const SceneEntry &e : entries) {  // lantern night: paper lanterns over the fire, first so that lamp0
+      // can skip them all while they're off (12 more lamps cost every ray 0.16 ms at 1080p)
+      if (!e.fire || !openWorld || festLight0 >= 0 || ws.nLights + kFestLanterns > kMaxLights) continue;
+      festLight0 = ws.nLights;
+      for (int k = 0; k < kFestLanterns; ++k) {
+        PointLight L{};
+        L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z};
+        L.orb = -3; L.postY = L.pos.y + 100.f;  // (lit by their own schedule, not the lamps'; no post)
+        ws.lights[ws.nLights++] = L;
+      }
+    }
     for (const SceneEntry &e : entries) {
       if (!e.lamp || ws.nLights >= kMaxLights) continue;
       float ground = !e.onGround ? e.pos.y : openWorld ? std::max(terrain->heightAt(e.pos.x, e.pos.z), 0.f) : -1.f;
@@ -258,7 +271,8 @@ int main(int argc, char **argv) {
       PointLight L{}; L.radius = 0.6f; L.emit = kEmitRed; L.orb = -2;
       ws.lights[ws.nLights++] = L;
     }
-    if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = 0;  // A/B: no light sampling
+    ws.lamp0 = festLight0 >= 0 ? festLight0 + kFestLanterns : 0;  // (off)
+    if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0;  // A/B: no light sampling
     printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
   }
   // highest drawn SDF prop: rays above everything and climbing stop early
@@ -544,6 +558,8 @@ int main(int argc, char **argv) {
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
+    c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
+                                                                                  : festivalPhase(day, hour)) : 0;
     if (homeIdx >= 0) { c.home = true; c.homeX = world.houses[size_t(homeIdx)].door.x; c.homeZ = world.houses[size_t(homeIdx)].door.z; }
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
@@ -980,6 +996,47 @@ int main(int argc, char **argv) {
     if (openWorld && dayCycle && !animPaused && !customizing) hour += dt * 24.f / dayLength;
     if (hour >= 24.f) ++day;  // (also when [ ] skip past midnight)
     hour = std::fmod(hour + 24.f, 24.f);
+    // lantern night (errand.hpp): which part of it, and the lanterns: hung in a ring over the fire,
+    // then let go one by one to rise and drift away, fading out high up
+    static const bool festEveryDay = getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL"));  // test aid: every day
+    const int festPhase = !fireOn ? 0 : festEveryDay ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
+                                                     : festivalPhase(day, hour);
+    if (festLight0 >= 0) {
+      static PointLight last[kFestLanterns] = {};
+      PointLight now[kFestLanterns];
+      static const V3 kPaper[] = {{1.f, 0.2f, 0.05f}, {1.f, 0.42f, 0.07f}, {1.f, 0.7f, 0.18f}, {1.f, 0.28f, 0.38f}};
+      for (int k = 0; k < kFestLanterns; ++k) {
+        PointLight L = world.state.lights[festLight0 + k];
+        const float a = 6.2831853f * (k + 0.5f) / kFestLanterns, gy = terrain->heightAt(fireP.x, fireP.z);
+        V3 p{fireP.x + 5.5f * std::cos(a), gy + 3.3f + 0.35f * float(k % 3) + 0.06f * std::sin(tAnim * 1.3f + k), fireP.z + 5.5f * std::sin(a)};
+        float glow = 0.f;
+        if (festPhase == 3) {
+          glow = 1.f;
+          const float h = hour - (kFestivalRelease + 0.035f * float((k * 5) % kFestLanterns));  // game hours since this one was let go
+          if (h > 0.f) {  // rising: faster at first, drifting with the wind, swaying
+            const float up = 14.f * h + 6.f * h * h;  // (a game hour is 30 s: slow enough to watch them go)
+            p = p + V3{7.f * h + 0.4f * std::sin(tAnim * 0.7f + k), up, 3.f * h + 0.4f * std::cos(tAnim * 0.6f + 2.f * k)};
+            glow = std::clamp(1.f - (up - 24.f) / 14.f, 0.f, 1.f);
+          }
+        }
+        L.pos = p; L.postY = p.y + 1.f;
+        L.radius = glow > 0.f ? 0.2f : 0.f;
+        L.emit = kPaper[k % 4] * (0.2f * glow * (0.92f + 0.08f * std::sin(tAnim * 9.f + 3.f * k)));
+        now[k] = L;
+      }
+      if (std::memcmp(now, last, sizeof now) != 0) {
+        std::memcpy(last, now, sizeof now);
+        std::memcpy(&world.state.lights[festLight0], now, sizeof now);
+        q.memcpy(gWorld, &world.state.lights[festLight0], sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(festLight0));
+        bool lit = false;
+        for (const PointLight &L : now) lit = lit || L.radius > 0.f;
+        const int lamp0 = lit ? 0 : festLight0 + kFestLanterns;  // (all out: the kernels skip them)
+        if (lamp0 != world.state.lamp0) {
+          world.state.lamp0 = lamp0;
+          q.memcpy(gWorld, &world.state.lamp0, sizeof(int), offsetof(WorldState, lamp0));
+        }
+      }
+    }
 
     V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
     float moveSpeed = openWorld ? (shiftDown ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
@@ -1324,6 +1381,9 @@ int main(int argc, char **argv) {
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
           say(m, 4.f);
         }
+        static int festSaid = -1, festRise = -1;  // lantern night: said once each
+        if (festPhase == 3 && festSaid != day) { festSaid = day; say("LANTERN NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
+        if (festPhase == 3 && hour >= kFestivalRelease && festRise != day) { festRise = day; say("THE LANTERNS ARE RISING", 4.f); }
         static bool owned = false;
         if (village.homeOwned() != owned) {
           if (!owned && homeIdx >= 0 && village.homeDay == day && !first) say("THE HOUSE BY THE PATH IS YOURS NOW", 4.f);
@@ -1336,6 +1396,7 @@ int main(int argc, char **argv) {
           }
         }
       }
+      crowd->setGather(festPhase == 3, fireP, kFestivalTo);  // lantern night: everyone round the fire
       crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
       static float npcLogT = 0.f;

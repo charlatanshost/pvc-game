@@ -86,6 +86,7 @@ struct NpcMemory {
   int giftDay = -1;     // the last day you gave them something
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
   int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
+  int festDay = -1;     // the last day they talked about lantern night (not saved)
 };
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
@@ -154,6 +155,17 @@ static inline std::vector<int> assignJobs(const std::vector<float> &ages, uint32
   return job;
 }
 
+// Lantern night: every kFestivalEvery days (days 3, 8, 13...) the village gathers round the fire
+// from kFestivalFrom, and at kFestivalRelease lets paper lanterns rise into the sky (main.cpp).
+constexpr int kFestivalEvery = 5;
+constexpr float kFestivalFrom = 19.5f, kFestivalRelease = 22.f, kFestivalTo = 23.5f;
+static inline bool isFestivalDay(int day) { return day % kFestivalEvery == kFestivalEvery - 2; }
+// 0: not soon, 1: tomorrow, 2: tonight (not yet), 3: now
+static inline int festivalPhase(int day, float hour) {
+  if (isFestivalDay(day)) return hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0;
+  return isFestivalDay(day + 1) ? 1 : 0;
+}
+
 // What the world looks like to the village this moment.
 struct VillageCtx {
   std::vector<const char *> names;   // villager names
@@ -174,6 +186,7 @@ struct VillageCtx {
   float fireX = 0.f, fireZ = 0.f;
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
   float homeX = 0.f, homeZ = 0.f;
+  int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -669,6 +682,18 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
+    // lantern night, now: glad you came (once a day each)
+    if (c.festival == 3 && m.festDay != c.day) {
+      m.festDay = c.day;
+      static const char *kNow[] = {"You came! Isn't it lovely? Lantern night is my favorite night of the year.",
+                                   "There you are! Stay till ten, when we let the lanterns go. Make a wish on yours.",
+                                   "The whole village is out tonight. My mother said the lanterns carry our thanks up to the stars."};
+      s = {kNow[talkHash(uint32_t(c.day) * 17u + uint32_t(i) * 101u + c.seed) % 3u],
+           "it's lantern night: the village has gathered round the fire on the green, paper lanterns glowing overhead; at ten they let them rise into the sky. Greet the traveller warmly, glad they came.",
+           {"lantern"}, -1};
+      m.friendship = std::min(100, m.friendship + kFriendTalk);  // (glad you came: a little more than a day's talk)
+      return true;
+    }
     // at work: some of what they made, for a friend (once a day), or a word about the work
     if (size_t(i) < c.atWork.size() && c.atWork[size_t(i)]) {
       const int jb = job(i), it = kJobProduct[jb];
@@ -977,6 +1002,15 @@ struct Village {
         mem[size_t(j)].likeKnown = 1;
         return true;
       }
+    // lantern night soon: tomorrow, or tonight (once a day each)
+    if ((c.festival == 1 || c.festival == 2) && m.festDay != c.day) {
+      m.festDay = c.day;
+      if (c.festival == 1) s = {"Tomorrow's lantern night! We all gather round the fire on the green after dark. You'll come, won't you?",
+                                "tell the traveller that tomorrow is lantern night: the village gathers round the fire on the green after dark. Invite them.", {"lantern", "tomorrow"}, -1};
+      else s = {"Lantern night is tonight! Come to the green after half past seven. At ten we let the lanterns go.",
+                "tell the traveller that tonight is lantern night on the green, from half past seven, and the lanterns are let go at ten. Invite them.", {"lantern", "tonight"}, -1};
+      return true;
+    }
     // your door's wreath: noticed now and then (at most once a day each)
     if (homeOwned() && onShow[0] && talkHash(uint32_t(c.day) * 613u + uint32_t(i) * 97u + c.seed) % 3u == 0u && m.wreathDay != c.day) {
       m.wreathDay = c.day;

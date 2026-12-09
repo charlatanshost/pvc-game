@@ -104,7 +104,8 @@ struct WorldState {
   float orbRadius, _p1[3];
   float orbBaseY[kOrbs];           // each orb's resting height
   PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
-  int nLights, nLamps, _p2[2];
+  int nLights, nLamps;
+  int lamp0, _p2;                  // lights before lamp0 are skipped (lantern night's, while it isn't on)
   // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
@@ -838,7 +839,7 @@ constexpr float kLampPostR = 0.035f;
 static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
   const WorldState &w = gWorld.get();
   bool hit = false;
-  for (int k = 0; k < w.nLamps; ++k) {
+  for (int k = w.lamp0; k < w.nLamps; ++k) {
     const PointLight &L = w.lights[k];
     // Both tests go via the point of closest approach: the textbook b^2 - c form
     // cancels catastrophically for rays from hundreds of meters away (false hits).
@@ -870,7 +871,7 @@ static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
 // the lamp nearest p (for a bulb hit's color)
 static inline int nearestLamp(const WorldState &w, V3 p) {
   int best = 0; float bd = 1e30f;
-  for (int k = 0; k < w.nLamps; ++k) { V3 d = p - w.lights[k].pos; float dd = dot(d, d); if (dd < bd) { bd = dd; best = k; } }
+  for (int k = w.lamp0; k < w.nLamps; ++k) { V3 d = p - w.lights[k].pos; float dd = dot(d, d); if (dd < bd) { bd = dd; best = k; } }
   return best;
 }
 
@@ -1684,7 +1685,14 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   }
   if (mat == 3) s.emissive = kEmitRed;
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
-  if (mat == 14) { const WorldState &w = gWorld.get(); const PointLight &L = w.lights[nearestLamp(w, p)]; s.emissive = L.orb == -3 ? L.emit : L.emit * w.sky.lamps; }
+  if (mat == 14) {
+    const WorldState &w = gWorld.get(); const PointLight &L = w.lights[nearestLamp(w, p)];
+    s.emissive = L.orb == -3 ? L.emit : L.emit * w.sky.lamps;
+    // Paper lanterns (orb -3, lit on their own): the shade takes the paper's colour, dimmed,
+    // so the light falling on it from the fire and the other lanterns doesn't wash it white.
+    const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z));
+    if (L.orb == -3 && m > 0.f) s.albedo = L.emit * (0.25f / m);
+  }
   if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
   return s;
 }
@@ -1721,7 +1729,7 @@ static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3
   float sunW = ndl > 0.f ? lightLum(sk.lightCol) * ndl : 0.f;
   float W = sunW, selW = sunW, selFade = 1.f, u = r.next();
   int sel = sunW > 0.f ? -1 : -2;
-  for (int k = 0; k < w.nLights; ++k) {
+  for (int k = w.lamp0; k < w.nLights; ++k) {
     V3 c, e; float rad;
     if (!lightAt(w, k, t, c, rad, e)) continue;
     V3 dc = c - p;

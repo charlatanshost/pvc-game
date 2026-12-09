@@ -147,6 +147,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
+| `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
 
 ## Building a scene
@@ -335,6 +336,12 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present.
+
+Every fifth day (days 3, 8, 13 and so on) is lantern night. The day before and on the day,
+villagers invite you. From half past seven in the evening the village gathers in a ring
+round the fire on the green, under twelve paper lanterns. At ten the lanterns are let go
+one by one and rise into the sky, drifting with the wind. Everyone stays till half past
+eleven, and each villager you greet there is glad you came.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,

@@ -10,7 +10,7 @@ Vulkan or OpenGL. An RTX 5070 does nothing but show the finished frames.
 
 ## Village life
 
-Ten villagers each have a home, a job, needs and a memory. They walk the island on routes found by A* over a walk grid built on the GPU, go to work in the morning, gather at the fire to cook, visit friends and go to bed at night.
+Ten villagers each have a home, a job, needs and a memory. They walk the island on routes found by A* over a walk grid built on the GPU, go to work in the morning, gather at the fire to cook, visit friends, turn out for lantern night and go to bed.
 
 <table>
 <tr>
@@ -25,7 +25,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/39_friend_visits.png"><img src="screenshots/thumbs/39_friend_visits.jpg" alt="A friend visits with a gift"></a><br><sub><b>Friendship.</b> Give gifts, and friends come to visit.</sub></td>
-<td><a href="screenshots/life_sim/30_village_night.png"><img src="screenshots/thumbs/30_village_night.jpg" alt="The village at night, lit by lamps and the fire"></a><br><sub><b>Night</b> in the village, lit by lamps and the fire.</sub></td>
+<td><a href="screenshots/life_sim/45_lantern_night.png"><img src="screenshots/thumbs/45_lantern_night.jpg" alt="Villagers gathered round the fire under paper lanterns"></a><br><sub><b>Lantern night:</b> every fifth evening the village gathers round the fire, then lets the lanterns go.</sub></td>
 <td><a href="screenshots/life_sim/41_fish_rack.png"><img src="screenshots/thumbs/41_fish_rack.jpg" alt="The fisher's catch hung to dry on a rack"></a><br><sub><b>The fisher</b> hangs the day's catch to dry.</sub></td>
 </tr>
 </table>

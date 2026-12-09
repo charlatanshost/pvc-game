@@ -139,10 +139,9 @@ class WavefrontPT {
   bool atmosphere = false;  // open world: valley fog + light shafts (sky.valley / sky.shaft)
   const float *sunShadowMap() const { return shMap_; }
 
+  bool useEmbree = false;  // hardware-RT mesh backend instead of our BVH (only with PVC_HAVE_EMBREE)
 #ifdef PVC_HAVE_EMBREE
-  // Hardware-RT mesh backend; used instead of our BVH while useEmbree is set.
   void setEmbree(EmbreeView v) { rt_ = v; }
-  bool useEmbree = false;
 #endif
 
   // Per-stage GPU timing (only when the queue has profiling enabled).
