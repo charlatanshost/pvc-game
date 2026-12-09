@@ -738,6 +738,66 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    // ---- what the villagers' stories leave (errand.hpp kStory; main.cpp places them), in meters
+    case 23: { // rowing boat, bow along +x: a painted hull, wooden inside, two thwarts, oars shipped along the sides
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {1.2f, 0.4f, 0.8f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 h = p - V3{0.f, 0.32f, 0.f};
+      const float outer = sycl::fmax(sdEllipsoid(h, {1.15f, 0.36f, 0.46f}), h.y);   // the lower half of an ellipsoid
+      const float inner = sdEllipsoid(h - V3{0.f, 0.02f, 0.f}, {1.07f, 0.31f, 0.39f});
+      add(sycl::fmax(outer, -inner) * u, outer > -inner ? (h.y > -0.07f ? 3 : 0) : 1);  // the hull: a white band below the rim
+      for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{0.38f * k, 0.25f, 0.f}, {0.08f, 0.02f, 0.37f}) * u, 1);  // thwarts
+      for (int k = -1; k <= 1; k += 2) add(sdRoundCone(p, V3{0.75f, 0.3f, 0.3f * k}, V3{-0.85f, 0.26f, 0.33f * k}, 0.018f, 0.018f) * u, 2);  // oars
+      for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{-0.72f, 0.26f, 0.33f * k}, {0.14f, 0.01f, 0.04f}) * u, 2);  // their blades
+      break;
+    }
+    case 24: { // scarecrow: a post and crossbar, a red shirt, a sacking head, a straw hat, straw at the cuffs
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.75f, 0.f}, {0.75f, 0.78f, 0.3f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sdBox(p - V3{0.f, 0.66f, 0.f}, {0.03f, 0.66f, 0.03f}) * u, 0);                       // post
+      add(sdRoundCone(p, V3{-0.52f, 1.06f, 0.f}, V3{0.52f, 1.06f, 0.f}, 0.055f, 0.055f) * u, 1);  // sleeves on the crossbar
+      add(sdEllipsoid(p - V3{0.f, 0.95f, 0.f}, {0.2f, 0.24f, 0.13f}) * u, 1);                   // shirt
+      add(sdEllipsoid(p - V3{0.f, 1.27f, 0.f}, {0.11f, 0.12f, 0.1f}) * u, 2);                   // head
+      add(sdCyl(p - V3{0.f, 1.35f, 0.f}, 0.22f, 0.f, 0.012f) * u, 3);                           // hat: brim,
+      add((sdCyl(p - V3{0.f, 1.35f, 0.f}, 0.105f, 0.f, 0.13f) - 0.01f) * u, 3);                // crown
+      for (int k = -1; k <= 1; k += 2) add(sdRoundCone(p, V3{0.55f * k, 1.06f, 0.f}, V3{0.66f * k, 1.0f, 0.f}, 0.035f, 0.05f) * u, 3);  // straw cuffs
+      add(sdRoundCone(p, V3{0.f, 0.72f, 0.f}, V3{0.f, 0.6f, 0.f}, 0.11f, 0.05f) * u, 3);          // and straw below the shirt
+      break;
+    }
+    case 25: { // bench: a seat of three boards on four legs, a back of two rails, local +z: the front
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.43f, -0.03f}, {0.8f, 0.45f, 0.26f});
+      if (far > 0.05f) { d = far * u; break; }
+      for (int k = 0; k < 3; ++k) add((sdBox(p - V3{0.f, 0.44f, -0.12f + 0.12f * k}, {0.75f, 0.02f, 0.052f}) - 0.004f) * u, 0);
+      for (int k = -1; k <= 1; k += 2) {
+        add(sdBox(p - V3{0.62f * k, 0.21f, 0.14f}, {0.035f, 0.21f, 0.035f}) * u, 1);   // front legs
+        add(sdBox(p - V3{0.62f * k, 0.43f, -0.2f}, {0.035f, 0.43f, 0.035f}) * u, 1);   // back legs, up to the back
+        add(sdBox(p - V3{0.62f * k, 0.38f, -0.03f}, {0.03f, 0.025f, 0.2f}) * u, 1);    // seat rails
+      }
+      for (int k = 0; k < 2; ++k) add((sdBox(p - V3{0.f, 0.62f + 0.17f * k, -0.215f}, {0.72f, 0.045f, 0.014f}) - 0.004f) * u, 0);  // back rails
+      break;
+    }
+    case 26: { // flower bed: a low border of logs round a mound of soil, two rows of flowers in mixed colors
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.7f, 0.25f, 0.32f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sycl::fmax(sdEllipsoid(p, {0.6f, 0.12f, 0.24f}), -p.y) * u, 0);                       // soil
+      const float bx = sycl::fabs(p.x) - 0.62f, bz = sycl::fabs(p.z) - 0.26f;               // the border: a rounded rectangle ring
+      const float ring = sycl::fabs(sycl::fmin(sycl::fmax(bx, bz), 0.f) + sycl::sqrt(sycl::fmax(bx, 0.f) * sycl::fmax(bx, 0.f) + sycl::fmax(bz, 0.f) * sycl::fmax(bz, 0.f))) - 0.035f;
+      add(sycl::fmax(ring, sycl::fabs(p.y - 0.035f) - 0.035f) * u, 1);
+      // flowers on a grid 0.17 m apart, 7 along x, 2 rows: only those in p's cell and its neighbor along x
+      const int cx = sycl::min(sycl::max(int(sycl::floor(p.x / 0.17f + 3.5f)), 0), 6);
+      for (int kx = sycl::max(cx - 1, 0); kx <= sycl::min(cx + 1, 6); ++kx)
+        for (int kz = 0; kz < 2; ++kz) {
+          const float fx = (kx - 3) * 0.17f + 0.03f * float(kz), fz = kz ? 0.09f : -0.09f, hgt = 0.26f + 0.06f * float((kx * 3 + kz) % 3);
+          add(sdRoundCone(p, V3{fx, 0.06f, fz}, V3{fx, hgt, fz}, 0.008f, 0.006f) * u, 2);                    // stem
+          add(sdEllipsoid(p - V3{fx + 0.03f, 0.1f, fz}, {0.04f, 0.012f, 0.02f}) * u, 2);                    // a leaf
+          add(sdEllipsoid(p - V3{fx, hgt + 0.02f, fz}, {0.055f, 0.035f, 0.055f}) * u, 3);                                          // the flower
+        }
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -796,7 +856,14 @@ static inline V3 itemAlbedo(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
   if (which < 0 || which >= is.n) return {0.7f, 0.7f, 0.7f};
   const ItemState &it = is.it[which];
-  int part; itemShape(it.kind, itemLocal(it, p), it.amt, part);
+  int part; const V3 lq = itemLocal(it, p); itemShape(it.kind, lq, it.amt, part);
+  if (it.kind == 26 && part == 3) {  // the flower bed: each flower its own color
+    const V3 m = lq * kFurnScale;
+    const int k = sycl::min(sycl::max(int(sycl::floor(m.x / 0.17f + 3.5f)), 0), 6) * 2 + (m.z > 0.f);
+    const V3 cols[5] = {{0.9f, 0.3f, 0.45f}, {0.95f, 0.82f, 0.2f}, {0.55f, 0.4f, 0.9f}, {0.95f, 0.95f, 0.92f}, {0.95f, 0.5f, 0.15f}};
+    return cols[(k * 7 + 3) % 5];
+  }
+  if (it.kind == 24 && part == 1 && len(lq * kFurnScale - V3{0.09f, 1.0f, 0.12f}) < 0.05f) return {0.95f, 0.85f, 0.2f};  // scarecrow's buttonhole
   switch (it.kind * 4 + part) {
     case 0: return {0.85f, 0.5f, 0.08f};  case 1: return {0.7f, 0.12f, 0.1f};  case 2: return {0.85f, 0.8f, 0.6f};   // honey
     case 4: return {0.9f, 0.88f, 0.8f};   case 5: return {0.55f, 0.35f, 0.2f};                                     // letter
@@ -826,6 +893,12 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 72: return {0.3f, 0.2f, 0.12f}; case 73: return {0.72f, 0.55f, 0.32f};                                  // woodpile: bark, cut wood
     case 74: return {0.42f, 0.34f, 0.24f}; case 75: return {0.15f, 0.15f, 0.16f};                                // posts and handle, axe head
     case 76: return {0.38f, 0.28f, 0.17f}; case 77: return {0.55f, 0.44f, 0.3f}; case 78: return {0.7f, 0.62f, 0.45f}; // rack: wood, fish, twine
+    case 92: return {0.16f, 0.32f, 0.45f}; case 93: return {0.5f, 0.36f, 0.22f}; case 94: return {0.6f, 0.46f, 0.28f};   // boat: hull, inside, oars
+    case 95: return {0.85f, 0.83f, 0.78f};                                                                        // its white band
+    case 96: return {0.42f, 0.3f, 0.18f}; case 97: return {0.62f, 0.13f, 0.1f}; case 98: return {0.66f, 0.56f, 0.38f};   // scarecrow: post, shirt, sacking
+    case 99: return {0.85f, 0.72f, 0.38f};                                                                        // straw
+    case 100: return {0.58f, 0.43f, 0.26f}; case 101: return {0.34f, 0.23f, 0.13f};                              // bench: boards, legs
+    case 104: return {0.16f, 0.1f, 0.06f}; case 105: return {0.38f, 0.27f, 0.16f}; case 106: return {0.12f, 0.32f, 0.08f}; // flower bed: soil, logs, stems
     default: return {0.7f, 0.7f, 0.7f};
   }
 }

@@ -45,9 +45,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (auto &[amt, sown] : d.work) fprintf(f, "work %.2f %.4f\n", amt, sown);
   const Village &v = d.village;
   const Errand &e = v.errand, &n = v.news;
-  fprintf(f, "errand %d %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, e.need, v.favors);
+  fprintf(f, "errand %d %d %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, e.need, e.story, v.favors);
   if (e.kind == kErrFetch) fprintf(f, "fetch %.3f %.3f\n", e.ix, e.iz);  // where the item lies
   fprintf(f, "news %d %d %d %d %d %d %d\n", v.newsId, n.kind, n.giver, n.target, n.poi, n.item, n.need);
+  for (size_t i = 0; i < v.mem.size(); ++i)  // villager i's story: chapters done, the day the last was done
+    if (v.mem[i].story) fprintf(f, "story %zu %d %d\n", i, v.mem[i].story, v.mem[i].storyDay);
   for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: talks, orb told, place told, helped, news heard, errands given, friend came
     const NpcMemory &m = v.mem[i];
     if (m.talks || m.errands || m.metFriend >= 0)
@@ -99,8 +101,8 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "discovered")) sscanf(v, "%u", &d.discovered);
     else if (!strcmp(key, "errand")) {
       Errand &e = d.village.errand;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached, &e.need);
-      if (e.kind < kErrNone || e.kind > kErrMeal || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached, &e.need, &e.story);  // (story: since 2026-12-09)
+      if (e.kind < kErrNone || e.kind > kErrAsk || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
     } else if (!strcmp(key, "fetch")) sscanf(v, "%f %f", &d.village.errand.ix, &d.village.errand.iz);
     else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
     else if (!strcmp(key, "news")) {
@@ -115,6 +117,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         NpcMemory &o = d.village.mem[size_t(i)];  // (keep the friend line's fields, whichever came first)
         m.friendship = o.friendship; m.lastTalkDay = o.lastTalkDay; m.likeKnown = o.likeKnown; m.presentDay = o.presentDay; m.giftDay = o.giftDay; m.workGiftDay = o.workGiftDay;
+        m.story = o.story; m.storyDay = o.storyDay;  // (and the story line's)
         o = m;
       }
     } else if (!strcmp(key, "need")) {
@@ -151,6 +154,12 @@ inline bool readSave(SaveData &d, const std::string &path) {
         int c, used;
         if (sscanf(v + n, "%d%n", &c, &used) != 1) break;
         d.village.bag[size_t(k)] = c; n += used;
+      }
+    } else if (!strcmp(key, "story")) {
+      int i = -1, ch = 0, sd = -1;
+      if (sscanf(v, "%d %d %d", &i, &ch, &sd) == 3 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].story = ch; d.village.mem[size_t(i)].storyDay = sd;
       }
     } else if (!strcmp(key, "friend")) {
       int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1, wd = -1;

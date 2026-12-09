@@ -451,6 +451,11 @@ int main(int argc, char **argv) {
   // hangs the day's catch on, a fish a spell, empty again the next day. Saved (`work` lines).
   struct WorkThing { V3 p; float yaw; int shape; float amt; int who; float sown; };
   std::vector<WorkThing> workThings;
+  // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26), placed with the
+  // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
+  // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door.
+  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; };
+  std::vector<StoryThing> storyThings;
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -646,6 +651,13 @@ int main(int argc, char **argv) {
     for (const WorkThing &w : workThings)  // the crops, the woodpile, the fish rack
       if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
         push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f) : w.amt);
+    static const bool storyAll = getenv("PVC_STORYALL");  // test aid: every story done
+    for (StoryThing &t : storyThings)  // the boat, scarecrow, bench, flowers: once their story is done
+      if ((storyAll || village.storyDone(t.who)) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
+        if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
+        t.avoided = true;
+        push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
+      }
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
     if (game && !forage.spots.empty()) {
@@ -863,6 +875,76 @@ int main(int argc, char **argv) {
             if (!terrain->clearSpot(x, z, 0.9f, 0.35f) || !clearOf(x, z, 1.f) || !apart(x, z, 1.8f) || !offPath(x, z, 1.2f)) continue;
             addThing({x, 0.f, z}, std::atan2(fireP.x - x, fireP.z - z), 18, 9.f, i, 0.f, 1.1f); done = true;
           }
+      }
+    }
+    // the story things (StoryThing): a spot for each, kept for when it's done
+    auto propsClear = [&](float x, float z, float r, const HousePlaced *own = nullptr) {  // own: that house's prop doesn't count
+      for (int k = 0; k < world.state.nProps; ++k) {
+        const PropInstance &pr = world.state.props[k];
+        if (own && std::hypot(pr.pos.x - own->center.x, pr.pos.z - own->center.z) < 0.5f) continue;
+        if (std::hypot(x - pr.pos.x, z - pr.pos.z) < pr.radius + r) return false;
+      }
+      return true;
+    };
+    auto addStory = [&](V3 p, float yaw, int shape, int who, float keepOut) {
+      storyThings.push_back({p, yaw, shape, who, keepOut, false});
+      taken.push_back(p);
+      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("story thing %d for %s (%d) at %.1f %.1f\n", shape, crowd->name(who), who, p.x, p.z);
+    };
+    {
+      const VillageCtx vc = villageCtx();
+      for (int i = 0; i < crowd->count(); ++i) {
+        const NpcBrain &b = crowd->brain(i);
+        const int st = village.storyKind(vc, i);
+        bool done = false;
+        if (st == kStoryBoat && b.nWork > 0) {  // moored off the fisher's spot, along the shore, in water deep enough all along it
+          const V3 s0 = b.workSpot[0], f0 = b.workFace[0];
+          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
+          for (float out = 3.5f; out < 9.f && !done; out += 0.5f)
+            for (int side = 0; side < 3 && !done; ++side) {
+              const float sd = side == 0 ? 0.f : side == 1 ? 1.5f : -1.5f, x = s0.x + ux * out - uz * sd, z = s0.z + uz * out + ux * sd;
+              bool ok = true;
+              for (int k = -2; k <= 2 && ok; ++k)
+                for (int w = -1; w <= 1 && ok; ++w)
+                  ok = H(x - uz * 0.6f * k + ux * 0.5f * w, z + ux * 0.6f * k + uz * 0.5f * w) < water - 0.35f;
+              if (!ok) continue;
+              addStory({x, water - 0.12f, z}, -std::atan2(ux, -uz), 23, i, 0.f); done = true;
+            }
+        } else if (st == kStoryScarecrow) {  // a little past either end of the crop beds, facing the green
+          std::vector<V3> beds;
+          for (const WorkThing &w : workThings) if (w.shape == 17 && w.who == i) beds.push_back(w.p);
+          if (beds.size() >= 2) {
+            const V3 a = beds.front(), e = beds.back();
+            const float al = std::max(std::hypot(e.x - a.x, e.z - a.z), 0.1f), ux = (e.x - a.x) / al, uz = (e.z - a.z) / al;
+            for (float far = 1.5f; far < 4.f && !done; far += 0.5f)
+              for (int end = 0; end < 2 && !done; ++end) {
+                const V3 o = end ? a : e; const float sg = end ? -1.f : 1.f, x = o.x + ux * far * sg, z = o.z + uz * far * sg;
+                if (!terrain->clearSpot(x, z, 0.6f, 0.4f) || !clearOf(x, z, 0.6f) || !apart(x, z, 1.2f) || !offPath(x, z, 1.2f)) continue;
+                addStory({x, H(x, z) - 0.02f, z}, std::atan2(b.home.x - x, b.home.z - z), 24, i, 0.5f); done = true;
+              }
+          }
+        } else if (st == kStoryBench && fireOn) {  // by the fire, facing it, inside the ring where everyone stands on lantern night
+          for (float r = 2.6f; r < 3.3f && !done; r += 0.3f)
+            for (int a = 0; a < 16 && !done; ++a) {
+              const float an = 6.2831853f * (a + 0.25f) / 16.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+              if (!terrain->clearSpot(x, z, 0.9f, 0.3f) || !propsClear(x, z, 1.f) || !apart(x, z, 2.f) || !offPath(x, z, 1.f)) continue;
+              addStory({x, H(x, z) - 0.02f, z}, std::atan2(fireP.x - x, fireP.z - z), 25, i, 0.9f); done = true;
+            }
+        } else if (st == kStoryFriends) {  // beside the door of the house they live in, along its wall
+          const HousePlaced *hp = nullptr; float best = 4.f;
+          for (const HousePlaced &h : world.houses)
+            if (!h.home && std::hypot(h.door.x - b.door.x, h.door.z - b.door.z) < best) { best = std::hypot(h.door.x - b.door.x, h.door.z - b.door.z); hp = &h; }
+          if (hp) {
+            const V3 out = hp->out, sdv{out.z, 0.f, -out.x};
+            for (int k = 0; k < 4 && !done; ++k) {
+              const float sg = k & 1 ? -1.f : 1.f, along = 1.5f + 0.4f * (k >> 1);
+              const float x = hp->door.x + out.x * 0.75f + sdv.x * along * sg, z = hp->door.z + out.z * 0.75f + sdv.z * along * sg;
+              if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !propsClear(x, z, 0.6f, hp) || nearFireAt(x, z, 3.f)) continue;
+              addStory({x, H(x, z) - 0.02f, z}, -std::atan2(sdv.z, sdv.x), 26, i, 0.6f); done = true;
+            }
+          }
+        }
+        if (st >= 0 && !done && (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))) printf("story thing for %s: no room\n", crowd->name(i));
       }
     }
     workDay = day;

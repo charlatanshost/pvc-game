@@ -45,7 +45,10 @@
 #include <string>
 #include <vector>
 
-enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4, kErrBorrow = 5, kErrGather = 6, kErrMeal = 7 };
+enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4, kErrBorrow = 5, kErrGather = 6, kErrMeal = 7,
+       kErrBring = 8,   // a story chapter: bring `count` of `item` to the giver
+       kErrAsk = 9,     // a story chapter: ask the target for something (kStory thing), bring it to the giver
+       kErrStory = 10 };  // (news only: a story finished)
 enum { kNeedNone = 0, kNeedGift = 1, kNeedBorrow = 2, kNeedLost = 3, kNeedSick = 4, kNeedLonely = 5, kNeedCurious = 6, kNeedOrbs = 7,
        kNeedGather = 8, kNeedMeal = 9, kNeedKinds = 10 };
 constexpr int kNeedDays = 3;  // an unmet need fades after this many days (the sick get better on their own)
@@ -68,6 +71,7 @@ struct Errand {
   int reached = 0;              // visit: been there; fetch: picked it up; borrow: the neighbor gave it
   float ix = 0.f, iz = 0.f;     // fetch: where it lies
   int need = kNeedNone;         // the need it meets (the giver's)
+  int story = -1;               // a story chapter: story kind * 4 + chapter (1..3); -1: not a story (news: the story kind)
 };
 constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the item up
 
@@ -87,6 +91,8 @@ struct NpcMemory {
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
   int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
   int festDay = -1;     // the last day they talked about lantern night (not saved)
+  int story = 0;        // chapters of their story done (kStoryChapters: all, its result is in the world)
+  int storyDay = -1;    // the day the last one was done (the next waits for the next day)
 };
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
@@ -167,6 +173,81 @@ static inline int festivalPhase(int day, float hour) {
 }
 
 // What the world looks like to the village this moment.
+// Villagers' stories: three chapters each, a day apart, offered once you're FRIENDLY. Each
+// chapter is an errand (so the compass, the HUD line and reminders work as for any other);
+// the last leaves something in the world (main.cpp: the fisher's boat on the lake, the farmer's
+// scarecrow by the crops, a bench by the fire on the green, flowers at an old villager's door).
+// The woodcutter has no story of their own: they help in two. A chapter the village can't do
+// (no woodcutter for firewood, no fire to cook on, no places) is skipped.
+enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStoryKinds = 4 };
+constexpr int kStoryChapters = 3, kFriendStory = 10;  // (the last chapter: this much more friendship)
+struct StoryStep {
+  int kind;                 // kErrBring, kErrAsk, kErrMeal, kErrVisit or kErrDeliver (a letter)
+  int item, count;          // bring: what and how many; meal: the dish
+  bool woodcutter;          // ask: ask the woodcutter (else someone else)
+  const char *thing;        // ask: what they hand over
+  const char *offer, *reminder, *reply, *thanks;  // {G} the giver, {T} the one to ask, {P} the place
+};
+static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends"};
+static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
+    {{kErrBring, kItemFirewood, 2, false, "",
+      "Can I tell you something? I've always wanted a little boat. The fish bite better out in the middle. Could you bring me 2 bundles of firewood? I'll pick out planks.",
+      "Any luck with the wood? 2 bundles of firewood and I can start on the hull.", "",
+      "Good straight grain, these. That's the keel and the ribs! Come back tomorrow and see."},
+     {kErrAsk, 0, 0, true, "pine tar",
+      "The hull's taking shape! But a boat leaks without tar. {T} keeps pine tar from the trees. Would you ask them for some?",
+      "Did {T} have any pine tar? She'll leak like a basket without it.",
+      "Pine tar for {G}'s boat? Ha, so it's really happening! Here you are. Mind, it's sticky.",
+      "Pine tar! That'll keep her dry. A day for it to set, and she's ready."},
+     {kErrMeal, kItemDish + 2, 0, false, "",
+      "She's finished! A crew always shares a meal before the first sail. Would you cook us a grilled fish on the village fire?",
+      "That grilled fish! A fish and some herbs, cooked on the village fire. Then we launch her.", "",
+      "To the boat! Look out on the water: there she is. I've named her after you, you know. Thank you, friend."}},
+    {{kErrBring, kItemFirewood, 2, false, "",
+      "The crows are at my seedlings again. I'm going to build a scarecrow! Could you bring me 2 bundles of firewood for the frame?",
+      "2 bundles of firewood for the scarecrow's frame, if you can. The crows are laughing at me.", "",
+      "Perfect. Arms, legs and a backbone! Come by tomorrow and meet him."},
+     {kErrAsk, 0, 0, false, "old straw hat",
+      "He's standing, but he looks a bit bare. {T} has an old straw hat they never wear. Would you ask them for it?",
+      "Did {T} give you that old straw hat? He can't scare anything bareheaded.",
+      "My old straw hat, for a scarecrow? Well, it's seen better days. Take it, and tell {G} the crows can have it!",
+      "A hat! Now he looks the part. One more thing, tomorrow."},
+     {kErrBring, kItemFlowers, 2, false, "",
+      "He needs a buttonhole, or he's no proper gentleman. Would you bring me 2 bunches of wildflowers?",
+      "2 bunches of wildflowers for his buttonhole. He's waiting.", "",
+      "Meet Old Tom! Look at him out by the beds. Not a crow in sight. I couldn't have done it without you."}},
+    {{kErrBring, kItemFirewood, 2, false, "",
+      "Folks have nowhere to sit on the green of an evening. I'd love to build a bench by the fire. Could you bring me 2 bundles of firewood for the boards?",
+      "2 bundles of firewood for the bench boards, when you can.", "",
+      "Fine boards, these. Tomorrow I'll start on the legs."},
+     {kErrAsk, 0, 0, true, "plane",
+      "The boards are rough enough to give splinters. {T} has a plane to smooth them. Would you ask if I may borrow it?",
+      "Did {T} lend you that plane? Nobody wants splinters on the green.",
+      "My plane, for {G}'s bench? Of course. Tell them to keep the blade dry!",
+      "Smooth as an egg! Nearly there now."},
+     {kErrMeal, kItemDish + 1, 0, false, "",
+      "It's ready to go out on the green! The first sit should come with something sweet. Would you bake a berry pie on the village fire?",
+      "A berry pie for the bench's first sit: berries and some eggs, on the village fire.", "",
+      "There it is, by the fire! Sit with me a moment. It's a good spot, isn't it? Thank you."}},
+    {{kErrVisit, 0, 0, false, "",
+      "When I was young, I'd walk out to {P} with my sweetheart every Sunday. I'm too old for the walk now. Would you go, and tell me if it's still as lovely?",
+      "Have you been to {P} yet? I keep wondering if it's changed.", "",
+      "Just as I remember it, then. Thank you. That does an old heart good."},
+     {kErrBring, kItemFlowers, 3, false, "",
+      "My sweetheart loved wildflowers. I'd like to plant some by my door, to remember. Would you bring me 3 bunches?",
+      "3 bunches of wildflowers, for the bed by my door.", "",
+      "Oh, they're lovely. They'll be in the ground by tonight."},
+     {kErrDeliver, 1, 0, false, "",
+      "{T} and I fell out years ago, over something so silly I can't even remember it. I've written to say sorry. Would you take them this letter?",
+      "Did you give {T} my letter? I can't stop wondering what they'll say.",
+      "A letter from {G}? After all these years... Tell them I'll come over today. I've missed them.", ""}}};
+static inline std::string storyText(const char *t, const char *g, const char *o, const std::string &p) {
+  std::string s = t;
+  for (auto [k, v] : {std::pair<const char *, std::string>{"{G}", g ? g : ""}, {"{T}", o ? o : ""}, {"{P}", p}})
+    for (size_t at; (at = s.find(k)) != std::string::npos;) s.replace(at, 3, v);
+  return s;
+}
+
 struct VillageCtx {
   std::vector<const char *> names;   // villager names
   std::vector<float> ages;           // and ages (empty: all 40)
@@ -223,7 +304,8 @@ struct Village {
   }
   // Gathering for an errand and not enough yet: what to pick (-1: not gathering).
   int gatherKind() const {
-    if (errand.kind != kErrGather || size_t(errand.item) >= bag.size() || bag[size_t(errand.item)] >= errand.count) return -1;
+    const bool wild = errand.kind == kErrGather || (errand.kind == kErrBring && errand.item >= kItemHerbs && errand.item <= kItemBerries);
+    if (!wild || size_t(errand.item) >= bag.size() || bag[size_t(errand.item)] >= errand.count) return -1;
     return errand.item;
   }
   int level(int i) const { return size_t(i) < mem.size() ? friendLevel(mem[size_t(i)].friendship) : 0; }
@@ -391,8 +473,16 @@ struct Village {
         case kErrBorrow: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver;
         case kErrGather: return e.giver >= 0 && e.giver < nNpc && e.item >= kItemHerbs && e.item < kItemKinds && e.count > 0;
         case kErrMeal: return e.giver >= 0 && e.giver < nNpc && isDish(e.item);
+        case kErrBring: return e.giver >= 0 && e.giver < nNpc && e.item >= 0 && e.item < kItemKinds && e.count > 0 && e.story >= 0;
+        case kErrAsk: return e.giver >= 0 && e.giver < nNpc && e.target >= 0 && e.target < nNpc && e.target != e.giver && e.story >= 0;
+        case kErrStory: return e.giver >= 0 && e.giver < nNpc && e.item >= 0 && e.item < kStoryKinds && e.target < nNpc;
         default: return false;
       }
+    };
+    auto storyOk = [&](const Errand &e) {  // a story chapter: a real one, of the kind it says
+      if (e.story < 0) return e.kind != kErrBring && e.kind != kErrAsk;
+      const int k = e.story / 4, ch = e.story % 4;
+      return e.kind != kErrStory && k < kStoryKinds && ch >= 1 && ch <= kStoryChapters && kStory[k][ch - 1].kind == e.kind;
     };
     needs.resize(size_t(nNpc));
     for (NpcNeed &d : needs)
@@ -405,7 +495,8 @@ struct Village {
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
-    if (errand.kind != kErrNone && !ok(errand)) errand = Errand{};
+    if (errand.kind != kErrNone && (!ok(errand) || errand.kind == kErrStory || !storyOk(errand))) errand = Errand{};
+    for (NpcMemory &m : mem) m.story = std::min(std::max(m.story, 0), kStoryChapters);
     if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
     for (auto &m : mem) {
       if (m.poiTold >= nPoi) m.poiTold = -1;
@@ -427,6 +518,11 @@ struct Village {
       case kErrBorrow: npc = errand.reached ? errand.giver : errand.target; break;
       case kErrGather: if (gatherKind() < 0) npc = errand.giver; break;  // (while gathering, main.cpp points to the nearest)
       case kErrMeal: if (hasMeal()) npc = errand.giver; else item = true; break;  // (ix, iz: the fire)
+      case kErrBring:  // enough: to the giver; firewood: to the woodcutter; wild things: main.cpp, the nearest
+        if (bag[size_t(errand.item)] >= errand.count) npc = errand.giver;
+        else if (errand.item == kItemFirewood) npc = storyOther(c, errand.giver, true);
+        break;
+      case kErrAsk: npc = errand.reached ? errand.giver : errand.target; break;
       default: break;
     }
   }
@@ -473,9 +569,20 @@ struct Village {
         if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
         else snprintf(b, sizeof b, "ERRAND: ASK %s FOR %s FOR %s", c.names[e.target], kErrandItems[e.item][1], c.names[e.giver]);
         break;
+      case kErrBring: {
+        const int have = bag[size_t(e.item)];
+        if (have >= e.count) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: BRING %d %s TO %s - HAVE %d", e.count, kErrandItems[e.item][1], c.names[e.giver], have);
+        break;
+      }
+      case kErrAsk:
+        if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", storyStep().thing, c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: ASK %s FOR THE %s", c.names[e.target], storyStep().thing);
+        break;
       default: return "";
     }
     std::string s = b;
+    if (e.story >= 0) s = std::string(c.names[e.giver]) + " - " + kStoryTitle[e.story / 4] + ": " + s.substr(8);  // a story: its title instead of ERRAND
     for (char &ch : s) ch = char(std::toupper((unsigned char)ch));
     return s;
   }
@@ -497,6 +604,12 @@ struct Village {
     if (errand.kind == kErrGather && !errand.reached && bag[size_t(errand.item)] >= errand.count) {
       errand.reached = 1;  // (said once)
       std::string m = "ENOUGH " + std::string(kErrandItems[errand.item][1]) + " - BRING THEM TO " + c.names[errand.giver];
+      for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+      return m;
+    }
+    if (errand.kind == kErrBring && !errand.reached && bag[size_t(errand.item)] >= errand.count) {
+      errand.reached = 1;  // (said once)
+      std::string m = "ENOUGH " + std::string(kErrandItems[errand.item][1]) + " - BRING IT TO " + c.names[errand.giver];
       for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
       return m;
     }
@@ -526,6 +639,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     const char *me = c.names[i];
     char w[200], t[256];
+    if (storyGreeting(c, i, s)) return true;  // a story moves on
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -830,9 +944,136 @@ struct Village {
     return true;
   }
 
+  // ---- stories (kStory) -----------------------------------------------------------------
+  // Villager i's story (kStory*), -1: none (the woodcutter, and anyone without a job under kRetireAge).
+  int storyKind(const VillageCtx &c, int i) const {
+    switch (job(i)) {
+      case kJobFisher: return kStoryBoat;
+      case kJobFarmer: return kStoryScarecrow;
+      case kJobKeeper: return kStoryBench;
+      case kJobNone: return size_t(i) < c.ages.size() && c.ages[size_t(i)] >= kRetireAge ? kStoryFriends : -1;
+      default: return -1;
+    }
+  }
+  bool storyDone(int i) const { return size_t(i) < mem.size() && mem[size_t(i)].story >= kStoryChapters; }
+  // Who villager i sends you to: the woodcutter if wanted (and there is one), else someone else.
+  int storyOther(const VillageCtx &c, int i, bool woodcutter) const {
+    const int n = int(c.names.size());
+    if (woodcutter)
+      for (int j = 0; j < n; ++j) if (j != i && job(j) == kJobWoodcutter) return j;
+    if (n < 2) return -1;
+    const int j = int(talkHash(c.seed * 61u + uint32_t(i) * 433u) % uint32_t(n - 1));
+    return j >= i ? j + 1 : j;
+  }
+  // Can chapter ch (1..3) of villager i's story be done in this village?
+  bool storyStepOk(const VillageCtx &c, int i, int ch) const {
+    const int k = storyKind(c, i);
+    if (k < 0 || ch < 1 || ch > kStoryChapters) return false;
+    const StoryStep &st = kStory[k][ch - 1];
+    switch (st.kind) {
+      case kErrBring:
+        if (st.item == kItemFirewood) { for (int j = 0; j < int(c.names.size()); ++j) if (j != i && job(j) == kJobWoodcutter) return true; return false; }
+        return st.item < kItemHerbs || st.item > kItemBerries || c.forage;
+      case kErrMeal: return c.cooking;
+      case kErrVisit: return !c.pois.empty();
+      default: return storyOther(c, i, st.woodcutter) >= 0;
+    }
+  }
+  // The next chapter of villager i's story, as their errand (false: none today). Chapters the
+  // village can't do are passed over; if none is left, the story is simply done.
+  bool storyOffer(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    const int k = storyKind(c, i);
+    if (k < 0 || m.story >= kStoryChapters || friendLevel(m.friendship) < 1 || errand.kind != kErrNone || lastHelped_ == i ||
+        (m.story > 0 && m.storyDay >= c.day))
+      return false;
+    int ch = m.story + 1;
+    while (ch <= kStoryChapters && !storyStepOk(c, i, ch)) ++ch;
+    if (ch > kStoryChapters) { m.story = kStoryChapters; m.storyDay = c.day; return false; }
+    m.story = ch - 1;
+    const StoryStep &st = kStory[k][ch - 1];
+    Errand e;
+    e.kind = st.kind; e.giver = i; e.story = k * 4 + ch; e.item = st.item; e.count = st.count;
+    if (st.kind == kErrAsk || st.kind == kErrDeliver) e.target = storyOther(c, i, st.woodcutter);
+    if (st.kind == kErrVisit) e.poi = int(talkHash(c.seed * 97u + uint32_t(i) * 7u) % uint32_t(c.pois.size()));
+    if (st.kind == kErrMeal) { e.ix = c.fireX; e.iz = c.fireZ; }
+    errand = e;
+    s = storyLine(c, st.offer);
+    ++m.errands;
+    return true;
+  }
+  // One of the story's lines for the current errand, with its names, place and number filled in.
+  TalkSpecial storyLine(const VillageCtx &c, const char *text) const {
+    const Errand &e = errand;
+    const std::string p = e.poi >= 0 && size_t(e.poi) < c.pois.size() ? c.pois[size_t(e.poi)] : "";
+    TalkSpecial s{storyText(text, c.names[size_t(e.giver)], e.target >= 0 ? c.names[size_t(e.target)] : "", p), "", {}, -1};
+    if (s.written.find(p) != std::string::npos && !p.empty()) s.must.push_back(p);  // (a place called North Cape is no direction)
+    if (e.count > 0) s.number = e.count;
+    s.writtenOnly = true;
+    return s;
+  }
+  const StoryStep &storyStep() const { return kStory[errand.story / 4][errand.story % 4 - 1]; }
+  // A story chapter done (who: the villager it ends with). The last one: more friendship, a
+  // present, and news for the village; for old friends, the friend comes to see them today.
+  void finishStory(const VillageCtx &c, int who) {
+    const int g = errand.giver, k = errand.story / 4, ch = errand.story % 4;
+    NpcMemory &m = mem[size_t(g)];
+    m.story = ch; m.storyDay = c.day;
+    ++favors; ++m.helped;
+    m.friendship = std::min(100, m.friendship + kFriendHelp + (ch == kStoryChapters ? kFriendStory : 0));
+    if (ch == kStoryChapters) {
+      if (k == kStoryFriends && errand.target >= 0) {
+        meetA = errand.target; meetB = g; meetDay = c.day;
+        mem[size_t(g)].metFriend = errand.target;
+        mem[size_t(errand.target)].friendship = std::min(100, mem[size_t(errand.target)].friendship + kFriendHelped);
+      } else {
+        addToBag(kGiftItems[talkHash(c.seed * 13u + uint32_t(g) * 71u) % uint32_t(kGiftCount)], g);
+      }
+      news = Errand{}; news.kind = kErrStory; news.giver = g; news.target = errand.target; news.item = k; ++newsId;
+      m.heardNews = mem[size_t(who)].heardNews = newsId;
+      if (errand.target >= 0) mem[size_t(errand.target)].heardNews = newsId;
+    }
+    lastHelped_ = who;
+    errand = Errand{};
+  }
+  // The first line with villager i, if it moves their story on (false: not this time).
+  bool storyGreeting(const VillageCtx &c, int i, TalkSpecial &s) {
+    const Errand &e = errand;
+    if (e.story < 0) return false;
+    const StoryStep &st = storyStep();
+    switch (e.kind) {
+      case kErrAsk:
+        if (e.target == i && !e.reached) { s = storyLine(c, st.reply); errand.reached = 1; return true; }
+        if (e.giver == i && e.reached) break;
+        return false;
+      case kErrDeliver:  // the letter: it ends with them
+        if (e.target != i) return false;
+        s = storyLine(c, st.reply);
+        finishStory(c, i);
+        return true;
+      case kErrBring:
+        if (e.giver != i || bag[size_t(e.item)] < e.count) return false;
+        bag[size_t(e.item)] -= e.count;
+        break;
+      case kErrMeal:
+        if (e.giver != i || !hasMeal()) return false;
+        --bag[size_t(e.item)];
+        break;
+      case kErrVisit:
+        if (e.giver != i || !e.reached) return false;
+        break;
+      default: return false;
+    }
+    s = storyLine(c, st.thanks);
+    s.number = -1;
+    finishStory(c, i);
+    return true;
+  }
+
   // The reminder of the errand villager i gave you (false: they didn't give it).
   bool reminder(const VillageCtx &c, int i, TalkSpecial &s) const {
     if (errand.kind == kErrNone || errand.giver != i) return false;
+    if (errand.story >= 0) { s = storyLine(c, storyStep().reminder); return true; }
     char w[200], t[256];
     switch (errand.kind) {
       case kErrDeliver: {
@@ -906,6 +1147,8 @@ struct Village {
       int num = -1;
       snprintf(w, sizeof w, "Me? Nothing. But didn't %s ask you to %s?", c.names[errand.giver], errandPhrase(c, &must, &num).c_str());
       s = {w, "", must, num};
+    } else if (storyOffer(c, i, s)) {
+      return true;
     } else if (lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone && offer(c, i, s)) {
       ++mem[size_t(i)].errands;
       return true;
@@ -970,6 +1213,18 @@ struct Village {
         if (e.reached) snprintf(b, sizeof b, "bring them the %s", word);
         else snprintf(b, sizeof b, "ask %s for some %s for them", c.names[e.target], word);
         break;
+      case kErrBring:
+        if (bag[size_t(e.item)] >= e.count) snprintf(b, sizeof b, "bring them the %s", word);
+        else {
+          const char *pl = e.item >= kItemHerbs && e.item <= kItemBerries ? kItemPlural[e.item - kItemHerbs] : e.item == kItemFirewood ? "bundles of firewood" : word;
+          snprintf(b, sizeof b, "bring them %d %s", e.count, pl);
+          if (num) *num = e.count;
+        }
+        break;
+      case kErrAsk:
+        if (e.reached) snprintf(b, sizeof b, "bring them the %s", storyStep().thing);
+        else snprintf(b, sizeof b, "ask %s for the %s", c.names[e.target], storyStep().thing);
+        break;
       default: return "";
     }
     return b;
@@ -984,6 +1239,15 @@ struct Village {
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];
+      if (news.kind == kErrStory) {  // a story finished
+        static const char *kDone[] = {"Have you seen {G}'s boat out on the lake? I hear you helped build her!",
+                                      "{G}'s scarecrow has a straw hat and a buttonhole now. Your doing, I hear!",
+                                      "I sat on {G}'s new bench by the fire last night. Lovely work, the pair of you.",
+                                      "{G} and {T} are friends again after all these years! I hear you carried the letter."};
+        s = {storyText(kDone[news.item % kStoryKinds], g, news.target >= 0 ? c.names[size_t(news.target)] : "", ""), "", {g}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
       if (news.kind == kErrDeliver && news.need == kNeedLonely) {
         const char *f = c.names[news.target];
         snprintf(w, sizeof w, "I saw %s and %s together, catching up. That was your doing, I hear.", f, g);
@@ -1031,6 +1295,7 @@ struct Village {
       }
       return true;
     }
+    if (storyOffer(c, i, s)) return true;  // the next chapter of their story
     if (errand.kind == kErrNone && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {  // a new errand
       if (offer(c, i, s)) { ++m.errands; return true; }
     }

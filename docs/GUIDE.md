@@ -143,12 +143,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
-| `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing) |
+| `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing; 23-26: boat, scarecrow, bench, flower bed) |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
+| `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed) as if all were done, for test views |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
 | `PVC_FURNACE` | off | `1`: white furnace test (uniform white sky, everything white, no sun or lamps): prints how far the raw image is from 1 everywhere, then exits. `2`: the same measurement of the scene as it is. `PVC_FURNACE_FRAMES` (256) frames, `PVC_FURNACE_OUT=file.ppm` a deviation map. Not with upscaling (use 1280x720). |
@@ -304,6 +305,17 @@ sows it again. By the cooking fire stands a woodpile: each spell of the woodcutt
 logs, and the fire burns some every night and one for each dish cooked there. The fisher
 hangs each fish caught on a drying rack up the bank, and it's empty again the next morning.
 All of it is kept in the saved game.
+
+**Their own stories.** Once a villager is FRIENDLY, they may ask for help with something
+of their own that takes three chapters, one a day: the fisher wants a boat mended, the
+farmer a scarecrow built, the keeper of the green a bench by the fire, and the retired
+want to find an old friend again. A chapter is a small errand (bring firewood, ask the
+woodcutter for pine tar, cook them a meal, visit a place, deliver a letter), asked with
+1 WHAT DID YOU NEED? or offered in the news. The HUD names the story and its chapter.
+When the last chapter is done, it stays in the world: the boat on the lake off the
+fisher's spot, the scarecrow past the farmer's crop beds, the bench by the fire, flowers
+beside the old villager's door. They thank you with a present and become closer friends,
+and the village talks about it.
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
 on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the
