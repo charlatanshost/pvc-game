@@ -105,7 +105,11 @@ struct WorldState {
   float orbBaseY[kOrbs];           // each orb's resting height
   PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
   int nLights, nLamps;
-  int lamp0, _p2;                  // lights before lamp0 are skipped (lantern night's, while it isn't on)
+  int lamp0, homeLight;             // lights before lamp0 are skipped (lantern night's, while it isn't on); your home's lantern (-1: none)
+  // your home's inside, as a box (light picking: its walls hide the lights on the other side)
+  V3 homeC; float homeHW;          // floor center; half width along homeSide
+  V3 homeSide; float homeHD;       // half depth along homeOut
+  V3 homeOut; float homeH;         // height to the ridge
   // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
@@ -1729,7 +1733,18 @@ static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3
   float sunW = ndl > 0.f ? lightLum(sk.lightCol) * ndl : 0.f;
   float W = sunW, selW = sunW, selFade = 1.f, u = r.next();
   int sel = sunW > 0.f ? -1 : -2;
-  for (int k = w.lamp0; k < w.nLights; ++k) {
+  // Inside your home, the lights outside are behind its walls: picking them (the door lantern is
+  // as close as the one inside) wasted many samples, black specks the denoiser couldn't hide on
+  // a moving character. Inside, only the home's lantern is picked (the lamps' light through the
+  // windows is lost, which is very little); outside, the home's lantern is picked less often.
+  int k0 = w.lamp0, k1 = w.nLights;
+  bool inHome = false;
+  if (w.homeLight >= 0) {
+    const V3 hp = p - w.homeC;
+    inHome = hp.y > -0.3f && hp.y < w.homeH && sycl::fabs(dot(hp, w.homeSide)) < w.homeHW && sycl::fabs(dot(hp, w.homeOut)) < w.homeHD;
+    if (inHome) { k0 = w.homeLight; k1 = k0 + 1; }
+  }
+  for (int k = k0; k < k1; ++k) {
     V3 c, e; float rad;
     if (!lightAt(w, k, t, c, rad, e)) continue;
     V3 dc = c - p;
@@ -1744,6 +1759,7 @@ static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3
     float fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
     if (!(fade > 0.f)) continue;
     wk *= fade;
+    if (k == w.homeLight && !inHome) wk *= 0.2f;  // (only through a window or the door)
     W += wk;
     float pr = wk / W;
     if (u < pr) { sel = k; selW = wk; selFade = fade; u = u / pr; } else u = (u - pr) / (1.f - pr);

@@ -170,7 +170,10 @@ class Denoiser {
             if (!(zj > 0.f)) continue;
             sycl::float4 cj = src[j];
             float lj = 0.2126f * cj.x() + 0.7152f * cj.y() + 0.0722f * cj.z();
-            float wn = sycl::pown(sycl::fmax(dot(N, nrm[j]), 0.f), 64);
+            // normal stop cos^16 (was cos^64): on small curved surfaces (arms, hands, heads) neighbors
+            // two pixels apart already face 15-20 degrees away, and cos^64 left them almost
+            // unfiltered, so indoors a black 1-spp sample stayed a black speck on the character
+            float wn = sycl::pown(sycl::fmax(dot(N, nrm[j]), 0.f), 16);
             float wz = sycl::fabs(dot(N, pos[j] - P)) / sigZ;
             float wl = sycl::fabs(lum - lj) / sigL;
             float wt = kw[dx < 0 ? -dx : dx] * kw[dy < 0 ? -dy : dy] * wn * sycl::exp(-wz - wl);

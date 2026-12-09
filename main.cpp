@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
   int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
   {
     WorldState &ws = world.state;
-    ws.nLights = ws.nLamps = ws.lamp0 = 0;
+    ws.nLights = ws.nLamps = ws.lamp0 = 0; ws.homeLight = -1;
     for (const SceneEntry &e : entries) {  // lantern night: paper lanterns over the fire, first so that lamp0
       // can skip them all while they're off (12 more lamps cost every ray 0.16 ms at 1080p)
       if (!e.fire || !openWorld || festLight0 >= 0 || ws.nLights + kFestLanterns > kMaxLights) continue;
@@ -257,6 +257,10 @@ int main(int argc, char **argv) {
     for (const HousePlaced &h : world.houses) {  // your home: a lantern hanging inside, day and night (off until it's yours)
       if (!h.home || homeLight >= 0 || ws.nLights >= kMaxLights) continue;
       homeLight = ws.nLights;
+      // the inside, a little inside the outer walls so their outer faces count as outside
+      ws.homeLight = -1;  // (set once it's yours: the box test costs every ray 0.1 ms at 1080p)
+      ws.homeOut = h.out; ws.homeSide = V3{h.out.z, 0.f, -h.out.x}; ws.homeC = h.center;
+      ws.homeHW = h.info.w * 0.5f - 0.08f; ws.homeHD = h.info.d * 0.5f - 0.08f; ws.homeH = h.info.h + 2.5f;
       PointLight L{};
       L.pos = h.center + V3{0.f, h.info.h - 0.55f, 0.f};
       L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off; homeLantern() lights it)
@@ -272,7 +276,7 @@ int main(int argc, char **argv) {
       ws.lights[ws.nLights++] = L;
     }
     ws.lamp0 = festLight0 >= 0 ? festLight0 + kFestLanterns : 0;  // (off)
-    if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0;  // A/B: no light sampling
+    if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0, ws.homeLight = -1;  // A/B: no light sampling
     printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
   }
   // highest drawn SDF prop: rays above everything and climbing stop early
@@ -1392,6 +1396,8 @@ int main(int argc, char **argv) {
             PointLight L = world.state.lights[homeLight];
             L.radius = owned ? 0.06f : 0.f; L.emit = owned ? V3{1.f, 0.66f, 0.36f} * 110.f : V3{0, 0, 0};
             q.memcpy(gWorld, &L, sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
+            world.state.homeLight = owned ? homeLight : -1;
+            q.memcpy(gWorld, &world.state.homeLight, sizeof(int), offsetof(WorldState, homeLight));
             resetAccum = true;
           }
         }
