@@ -61,7 +61,8 @@ More character detail comes later.
    - **Weather:** done. G cycles clear / fair / cloudy / overcast; overcast brings rain, wet ground and thicker haze. Later: lightning, puddles, height-varying fog banks.
 3. **Night lighting** (done)
    - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
-   - Later: light the Lantern model's glass, campfires with flicker, lights on the player (a carried lantern), a light grid if there are hundreds of lights.
+   - Firelight: done (2026-12-09). The cooking fire's flames are drawn as three flickering tongues and its light flickers and wanders after dark; you carry a lantern in your right hand at night (its own sampled light, 0.17 ms).
+   - Later: light the Lantern model's glass, a light grid if there are hundreds of lights.
 4. **Environment looks** (done 2026-12-07, in the user's order)
    - Better trees: first pass done (tiered pines, clustered oaks, birches, autumn colors; about +2.8 ms at 720p). The user wants to come back to trees later (more realistic crowns, cheaper broadleaf crowns, wind sway). Second pass done (2026-12-09): oak and birch crowns baked into 3D distance grids (leaf clumps with crevices, a shade grid, leaf texture up close), wind sway for all trees, bark furrows; 0.3-1.4 ms faster at 1080p.
    - Terrain erosion: done. 2M GPU droplets on a 1024² grid at bake time (about 30 ms); carved channels, sediment-filled valleys, wear-driven materials. No per-frame cost.

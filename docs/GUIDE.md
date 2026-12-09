@@ -319,7 +319,8 @@ beside the old villager's door. They thank you with a present and become closer 
 and the village talks about it.
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
-on a tripod, glowing in the evening. Stand beside it and press E to see the recipes (the
+on a tripod over flickering flames, which light the green after dark (after dark you also
+carry a lantern). Stand beside it and press E to see the recipes (the
 ones you have the ingredients for are green), then press 1-5 to cook one into your bag:
 - mushroom soup: mushrooms and vegetables
 - berry pie: 2 berries and eggs

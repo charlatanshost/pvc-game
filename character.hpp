@@ -109,6 +109,7 @@ struct CharacterAnim {
   float air = 0.f;      // 0 grounded .. 1 airborne (smoothed)
   int work = kWorkNone;  // set by the owner: the work pose wanted (only while standing still)
   int workKind = kWorkNone; float workAmt = 0.f, workT = 0.f;  // the pose shown, blended in 0..1; its loop time
+  bool lantern = false; float lanternAmt = 0.f;  // set by the owner: a lantern carried in the right hand (after dark); blended in
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
@@ -117,6 +118,7 @@ struct CharacterAnim {
     const float wt = work != kWorkNone && work == workKind && speed < 0.4f ? 1.f : 0.f;
     workAmt += (wt - workAmt) * std::fmin(1.f, dt * 3.f);
     workT = workAmt > 0.01f ? workT + dt : 0.f;
+    lanternAmt += ((lantern ? 1.f : 0.f) - lanternAmt) * std::fmin(1.f, dt * 4.f);
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
@@ -223,7 +225,10 @@ inline CharacterParams randomCharacter(uint32_t seed) {
 }
 
 // The posed character in character space: x right, y up, z forward, feet at the origin.
-struct CharPose { CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f; };
+struct CharPose {
+  CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f;
+  V3 lantern{}; bool lanternLit = false;  // the carried lantern's flame (character space), if it's in hand
+};
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
 // carve only cuts what was added before it.
@@ -399,6 +404,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- arms, swinging opposite to the legs
   const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
+  const float la = an.lanternAmt * (1.f - wb);  // the lantern (not while at work)
+  V3 rWr{}, rFd{0, -1, 0};                      // the right hand, for the lantern
   for (int side = -1; side <= 1; side += 2) {
     float swing = -side * sw * 0.8f - 0.6f * an.air;
     float spread = 0.1f + 0.5f * an.air;                            // arms out when jumping
@@ -412,6 +419,12 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       V3 g = grip[side > 0], wt = g + norm(sh - g) * (0.06f * hs), we, ww;
       reach(sh, wt, upper, fore, V3{side * 0.7f, -1.f, -0.3f}, we, ww);
       el = el + (we - el) * wb; wr = wr + (ww - wr) * wb;
+      dir2 = norm(wr - el);
+    }
+    if (side > 0 && la > 0.f) {  // carrying the lantern: the forearm forward, the hand a little out, swaying with the stride
+      V3 wt{shX + 0.06f * s, shoulderY - 0.43f * s, (0.2f + 0.03f * std::sin(an.phase) * an.amount) * s}, we, ww;
+      reach(sh, wt, upper, fore, V3{0.7f, -1.f, -0.3f}, we, ww);
+      el = el + (we - el) * la; wr = wr + (ww - wr) * la;
       dir2 = norm(wr - el);
     }
     if (cp.top == kTopTank) cone(kPartSkin, sh, 0.047f * armR * s, el, 0.036f * armR * s, 0.04f);
@@ -429,7 +442,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     for (int k = -1; k <= 1; ++k)
       cone(kPartSkin, wr + fd * (0.012f * hs) + across * (k * 0.019f * hs), 0.014f * hs, wr + fd * (0.07f * hs) + across * (k * 0.021f * hs),
            0.012f * hs, 0.01f);
-    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * wb;  // (gripping at work)
+    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * wb + (side > 0 ? 0.6f * la : 0.f);  // (gripping)
+    if (side > 0) { rWr = wr; rFd = fd; }
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
       V3 d1 = fd * std::cos(curl) + inward * std::sin(curl), d2 = fd * std::cos(curl * 2.2f) + inward * std::sin(curl * 2.2f);
@@ -442,6 +456,19 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   }
   if (wb > 0.5f)  // the tool (it appears once the hands are on their way to it)
     for (int k = 0; k < nTool; ++k) cone(tool[k].part, tool[k].a, tool[k].ra, tool[k].b, tool[k].rb, 0.f);
+  out.lanternLit = false;
+  if (la > 0.5f) {  // the lantern hangs straight down from the fist: a bail, a roof, four corner bars, a base
+    const V3 gp = rWr + rFd * (0.06f * hs), dn{0, -1, 0};
+    const V3 roof = gp + dn * (0.05f * s), top = roof + dn * (0.035f * s), bot = top + dn * (0.13f * s);
+    cone(kPartMetal, gp, 0.004f * s, roof, 0.004f * s, 0.f);
+    cone(kPartMetal, roof, 0.012f * s, top, 0.06f * s, 0.f);
+    for (int k = 0; k < 4; ++k) {
+      const V3 o{(k & 1 ? 0.045f : -0.045f) * s, 0.f, (k & 2 ? 0.045f : -0.045f) * s};
+      cone(kPartMetal, top + o, 0.006f * s, bot + o, 0.006f * s, 0.f);
+    }
+    cone(kPartMetal, bot, 0.062f * s, bot + dn * (0.015f * s), 0.058f * s, 0.f);
+    out.lantern = (top + bot) * 0.5f; out.lanternLit = true;
+  }
 
   // ---- neck and head. Head units: hr = 0.1 m for a 1.75 m adult, origin at the skull's center,
   // x right, y up, z forward. Chin at y -0.95, eyes at +0.05, crown at +1.03: about 1/7.5 of the height.

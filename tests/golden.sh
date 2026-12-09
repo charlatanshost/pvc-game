@@ -39,6 +39,7 @@ VIEWS=(
   "forage|GOLDEN_SAVE=tests/golden/forage_save.txt"
   "cook|GOLDEN_SAVE=tests/golden/cook_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "work|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=13.81,4.20,41.09,-35.0,-10.4 PVC_DUMP_FRAMES=90"
+  "firelight|GOLDEN_SAVE=tests/golden/firelight_save.txt PVC_DUMP_FRAMES=60"
   "home|GOLDEN_SAVE=tests/golden/home_save.txt"
   "chest|GOLDEN_SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "craft|GOLDEN_SAVE=tests/golden/craft_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"

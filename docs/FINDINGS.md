@@ -452,6 +452,12 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - **The bounding-box shortcut in `bakedDistance` blocked the doorways.** More than 2 voxels outside a model's bounds it returns the distance to the box, which is a valid lower bound for ray marching. But the box includes the air under the roof's eaves, so 0.6 m in front of a door `collideDist` said 0.17 m, and villagers (who need 0.3 m clear at waist height) stopped short. Collision-only instances now use the real grid out to 6 voxels; the bake pads its grid by about 6.8 voxels on every side, so that region is always inside it. Rendered props keep the 2-voxel test, so their images and cost are unchanged.
 - **The parity bake needs non-overlapping pieces.** Inside/outside is decided by counting crossings, so two overlapping closed boxes read as "outside" where they overlap. `house.hpp` cuts each wall into columns and rows at the opening edges so pieces only touch. The chimney is the one overlap (it goes through the roof slab), and it's out of reach.
 
+**Firelight and the carried lantern** (2026-12-09, 1080p).
+- **Emitters need an albedo under SVGF.** The denoiser divides radiance by albedo and multiplies it back, so the first flames (albedo 0, emission only) came out black. The flame surface now has albedo = its color * 0.8.
+- **Visible flame brightness is set apart from the light.** Drawn at the light's full radiance, the tongues were saturated white; their emission is scaled to 0.12 of it, from white-yellow at the base to red at the tips.
+- **Sample the fire's light only after dark.** Sampled by day too, it cost 0.1-0.2 ms in day views for light nobody sees next to the sun. Now its light follows `sky.lamps` (the flames are still drawn by day); day views are within noise of before (meadow 14.64, village 13.98, trees 17.54, lake 10.93 ms).
+- **The carried lantern** is one more sampled light, emission 0 by day (A/B with the slot removed: no cost). At night in the game view it costs 0.17 ms (18.25 vs 18.42 ms).
+
 **Dialogue model on the CPU** (2026-12-07; 56-core Xeon with AVX-512, llama.cpp CPU backend).
 
 | Model | File | Prompt read (32 threads) | Generation (32 threads) | Quality for villager lines |
@@ -485,7 +491,7 @@ setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
 - With `PVC_PAUSE=1`, two runs give bit-identical images, including the open world (after the erosion fix) and the game HUD.
 - `PVC_BEAUTY=n`: n frames of plain accumulation at native resolution (no denoiser, no upscaler, paused), saved to `beauty.ppm` unless `PVC_DUMP` is set. For screenshots that should be noise-free rather than real-time.
 
-**Golden images:** `tests/golden.sh` renders 19 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift, forage, the cooking menu, a woodcutter at work, your home from the doorway, its chest open, the workbench menu, the shelf) at 640x360 and compares them with `tests/golden/*.png`. It takes about 30 s.
+**Golden images:** `tests/golden.sh` renders 20 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift, forage, the cooking menu, a woodcutter at work, your home from the doorway, its chest open, the workbench menu, the shelf, the fire and lantern at night) at 640x360 and compares them with `tests/golden/*.png`. It takes about 30 s.
 - `tests/golden.sh --update` replaces the references after an intended change. Look at them before committing.
 - `tests/golden.sh night` runs only the views whose name contains "night".
 - Failing views write an amplified difference image to `tests/golden/diff/`.

@@ -74,7 +74,9 @@ constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
 // Small lights the path tracer samples directly (next-event estimation), so they
 // light their surroundings without noise. orb >= 0: collectible orb #orb (moves,
 // gone when collected); -2: the gallery's orbiting red sphere; -1: a lamp (a bulb,
-// on a post when postY < pos.y), drawn analytically and lit by sky.lamps.
+// on a post when postY < pos.y), drawn analytically and lit by sky.lamps; -3: lit on its
+// own schedule (lantern night, your home); -4: the cooking fire (flickers, drawn as flames,
+// burns by day too: fireFlicker).
 struct PointLight { V3 pos; float radius; V3 emit; int orb; float postY, _p[3]; };
 constexpr int kMaxLights = 64;
 // An errand item lying on the ground (errand.hpp, fetch errands).
@@ -904,6 +906,25 @@ static inline V3 itemAlbedo(V3 p, int which) {
 }
 
 // ---- sampled lights (orbs, lamps, the red sphere) -------------------------------
+// The cooking fire (orb -4): brightness 0.45-1.1 from a few unrelated sines; its flames
+// burn by day too (kFireDay of their night brightness), its light only after dark. Its center wanders a few cm,
+// so the shadows it casts dance. t: the animation clock.
+constexpr float kFireDay = 0.3f;
+static inline float fireFlicker(float t) {
+  return 0.78f + 0.14f * sycl::sin(t * 9.1f) + 0.1f * sycl::sin(t * 15.7f + 1.3f) + 0.08f * sycl::sin(t * 23.3f + 2.1f);
+}
+static inline V3 fireWander(float t) {
+  return V3{0.03f * sycl::sin(t * 7.3f + 0.4f), 0.03f * sycl::sin(t * 11.9f), 0.03f * sycl::sin(t * 8.7f + 2.2f)};
+}
+// Its three flame tongues: center offset from the light (m), radius, height over radius
+// (an upright ellipsoid each, stretching and shrinking at its own pace).
+static inline void fireTongue(int k, float t, V3 &off, float &r, float &stretch) {
+  const float ph = 2.1f * k;
+  off = V3{0.1f * sycl::cos(ph + 0.5f), 0.f, 0.1f * sycl::sin(ph + 0.5f)} * (k == 0 ? 0.f : 1.f);
+  r = k == 0 ? 0.09f : 0.065f;
+  stretch = (k == 0 ? 2.f : 1.7f) + 0.35f * sycl::sin(t * (10.f + 3.f * k) + ph) + 0.2f * sycl::sin(t * (17.f + 5.f * k) + 1.7f * ph);
+  off.y = r * (stretch - 1.8f);  // (their feet stay in the logs)
+}
 // Light k's current center, radius and emitted radiance; false if it's gone.
 static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &rad, V3 &e) {
   const PointLight &L = w.lights[k];
@@ -915,6 +936,9 @@ static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &ra
     rad = w.orbRadius;
   } else if (L.orb == -2) {
     c = V3{3.f * sycl::cos(t), 0.2f, 3.f * sycl::sin(t)};
+  } else if (L.orb == -4) {
+    c = c + fireWander(t);
+    e = e * (w.sky.lamps * fireFlicker(t));  // (its light only after dark: by day it would cost every pixel's light pick for nothing)
   } else if (L.orb != -3) {  // (-3: indoors, always lit)
     e = e * w.sky.lamps;
   }
@@ -932,6 +956,28 @@ static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
   bool hit = false;
   for (int k = w.lamp0; k < w.nLamps; ++k) {
     const PointLight &L = w.lights[k];
+    if (L.orb == -4) {  // the fire: its flame tongues (ellipsoids: the same test with y squashed)
+      {  // first a sphere round all of them (most rays miss it: the tongues' sines are spared)
+        const V3 oc = ro - (L.pos + V3{0.f, 0.12f, 0.f});
+        const float b = dot(oc, rd);
+        const V3 cp = oc - rd * b;
+        if (dot(cp, cp) > 0.45f * 0.45f || b > 0.45f) continue;
+      }
+      const float t = w.sky.cloudTime;
+#pragma unroll 1
+      for (int f = 0; f < 3; ++f) {
+        V3 off; float r, st; fireTongue(f, t, off, r, st);
+        const V3 o2 = ro - (L.pos + off), oc{o2.x, o2.y / st, o2.z}, d2{rd.x, rd.y / st, rd.z};
+        const float a = dot(d2, d2), tc = -dot(oc, d2) / a;
+        const V3 cp = oc + d2 * tc;
+        const float h = (r * r - dot(cp, cp)) / a;
+        if (h > 0.f) {
+          const float th = tc - sycl::sqrt(h);
+          if (th > 0.f && th < tBest) { const V3 q = o2 + rd * th; tBest = th; mat = 14; n = norm(V3{q.x, q.y / (st * st), q.z}); hit = true; }
+        }
+      }
+      continue;
+    }
     // Both tests go via the point of closest approach: the textbook b^2 - c form
     // cancels catastrophically for rays from hundreds of meters away (false hits).
     V3 oc = ro - L.pos;
@@ -1812,6 +1858,13 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   if (mat == 14) {
     const WorldState &w = gWorld.get(); const PointLight &L = w.lights[nearestLamp(w, p)];
     s.emissive = L.orb == -3 ? L.emit : L.emit * w.sky.lamps;
+    if (L.orb == -4) {  // a flame: white-yellow at its foot, orange, then red at the tips
+      const float t = w.sky.cloudTime, hy = sycl::clamp((p.y - L.pos.y + 0.08f) / 0.45f, 0.f, 1.f);
+      const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z)) * sycl::fmax(w.sky.lamps, kFireDay) * fireFlicker(t);
+      const V3 col = hy < 0.4f ? vlerp(V3{1.f, 0.85f, 0.45f}, V3{1.f, 0.5f, 0.12f}, hy / 0.4f) : vlerp(V3{1.f, 0.5f, 0.12f}, V3{0.8f, 0.18f, 0.04f}, (hy - 0.4f) / 0.6f);
+      s.emissive = col * (0.12f * m * (1.15f - 0.6f * hy));  // (as bright as the light would wash it white)
+      s.albedo = col * 0.8f;  // (not 0: the denoiser divides by the albedo and multiplies back)
+    }
     // Paper lanterns (orb -3, lit on their own): the shade takes the paper's colour, dimmed,
     // so the light falling on it from the fire and the other lanterns doesn't wash it white.
     const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z));

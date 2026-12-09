@@ -231,6 +231,7 @@ int main(int argc, char **argv) {
     }
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
+  int handLight = -1;  // the lantern you carry after dark (lights[handLight]; emit 0 while not carried)
   constexpr int kFestLanterns = 12;
   int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
   {
@@ -258,11 +259,11 @@ int main(int argc, char **argv) {
       L.postY = e.onGround ? ground : L.pos.y;
       ws.lights[ws.nLights++] = L;
     }
-    for (const SceneEntry &e : entries) {  // the cooking fire's glow: an orange "bulb" low in the logs, no post
+    for (const SceneEntry &e : entries) {  // the cooking fire: flames in the logs (scene.hpp orb -4), no post
       if (!e.fire || !openWorld || ws.nLights >= kMaxLights) continue;
       PointLight L{};
-      L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z) + 0.24f, e.pos.z};
-      L.radius = 0.1f; L.emit = V3{1.f, 0.42f, 0.1f} * (60.f * 0.8f); L.orb = -1; L.postY = L.pos.y;
+      L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z) + 0.26f, e.pos.z};
+      L.radius = 0.11f; L.emit = V3{1.f, 0.42f, 0.1f} * (60.f * 0.8f); L.orb = -4; L.postY = L.pos.y;  // (flickers: scene.hpp fireFlicker)
       ws.lights[ws.nLights++] = L;
     }
     for (const HousePlaced &h : world.houses) {  // a lantern on the wall beside each door
@@ -283,6 +284,11 @@ int main(int argc, char **argv) {
       PointLight L{};
       L.pos = h.center + V3{0.f, h.info.h - 0.55f, 0.f};
       L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off; homeLantern() lights it)
+      ws.lights[ws.nLights++] = L;
+    }
+    if (openWorld && ws.nLights < kMaxLights) {  // the lantern you carry: moved to your hand every frame
+      handLight = ws.nLights;
+      PointLight L{}; L.orb = -3; L.radius = 0.03f;  // (lit on its own schedule: off for now)
       ws.lights[ws.nLights++] = L;
     }
     ws.nLamps = ws.nLights;
@@ -1019,6 +1025,7 @@ int main(int argc, char **argv) {
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
   float tAnim = 0.f;
+  float lampsNow = 0.f;  // the lamps' brightness (0 day .. 1 night), last frame's: the carried lantern comes out after dark
   double hostWaitGame = 0.0, hostWaitNpc = 0.0;  // PVC_PROFILE: host time in the game step's readback and the NPC tick
   int frames = 0;
   uint32_t frameCounter = 0, accumFrames = 0;
@@ -1246,6 +1253,7 @@ int main(int argc, char **argv) {
       // animate + pose the character, upload in order with this frame's rendering
       const GameState &g = *gameHost;
       float hs = std::sqrt(g.vel.x * g.vel.x + g.vel.z * g.vel.z);
+      charAnim.lantern = lampsNow > 0.35f && !customizing;
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
       if (customizing) {
@@ -1267,6 +1275,19 @@ int main(int argc, char **argv) {
       uint32_t slot = poseSlot++ & 7;
       buildCharacter(charParams, charAnim, poseRing[slot]);
       charRing[slot] = charBaker.bake(poseRing[slot], charParams, charAnim.yaw, g.pos, thirdPerson || customizing);
+      if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
+        PointLight L = world.state.lights[handLight];
+        const CharPose &cp = poseRing[slot]; const CharacterSDF &ch = charRing[slot];
+        const V3 lq = cp.lantern;
+        L.pos = ch.pos + V3{ch.cosY * lq.x + ch.sinY * lq.z, lq.y, -ch.sinY * lq.x + ch.cosY * lq.z};
+        L.postY = L.pos.y;
+        const float fl = 0.92f + 0.05f * std::sin(tAnim * 13.f) + 0.03f * std::sin(tAnim * 29.f + 1.f);  // a candle: a gentle flicker
+        L.emit = cp.lanternLit ? V3{1.f, 0.66f, 0.3f} * (60.f * 1.25f * fl) : V3{0, 0, 0};
+        if (std::memcmp(&L, &world.state.lights[handLight], sizeof L) != 0) {
+          world.state.lights[handLight] = L;
+          q.memcpy(gWorld, &L, sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(handLight));
+        }
+      }
       {  // last frame's transform, for motion vectors (a jump of over 2 m is a teleport: no motion)
         static V3 lastPos = g.pos; static float lastCos = charRing[slot].cosY, lastSin = charRing[slot].sinY;
         CharacterSDF &c = charRing[slot];
@@ -1629,6 +1650,7 @@ int main(int argc, char **argv) {
         world.state.lamp0 = world.state.nLights;
         q.memcpy(gWorld, &world.state.lamp0, sizeof(int), offsetof(WorldState, lamp0));
       }
+      lampsNow = st.lamps;
       skyLut->update(st.sunDir, st.moonDir);
       q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
       exposure = st.exposure; night = st.night;

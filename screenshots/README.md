@@ -62,6 +62,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 47_talk_choices.png | talking: what you can say after the hello (what did you need, any news, what do you like, give a gift, goodbye) |
 | 48_villager_stories.png | villagers' stories, done: the keepers' benches by the fire and flowers by the retired villagers' doors |
 | 49_tree_crowns.png | oak crowns, baked: leaf clumps with dark crevices and lighter tips, leaf texture up close, swaying in the wind |
+| 50_firelight.png | late evening at the cooking fire: flickering flames under the pot, and the lantern you carry after dark |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).
 
