@@ -242,6 +242,8 @@ class WavefrontPT {
       int meshMat = hasMesh ? hm[i] : -1;
       V3 ro = o[i], rd = d[i];
       int mat;
+      // (no terrainAlong pre-march here: it cut primary and bounce steps by 40% but cost
+      // as much as it saved; FINDINGS.md "Skimming rays")
 #ifdef PVC_STEPSTATS
       int taken = 0;
       float dd = march(ro, rd, t, mat, steps, sycl::fmin(range, tMesh), &taken);
@@ -579,12 +581,15 @@ class WavefrontPT {
       if (pid < 0) return;
       int m;
       const float tMax = stm[i], range = sycl::fmin(range0, tMax);
+      // Shadow rays start on a surface, where the sphere bound is about 0, and creep away
+      // from it; the pre-march's ray-directional step leaves the ground at once.
+      const float tAlong = PVC_ALONG ? terrainAlong(so[i], sd[i], range) : -1e30f;
 #ifdef PVC_STEPSTATS
       int taken = 0;
-      march(so[i], sd[i], t, m, steps, range, &taken);
+      march(so[i], sd[i], t, m, steps, range, &taken, tAlong);
       { stepAdd(4, (unsigned long long)taken); stepAdd(5, 1ull); }
 #else
-      march(so[i], sd[i], t, m, steps, range);
+      march(so[i], sd[i], t, m, steps, range, nullptr, tAlong);
 #endif
       if (m < 0) {  // grass the ray starts in can still shade it
         float tg; V3 ng; bool fl;

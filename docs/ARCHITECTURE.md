@@ -171,6 +171,7 @@ Water is a plane at y = 0 in `scene()`. It is not in `sceneSolid()`, so you can 
 - Fog (aerial perspective) is applied at the first hit in `shade`: radiance × T + horizon sky color × (1 − T).
 - `MarchLimits` gives the open world longer rays: 4 km primary, 300 m bounces, 400 m shadows.
 - `march()` stops rays that are climbing above `sky.rayTop`, the top of the world or the player.
+- Shadow rays first run `terrainAlong()` (scene.hpp): a heightfield-only march whose step is the gap to the ground divided by how fast it can close along this ray (descent + steepest slope within reach x horizontal travel; `TerrainView::slopeG`, floats per 4 m tile). It returns a distance not past the first ground or water hit (1e30: none in range). `march()` passes `tAlong - d` down to `openSolid`, where it raises the heightfield and water terms (`along`): objects still bound the step as usual. Camera and bounce rays don't use it (no gain; FINDINGS.md).
 
 ## Path tracer (wavefront.hpp)
 

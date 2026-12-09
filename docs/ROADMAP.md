@@ -54,7 +54,8 @@ More character detail comes later.
    - Done (2026-12-08): trees and rocks. Their steps were mostly the conservative empty-cell bound; a clearance map fixed that (about 0.7 ms meadow, 1.7 ms trees view). Doing it showed the terrain bound was invalid on steep ground (erosion needles up to 100 m, and a x0.5 step that assumed gentle slopes); both are fixed, and correct steep terrain costs about what the trees saved (FINDINGS.md).
    - Done (2026-12-08): grass for camera rays only, 0.6–1.0 ms per frame (FINDINGS.md).
    - Done (2026-12-08): birch bound fixed; one-pixel hit tolerance (0.4–1 ms). Steep slopes turned out to be a small share: the remaining cost is rays skimming flat ground.
-   - Remaining: those skimming rays (a ray-directional or analytic per-tile heightfield step that fits the small register budget).
+   - Done (2026-12-09): a ray-directional terrain pre-march (`terrainAlong`) before the shadow march, 0.2-0.35 ms per frame. Before camera and bounce rays it cut their steps by 40% but cost as much as it saved (FINDINGS.md, "Skimming rays").
+   - Remaining: camera and bounce rays skimming flat ground. The pre-march needs to be cheaper per ray, or exact per heightfield cell, to pay off there.
 2. **Grass, clouds and weather** (done)
    - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
    - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.

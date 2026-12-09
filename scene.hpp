@@ -1228,7 +1228,9 @@ static inline float objectsDistance(const TerrainView &tv, V3 p, int &mat) {
 // Terrain + objects. The heightfield distance is the height above the ground scaled
 // by the steepest slope nearby; the coarse tiles give long steps whenever the point
 // is above everything nearby.
-static inline float openSolid(const TerrainView &tv, V3 p, int &mat) {
+// along: for march only, the distance left along its ray to where the ray can first
+// meet the heightfield (terrainAlong), a longer terrain step than the sphere bound.
+static inline float openSolid(const TerrainView &tv, V3 p, int &mat, float along = -1e30f) {
   mat = 9;
   if (p.y > tv.top + 1.f) return p.y - tv.top;  // (bounds must stay well above the hit tolerance)
   float b = terrainCoarse(tv, p);
@@ -1245,6 +1247,7 @@ static inline float openSolid(const TerrainView &tv, V3 p, int &mat) {
   const float k0 = kv.x(), k1 = kv.y(), k4 = kv.z(), k2 = kv.w();
   float d = sycl::fmax(sycl::fmax(sycl::fmin(dh * k0, tv.t0), sycl::fmin(dh * k1, tv.t1)),
                        sycl::fmax(sycl::fmin(dh * k4, 4.f * tv.t1), sycl::fmin(dh * k2, tv.t2)));
+  d = sycl::fmax(d, along);
   int om; float od = objectsDistance(tv, p, om);
   if (od < d) { d = od; mat = om; }
   // b bounds the distance from outside only: inside an object (d < 0) it would clamp
@@ -1520,11 +1523,11 @@ static inline V3 flowerAlbedo(V3 p) {
   return c * (0.85f + 0.15f * hashUnit(h >> 4));
 }
 // Everything solid (what the player collides with). mat = material id.
-static inline float sceneSolid(V3 p, float t, int &mat) {
+static inline float sceneSolid(V3 p, float t, int &mat, float along = -1e30f) {
   const WorldState &w = gWorld.get();
   float d;
   if (w.open) {
-    d = openSolid(w.terrain, p, mat);
+    d = openSolid(w.terrain, p, mat, along);
   } else {
   d = p.y + 1.0f;  // ground plane
   mat = 0;
@@ -1547,11 +1550,11 @@ static inline float sceneSolid(V3 p, float t, int &mat) {
 }
 
 // The full rendered world: solids + collectible orbs. Returns distance; mat = material id.
-static inline float scene(V3 p, float t, int &mat) {
-  float d = sceneSolid(p, t, mat);
+static inline float scene(V3 p, float t, int &mat, float along = -1e30f) {
+  float d = sceneSolid(p, t, mat, along);
   const WorldState &w = gWorld.get();
   if (w.open) {  // water: a plane at sea level (abs: also seen from below)
-    float wd = sycl::fabs(p.y - w.terrain.water);
+    float wd = sycl::fmax(sycl::fabs(p.y - w.terrain.water), along);
     if (wd < d) { d = wd; mat = 8; }
   }
   float od = orbsDistance(p, t);
@@ -1581,7 +1584,44 @@ static inline V3 normalAt(V3 p, float t) {
 #ifndef PVC_OMEGA
 #define PVC_OMEGA 1.0f
 #endif
-static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd, int *stepsTaken = nullptr) {
+#ifndef PVC_ALONG
+#define PVC_ALONG 1
+#endif
+constexpr int kAlongSteps = 64;
+// Where a ray can first meet the heightfield, found by a march of its own before the
+// main one (its registers are free again by then); used for shadow rays (wavefront.hpp). Along a known ray the gap
+// to the ground closes at most at (descent + G x horizontal travel) per metre, G the
+// steepest slope within reach (slopeG: 4, 16, 64, 128 m), so the step is gap / that
+// rate: over flat ground the gap halves or better each step, where the sphere bound
+// shrinks it by only the ray's descent. Returns a distance not past the first ground hit
+// (1e30: none within maxd) or the water plane. Only those: march still meets objects.
+static inline float terrainAlong(V3 ro, V3 rd, float maxd) {
+  const WorldState &w = gWorld.get();
+  if (!w.open) return -1e30f;
+  const TerrainView &tv = w.terrain;
+  const float hl = sycl::sqrt(rd.x * rd.x + rd.z * rd.z), desc = -rd.y;
+  const float ihl = 1.f / sycl::fmax(hl, 1e-6f);
+  float d = 0.f;
+  for (int i = 0; i < kAlongSteps; ++i) {
+    V3 p = ro + rd * d;
+    if (p.y > tv.top + 1.f) {  // above everything: straight to the top
+      if (desc <= 0.f) return 1e30f;
+      d += (p.y - tv.top) / desc;
+    } else {
+      float dh = p.y - sycl::fmax(terrainH(tv, p.x, p.z), tv.water);  // the water plane too (flat: no faster rate)
+      if (dh < sycl::clamp(0.0008f * d, 0.0001f, 0.2f)) return d;
+      int i0 = sycl::clamp(int((p.x - tv.x0) * (1.f / tv.t0)), 0, tv.n0 - 1), j0 = sycl::clamp(int((p.z - tv.z0) * (1.f / tv.t0)), 0, tv.n0 - 1);
+      const sycl::float4 G = tv.slopeG[j0 * tv.n0 + i0];
+      // per level: gap / closing rate, but no further than the level reaches sideways
+      auto lvl = [&](float g, float reach) { return sycl::fmin(0.95f * dh / sycl::fmax(desc + g * hl, 1e-6f), reach * ihl); };
+      d += sycl::fmax(sycl::fmax(lvl(G.x(), tv.t0), lvl(G.y(), tv.t1)), sycl::fmax(lvl(G.z(), 4.f * tv.t1), lvl(G.w(), tv.t2)));
+    }
+    if (d > maxd) return 1e30f;
+  }
+  return d;
+}
+
+static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd, int *stepsTaken = nullptr, float tAlong = -1e30f) {
   float d = 0.f;
   // above everything and climbing: nothing left to hit (open world)
   const float top = rd.y >= 0.f ? gWorld.get().sky.rayTop : 1e30f;
@@ -1592,7 +1632,7 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
   for (int i = 0; i < steps; ++i) {
     V3 p = ro + rd * d;
     if (p.y > top) { mat = -1; return d; }
-    float h = scene(p, t, mat);
+    float h = scene(p, t, mat, tAlong - d);
     if (stepsTaken) ++*stepsTaken;
 #ifdef PVC_STEPSTATS
     if (stepsTaken) stepAdd(6 + sycl::clamp(mat + 1, 0, 17), 1ull);
@@ -1961,7 +2001,9 @@ static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3
         o.wantShadow = true; o.shadowDir = L;
         o.shadowC = mul(base, e) * (2.f * (1.f - cosMax) * nl * selFade * W / selW);
         float tc = dist * ct, hh = rad * rad - d2 * st * st;  // distance to the sphere's near side
-        o.shadowMax = sycl::fmax(tc - sycl::sqrt(sycl::fmax(hh, 0.f)) - 0.02f, 0.f);
+        // stop short of it by more than march's hit tolerance (0.001 x distance): otherwise
+        // the ray can stop on the light's own SDF (orbs), depending on where its steps land
+        o.shadowMax = sycl::fmax(tc - sycl::sqrt(sycl::fmax(hh, 0.f)) - 0.02f - 0.002f * tc, 0.f);
       }
     }
   }

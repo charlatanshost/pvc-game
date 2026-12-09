@@ -56,6 +56,9 @@ struct TerrainView {
   // baked broadleaf crowns (crowns.hpp): distances and shade, kCrownTotal voxels each
   const sycl::half *crown;
   const sycl::half2 *crownShade;
+  // The same four slopes G as floats per t0 tile (half step factors lose small slopes),
+  // for the ray-directional pre-march (scene.hpp terrainAlong).
+  const sycl::float4 *slopeG;
 };
 constexpr float kPathHalfWidth = 0.8f;
 
@@ -383,6 +386,7 @@ class Terrain {
     slope0_ = sycl::malloc_device<float>(size_t(n0) * n0, q);
     rawS0_ = sycl::malloc_device<float>(size_t(n0) * n0, q);
     slopeK_ = sycl::malloc_device<sycl::vec<sycl::half, 4>>(size_t(n0) * n0, q);
+    slopeG_ = sycl::malloc_device<sycl::float4>(size_t(n0) * n0, q);
     slope2_ = sycl::malloc_device<float>(n2 * n2, q);
     cells_ = sycl::malloc_device<TerrainCell>(size_t(on) * on, q);
     clear_ = sycl::malloc_device<sycl::float4>(size_t(on) * on * kClearSub * kClearSub, q);
@@ -673,13 +677,14 @@ class Terrain {
         dil2[tj * n2 + ti] = m;
       });
       // pack the four levels per 4 m tile as step factors (half: 0.95 leaves room for its rounding)
-      auto *K = slopeK_; const float *s0p = slope0_, *s1p = slope1_, *s4p = slope4_, *s2p = slope2_;
+      auto *K = slopeK_; auto *KG = slopeG_; const float *s0p = slope0_, *s1p = slope1_, *s4p = slope4_, *s2p = slope2_;
       const int per1 = int(t1 / tf), per2 = int(t2 / tf);
       q.parallel_for(sycl::range<2>(n0, n0), [=](sycl::id<2> id) {
         int tj = int(id[0]), ti = int(id[1]);
         int a1 = sycl::min(tj / per1, n1 - 1) * n1 + sycl::min(ti / per1, n1 - 1), a2 = sycl::min(tj / per2, n2 - 1) * n2 + sycl::min(ti / per2, n2 - 1);
         auto k = [](float G) { return sycl::half(0.95f * sycl::rsqrt(1.f + G * G)); };
         K[size_t(tj) * n0 + ti] = sycl::vec<sycl::half, 4>{k(s0p[size_t(tj) * n0 + ti]), k(s1p[a1]), k(s4p[a1]), k(s2p[a2])};
+        KG[size_t(tj) * n0 + ti] = sycl::float4{s0p[size_t(tj) * n0 + ti], s1p[a1], s4p[a1], s2p[a2]};
       });
     }
     q.wait();
@@ -705,7 +710,7 @@ class Terrain {
     crown_ = sycl::malloc_device<sycl::half>(kCrownTotal, q);
     crownShade_ = sycl::malloc_device<sycl::half2>(kCrownTotal, q);
     const float crownMs = bakeCrowns(q, crown_, crownShade_);
-    view.crown = crown_; view.crownShade = crownShade_;
+    view.crown = crown_; view.crownShade = crownShade_; view.slopeG = slopeG_;
     if (getenv("PVC_CROWN_CHECK")) {  // test aid: the steepest slope of the baked distances along each axis, near the surface
       std::vector<sycl::half> g(kCrownTotal);
       q.memcpy(g.data(), crown_, sizeof(sycl::half) * kCrownTotal).wait();
@@ -744,7 +749,7 @@ class Terrain {
   }
   ~Terrain() {
     q_.wait();
-    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)rawS2_, (void *)slope2_, (void *)slope4_, (void *)slope0_, (void *)rawS0_, (void *)slopeK_, (void *)cells_, (void *)clear_, (void *)crown_, (void *)crownShade_}) if (p) sycl::free(p, q_);
+    for (void *p : {(void *)h_, (void *)g_, (void *)raw1_, (void *)max1_, (void *)raw2_, (void *)max2_, (void *)rawS_, (void *)slope1_, (void *)rawS2_, (void *)slope2_, (void *)slope4_, (void *)slope0_, (void *)rawS0_, (void *)slopeK_, (void *)slopeG_, (void *)cells_, (void *)clear_, (void *)crown_, (void *)crownShade_}) if (p) sycl::free(p, q_);
     if (er_.delta) sycl::free(er_.delta, q_);
     if (er_.wear) sycl::free(er_.wear, q_);
     if (path_) sycl::free(path_, q_);
@@ -788,6 +793,7 @@ class Terrain {
   sycl::queue &q_;
   float *h_, *raw1_, *max1_, *raw2_, *max2_, *rawS_, *slope1_, *rawS2_, *slope2_, *slope4_, *slope0_, *rawS0_;
   sycl::vec<sycl::half, 4> *slopeK_;
+  sycl::float4 *slopeG_ = nullptr;
   sycl::half2 *g_;
   TerrainCell *cells_;
   sycl::float4 *clear_;
