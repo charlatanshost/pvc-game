@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
   int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
   {
     WorldState &ws = world.state;
-    ws.nLights = ws.nLamps = ws.lamp0 = 0; ws.homeLight = -1;
+    ws.nLights = ws.nLamps = ws.lamp0 = 0; ws.homeLight = -1; ws.fireLight = -1;
     for (const SceneEntry &e : entries) {  // lantern night: paper lanterns over the fire, first so that lamp0
       // can skip them all while they're off (12 more lamps cost every ray 0.16 ms at 1080p)
       if (!e.fire || !openWorld || festLight0 >= 0 || ws.nLights + kFestLanterns > kMaxLights) continue;
@@ -264,6 +264,7 @@ int main(int argc, char **argv) {
       PointLight L{};
       L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z) + 0.26f, e.pos.z};
       L.radius = 0.11f; L.emit = V3{1.f, 0.42f, 0.1f} * (60.f * 0.8f); L.orb = -4; L.postY = L.pos.y;  // (flickers: scene.hpp fireFlicker)
+      if (ws.fireLight < 0) ws.fireLight = ws.nLights;  // (smoke: the first fire's)
       ws.lights[ws.nLights++] = L;
     }
     for (const HousePlaced &h : world.houses) {  // a lantern on the wall beside each door
@@ -338,11 +339,17 @@ int main(int argc, char **argv) {
   MarchLimits marchLimits;
   if (openWorld) {
     marchLimits.primarySteps = 320; marchLimits.primaryRange = 4000.f;
-    marchLimits.bounceSteps = 128; marchLimits.bounceRange = 300.f;
+    // Bounce rays: 60 m and 64 steps (were 300 m, 128). What lies further only adds a little
+    // soft light; beyond the range a ray takes the sky. 1.5-2 ms faster at 1080p, image
+    // means within 0.3/255 in tests (FINDINGS.md "Bounce rays").
+    marchLimits.bounceSteps = 64; marchLimits.bounceRange = 60.f;
+    marchLimits.mirrorSteps = 128; marchLimits.mirrorRange = 300.f;
     marchLimits.shadowSteps = 160; marchLimits.shadowRange = 400.f;
     marchLimits.offset = 0.01f;
   }
   if (const char *e = getenv("PVC_STEPS")) marchLimits.primarySteps = atoi(e);  // experiments
+  if (const char *e = getenv("PVC_BOUNCE_RANGE")) marchLimits.bounceRange = atof(e);
+  if (const char *e = getenv("PVC_BOUNCE_STEPS")) marchLimits.bounceSteps = atoi(e);
   // Path tracer + denoiser run at the internal resolution; with a render scale
   // below 1 the upscaler reconstructs the window resolution (U toggles).
   // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.

@@ -55,13 +55,15 @@ More character detail comes later.
    - Done (2026-12-08): grass for camera rays only, 0.6–1.0 ms per frame (FINDINGS.md).
    - Done (2026-12-08): birch bound fixed; one-pixel hit tolerance (0.4–1 ms). Steep slopes turned out to be a small share: the remaining cost is rays skimming flat ground.
    - Done (2026-12-09): a ray-directional terrain pre-march (`terrainAlong`) before the shadow march, 0.2-0.35 ms per frame. Before camera and bounce rays it cut their steps by 40% but cost as much as it saved (FINDINGS.md, "Skimming rays").
-   - Remaining: camera and bounce rays skimming flat ground. The pre-march needs to be cheaper per ray, or exact per heightfield cell, to pay off there.
+   - Done (2026-12-09): bounce rays. Sun shadows from the sun shadow map, a 60 m range with a far-field stand-in for the land beyond (mirror bounces keep 300 m): 0.4-1.8 ms per frame (FINDINGS.md "Bounce rays").
+   - Remaining: camera rays skimming flat ground. The pre-march needs to be cheaper per ray, or exact per heightfield cell, to pay off there.
 2. **Grass, clouds and weather** (done)
    - **Grass:** done. Blades within 40 m of the camera, swaying in the wind, about 1.9 ms at 720p.
    - **Volumetric clouds:** done. Ray-marched, drifting, casting shadows, lit by sun and moon; about 0.3 ms.
    - **Weather:** done. G cycles clear / fair / cloudy / overcast; overcast brings rain, wet ground and thicker haze. Later: lightning, puddles, height-varying fog banks.
 3. **Night lighting** (done)
    - Sampled sphere lights: orbs, the gallery's red sphere, and `lamp` lines in scene files (bulbs on posts that switch on at dusk). One shadow ray per bounce picks the sun/moon or a light by reservoir sampling; about 0.5–0.9 ms at 720p.
+   - Fire smoke and sparks: done (2026-12-09). A smoke column lit from below at night, sparks rising over the flames; no measurable cost.
    - Firelight: done (2026-12-09). The cooking fire's flames are drawn as three flickering tongues and its light flickers and wanders after dark; you carry a lantern in your right hand at night (its own sampled light, 0.17 ms).
    - Later: light the Lantern model's glass, a light grid if there are hundreds of lights.
 4. **Environment looks** (done 2026-12-07, in the user's order)
@@ -153,7 +155,7 @@ More character detail comes later.
 
 **Upscaling**
 - Ideas:
-  - Motion vectors for the other moving things (orbs bobbing, lanterns rising); characters have them.
+  - Motion vectors for the other moving things (orbs bobbing, lanterns rising): tried, not needed (FINDINGS.md, "Character ghosting and motion vectors").
   - Dynamic render scale to hold a target frame rate.
 
 **Performance**

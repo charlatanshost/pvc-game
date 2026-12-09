@@ -20,7 +20,7 @@ constexpr int kShadowN = 512;
 constexpr float kShadowR = 100.f;
 
 // 0 (shadowed) .. 1 (lit) for the sun/moon at p, bilinear over 4 depth tests.
-static inline float sunShadowAt(const SkyState &sk, V3 p) {
+static inline float sunShadowAt(const SkyState &sk, V3 p, float bias = 0.3f) {
   if (!sk.shMap) return 1.f;
   const int N = sk.shN;
   V3 rel = p - sk.shC;
@@ -28,10 +28,25 @@ static inline float sunShadowAt(const SkyState &sk, V3 p) {
   if (fu < 0.f || fv < 0.f || fu > N - 1.001f || fv > N - 1.001f) return 1.f;
   int a = int(fu), b = int(fv);
   float u = fu - a, v = fv - b;
-  float lz = dot(rel, sk.lightDir) + 0.3f;  // bias: a surface doesn't shadow itself
+  float lz = dot(rel, sk.lightDir) + bias;  // bias: a surface doesn't shadow itself
   const float *m = sk.shMap + size_t(b) * N + a;
   float l00 = lz > m[0] ? 1.f : 0.f, l10 = lz > m[1] ? 1.f : 0.f, l01 = lz > m[N] ? 1.f : 0.f, l11 = lz > m[N + 1] ? 1.f : 0.f;
   return tmix(tmix(l00, l10, u), tmix(l01, l11, u), v);
+}
+
+// The same lookup for shading: false where the map doesn't hold the answer (outside it,
+// or not built this frame: sun too low, no atmosphere), else vis = 0..1.
+// n: the surface normal, for a bias that grows as the surface turns from the light
+// (the neighbouring texels' depths differ by up to a texel x tan(angle) on it).
+static inline bool sunShadowMapped(const SkyState &sk, V3 p, V3 n, float &vis) {
+  if (!sk.shMap || sk.lightDir.y < 0.03f || sk.valley + sk.shaft <= 0.f) return false;  // (bakeSunShadow's test)
+  const int N = sk.shN;
+  V3 rel = p - sk.shC;
+  float fu = dot(rel, sk.shU) / sk.shTexel + 0.5f * N - 0.5f, fv = dot(rel, sk.shV) / sk.shTexel + 0.5f * N - 0.5f;
+  if (fu < 1.f || fv < 1.f || fu > N - 2.f || fv > N - 2.f) return false;
+  float c = sycl::fmax(dot(n, sk.lightDir), 0.05f);
+  vis = sunShadowAt(sk, p, 0.3f + 1.5f * sk.shTexel * sycl::fmin(sycl::sqrt(1.f - c * c) / c, 8.f));
+  return true;
 }
 
 static inline float valleyAt(const SkyState &sk, float base, V3 p, float time) {
@@ -71,4 +86,58 @@ static inline float fogAlong(V3 o, V3 d, float tEnd, float jit, float time, V3 &
     T *= a;
   }
   return T;
+}
+
+// Smoke from the cooking fire (camera rays, in the fog pass): a thin column from the flames
+// up kSmokeH m, widening and drifting with the breeze (towards +x+z, as the trees sway),
+// billowing (noise scrolling upward) and thinning out. Lit by the sun or moon (shadow map,
+// cloud shadow), the sky, and the fire from below. Only rays through its bounding cylinder
+// do any work. Multiplies T and adds to ins (behind what's already in them: the fog).
+constexpr float kSmokeH = 7.f, kSmokeDensity = 2.5f;
+static inline V3 smokeAxis(V3 b, float h) { float dr = 0.09f * h + 0.022f * h * h; return V3{b.x + dr, b.y + h, b.z + dr}; }
+static inline void smokeAlong(V3 o, V3 d, float tEnd, float jit, float time, float &T, V3 &ins) {
+  const WorldState &w = gWorld.get();
+  if (!w.open || w.fireLight < 0) return;
+  const PointLight &F = w.lights[w.fireLight];
+  const V3 b = F.pos + V3{0.f, 0.55f, 0.f};
+  // bounding cylinder (vertical): around the axis's middle, wide enough for its drift
+  const V3 mid = smokeAxis(b, 0.5f * kSmokeH), top = smokeAxis(b, kSmokeH);
+  const float cr = 0.2f + 0.13f * kSmokeH + 0.75f * (top.x - b.x);
+  const float ox = o.x - mid.x, oz = o.z - mid.z, a = d.x * d.x + d.z * d.z;
+  if (a < 1e-8f) return;
+  const float bb = (ox * d.x + oz * d.z) / a, c = (ox * ox + oz * oz - cr * cr) / a, disc = bb * bb - c;
+  if (disc <= 0.f) return;
+  float t0 = -bb - sycl::sqrt(disc), t1 = -bb + sycl::sqrt(disc);
+  if (sycl::fabs(d.y) > 1e-6f) {  // and between the base and the top
+    float y0 = (b.y - o.y) / d.y, y1 = (b.y + kSmokeH - o.y) / d.y;
+    t0 = sycl::fmax(t0, sycl::fmin(y0, y1)); t1 = sycl::fmin(t1, sycl::fmax(y0, y1));
+  } else if (o.y < b.y || o.y > b.y + kSmokeH) return;
+  t0 = sycl::fmax(t0, 0.f); t1 = sycl::fmin(t1, tEnd);
+  if (t1 <= t0) return;
+
+  const SkyState &sk = w.sky;
+  const V3 sunC = sk.lightCol * (0.25f * cloudShadow(b, sk.lightDir)), amb = skyColor(V3{0.f, 1.f, 0.f});
+  const V3 fireI = F.emit * (F.radius * F.radius * 0.25f * sycl::fmax(sk.lamps, kFireDay) * fireFlicker(time));  // (emit x r^2 / 4: radiance per 1/D^2)
+  constexpr int kN = 8;
+  const float dt = (t1 - t0) / kN;
+  V3 add{0, 0, 0}; float Ts = 1.f;
+  for (int k = 0; k < kN; ++k) {
+    const V3 p = o + d * (t0 + (k + jit) * dt);
+    const float h = p.y - b.y;
+    const V3 ax = smokeAxis(b, h);
+    const float dx = p.x - ax.x, dz = p.z - ax.z, R = 0.18f + 0.13f * h;
+    const float r2 = (dx * dx + dz * dz) / (R * R);
+    if (r2 > 4.f) continue;
+    const float n = gnoise(dx * 1.6f + h * 0.7f, h * 1.1f - time * 0.9f, 91u) + 0.5f * gnoise(dz * 3.1f, h * 2.3f - time * 1.6f, 92u);
+    float rho = sycl::exp(-2.2f * r2) * (1.f - h / kSmokeH) * (1.f - h / kSmokeH) * tsmooth(0.f, 0.4f, h) * sycl::clamp(0.45f + 0.8f * n, 0.f, 1.6f);
+    const float s = kSmokeDensity * rho;
+    if (!(s > 0.f)) continue;
+    const float al = sycl::exp(-s * dt);
+    const V3 q = p - F.pos;
+    const V3 lit = (sunC * sunShadowAt(sk, p) + amb) * 0.55f + fireI * (2.f / (dot(q, q) + 0.05f));  // grey smoke (albedo 0.55) + the fire's glow
+    add = add + lit * (Ts * (1.f - al));
+    Ts *= al;
+  }
+  ins = ins + add * T;
+  T *= Ts;
 }

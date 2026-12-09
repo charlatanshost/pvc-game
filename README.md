@@ -28,6 +28,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/45_lantern_night.png"><img src="screenshots/thumbs/45_lantern_night.jpg" alt="Villagers gathered round the fire under paper lanterns"></a><br><sub><b>Lantern night:</b> every fifth evening the village gathers round the fire, then lets the lanterns go.</sub></td>
 <td><a href="screenshots/life_sim/41_fish_rack.png"><img src="screenshots/thumbs/41_fish_rack.jpg" alt="The fisher's catch hung to dry on a rack"></a><br><sub><b>The fisher</b> hangs the day's catch to dry.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/51_fire_smoke.png"><img src="screenshots/thumbs/51_fire_smoke.jpg" alt="The cooking fire at night: flames, sparks and smoke, the player carrying a lantern"></a><br><sub><b>Firelight:</b> flickering flames, sparks and smoke, and a lantern in your hand after dark.</sub></td>
+<td><a href="screenshots/life_sim/48_villager_stories.png"><img src="screenshots/thumbs/48_villager_stories.jpg" alt="A bench by the fire and other things villagers made in their stories"></a><br><sub><b>Villagers' stories:</b> help a villager through three chapters, and what they make stays in the village.</sub></td>
+<td><a href="screenshots/life_sim/49_tree_crowns.png"><img src="screenshots/thumbs/49_tree_crowns.jpg" alt="Broadleaf trees with leafy crowns on a meadow"></a><br><sub><b>Trees</b> with baked leafy crowns that sway in the wind.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
@@ -77,7 +82,7 @@ character customizer, **F5 / F9** to save / load. All keys and options are in th
 | `2560 1440` | 30 fps | 59 fps | 92 fps |
 | `3840 2160` | under 15 fps | 28 fps | 47 fps |
 
-<sub>The test scene on the Max 1100. The island runs at about 78 fps at 1920x1080 (upscaled).</sub>
+<sub>The test scene on the Max 1100. The island runs at about 57-90 fps at 1920x1080 (upscaled), depending on the view: about 57 in the game view on the village green, 90 by the lake.</sub>
 
 ## Documentation
 

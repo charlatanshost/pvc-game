@@ -101,7 +101,7 @@ struct WorldState {
   int nProps, nRender;             // props[0, nRender) are drawn; the rest only collide
   uint32_t orbAlive;               // game objectives: bit k = orb k not yet collected
   CharacterSDF character;          // the player
-  int open, _p0[3];                // 1: open world (terrain, water, trees) instead of the gallery
+  int open, fireLight, _p0[2];     // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
@@ -925,6 +925,22 @@ static inline void fireTongue(int k, float t, V3 &off, float &r, float &stretch)
   stretch = (k == 0 ? 2.f : 1.7f) + 0.35f * sycl::sin(t * (10.f + 3.f * k) + ph) + 0.2f * sycl::sin(t * (17.f + 5.f * k) + 1.7f * ph);
   off.y = r * (stretch - 1.8f);  // (their feet stay in the logs)
 }
+// Sparks over the fire: kSparks of them, each on a looping flight (its own period), a new
+// random direction each flight and a quarter of flights left out. Drawn as tiny streaks
+// (ellipsoids stretched kSparkStretch along y) by lampsHit, as material 14.
+constexpr int kSparks = 7;
+constexpr float kSparkStretch = 2.4f;
+static inline bool fireSpark(int k, float t, V3 &off, float &r) {
+  const float s = t / (1.3f + 0.17f * k) + 0.37f * k, cyc = sycl::floor(s), u = s - cyc;  // which flight, how far
+  const uint32_t h = thash(uint32_t(int(cyc)) * 9781u + uint32_t(k) * 6271u + 17u);
+  if ((h & 3u) == 0u || u > 0.85f) return false;
+  const float a = 6.2831853f * hashUnit(h >> 2), sp = 0.08f + 0.2f * hashUnit(h >> 9);
+  const float rise = (1.4f + 0.8f * hashUnit(h >> 15)) * u * (1.f - 0.3f * u);  // slowing as it cools
+  const float drift = 0.3f * u * u, wob = 0.04f * sycl::sin(t * 7.f + 2.3f * k);  // the breeze (trees sway towards +x+z)
+  off = V3{sycl::cos(a) * sp * u + drift + wob, 0.3f + rise, sycl::sin(a) * sp * u + drift - wob};
+  r = 0.02f * (1.f - 0.5f * u);
+  return true;
+}
 // Light k's current center, radius and emitted radiance; false if it's gone.
 static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &rad, V3 &e) {
   const PointLight &L = w.lights[k];
@@ -956,17 +972,20 @@ static inline bool lampsHit(V3 ro, V3 rd, float &tBest, int &mat, V3 &n) {
   bool hit = false;
   for (int k = w.lamp0; k < w.nLamps; ++k) {
     const PointLight &L = w.lights[k];
-    if (L.orb == -4) {  // the fire: its flame tongues (ellipsoids: the same test with y squashed)
-      {  // first a sphere round all of them (most rays miss it: the tongues' sines are spared)
-        const V3 oc = ro - (L.pos + V3{0.f, 0.12f, 0.f});
+    if (L.orb == -4) {  // the fire: its flame tongues and sparks (ellipsoids: the same test with y squashed)
+      {  // first a sphere round all of them (most rays miss it: the sines are spared)
+        const V3 oc = ro - (L.pos + V3{0.f, 1.f, 0.f});
         const float b = dot(oc, rd);
         const V3 cp = oc - rd * b;
-        if (dot(cp, cp) > 0.45f * 0.45f || b > 0.45f) continue;
+        if (dot(cp, cp) > 1.25f * 1.25f || b > 1.25f) continue;
       }
       const float t = w.sky.cloudTime;
 #pragma unroll 1
-      for (int f = 0; f < 3; ++f) {
-        V3 off; float r, st; fireTongue(f, t, off, r, st);
+      for (int f = 0; f < 3 + kSparks; ++f) {
+        V3 off; float r, st;
+        if (f < 3) fireTongue(f, t, off, r, st);
+        else if (fireSpark(f - 3, t, off, r)) st = kSparkStretch;
+        else continue;
         const V3 o2 = ro - (L.pos + off), oc{o2.x, o2.y / st, o2.z}, d2{rd.x, rd.y / st, rd.z};
         const float a = dot(d2, d2), tc = -dot(oc, d2) / a;
         const V3 cp = oc + d2 * tc;
@@ -1595,21 +1614,23 @@ constexpr int kAlongSteps = 64;
 // rate: over flat ground the gap halves or better each step, where the sphere bound
 // shrinks it by only the ray's descent. Returns a distance not past the first ground hit
 // (1e30: none within maxd) or the water plane. Only those: march still meets objects.
-static inline float terrainAlong(V3 ro, V3 rd, float maxd) {
+// tol: hit tolerance per metre of distance; steps: at most (then the distance reached:
+// still not past the ground).
+static inline float terrainAlong(V3 ro, V3 rd, float maxd, float tol = 0.0008f, int steps = kAlongSteps) {
   const WorldState &w = gWorld.get();
   if (!w.open) return -1e30f;
   const TerrainView &tv = w.terrain;
   const float hl = sycl::sqrt(rd.x * rd.x + rd.z * rd.z), desc = -rd.y;
   const float ihl = 1.f / sycl::fmax(hl, 1e-6f);
   float d = 0.f;
-  for (int i = 0; i < kAlongSteps; ++i) {
+  for (int i = 0; i < steps; ++i) {
     V3 p = ro + rd * d;
     if (p.y > tv.top + 1.f) {  // above everything: straight to the top
       if (desc <= 0.f) return 1e30f;
       d += (p.y - tv.top) / desc;
     } else {
       float dh = p.y - sycl::fmax(terrainH(tv, p.x, p.z), tv.water);  // the water plane too (flat: no faster rate)
-      if (dh < sycl::clamp(0.0008f * d, 0.0001f, 0.2f)) return d;
+      if (dh < sycl::clamp(tol * d, 0.0001f, 250.f * tol)) return d;
       int i0 = sycl::clamp(int((p.x - tv.x0) * (1.f / tv.t0)), 0, tv.n0 - 1), j0 = sycl::clamp(int((p.z - tv.z0) * (1.f / tv.t0)), 0, tv.n0 - 1);
       const sycl::float4 G = tv.slopeG[j0 * tv.n0 + i0];
       // per level: gap / closing rate, but no further than the level reaches sideways
@@ -1901,8 +1922,11 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
     if (L.orb == -4) {  // a flame: white-yellow at its foot, orange, then red at the tips
       const float t = w.sky.cloudTime, hy = sycl::clamp((p.y - L.pos.y + 0.08f) / 0.45f, 0.f, 1.f);
       const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z)) * sycl::fmax(w.sky.lamps, kFireDay) * fireFlicker(t);
-      const V3 col = hy < 0.4f ? vlerp(V3{1.f, 0.85f, 0.45f}, V3{1.f, 0.5f, 0.12f}, hy / 0.4f) : vlerp(V3{1.f, 0.5f, 0.12f}, V3{0.8f, 0.18f, 0.04f}, (hy - 0.4f) / 0.6f);
-      s.emissive = col * (0.12f * m * (1.15f - 0.6f * hy));  // (as bright as the light would wash it white)
+      V3 col = hy < 0.4f ? vlerp(V3{1.f, 0.85f, 0.45f}, V3{1.f, 0.5f, 0.12f}, hy / 0.4f) : vlerp(V3{1.f, 0.5f, 0.12f}, V3{0.8f, 0.18f, 0.04f}, (hy - 0.4f) / 0.6f);
+      float k = 0.12f * (1.15f - 0.6f * hy);  // (as bright as the light would wash it white)
+      const float sy = p.y - L.pos.y - 0.55f;
+      if (sy > 0.f) { col = V3{1.f, 0.55f, 0.18f}; k = 0.22f * sycl::fmax(1.f - sy / 1.7f, 0.15f); }  // a spark: orange, fading as it rises
+      s.emissive = col * (k * m);
       s.albedo = col * 0.8f;  // (not 0: the denoiser divides by the albedo and multiplies back)
     }
     // Paper lanterns (orb -3, lit on their own): the shade takes the paper's colour, dimmed,

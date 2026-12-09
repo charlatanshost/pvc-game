@@ -30,6 +30,15 @@
 #include <algorithm>
 #include <vector>
 
+#ifndef PVC_FAR
+#define PVC_FAR 1
+#endif
+constexpr float kFarRange = 400.f;  // farField: how far beyond a bounce ray's range it looks for land
+#ifndef PVC_BOUNCE_MAP
+#define PVC_BOUNCE_MAP 1
+#endif
+// shadow ray max distance meaning "shadowed from the sun shadow map already" (shade)
+constexpr float kShadowMapped = 3e30f;
 #ifndef PVC_SDF_SG
 #define PVC_SDF_SG 32
 #endif
@@ -42,6 +51,7 @@
 struct MarchLimits {
   int primarySteps = 160; float primaryRange = 120.f;
   int bounceSteps = 96; float bounceRange = 60.f;
+  int mirrorSteps = 96; float mirrorRange = 60.f;  // bounce rays after a mirror (seen sharp: water)
   int shadowSteps = 96; float shadowRange = 40.f;
   float offset = 0.003f;  // new rays start this far off the surface
 };
@@ -116,6 +126,7 @@ class WavefrontPT {
 #endif
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
+        if (PVC_FAR && b > 0) farField(cur, cnt);
         if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
         if (item && b == 0) itemRays(cur, cnt, b);  // camera rays only: bounce light hardly sees small things (0.15 ms less)
         charSurface(cur, cnt);
@@ -147,13 +158,13 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort", "item"};
-    double ms[15] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort", "item", "far"};
+    double ms[16] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
     printf("  stages per frame:");
-    for (int k = 0; k < 15; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    for (int k = 0; k < 16; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
   }
@@ -233,11 +244,17 @@ class WavefrontPT {
   void sdfHit(int cur, const int *cnt, float t, int bounce, bool hasMesh) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     size_t n = n_;
-    int steps = bounce == 0 ? limits.primarySteps : limits.bounceSteps;
-    float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
+    const int steps0 = bounce == 0 ? limits.primarySteps : limits.bounceSteps, mSteps = limits.mirrorSteps;
+    const float range0 = bounce == 0 ? limits.primaryRange : limits.bounceRange, mRange = limits.mirrorRange;
+    const int *pidQ = rayPid_[cur], *spec = spec_;
     rec(4, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
+      // a mirror bounce (spec: the last bounce was specular) is seen as sharply as the camera
+      // ray: full range, and no farField stand-in
+      const bool mirror = bounce > 0 && spec[pidQ[i]] != 0;
+      const int steps = mirror ? mSteps : steps0;
+      const float range = mirror ? mRange : range0;
       float tMesh = hasMesh ? ht[i] : 1e30f;
       int meshMat = hasMesh ? hm[i] : -1;
       V3 ro = o[i], rd = d[i];
@@ -261,10 +278,53 @@ class WavefrontPT {
         if (bounce == 0 && grassOnRay(ro, rd, dd, mat, n, t, tg, ng, fl)) { dd = tg; mat = fl ? 16 : 13; n = ng; }
         ht[i] = dd; hm[i] = mat; hn[i] = n;
       } else if (meshMat < 0) {
-        hm[i] = -1;  // miss: sky
+        // miss: sky; a bounce ray that only reached its range: farField
+        if (PVC_FAR && bounce > 0 && !mirror && dd > range) { hm[i] = -2; ht[i] = dd; } else hm[i] = -1;
       }  // else keep the mesh hit written by meshHit
       float tl = hm[i] >= 0 ? ht[i] : 1e30f; int ml; V3 nl;
       if (lampsHit(ro, rd, tl, ml, nl)) { ht[i] = tl; hm[i] = ml; hn[i] = nl; }  // lamps: analytic, cheap
+    }));
+  }
+
+  // Bounce rays that reached their range (hm -2, ht: how far) without a hit. Taking the
+  // sky there brightened shaded walls by 3-6% (the horizon instead of distant land), so
+  // the heightfield beyond is found by terrainAlong (no objects) and shaded simply: its
+  // albedo under the sun or moon (cloud shadows, no terrain shadows) and the sky, hazed
+  // with distance. The colour goes in hn, hm becomes -3 (shade adds it); no ground within
+  // kFarRange: sky (-1). About 0.5 ms; the shorter bounce range saves 1.5-2 ms.
+  void farField(int cur, const int *cnt) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_;
+    size_t n = n_;
+    rec(15, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+      size_t i = it.get_global_id(0);
+      if (i >= n || int(i) >= *cnt || hm[i] != -2) return;
+      if (!gWorld.get().open) { hm[i] = -1; return; }  // (no terrain: the gallery)
+      const V3 rd = d[i], p0 = o[i] + rd * ht[i];
+      // coarse: a metre or so at that distance, 24 steps (12: shaded walls 3-5% too bright)
+      const float ta = terrainAlong(p0, rd, kFarRange, 0.01f, 24);
+      if (!(ta < 1e29f)) { hm[i] = -1; return; }
+      const WorldState &w = gWorld.get(); const SkyState &sk = w.sky;
+      const V3 q = p0 + rd * ta;
+      // out of steps still well above the ground: most of those go on to the sky
+      if (q.y - sycl::fmax(terrainH(w.terrain, q.x, q.z), w.terrain.water) > 0.03f * (ht[i] + ta)) { hm[i] = -1; return; }
+      V3 c;
+      if (q.y < w.terrain.water + 0.02f) {
+        c = skyColor(V3{rd.x, sycl::fabs(rd.y), rd.z}) * 0.3f;  // water: a dim sky reflection
+      } else {
+        const V3 nq = terrainNormalAt(w.terrain, q.x, q.z);
+        const float ndl = sycl::fmax(dot(nq, sk.lightDir), 0.f);
+        const V3 lit = sk.lightCol * (ndl * cloudShadow(q, sk.lightDir)) + skyColor(norm(V3{nq.x, nq.y + 1.f, nq.z})) * 0.8f;
+        // albedo from afar (terrainAlbedo's noise costs too much here): grass, rock on
+        // steep slopes, snow high up, beach by the water
+        const float slope = 1.f - nq.y, wl = w.terrain.water;
+        V3 alb = vlerp(V3{0.11f, 0.19f, 0.05f}, V3{0.31f, 0.29f, 0.26f}, tsmooth(0.15f, 0.3f, slope));
+        alb = vlerp(alb, V3{0.85f, 0.87f, 0.9f}, tsmooth(100.f, 120.f, q.y) * (1.f - tsmooth(0.35f, 0.5f, slope)));
+        alb = vlerp(alb, V3{0.6f, 0.54f, 0.4f}, 1.f - tsmooth(wl + 0.8f, wl + 2.2f, q.y));
+        c = mul(alb, lit);
+      }
+      const float T = sycl::exp(-sk.fog * (ht[i] + ta));
+      c = c * T + skyColor(norm(V3{rd.x, 0.06f, rd.z})) * (1.f - T);
+      hn[i] = c; hm[i] = -3;
     }));
   }
 
@@ -375,6 +435,7 @@ class WavefrontPT {
         T = fogAlong(ro, rd, hm[i] < 0 ? 4000.f : ht[i], r.next(), t, ins);
         rngA[pid] = r.s;
       }
+      smokeAlong(ro, rd, hm[i] < 0 ? 4000.f : ht[i], hashUnit(uint32_t(pid) * 747796405u + uint32_t(t * 977.f)), t, T, ins);  // the fire's smoke
       // aerial perspective (moved here from shade when the atmosphere pass runs):
       // haze toward hits, taking the horizon's color in that direction (grey under cloud)
       if (hm[i] >= 0 && sk.fog > 0.f) {
@@ -459,7 +520,9 @@ class WavefrontPT {
         auto add = [&](V3 c) {
           rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
         };
-        if (mat < 0) {
+        if (mat == -3) {
+          add(mul(thr, hn[i]));  // distant land (farField)
+        } else if (mat < 0) {
           // clouds: marched for camera and mirror rays, a cheap cover lookup for diffuse bounces
           bool full = specA[pid] != 0;
           float T;
@@ -500,6 +563,16 @@ class WavefrontPT {
             newD = scat.dir;
             wantShadow = scat.wantShadow; shadowDir = scat.shadowDir; shadowMax = scat.shadowMax;
             shadowC = scat.sun ? scat.shadowC * cloudShadow(p, scat.shadowDir) : scat.shadowC;
+            // Sun/moon light at a bounce: the sun shadow map (it holds terrain, trees, rocks) instead of
+            // marching shadowSdf; the mesh, NPC and item passes still test the ray. Bounce light
+            // is soft after the denoiser, so the map's 0.4 m texels don't show.
+            float vis;
+            // Not on characters and items: they're smaller than a few texels and would shadow
+            // themselves (the map holds the player too).
+            if (PVC_BOUNCE_MAP && bounce >= 1 && mat != 7 && mat != 17 && wantShadow && scat.sun && sunShadowMapped(sk, p, nn, vis)) {
+              shadowC = shadowC * vis; shadowMax = kShadowMapped;
+              if (!(vis > 0.f)) wantShadow = false;
+            }
             specA[pid] = scat.specular ? 1 : 0;
           }
           if (alive && bounce >= 1) {
@@ -581,6 +654,11 @@ class WavefrontPT {
       if (pid < 0) return;
       int m;
       const float tMax = stm[i], range = sycl::fmin(range0, tMax);
+      if (tMax == kShadowMapped) {  // already shadowed from the sun shadow map (shade)
+        V3 c = sc[i];
+        rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
+        return;
+      }
       // Shadow rays start on a surface, where the sphere bound is about 0, and creep away
       // from it; the pre-march's ray-directional step leaves the ground at once.
       const float tAlong = PVC_ALONG ? terrainAlong(so[i], sd[i], range) : -1e30f;

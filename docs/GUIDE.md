@@ -115,6 +115,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_DUMP_FRAMES` | off | with `PVC_DUMP`: save after this many frames instead, with a fixed 1/30 s time step (repeatable) |
 | `PVC_BEAUTY` | off | number of frames: accumulate that many at native resolution (no denoiser, paused) and save `beauty.ppm` (or `PVC_DUMP`) |
 | `PVC_GRAPH` | off | `1` starts with the frame-time graph on (F3) |
+| `PVC_BOUNCE_RANGE`, `PVC_BOUNCE_STEPS` | `60`, `64` | open world: how far and how many steps bounce rays march (references for image tests: `300`, `128`) |
 | `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
@@ -319,8 +320,8 @@ beside the old villager's door. They thank you with a present and become closer 
 and the village talks about it.
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
-on a tripod over flickering flames, which light the green after dark (after dark you also
-carry a lantern). Stand beside it and press E to see the recipes (the
+on a tripod over flickering flames (sparks rising, a thread of smoke above) that light
+the green after dark (after dark you also carry a lantern). Stand beside it and press E to see the recipes (the
 ones you have the ingredients for are green), then press 1-5 to cook one into your bag:
 - mushroom soup: mushrooms and vegetables
 - berry pie: 2 berries and eggs
