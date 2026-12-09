@@ -368,6 +368,7 @@ The bake is enqueued on `q`, so it is ordered with rendering.
   - NPCs are not in `scene()`, so the march loop doesn't grow with them.
   - `npcHit` and `shadowNpc` (`npcMarch`): ray vs the crowd's sphere, then vs each NPC's bounding sphere into a bitmask, and sphere tracing of only those grids up to the current hit.
   - A hit stores which character it is (`characterRef`: 0 player, 1 + i NPC i) in the mesh-material slot. `chars` and `shade` read it, so no pass searches the characters again.
+  - The player rides along in the path tracer (`WorldState::playerPass`, mask bit `kPlayerBit`, `WavefrontPT::player`): in `scene()` it cost every march step (about 1 ms). The raymarch preview and the megakernel keep the player in `scene()`.
   - The raymarch preview (P) and the legacy megakernel don't draw NPCs.
 
 ## Presentation

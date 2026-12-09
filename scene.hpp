@@ -101,7 +101,8 @@ struct WorldState {
   int nProps, nRender;             // props[0, nRender) are drawn; the rest only collide
   uint32_t orbAlive;               // game objectives: bit k = orb k not yet collected
   CharacterSDF character;          // the player
-  int open, fireLight, _p0[2];     // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
+  int open, fireLight;             // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
+  int playerPass, _p0;             // 1: the player is drawn by the character passes (charMarch), not scene()
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
@@ -333,22 +334,29 @@ static inline bool raySphere(V3 ro, V3 rd, V3 c, float r, float &t0, float &t1) 
   h = sycl::sqrt(h); t0 = -b - h; t1 = -b + h;
   return true;
 }
+// The player too, in the wavefront path tracer (WorldState::playerPass): in scene() it cost
+// every march step of every ray (about 1 ms of sdfHit and 0.4 ms of shadowSdf). Mask bit
+// kPlayerBit is the player.
+constexpr int kPlayerBit = 31;
+static_assert(kMaxNpcs <= kPlayerBit, "NPC mask bits");
+static inline bool charSphere(const CharacterSDF &ch, V3 ro, V3 rd, float tMax, float &a, float &b) {
+  V3 lc = (ch.lo + ch.hi) * 0.5f;
+  V3 c = ch.pos + V3{ch.cosY * lc.x + ch.sinY * lc.z, lc.y, -ch.sinY * lc.x + ch.cosY * lc.z};
+  return raySphere(ro, rd, c, len(ch.hi - ch.lo) * 0.5f, a, b) && b > 0.f && a < tMax;
+}
 static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
   const WorldState &w = gWorld.get();
   const NpcBound nb = w.npcBound;
+  // the characters this ray can meet (most rays: none or one or two), by each one's bounding sphere
+  uint32_t mask = 0; float tA = 1e30f, tB = 0.f, a, b;
+  if (w.playerPass && w.character.visible && charSphere(w.character, ro, rd, tMax, a, b)) {
+    mask = 1u << kPlayerBit; tA = a; tB = b;
+  }
   float t0, t1;
-  if (nb.n == 0 || !raySphere(ro, rd, nb.c, nb.r, t0, t1) || t1 < 0.f || t0 > tMax) return false;
-  // the NPCs this ray can meet (most rays: none or one or two), by each one's bounding sphere
-  uint32_t mask = 0; float tA = 1e30f, tB = 0.f;
+  if (nb.n > 0 && raySphere(ro, rd, nb.c, nb.r, t0, t1) && t1 >= 0.f && t0 <= tMax) {
 #pragma unroll 1
-  for (int i = 0; i < nb.n; ++i) {
-    const CharacterSDF &ch = w.npcs[i];
-    V3 lc = (ch.lo + ch.hi) * 0.5f;
-    V3 c = ch.pos + V3{ch.cosY * lc.x + ch.sinY * lc.z, lc.y, -ch.sinY * lc.x + ch.cosY * lc.z};
-    float a, b;
-    if (raySphere(ro, rd, c, len(ch.hi - ch.lo) * 0.5f, a, b) && b > 0.f && a < tMax) {
-      mask |= 1u << i; tA = sycl::fmin(tA, a); tB = sycl::fmax(tB, b);
-    }
+    for (int i = 0; i < nb.n; ++i)
+      if (charSphere(w.npcs[i], ro, rd, tMax, a, b)) { mask |= 1u << i; tA = sycl::fmin(tA, a); tB = sycl::fmax(tB, b); }
   }
   if (!mask) return false;
   float t = sycl::fmax(tA, 0.f), tEnd = sycl::fmin(tB, tMax);
@@ -358,8 +366,8 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
     float d = 1e30f; int hit;
     for (uint32_t m = mask; m; m &= m - 1) {
       int i = sycl::ctz(m);
-      float di = charDistance(w.npcs[i], p, d, hit);
-      if (hit && di < d) { d = di; who = 1 + i; }
+      float di = charDistance(i == kPlayerBit ? w.character : w.npcs[i], p, d, hit);
+      if (hit && di < d) { d = di; who = i == kPlayerBit ? 0 : 1 + i; }
     }
     if (d < sycl::clamp(0.0005f * t, 0.0002f, 0.3f)) { tHit = t; return true; }
     t += d;
@@ -1579,8 +1587,10 @@ static inline float scene(V3 p, float t, int &mat, float along = -1e30f) {
   float od = orbsDistance(p, t);
   if (od < d) { d = od; mat = 6; }
   // the player character (not in sceneSolid: it doesn't collide with itself; NPCs: see npcMarch)
-  int ch; float cd = charDistance(w.character, p, d, ch);
-  if (ch && cd < d) { d = cd; mat = 7; }
+  if (!w.playerPass) {
+    int ch; float cd = charDistance(w.character, p, d, ch);
+    if (ch && cd < d) { d = cd; mat = 7; }
+  }
   return d;
 }
 

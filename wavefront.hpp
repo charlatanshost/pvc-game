@@ -59,7 +59,8 @@ struct MarchLimits {
 class WavefrontPT {
  public:
   MarchLimits limits;
-  int npcs = 0;  // NPCs drawn this frame (0: their passes are skipped)
+  int npcs = 0;  // NPCs drawn this frame (0 and no player: their passes are skipped)
+  bool player = false;  // the player is drawn by those passes (WorldState::playerPass), not scene()
   bool item = false;  // an errand item lies in the world (false: its passes are skipped)
   WavefrontPT(sycl::queue &q, int w, int h) : q_(q), w_(w), h_(h), n_(size_t(w) * h) {
     profile_ = q_.has_property<sycl::property::queue::enable_profiling>();
@@ -127,7 +128,7 @@ class WavefrontPT {
         if (mesh.valid) meshHit(cur, cnt, mesh);
         sdfHit(cur, cnt, t, b, hasMesh);
         if (PVC_FAR && b > 0) farField(cur, cnt);
-        if (npcs > 0 && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
+        if ((npcs > 0 || player) && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
         if (item && b == 0) itemRays(cur, cnt, b);  // camera rays only: bounce light hardly sees small things (0.15 ms less)
         charSurface(cur, cnt);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
@@ -137,7 +138,7 @@ class WavefrontPT {
         if (useRT) shadowMeshRT(shCnt(s, b), rt_); else
 #endif
         if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
-        if (npcs > 0) shadowNpc(shCnt(s, b));
+        if (npcs > 0 || player) shadowNpc(shCnt(s, b));
         if (item && b == 0) shadowItem(shCnt(s, b));  // their shadows on what the camera sees
         shadowSdf(shCnt(s, b), t);
       }

@@ -1302,6 +1302,12 @@ int main(int argc, char **argv) {
         lastPos = c.pos; lastCos = c.cosY; lastSin = c.sinY;
       }
       q.memcpy(gWorld, &charRing[slot], sizeof(CharacterSDF), offsetof(WorldState, character));
+      {  // the wavefront path tracer draws the player in its character passes, not scene() (charMarch)
+        static int pass = -1;
+        int want = (pathTrace && wavefront && wf && !getenv("PVC_PLAYER_SCENE")) ? 1 : 0;
+        if (want != pass) { pass = want; q.memcpy(gWorld, &pass, sizeof pass, offsetof(WorldState, playerPass)); }
+        if (wf) wf->player = pass && charRing[slot].visible;
+      }
       if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
         static sycl::event ring[4]; static bool full[4] = {}; static double bsum = 0; static long vsum = 0; static int bn = 0;
         int r = bn & 3;
