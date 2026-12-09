@@ -697,6 +697,7 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   partColors(cp, out.colors);
   out.head = pose.head; out.headR = pose.headR;
   out.browX = pose.browX; out.browW = pose.browW; out.browArc = pose.browArc;
+  out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
   return out;
 }
 

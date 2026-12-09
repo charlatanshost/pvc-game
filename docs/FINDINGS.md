@@ -428,10 +428,13 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 - Fix: drops read the heights as the batch started and add changes to a separate grid as fixed-point integers (2^20 per meter). Integer adds commute, so the sums don't depend on order. The deltas are applied after each batch.
 - Now bit-identical images on every run. Erosion takes 38–40 ms at startup (about 30 before), with the same carve and deposit totals.
 
-**NPC ghosting: no motion vectors needed yet** (2026-12-07).
+**Character ghosting and motion vectors** (2026-12-07, motion vectors 2026-12-09).
 - Walking villagers with the denoiser and upscaler on (the default) show no visible trails: SVGF and TAAU reject the changed history.
 - With `PVC_DENOISE=0` they smear: that mode is plain accumulation, with a blend floor of 0.2 while animation runs. It's a reference mode, so this was left as is.
-- Revisit motion vectors if NPCs get faster (running), or if the camera moves while they walk and trails appear.
+- **Running player (12 m/s, `PVC_AUTOWALK=2`, third person):** without motion vectors the legs smeared into a darker double, since the history was looked up where the body is now. With rigid motion vectors (each character's position and facing last frame; `PVC_MOTION=0` turns them off) the legs and arms stay crisp. Cost: none measurable (15.39 vs 15.40 ms). All goldens unchanged (they are still frames).
+- **NPC draw slots are re-sorted by distance every frame,** so last frame's transform is kept per NPC (npc.hpp), not per slot. A move of over 2 m in a frame (appearing at a door) counts as no motion.
+- **Not a ghost: check against a still frame first.** A faded 'second head' beside the running player and a grey smear on the sand looked like trails, but a paused frame and a `PVC_BEAUTY` reference at the same spot have them too: darker sand on the dune. Two fixes for imagined ghosts were tried and removed, since they had nothing to fix: rejecting upscaler history where last frame's samples were all clearly nearer (disocclusion), and cutting denoiser history when a sample falls far outside the history's luminance spread (a moving shadow).
+- Lesson: to judge ghosting, render the same place still (load the save written at the end of the moving run) and compare.
 
 **Frame-time graph (F3):** it has its own draw list and kernel. The UI kernel loops over every rectangle for each pixel in its list's bounding box. With 120 bars in the HUD list, that box would have stretched from the stats (top left) to the graph (top right), across the whole screen.
 

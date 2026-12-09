@@ -297,6 +297,12 @@ class NpcCrowd {
       const NpcBody &s = host_[i];
       wp.chars[k] = charSDF(g, npc.pose, npc.params, s.yaw, s.pos, true, grids_ + size_t(k) * kGridVoxels,
                             upDev_->prims + k * kMaxCharPrims, upDev_->bounds + k * kMaxCharPrims);
+      // motion vectors: where this NPC (not this slot: slots are re-sorted every frame) was last
+      // frame, if it was drawn then and didn't jump (appearing at a door, a teleport)
+      CharacterSDF &c = wp.chars[k];
+      Npc &n = npc;
+      if (n.lastBake == slot_ - 1 && len(n.lastPos - c.pos) < 2.f) { c.prevPos = n.lastPos; c.prevCosY = n.lastCos; c.prevSinY = n.lastSin; }
+      n.lastBake = slot_; n.lastPos = c.pos; n.lastCos = c.cosY; n.lastSin = c.sinY;
     });
     long total = 0;
     V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
@@ -672,6 +678,8 @@ class NpcCrowd {
     CharacterParams params;
     CharacterAnim anim;
     CharPose pose;
+    uint32_t lastBake = ~0u;  // bake() call it was last drawn in, and its transform then (motion vectors)
+    V3 lastPos{0, 0, 0}; float lastCos = 1.f, lastSin = 0.f;
   };
   sycl::queue &q_, &gq_;
   std::vector<Npc> npcs_;

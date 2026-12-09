@@ -56,6 +56,8 @@ struct CharacterSDF {
   V3 colors[kNumParts];
   V3 head; float headR;        // skull center and head unit (character space), for skin coloring
   float browX, browW, browArc, _p3;  // painted brows (head units): inner end x, half height (0: none), arch height
+  V3 prevPos; float prevCosY;  // last frame's feet position and facing (motion vectors for the denoiser and upscaler)
+  float prevSinY, _p4[3];
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -301,6 +303,18 @@ static inline float charDistance(const CharacterSDF &ch, V3 p, float dBest, int 
 static inline const CharacterSDF &characterRef(int who) {
   const WorldState &w = gWorld.get();
   return who >= 1 ? w.npcs[who - 1] : w.character;
+}
+// Motion vectors for the characters: where a point p on character `who` (or a direction
+// there) was last frame. Rigid: the body's position and facing; limbs swinging within it
+// are left to the denoiser's same-surface tolerance.
+static inline V3 characterPrevDir(int who, V3 v) {
+  const CharacterSDF &ch = characterRef(who);
+  V3 q{ch.cosY * v.x - ch.sinY * v.z, v.y, ch.sinY * v.x + ch.cosY * v.z};  // to character space
+  float c = ch.prevCosY, s = ch.prevSinY;
+  return {c * q.x + s * q.z, q.y, -s * q.x + c * q.z};                    // back out, last frame's facing
+}
+static inline V3 characterPrevPoint(int who, V3 p) {
+  return characterRef(who).prevPos + characterPrevDir(who, p - characterRef(who).pos);
 }
 // NPCs are not part of scene(): there they cost every march step of every ray
 // (about 0.4 ms of sdfHit) even with no NPC around. Rays meet them in passes of

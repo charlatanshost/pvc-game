@@ -150,7 +150,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
 | `PVC_FURNACE` | off | `1`: white furnace test (uniform white sky, everything white, no sun or lamps): prints how far the raw image is from 1 everywhere, then exits. `2`: the same measurement of the scene as it is. `PVC_FURNACE_FRAMES` (256) frames, `PVC_FURNACE_OUT=file.ppm` a deviation map. Not with upscaling (use 1280x720). |
-| `PVC_AUTOWALK` | off | test helper: holds W and prints the player position |
+| `PVC_AUTOWALK` | off | test helper: holds W and prints the player position (`2`: runs, as with Shift) |
+| `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history is looked up where the body is now), for comparison |
 
 ## Building a scene
 

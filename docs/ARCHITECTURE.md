@@ -212,6 +212,7 @@ SVGF-style, all per-pixel kernels:
 2. **Temporal:** reproject each pixel into the previous camera and check that the history belongs
    to the same surface (world position and normal). Then blend, tracking luminance moments to get the variance.
    History is capped at 12 frames while animating and 64 when paused.
+   Points on a character (the G-buffer's `who`) first move to where they were last frame (motion vectors, below).
 3. **Spatial:** 5 a-trous passes (step 1, 2, 4, 8, 16) with edge stops on normal, plane distance and
    luminance relative to the noise. The first pass's output feeds the history.
    Glossy pixels get only the first passes, so reflections stay sharp.
@@ -229,6 +230,10 @@ the internal resolution (`buildRenderTargets` in main.cpp; U recreates them), an
 3. **History:**
    - The pixel's world point comes from the G-buffer: the closest depth among the near samples, so edges follow the foreground. Sky uses its direction.
    - That point is reprojected into the previous camera, and the output-resolution history is sampled with a 4x4 Catmull-Rom filter.
+   - **Motion vectors** (denoiser and upscaler): a point on a character is first carried to where it was last frame
+     (`characterPrevPoint`): rigid, from the body's position and facing now and then (`CharacterSDF::prevPos`, `prevCosY`, `prevSinY`).
+     The player's are kept in main.cpp; the NPCs' per NPC in npc.hpp, because the draw slots are re-sorted by distance every frame.
+     Limbs swinging within the body are left to the same-surface tolerance.
 4. **Clamp and blend:**
    - The history is clipped to the min/max of the near current samples; whatever it remembers that isn't there now is ghosting.
    - Blend weight is 1/frames, capped at 12 frames while animating and 32 when paused, halved on heavy clipping.

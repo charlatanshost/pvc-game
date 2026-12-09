@@ -118,7 +118,7 @@ More character detail comes later.
      - Tint materials.
      - What's possible depends on how the art was made.
    - **Assets needed:** rigged, animated characters (made in Blender, or free sources such as Mixamo-rigged models), exported as glTF.
-   - **Watch for:** the denoiser needs motion vectors for moving characters, or their history is rejected and they stay noisy.
+   - **Watch for:** the characters' motion vectors are rigid (body position and facing). Skinned meshes would want per-vertex motion.
 8. **Scenes, next steps**
    - Embree instancing, so model copies don't duplicate triangles.
    - Moving models.
@@ -146,12 +146,11 @@ More character detail comes later.
 - One sun, no sky model.
 - Emissive *mesh* materials (e.g. the Lantern model's glass) light the scene only through path hits, so they are noisy; SDF lights (orbs, lamps) are sampled.
 - Lamp posts don't cast shadows or collide.
-- The denoiser ghosts slightly on fast-moving lighting; motion vectors for animated SDF objects would help.
+- The denoiser may ghost slightly on fast-moving lighting (a moving shadow on still ground keeps its history). Not seen in tests so far.
 
 **Upscaling**
 - Ideas:
-  - Full-resolution albedo (a primary-ray-only G-buffer pass at window resolution) for sharper textures.
-  - Motion vectors for animated SDF objects (bobbing sphere, character) so their history isn't clipped.
+  - Motion vectors for the other moving things (orbs bobbing, lanterns rising); characters have them.
   - Dynamic render scale to hold a target frame rate.
 
 **Performance**

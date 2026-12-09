@@ -23,6 +23,7 @@ struct GBufferView {
   V3 *fog = nullptr;         // light scattered by fog/haze in front of the hit (sum over samples; part of radiance).
                              // Kept out of the albedo demodulation: divided by a textured albedo and
                              // filtered, it would come back with the texture's pattern stamped on it.
+  int *who = nullptr;        // character seen (characterRef index), -1 none: its history follows the body
 };
 
 // true unless x is inf or NaN (exponent bits all set); safe under -ffast-math
@@ -43,6 +44,8 @@ class Denoiser {
     alb_ = sycl::malloc_device<V3>(n_, q_);
     gloss_ = sycl::malloc_device<float>(n_, q_);
     fog_ = sycl::malloc_device<V3>(n_, q_);
+    who_ = sycl::malloc_device<int>(n_, q_);
+    q_.memset(who_, 0xff, sizeof(int) * n_);
     q_.memset(fog_, 0, sizeof(V3) * n_);
     out = sycl::malloc_device<V3>(n_, q_);
     q_.wait();
@@ -51,11 +54,12 @@ class Denoiser {
     q_.wait();
     for (int k = 0; k < 2; ++k)
       for (void *p : {(void *)pos_[k], (void *)nrm_[k], (void *)z_[k], (void *)hist_[k], (void *)mom_[k], (void *)tmp_[k]}) sycl::free(p, q_);
-    for (void *p : {(void *)alb_, (void *)gloss_, (void *)fog_, (void *)out}) sycl::free(p, q_);
+    for (void *p : {(void *)alb_, (void *)gloss_, (void *)fog_, (void *)who_, (void *)out}) sycl::free(p, q_);
   }
 
   // Where the path tracer writes this frame's G-buffer.
-  GBufferView gbuffer() const { return {pos_[cur_], nrm_[cur_], z_[cur_], alb_, gloss_, fog_}; }
+  GBufferView gbuffer() const { return {pos_[cur_], nrm_[cur_], z_[cur_], alb_, gloss_, fog_, motion ? who_ : nullptr}; }
+  bool motion = true;  // characters' motion vectors (PVC_MOTION=0: off, history from where the body is now)
 
   // radiance: per-pixel SUM of spp samples. Result (linear HDR) in `out`.
   // maxHistory: cap on the frames averaged (lower = less ghosting under animation).
@@ -63,6 +67,7 @@ class Denoiser {
     const int w = w_, h = h_; const size_t n = n_;
     const int c = cur_, p = cur_ ^ 1;
     V3 *pos = pos_[c], *nrm = nrm_[c], *ppos = pos_[p], *pnrm = nrm_[p], *alb = alb_, *fogB = fog_;
+    const int *whoB = motion ? who_ : nullptr;
     float *z = z_[c], *pz = z_[p], *gloss = gloss_;
     sycl::float4 *hist = hist_[c], *phist = hist_[p], *t0 = tmp_[0], *t1 = tmp_[1];
     sycl::float2 *mom = mom_[c], *pmom = mom_[p];
@@ -83,6 +88,8 @@ class Denoiser {
       if (zi > 0.f && !reset) {
         // project this pixel's surface point into the previous camera
         V3 P = pos[i], N = nrm[i];
+        // a character's point: where it was last frame (it moved with the body)
+        if (int who = whoB ? whoB[i] : -1; who >= 0) { P = characterPrevPoint(who, P); N = characterPrevDir(who, N); }
         float cp = sycl::cos(pc.pitch);
         V3 f{sycl::sin(pc.yaw) * cp, sycl::sin(pc.pitch), sycl::cos(pc.yaw) * cp};
         V3 r = norm(cross(V3{0, 1, 0}, f)), up = cross(f, r);
@@ -218,6 +225,6 @@ class Denoiser {
   int cur_ = 0;
   V3 *pos_[2], *nrm_[2]; float *z_[2];
   sycl::float4 *hist_[2], *tmp_[2]; sycl::float2 *mom_[2];
-  V3 *alb_; float *gloss_; V3 *fog_;
+  V3 *alb_; float *gloss_; V3 *fog_; int *who_;
   sycl::event lastEv_;
 };

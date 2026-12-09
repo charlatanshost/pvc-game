@@ -359,6 +359,7 @@ int main(int argc, char **argv) {
     if (!upscaleOn) { RW = W; RH = H; }
     wf = std::make_unique<WavefrontPT>(q, RW, RH);
     denoiser = std::make_unique<Denoiser>(q, RW, RH);
+    denoiser->motion = !(getenv("PVC_MOTION") && atoi(getenv("PVC_MOTION")) == 0);
     upscaler = upscaleOn ? std::make_unique<Upscaler>(q, W, H, RW, RH) : nullptr;
     post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
@@ -1062,7 +1063,8 @@ int main(int argc, char **argv) {
     }
 
     V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
-    float moveSpeed = openWorld ? (shiftDown ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
+    static const bool autoRun = getenv("PVC_AUTOWALK") && atoi(getenv("PVC_AUTOWALK")) == 2;  // test: hold Shift+W
+    float moveSpeed = openWorld ? (shiftDown || autoRun ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
     float sp = moveSpeed * dt;
     if (game) {
       if (restart) {
@@ -1178,6 +1180,12 @@ int main(int argc, char **argv) {
       uint32_t slot = poseSlot++ & 7;
       buildCharacter(charParams, charAnim, poseRing[slot]);
       charRing[slot] = charBaker.bake(poseRing[slot], charParams, charAnim.yaw, g.pos, thirdPerson || customizing);
+      {  // last frame's transform, for motion vectors (a jump of over 2 m is a teleport: no motion)
+        static V3 lastPos = g.pos; static float lastCos = charRing[slot].cosY, lastSin = charRing[slot].sinY;
+        CharacterSDF &c = charRing[slot];
+        if (len(lastPos - c.pos) < 2.f) { c.prevPos = lastPos; c.prevCosY = lastCos; c.prevSinY = lastSin; }
+        lastPos = c.pos; lastCos = c.cosY; lastSin = c.sinY;
+      }
       q.memcpy(gWorld, &charRing[slot], sizeof(CharacterSDF), offsetof(WorldState, character));
       if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
         static sycl::event ring[4]; static bool full[4] = {}; static double bsum = 0; static long vsum = 0; static int bn = 0;

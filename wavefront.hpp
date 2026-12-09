@@ -479,6 +479,7 @@ class WavefrontPT {
             bool okN = dot(nn, nn) > 0.5f;
             gb.pos[pid] = p; gb.n[pid] = okN ? nn : V3{0, 1, 0}; gb.z[pid] = ht[i];
             gb.alb[pid] = sp.albedo; gb.gloss[pid] = sp.metallic * (1.f - sp.roughness);
+            if (gb.who) gb.who[pid] = mat == 7 ? hmm[i] : -1;
           }
           // aerial perspective: fog between the camera and the first hit
           const SkyState &sk = gWorld.get().sky;

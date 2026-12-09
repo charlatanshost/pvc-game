@@ -84,7 +84,10 @@ class Upscaler {
       if (!noHistory) {
         // the point this pixel sees: closest surface nearby, or the sky direction
         V3 P;
-        if (closest >= 0) P = pos[closest];
+        if (closest >= 0) {
+          P = pos[closest];
+          if (int who = g.who ? g.who[closest] : -1; who >= 0) P = characterPrevPoint(who, P);  // moved with the body
+        }
         else P = c.pos + primaryDir(c, x + 0.5f, y + 0.5f, w, h) * 1e4f;
         float cp = sycl::cos(pc.pitch);
         V3 f{sycl::sin(pc.yaw) * cp, sycl::sin(pc.pitch), sycl::cos(pc.yaw) * cp};
