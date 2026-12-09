@@ -103,6 +103,7 @@ static inline std::string npcSay(const TalkInfo &t) {
   }
   if (t.goingHome) return one({"It's getting late. I'm off to bed.", "Time I was home. Goodnight!"});
   if (t.atWork) { snprintf(b, sizeof b, one({"Can't stop long, I'm %s.", "All morning I've been %s. Hard work!"}), t.atWork); b[0] = char(std::toupper((unsigned char)b[0])); return b; }
+  if (t.rain && (t.season & 3) == 3) return one({"Look at it coming down! We'll be snowed in by morning.", "Snowflakes on my eyelashes. I feel like a child again."});
   if (t.rain) return one({"This rain! My boots will never dry.", "Wet enough for you?"});
   if (t.weather == 3) return "Looks like rain's coming.";
   if (t.hour >= 20.f || t.hour < 5.f) return "I love the lamps along the path at night.";
@@ -152,7 +153,7 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   char head[256];
   static const char *kSeasonWord[4] = {"spring", "summer", "autumn", "winter"};
   snprintf(head, sizeof head, "Villager: %s, %d, %s. %s in %s, %s%s.%s\n", t.name, int(t.age), t.trait, timeOfDay(t.hour), kSeasonWord[t.season & 3],
-           t.rain ? "rain" : kSky[std::min(std::max(t.weather, 0), 3)],
+           t.rain ? ((t.season & 3) == 3 ? "snowing" : "rain") : kSky[std::min(std::max(t.weather, 0), 3)],
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string who = head;
   if (t.job) {  // the village's fisher, farmer...; working now?

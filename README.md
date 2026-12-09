@@ -40,8 +40,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/57_garden.png"><img src="screenshots/thumbs/57_garden.jpg" alt="Garden beds of tomatoes and carrots in front of the player's house"></a><br><sub><b>Your garden:</b> plant the season's crop, water it each day, harvest it for cooking and presents.</sub></td>
-<td></td>
-<td></td>
+<td><a href="screenshots/life_sim/58_midwinter.png"><img src="screenshots/thumbs/58_midwinter.jpg" alt="Villagers round the fire on a snowy night under lanterns"></a><br><sub><b>Midwinter night:</b> the village round the fire in the snow, and a little present from everyone you greet.</sub></td>
+<td><a href="screenshots/life_sim/59_snowfall.png"><img src="screenshots/thumbs/59_snowfall.jpg" alt="Snow falling on the village"></a><br><sub><b>Snowfall:</b> in winter the rain comes down as snow, villagers wear hats and scarves, and the lake freezes at its edges.</sub></td>
 </tr>
 </table>
 

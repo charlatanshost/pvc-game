@@ -66,6 +66,10 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 51_fire_smoke.png | the fire's smoke rising into the night, lit warm from below, with sparks over the flames |
 | 52_harvest_feast.png | the harvest feast, autumn's last day: the village round the fire at noon, tables of bread, pie, apples and pumpkins |
 | 57_garden.png | your garden in summer: ripe tomatoes, carrots kept from spring, young tomatoes on stakes in damp soil (watered today) |
+| 58_midwinter.png | midwinter night: the village round the fire in the snow, lanterns overhead, lamp-lit snow |
+| 59_snowfall.png | snow falling on the village green (winter's rain: `PVC_CLOUDS=0.97`) |
+| 60_winter_villagers.png | villagers in winter clothes (long sleeves, beanies, scarves) gathering at the fire at sunset |
+| 61_frozen_lake.png | the lake in midwinter: ice out from the shore, open water beyond |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

@@ -44,6 +44,7 @@ using namespace sycl;
 struct FrameParams {
   Camera cam; float t; int w, h; int pathTrace; int spp; uint32_t frameSeed; float blend; float exposure;
   float rain;  // 0..1: rain streaks drawn over the image
+  float snowfall;  // 0..1: falling snow instead (winter)
   float night;  // 0..1: for grading
 };
 
@@ -330,7 +331,7 @@ int main(int argc, char **argv) {
   const float kWeather[4] = {0.f, 0.45f, 0.7f, 0.95f};
   const char *kWeatherName[4] = {"CLEAR", "FAIR", "CLOUDY", "OVERCAST"};
   int weather = 1;
-  float rain = 0.f, wetness = 0.f;
+  float rain = 0.f, wetness = 0.f, snowCover = 0.f;  // snowCover: the season's (SkyState::snow): winter's rain falls as snow
   float cover = getenv("PVC_CLOUDS") ? atof(getenv("PVC_CLOUDS")) : kWeather[weather];
   const float grassR = getenv("PVC_GRASS") ? atof(getenv("PVC_GRASS")) : 40.f;
   const float dayLength = 720.f;  // real seconds per 24 game hours
@@ -605,6 +606,7 @@ int main(int argc, char **argv) {
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
+    c.midwinter = !fireOn ? 0 : getenv("PVC_MIDWINTER") && atoi(getenv("PVC_MIDWINTER")) ? (hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0) : midwinterPhase(day, hour);
     c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
@@ -1167,6 +1169,9 @@ int main(int argc, char **argv) {
     static const bool festEveryDay = getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL"));  // test aid: every day
     const int festPhase = !fireOn ? 0 : festEveryDay ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                      : festivalPhase(day, hour);
+    static const bool winterEveryDay = getenv("PVC_MIDWINTER") && atoi(getenv("PVC_MIDWINTER"));  // test aid: every day
+    const int mwPhase = !fireOn ? 0 : winterEveryDay ? (hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0)
+                                                     : midwinterPhase(day, hour);
     if (festLight0 >= 0) {
       static PointLight last[kFestLanterns] = {};
       PointLight now[kFestLanterns];
@@ -1176,6 +1181,7 @@ int main(int argc, char **argv) {
         const float a = 6.2831853f * (k + 0.5f) / kFestLanterns, gy = terrain->heightAt(fireP.x, fireP.z);
         V3 p{fireP.x + 5.5f * std::cos(a), gy + 3.3f + 0.35f * float(k % 3) + 0.06f * std::sin(tAnim * 1.3f + k), fireP.z + 5.5f * std::sin(a)};
         float glow = 0.f;
+        if (mwPhase == 3) glow = 1.f;  // midwinter: lit all evening, kept
         if (festPhase == 3) {
           glow = 1.f;
           const float h = hour - (kFestivalRelease + 0.035f * float((k * 5) % kFestLanterns));  // game hours since this one was let go
@@ -1187,7 +1193,8 @@ int main(int argc, char **argv) {
         }
         L.pos = p; L.postY = p.y + 1.f;
         L.radius = glow > 0.f ? 0.2f : 0.f;
-        L.emit = kPaper[k % 4] * (0.2f * glow * (0.92f + 0.08f * std::sin(tAnim * 9.f + 3.f * k)));
+        static const V3 kWinterPaper[] = {{1.f, 0.78f, 0.45f}, {1.f, 0.65f, 0.3f}, {1.f, 0.85f, 0.6f}, {0.9f, 0.3f, 0.2f}};  // midwinter: warm white and gold, a few red
+        L.emit = (mwPhase == 3 ? kWinterPaper[k % 4] : kPaper[k % 4]) * (0.2f * glow * (0.92f + 0.08f * std::sin(tAnim * 9.f + 3.f * k)));
         now[k] = L;
       }
       if (std::memcmp(now, last, sizeof now) != 0) {
@@ -1542,7 +1549,7 @@ int main(int argc, char **argv) {
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             if (!m.empty()) say(m, 4.f);
           }
-          ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);
+          ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);  // (in winter, rain is snow: dialogue.hpp)
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
           auto bearing = [&](V3 p) { return std::atan2(p.x - ns.pos.x, p.z - ns.pos.z) * 57.29578f; };
@@ -1626,6 +1633,8 @@ int main(int argc, char **argv) {
         static int festSaid = -1, festRise = -1;  // lantern night: said once each
         if (festPhase == 3 && festSaid != day) { festSaid = day; say("LANTERN NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
         static int feastSaid = -1, seasonSaid = day;  // the harvest feast, a new season: said once each
+        static int winterSaid = -1;
+        if (mwPhase == 3 && winterSaid != day) { winterSaid = day; say("MIDWINTER NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
         if (fireOn && feastPhase(day, hour) == 3 && feastSaid != day) { feastSaid = day; say("THE HARVEST FEAST - THE VILLAGE IS EATING TOGETHER ON THE GREEN", 4.5f); }
         if (seasonSaid != day) {
           if (seasonOf(day) != seasonOf(seasonSaid)) say(std::string(kSeasonName[seasonOf(day)]) + " HAS COME", 4.f);
@@ -1649,7 +1658,8 @@ int main(int argc, char **argv) {
       {  // lantern night, the harvest feast: everyone round the fire
         static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));
         const int fp = !fireOn ? 0 : feastAll ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : 0) : feastPhase(day, hour);
-        crowd->setGather(festPhase == 3 || fp == 3, fireP, fp == 3 ? kFeastTo : kFestivalTo);
+        crowd->setGather(festPhase == 3 || fp == 3 || mwPhase == 3, fireP, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);
+        crowd->setWinter(snowCover > 0.3f);  // coats on while the snow lies (last frame's season)
       }
       { const auto w0 = std::chrono::steady_clock::now();
         crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
@@ -1722,6 +1732,8 @@ int main(int argc, char **argv) {
         const float ph = seasonEnv ? std::fmod(float(atof(seasonEnv)), 4.f) : (float(day % kYearDays) + hour / 24.f) / float(kSeasonDays);
         const SeasonLook sl = seasonLook(ph);
         st.fresh = sl.fresh; st.dry = sl.dry; st.turn = sl.turn; st.wither = sl.wither; st.snow = sl.snow; st.bloom = sl.bloom;
+        snowCover = sl.snow;
+        st.wet *= 1.f - sl.snow;  // (snow doesn't wet the ground)
       }
       st.fog *= 1.f + 5.f * rain;
       // atmosphere: valley fog thickest around dawn, some at night and in rain; haze for light shafts
@@ -1766,7 +1778,7 @@ int main(int argc, char **argv) {
     float blend = 1.f / float(accumFrames + 1);
     if (!animPaused) blend = std::fmax(blend, 0.2f);
 
-    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, rain, night};
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rain, snowCover > 0.3f ? rain : 0.f, night};
     uint32_t *out = dev[cur];
     V3 *acc = accum;
     MeshView mesh = meshView;
@@ -1853,6 +1865,7 @@ int main(int argc, char **argv) {
         V3 col = acesTonemap(a * e);
         if (pv.bloom) col = gradeColor(col, px, py, fp.w, fp.h, fp.night);
         if (fp.rain > 0.f) col = rainStreaks(col, px, py, fp.h, fp.t, fp.rain);
+        if (fp.snowfall > 0.f) col = snowFlakes(col, px, py, fp.h, fp.t, fp.snowfall);
         col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
                sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
         out[idx] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
@@ -1897,7 +1910,7 @@ int main(int argc, char **argv) {
       } else {
         char l0[96], l1[96], l2[96];
         char clock[48] = "";
-        if (openWorld && game) snprintf(clock, sizeof clock, "   %s %d  %02d:%02d  %s", kSeasonName[seasonOf(day)], day % kSeasonDays + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
+        if (openWorld && game) snprintf(clock, sizeof clock, "   %s %d  %02d:%02d  %s", kSeasonName[seasonOf(day)], day % kSeasonDays + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), rain > 0.f && snowCover > 0.3f ? "SNOW" : kWeatherName[weather]);
         else if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         char favors[24] = "";
         if (village.favors) snprintf(favors, sizeof favors, "   FAVORS %d", village.favors);

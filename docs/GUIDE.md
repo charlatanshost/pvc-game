@@ -153,9 +153,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed) as if all were done, for test views |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
+| `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
-| `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter) |
+| `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter; 24: midwinter night) |
 | `PVC_PLAYER_SCENE` | off | `1`: draw the player inside `scene()` as before, instead of in the character passes (A/B timing) |
 | `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
 | `PVC_FURNACE` | off | `1`: white furnace test (uniform white sky, everything white, no sun or lamps): prints how far the raw image is from 1 everywhere, then exits. `2`: the same measurement of the scene as it is. `PVC_FURNACE_FRAMES` (256) frames, `PVC_FURNACE_OUT=file.ppm` a deviation map. Not with upscaling (use 1280x720). |
@@ -389,6 +390,12 @@ grows in winter), then water it once a day: E again, or let the rain do it. Afte
 watered days it's ripe, and E harvests three. Ripe crops keep, but anything still growing
 when its season ends withers. Home-grown vegetables cook in any recipe that wants
 vegetables, make a welcome present, and can go on the feast table if you haven't cooked.
+
+In winter the rain falls as snow (the HUD says SNOW), villagers wrap up in long sleeves,
+beanies and scarves, and the lake freezes out from its shore. Winter's middle day is midwinter
+night: villagers invite you the day before and that day, and from five in the evening till ten
+the village stands round the fire on the green under the lanterns. Each villager you greet
+there gives you a little present.
 
 Autumn's last day is the harvest feast. Villagers invite you the day before and that
 morning; at noon two tables of bread, pies, apples and pumpkins are set beside the fire and

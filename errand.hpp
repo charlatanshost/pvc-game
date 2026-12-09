@@ -93,6 +93,7 @@ struct NpcMemory {
   int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
   int festDay = -1;     // the last day they talked about lantern night (not saved)
   int feastDay = -1;    // ... and the harvest feast (not saved)
+  int winterDay = -1;   // ... and midwinter night (not saved)
   int story = 0;        // chapters of their story done (kStoryChapters: all, its result is in the world)
   int storyDay = -1;    // the day the last one was done (the next waits for the next day)
 };
@@ -172,7 +173,8 @@ static inline std::vector<int> assignJobs(const std::vector<float> &ages, uint32
 // from kFestivalFrom, and at kFestivalRelease lets paper lanterns rise into the sky (main.cpp).
 constexpr int kFestivalEvery = 5;
 constexpr float kFestivalFrom = 19.5f, kFestivalRelease = 22.f, kFestivalTo = 23.5f;
-static inline bool isFestivalDay(int day) { return day % kFestivalEvery == kFestivalEvery - 2; }
+static inline bool isMidwinter(int day);
+static inline bool isFestivalDay(int day) { return day % kFestivalEvery == kFestivalEvery - 2 && !isMidwinter(day); }
 // 0: not soon, 1: tomorrow, 2: tonight (not yet), 3: now
 static inline int festivalPhase(int day, float hour) {
   if (isFestivalDay(day)) return hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0;
@@ -227,6 +229,16 @@ struct GardenBed {
 };
 enum { kGardenPlanted, kGardenWatered, kGardenHarvested, kGardenAlready, kGardenWinter, kGardenFull };
 static const char *kGrownPlural[] = {"carrots", "tomatoes", "pumpkins"};  // kItemCarrots..kItemPumpkin
+
+// Midwinter night: winter's middle day, from dusk round the fire on the green under the
+// lanterns (they stay up), and every villager you greet gives you a little present.
+constexpr float kMidwinterFrom = 17.f, kMidwinterTo = 22.f;
+static inline bool isMidwinter(int day) { return day % kYearDays == 3 * kSeasonDays + 3; }
+// 0: not soon, 1: tomorrow, 2: tonight (not yet), 3: now
+static inline int midwinterPhase(int day, float hour) {
+  if (isMidwinter(day)) return hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0;
+  return isMidwinter(day + 1) ? 1 : 0;
+}
 
 // How the island looks at year phase ph (0..4: spring .. winter, fractional within each),
 // for the shaders (SkyState): a few tints rather than the calendar.
@@ -343,6 +355,7 @@ struct VillageCtx {
   float homeX = 0.f, homeZ = 0.f;
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
   int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
+  int midwinter = 0;                 // midwinter night (midwinterPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -961,6 +974,24 @@ struct Village {
       m.friendship = std::min(100, m.friendship + kFriendTalk);
       return true;
     }
+    // midwinter night, now: a little present from each (once a night each)
+    if (c.midwinter == 3 && m.winterDay != c.day) {
+      m.winterDay = c.day;
+      const int it = kGiftItems[talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 53u + c.seed) % uint32_t(kGiftCount)];
+      bag.resize(size_t(kItemKinds));
+      const bool room = bag[size_t(it)] < kBagMax;
+      if (room) ++bag[size_t(it)];
+      static const char *kNow[] = {"Happy midwinter! From here the days get longer. This is for you: a %s.",
+                                   "There you are! Come and stand by the fire. I brought you something, a %s. Happy midwinter!",
+                                   "The longest night, and the whole village out in the snow. Here, a %s for you. Happy midwinter!"};
+      char w[200], t[300];
+      snprintf(w, sizeof w, kNow[talkHash(uint32_t(c.day) * 29u + uint32_t(i) * 7u + c.seed) % 3u], kErrandItems[it][0]);
+      snprintf(t, sizeof t, "it's midwinter night: the village is gathered round the fire on the green in the snow, under lanterns. Wish the traveller a happy midwinter and give them a %s as a little present.", kErrandItems[it][0]);
+      s = {w, t, {kErrandItems[it][1]}, -1};
+      if (!room) { s.written = "Happy midwinter! I'd give you something, but your bag looks full already."; s.task = "it's midwinter night by the fire on the green. Wish the traveller a happy midwinter."; s.must = {"midwinter"}; }
+      m.friendship = std::min(100, m.friendship + kFriendTalk);
+      return true;
+    }
     // lantern night, now: glad you came (once a day each)
     if (c.festival == 3 && m.festDay != c.day) {
       m.festDay = c.day;
@@ -1528,6 +1559,15 @@ struct Village {
                              "tell the traveller that tomorrow is the harvest feast: noon on the green, everyone brings something to eat. Invite them, and suggest they cook a dish.", {"feast", "tomorrow"}, -1};
       else s = {"It's the harvest feast today! We set the tables at noon, on the green by the fire. Bring a dish if you've cooked one.",
                 "tell the traveller that today is the harvest feast, from noon at the tables on the green by the fire. Invite them, and say a dish to share is welcome.", {"feast"}, -1};
+      return true;
+    }
+    // midwinter night soon: tomorrow, or tonight (once a day each)
+    if ((c.midwinter == 1 || c.midwinter == 2) && m.winterDay != c.day) {
+      m.winterDay = c.day;
+      if (c.midwinter == 1) s = {"Tomorrow's midwinter night! The longest night of the year. We all meet at the fire on the green from five. Wrap up warm!",
+                                 "tell the traveller that tomorrow is midwinter night, the longest night: the village meets at the fire on the green from five. Invite them.", {"midwinter", "tomorrow"}, -1};
+      else s = {"It's midwinter night tonight! Come to the fire on the green from five. Everyone brings a little something.",
+                "tell the traveller that tonight is midwinter night, round the fire on the green from five, and people bring little presents. Invite them.", {"midwinter", "tonight"}, -1};
       return true;
     }
     // lantern night soon: tomorrow, or tonight (once a day each)

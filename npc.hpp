@@ -260,6 +260,24 @@ class NpcCrowd {
   // that frame's render) and queues the next. Waiting for this frame's walk instead meant
   // waiting for the whole previous render queued before it: 14 ms with the GPU then idle
   // while the CPU posed and submitted the next frame (FINDINGS.md).
+  // Winter clothes (from the first snow to the thaw): long sleeves or a hoodie, most in a
+  // beanie, everyone in a scarf of their own color. Their summer clothes come back after.
+  void setWinter(bool on) {
+    if (on == winter_) return;
+    winter_ = on;
+    static const V3 kKnit[] = {{0.6f, 0.08f, 0.07f}, {0.12f, 0.3f, 0.15f}, {0.15f, 0.2f, 0.45f}, {0.75f, 0.6f, 0.2f}, {0.85f, 0.82f, 0.75f}, {0.45f, 0.15f, 0.35f}};
+    for (size_t i = 0; i < npcs_.size(); ++i) {
+      Npc &n = npcs_[i];
+      if (on) {
+        n.summer = n.params;
+        const uint32_t h = uint32_t(i) * 2654435761u + 0x9e3779b9u;
+        if (n.params.top == kTopTee || n.params.top == kTopTank) n.params.top = (h >> 4) & 1u ? kTopHoodie : kTopLong;
+        if (n.params.hat != kHatBeanie && ((h >> 8) % 5u) < 3u) n.params.hat = kHatBeanie;
+        n.params.scarf = true;
+        n.params.colors[kPartAccent] = kKnit[(h >> 12) % 6u];
+      } else n.params = n.summer;
+    }
+  }
   void tick(float dt, V3 player, V3 cam, float tAnim, float hour, int talking = -1) {
     if (!n_) return;
     if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
@@ -685,7 +703,7 @@ class NpcCrowd {
   static_assert(offsetof(WorldState, npcs) - offsetof(WorldState, npcBound) == offsetof(WorldPart, chars), "WorldPart must match WorldState");
   struct Npc {
     std::string name;
-    CharacterParams params;
+    CharacterParams params, summer;  // summer: their clothes while the winter ones are on (setWinter)
     CharacterAnim anim;
     CharPose pose;
     uint32_t lastBake = ~0u;  // bake() call it was last drawn in, and its transform then (motion vectors)
@@ -693,6 +711,7 @@ class NpcCrowd {
   };
   sycl::queue &q_, &gq_;
   std::vector<Npc> npcs_;
+  bool winter_ = false;
   std::vector<NpcBrain> brains_;
   std::function<float(float, float)> ground_;
   uint32_t seed_ = 0;

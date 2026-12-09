@@ -68,6 +68,7 @@ struct CharacterParams {
   // styles
   int hairStyle = kHairShort, facialHair = kFaceNone, hat = kHatNone, glasses = kGlassesNone;
   int top = kTopTee, bottom = kBottomPants, shoes = kShoeSneaker;
+  bool scarf = false;  // a knitted scarf round the neck, in the accent color (villagers in winter)
   // colors (customizable entries: skin, shirt, pants, shoes, hair, eyes, accent; the rest are derived)
   V3 colors[kNumParts] = {{0.80f, 0.56f, 0.42f},   // skin
                           {0.15f, 0.35f, 0.75f},   // shirt
@@ -478,6 +479,11 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float jw = cp.jaw * (1.08f - 0.1f * f);  // jaw width: wider and squarer in men
   const float nk = cp.neck * (1.f + 0.15f * mus);
   cone(kPartSkin, V3{0, shoulderY - 0.02f * s, -0.015f * s}, (0.057f - 0.009f * f) * std::sqrt(w) * nk * s, H(0, -0.62f, -0.2f), 0.048f * s * (1.f - 0.1f * f) * nk, 0.03f);
+  if (cp.scarf) {  // wound round the neck (tilted: lower in front), one end hanging down the chest
+    const float nr = (0.057f - 0.009f * f) * std::sqrt(w) * nk * s;
+    add(kPrimTorus, kPartAccent, V3{0, shoulderY + 0.035f * s, 0.f}, nr + 0.02f * s, norm(V3{0, 1.f, 0.3f}), 0.032f * s, 0.01f);
+    cone(kPartAccent, V3{0.035f * s, shoulderY + 0.01f * s, 0.07f * s}, 0.028f * s, V3{0.05f * s, shoulderY - 0.2f * s, 0.09f * w * s + 0.03f * cp.belly * s}, 0.025f * s, 0.01f);
+  }
   // cranium (a taller forehead raises the top of the skull; the hair follows it)
   const V3 crC = H(0, 0.18f + 0.43f * (cp.forehead - 1.f), -0.08f), crR = V3{0.76f, 0.86f * cp.forehead, 0.96f} * hr;
   ell(kPartSkin, crC, crR, 0.03f);

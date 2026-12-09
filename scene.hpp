@@ -1386,7 +1386,7 @@ static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
   const SkyState &sk = gWorld.get().sky;
   if (sk.snow <= 0.f || mat == 6 || mat == 7 || mat == 8 || (mat >= 14 && mat != 15)) return;
   const WorldState &w = gWorld.get();
-  if (!w.open || p.y < w.terrain.water + 0.05f) return;
+  if (!w.open || p.y < w.terrain.water - 0.02f) return;
   const float nz = gnoise(p.x * 1.3f + 0.5f * p.y, p.z * 1.3f, 91u) + 0.4f * gnoise(p.x * 6.f, p.z * 6.f - p.y, 92u);
   const float up = mat == 9 ? tsmooth(0.55f, 0.8f, n.y + 0.12f * nz) : tsmooth(0.25f, 0.75f, n.y + 0.25f * nz);
   float k = up * tsmooth(0.f, 0.3f, sk.snow * 1.4f - 0.4f + 0.3f * nz);
@@ -2009,6 +2009,17 @@ static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, float time) {
   s.albedo = vlerp(V3{0.9f, 0.95f, 1.f} * F, V3{0.82f, 0.86f, 0.88f}, foam);
   s.metallic = 1.f - foam; s.roughness = 0.015f;
   s.emissive = body * ((1.f - F) * (1.f - foam));
+  // winter: ice out from the shore (further as the cold sets in), snow-dusted, a ragged edge
+  if (sk.snow > 0.f && w.open) {
+    const float dd = w.terrain.water - terrainH(w.terrain, p.x, p.z), nz = gnoise(p.x * 0.9f, p.z * 0.9f, 93u);
+    const float ice = tsmooth(0.f, 0.2f, 1.5f * sk.snow - 0.5f) * (1.f - tsmooth(0.f, 0.3f, dd - 2.5f * sk.snow + 0.8f * nz));
+    if (ice > 0.f) {
+      const float dust = 0.35f + 0.4f * tsmooth(-0.6f, 0.8f, gnoise(p.x * 0.7f, p.z * 0.7f, 94u) + 0.3f * gnoise(p.x * 2.3f, p.z * 2.3f, 95u));
+      s.albedo = vlerp(s.albedo, vlerp(V3{0.55f, 0.64f, 0.7f}, V3{0.8f, 0.83f, 0.87f}, dust), ice);
+      s.metallic *= 1.f - 0.95f * ice; s.roughness += (0.25f - s.roughness) * ice;
+      s.emissive = s.emissive * (1.f - ice);
+    }
+  }
 }
 
 // Surface properties for any hit: built-in SDF materials or a mesh material.
@@ -2279,6 +2290,25 @@ static inline V3 rainStreaks(V3 col, int x, int y, int h, float t, float amount)
       add += (0.06f + 0.04f * l) * (1.f - sycl::fabs(u) / w) * sycl::sin(3.14159f * v / len);
   }
   return col + V3{add, add, add * 1.1f};
+}
+
+// Snow (winter's rain): three layers of soft round flakes, falling slowly and swaying side
+// to side, each on its own phase (screen space, like the rain; nearer layers bigger, faster).
+static inline V3 snowFlakes(V3 col, int x, int y, int h, float t, float amount) {
+  const float sc = 720.f / float(h);
+  float add = 0.f;
+  for (int l = 0; l < 3; ++l) {
+    const float cell = (22.f + 16.f * l) / sc, speed = (45.f + 40.f * l) / sc, r = (1.1f + 0.9f * l) / sc;
+    const float fy = y - t * speed, cy = sycl::floor(fy / cell);
+    const float drift = 0.25f * cell * sycl::sin(t * (0.7f + 0.25f * l) + 1.7f * cy);  // (a row sways together, rows apart)
+    const float fx = x + drift + 0.15f * cell * l, cx = sycl::floor(fx / cell);
+    const uint32_t hh = thash(uint32_t(int(cx)) * 73856093u ^ uint32_t(int(cy)) * 19349663u ^ uint32_t(l + 7) * 83492791u);
+    if (hashUnit(hh) > 0.4f * amount) continue;
+    const float ox = (0.2f + 0.6f * hashUnit(thash(hh))) * cell, oy = (0.2f + 0.6f * hashUnit(hh >> 8)) * cell;
+    const float dx = fx - cx * cell - ox, dy = fy - cy * cell - oy, d2 = (dx * dx + dy * dy) / (r * r);
+    if (d2 < 1.f) add += (0.35f + 0.15f * l) * (1.f - d2);
+  }
+  return col + V3{add, add, add * 1.03f};
 }
 
 static inline V3 primaryDir(const Camera &c, float px, float py, int w, int h) {

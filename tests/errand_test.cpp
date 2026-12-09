@@ -454,6 +454,22 @@ int main() {
       CHECK(got == 1);
     }
   }
+  {  // midwinter night: the day, invitations, a present from each villager once
+    CHECK(isMidwinter(24) && isMidwinter(52) && !isMidwinter(23) && !isFestivalDay(108) && isFestivalDay(103));
+    CHECK(midwinterPhase(23, 9.f) == 1 && midwinterPhase(24, 10.f) == 2 && midwinterPhase(24, 18.f) == 3 && midwinterPhase(24, 22.5f) == 0);
+    Village v; v.resize(int(c.names.size())); v.bag.assign(kItemKinds, 0);
+    VillageCtx wc = c; wc.day = 24; wc.midwinter = 3;
+    for (NpcMemory &m : v.mem) m.talks = 1;
+    TalkSpecial s;
+    CHECK(v.greeting(wc, 0, s) && say(c.names[0], s));
+    int got = 0; for (int k = 0; k < kItemKinds; ++k) got += v.bag[size_t(k)];
+    CHECK(got == 1 && s.written.find("midwinter") != std::string::npos);
+    TalkSpecial s2; v.greeting(wc, 0, s2);
+    got = 0; for (int k = 0; k < kItemKinds; ++k) got += v.bag[size_t(k)];
+    CHECK(got == 1);  // once a night
+    wc.midwinter = 1; TalkSpecial s3;
+    CHECK(v.secondLine(wc, 1, s3, false) && s3.written.find("midwinter") != std::string::npos);
+  }
   {  // the garden: plant, water, grow, harvest; withers out of season; cooks as vegetables
     Village v; v.resize(3); v.bag.assign(kItemKinds, 0);
     CHECK(v.gardenAct(0, 2, false) == kGardenPlanted && v.garden[0].crop == kItemCarrots);
