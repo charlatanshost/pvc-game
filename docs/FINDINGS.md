@@ -520,7 +520,8 @@ setup. To compare against them, add `PVC_MODEL=knot` (or `PVC_KNOT_DETAIL=k`) so
 - With `PVC_PAUSE=1`, two runs give bit-identical images, including the open world (after the erosion fix) and the game HUD.
 - `PVC_BEAUTY=n`: n frames of plain accumulation at native resolution (no denoiser, no upscaler, paused), saved to `beauty.ppm` unless `PVC_DUMP` is set. For screenshots that should be noise-free rather than real-time.
 
-**Golden images:** `tests/golden.sh` renders 20 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift, forage, the cooking menu, a woodcutter at work, your home from the doorway, its chest open, the workbench menu, the shelf, the fire and lantern at night) at 640x360 and compares them with `tests/golden/*.png`. It takes about 30 s.
+**Golden images:** `tests/golden.sh` renders 25 views (gallery, terrain, lake, night, rain, fog shafts, villagers, game HUD, customizer, talk, gift, forage, the cooking menu, a woodcutter at work, your home from the doorway, its chest open, the workbench menu, the shelf, the fire and lantern at night, your garden, the village in winter with snowfall, the frozen lake, the harvest feast and the midwinter night) at 640x360 and compares them with `tests/golden/*.png`. It takes about 55 s.
+- `NOPAUSE=1` in a view's settings lets time run (the feast and midwinter views: 900 frames for the villagers to gather). Still a fixed 1/30 s step, so these match exactly too.
 - `tests/golden.sh --update` replaces the references after an intended change. Look at them before committing.
 - `tests/golden.sh night` runs only the views whose name contains "night".
 - Failing views write an amplified difference image to `tests/golden/diff/`.

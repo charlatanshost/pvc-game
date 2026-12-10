@@ -22,7 +22,8 @@ OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 mkdir -p tests/golden
 
 # name | environment (open world unless PVC_SCENE is given)
-# GOLDEN_SAVE=file starts from that saved game (a copy) instead of a new one
+# GOLDEN_SAVE=file starts from that saved game (a copy) instead of a new one;
+# NOPAUSE=1 lets time run (villagers walk; still a fixed 1/30 s a frame)
 VIEWS=(
   "gallery|PVC_SCENE=assets/scene.txt PVC_GAME=0"
   "meadow|PVC_GAME=0"
@@ -44,6 +45,11 @@ VIEWS=(
   "chest|GOLDEN_SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "craft|GOLDEN_SAVE=tests/golden/craft_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "shelf|GOLDEN_SAVE=tests/golden/shelf_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
+  "garden|GOLDEN_SAVE=tests/golden/garden_save.txt"
+  "winter|PVC_GAME=0 PVC_SEASON=3.5 PVC_CLOUDS=0.97 PVC_CAM=-15,5.2,17,-30,-4 PVC_TIME=11"
+  "frozen_lake|PVC_GAME=0 PVC_SEASON=3.5 PVC_CAM=10,2,90,40,1 PVC_TIME=15"
+  "feast|NOPAUSE=1 PVC_FEAST=1 PVC_GAME=0 PVC_SEASON=2.9 PVC_TIME=12.05 PVC_CAM=-18.5,6.2,28.5,-150,-24 PVC_DUMP_FRAMES=900"
+  "midwinter|NOPAUSE=1 PVC_MIDWINTER=1 PVC_GAME=0 PVC_SEASON=3.5 PVC_TIME=17.4 PVC_CAM=-14,6.5,30,-139,-12 PVC_DUMP_FRAMES=900"
 )
 
 fail=0; ran=0
@@ -57,7 +63,8 @@ for v in "${VIEWS[@]}"; do
   rm -f "$OUT/save.txt"; newgame=PVC_NEWGAME=1
   fixture=$(sed -n 's/.*GOLDEN_SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
-  if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=$FRAMES \
+  pause=PVC_PAUSE=1; [[ "$envs" == *NOPAUSE=1* ]] && pause=
+  if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=$FRAMES \
        PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 $envs \
        timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue

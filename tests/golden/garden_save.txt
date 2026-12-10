@@ -1,4 +1,4 @@
-# fixture for screenshots/render.sh (garden): summer, your house and its garden: ripe tomatoes, tomatoes watered today, carrots kept from spring
+# test fixture for tests/golden.sh (garden) and screenshots/render.sh: summer, your house and its garden: ripe tomatoes, tomatoes watered today, carrots kept from spring
 pos -12.6 5 33.2
 vel 0 0 0
 orbs 0 33554431
