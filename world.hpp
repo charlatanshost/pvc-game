@@ -28,6 +28,7 @@
 // camera; 180 turns them towards it). <file> may be "knot" (procedural test mesh)
 // or "knot:K" (K^2 times the triangles).
 #pragma once
+#include "staging.hpp"
 #include "bake.hpp"
 #include "gltf.hpp"
 #include "house.hpp"
@@ -213,7 +214,7 @@ class World {
     if (h < 0 || h >= int(houses.size())) return;
     Material &m = materials.mats[houses[h].glassMat];
     m.emissive = emissive;
-    q_.memcpy(&mats_[houses[h].glassMat], &m, sizeof(Material));
+    q_.memcpy(&mats_[houses[h].glassMat], stage(&m, sizeof(Material)), sizeof(Material));
   }
   ~World() {
     q_.wait();

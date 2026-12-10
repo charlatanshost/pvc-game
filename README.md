@@ -91,13 +91,13 @@ character customizer, **F5 / F9** to save / load. All keys and options are in th
 
 | Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
 |---|---|---|---|
-| `1280 720` | 99 fps | (native by default) | |
-| `1760 940` | 66 fps | 105 fps | 124 fps |
-| `1920 1080` | 54 fps | 91 fps | 119 fps |
-| `2560 1440` | 33 fps | 60 fps | 83 fps |
-| `3840 2160` | 15 fps | 28 fps | 42 fps |
+| `1280 720` | 101 fps | (native by default) | |
+| `1760 940` | 67 fps | 107 fps | 136 fps |
+| `1920 1080` | 55 fps | 94 fps | 123 fps |
+| `2560 1440` | 33 fps | 61 fps | 88 fps |
+| `3840 2160` | 15 fps | 28 fps | 43 fps |
 
-<sub>The test scene on the Max 1100 (measured 2026-12-10). The island runs at about 62-98 fps at 1920x1080 (upscaled), depending on the view: about 62 in the game view on the village green, 98 by the lake.</sub>
+<sub>The test scene on the Max 1100 (measured 2026-12-10). The island runs at about 65-99 fps at 1920x1080 (upscaled), depending on the view: about 65 in the game view on the village green, 99 by the lake.</sub>
 
 ## Documentation
 

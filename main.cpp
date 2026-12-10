@@ -71,6 +71,7 @@ int main(int argc, char **argv) {
   // game physics: its own queue, so the tiny per-frame tick doesn't wait behind rendering
   queue gameQ{q.get_context(), q.get_device(), property::queue::in_order{}};
   printf("Rendering on: %s\n", q.get_device().get_info<info::device::name>().c_str());
+  HostStage hostStage(q); gStage = &hostStage;  // pinned staging for per-frame uploads (staging.hpp)
 #ifdef PVC_STEPSTATS
   unsigned long long *stepBuf = sycl::malloc_shared<unsigned long long>(24, q);
   std::fill(stepBuf, stepBuf + 24, 0ull);
@@ -437,6 +438,15 @@ int main(int argc, char **argv) {
   const bool game = !(getenv("PVC_GAME") && !atoi(getenv("PVC_GAME")));
   GameState *gameDev = malloc_device<GameState>(1, gameQ);
   GameState *gameHost = malloc_host<GameState>(1, gameQ);
+  // The game step for frame k+1 is queued in the middle of frame k, after its path tracing and
+  // before its denoise, upscale, post and HUD, so the step's result is back while those run and
+  // the CPU readies frame k+1 meanwhile (one compute engine: a step queued after the whole frame
+  // waited for all of it, and the GPU idled while the CPU caught up). Its result lands in
+  // gameNext; anything that rewrites the game state (load, restart) drops a pending step.
+  GameState *gameNext = malloc_host<GameState>(1, gameQ);
+  event tickEv; bool tickPending = false;
+  static const bool tickEarly = !(getenv("PVC_TICK_EARLY") && atoi(getenv("PVC_TICK_EARLY")) == 0);  // 0: the old order (A/B)
+  auto dropTick = [&]() { if (tickPending) { tickEv.wait(); tickPending = false; } };
   const V3 spawn = openWorld ? V3{0.f, terrain->heightAt(0.f, 0.f) + 0.1f, 0.f} : V3{0.f, -1.f, -10.5f};
   GameState gameStart{spawn, {0, 0, 0}, 1, 0, 0, 0.f};
   gameStart.camPos = spawn; gameStart.alive = (1u << kOrbs) - 1;
@@ -737,7 +747,7 @@ int main(int argc, char **argv) {
     }
     if (std::memcmp(&is, &itemsUp, sizeof is) == 0) return;
     itemsUp = is;
-    q.memcpy(gWorld, &itemsUp, sizeof itemsUp, offsetof(WorldState, items));
+    q.memcpy(gWorld, stage(&itemsUp, sizeof itemsUp), sizeof itemsUp, offsetof(WorldState, items));
   };
   if (getenv("PVC_ITEM") || fireOn || homeIdx >= 0) uploadItems(cam.pos, getenv("PVC_ITEM") ? nullptr : &cam);  // (the game uploads them every frame)
   if (getenv("PVC_ITEM")) printf("Item: ground at %.2f\n", itemsUp.n > 0 ? itemsUp.it[0].pos.y : 0.f);
@@ -1068,6 +1078,7 @@ int main(int argc, char **argv) {
     SaveData d;
     if (!readSave(d, savePath)) { if (!quiet) say("NO SAVED GAME"); return false; }
     d.g.alive &= (1u << kOrbs) - 1; d.g.camPos = d.g.pos;
+    dropTick();
     gameQ.memcpy(gameDev, &d.g, sizeof(GameState)).wait();
     gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
     *gameHost = d.g;
@@ -1102,7 +1113,7 @@ int main(int argc, char **argv) {
   while (running) {
     bool resetAccum = false, resetHistory = false;
     // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
-    static const bool ignoreInput = getenv("PVC_DUMP") != nullptr;
+    static const bool ignoreInput = getenv("PVC_DUMP") != nullptr && !getenv("PVC_DUMP_INPUT");  // (PVC_DUMP_INPUT=1: scripted input, tests/xinput)
     while (XPending(dpy)) {
       XEvent e; XNextEvent(dpy, &e);
       if (ignoreInput && e.type != ClientMessage) continue;
@@ -1212,13 +1223,13 @@ int main(int argc, char **argv) {
       if (std::memcmp(now, last, sizeof now) != 0) {
         std::memcpy(last, now, sizeof now);
         std::memcpy(&world.state.lights[festLight0], now, sizeof now);
-        q.memcpy(gWorld, &world.state.lights[festLight0], sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(festLight0));
+        q.memcpy(gWorld, stage(&world.state.lights[festLight0], sizeof now), sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(festLight0));
         bool lit = false;
         for (const PointLight &L : now) lit = lit || L.radius > 0.f;
         const int lamp0 = lit ? 0 : festLight0 + kFestLanterns;  // (all out: the kernels skip them)
         if (lamp0 != world.state.lamp0) {
           world.state.lamp0 = lamp0;
-          q.memcpy(gWorld, &world.state.lamp0, sizeof(int), offsetof(WorldState, lamp0));
+          q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
         }
       }
     }
@@ -1227,9 +1238,33 @@ int main(int argc, char **argv) {
     static const bool autoRun = getenv("PVC_AUTOWALK") && atoi(getenv("PVC_AUTOWALK")) == 2;  // test: hold Shift+W
     float moveSpeed = openWorld ? (shiftDown || autoRun ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
     float sp = moveSpeed * dt;
+    // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
+    auto submitTick = [&](bool early) {
+      const V3 fw{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, rt{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
+      V3 wish{0, 0, 0};
+      static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
+      if (!customizing) {
+        if (keys['w'] || autoWalk) wish = wish + fw;
+        if (keys['s']) wish = wish - fw;
+        if (keys['d']) wish = wish + rt;
+        if (keys['a']) wish = wish - rt;
+      }
+      if (dot(wish, wish) > 0.f) wish = norm(wish);
+      // the customizer freezes the game (dt 0: no movement, the timer stops). Queued early (tickEarly),
+      // the step is the next frame's: this frame's dt stands in for its own, and the clock runs ahead by it
+      const float tA = early && !animPaused ? tAnim + dt : tAnim;
+      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing) ? 1 : 0, fly ? 1 : 0,
+                   keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
+                   moveSpeed, spawn};
+      jumpPressed = false;
+      gameTick(gameQ, gameDev, in);
+      tickEv = gameQ.memcpy(gameNext, gameDev, sizeof(GameState));
+      tickPending = true;
+    };
     if (game) {
       if (restart) {
         restart = false;
+        dropTick();
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
@@ -1237,25 +1272,23 @@ int main(int argc, char **argv) {
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
       }
-      V3 wish{0, 0, 0};
-      static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
-      if (!customizing) {
-        if (keys['w'] || autoWalk) wish = wish + fwd;
-        if (keys['s']) wish = wish - fwd;
-        if (keys['d']) wish = wish + right;
-        if (keys['a']) wish = wish - right;
-      }
-      if (dot(wish, wish) > 0.f) wish = norm(wish);
-      // the customizer freezes the game (dt 0: no movement, the timer stops)
-      GameInput in{wish, customizing ? 0.f : dt, tAnim, (jumpPressed && !customizing) ? 1 : 0, fly ? 1 : 0,
-                   keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
-                   moveSpeed, spawn};
-      jumpPressed = false;
-      gameTick(gameQ, gameDev, in);
+      if (!tickPending) submitTick(false);  // (the first frame, after a load or restart, or PVC_TICK_EARLY=0)
       { const auto w0 = std::chrono::steady_clock::now();
-        gameQ.memcpy(gameHost, gameDev, sizeof(GameState)).wait();
+        tickEv.wait(); tickPending = false;
+        *gameHost = *gameNext;
         hostWaitGame += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
+      if (thirdPerson && !customizing) {  // the orbit for this frame's look (the step may have used the last one): same distance
+        const V3 pivot = gameHost->pos + V3{0, 1.55f, 0};
+        const float cp = std::cos(cam.pitch), dist = len(gameHost->camPos - pivot);
+        gameHost->camPos = pivot - V3{std::sin(cam.yaw) * cp, std::sin(cam.pitch), std::cos(cam.yaw) * cp} * dist;
+      }
       cam.pos = gameHost->camPos;
+      static const bool trace = getenv("PVC_TRACE") != nullptr;  // test aid: the player and camera, every frame
+      if (trace) {
+        static int tf = 0;
+        printf("trace %d pos %.3f %.3f %.3f cam %.3f %.3f %.3f yaw %.4f pitch %.4f ground %d\n", tf++, gameHost->pos.x, gameHost->pos.y, gameHost->pos.z,
+               cam.pos.x, cam.pos.y, cam.pos.z, cam.yaw, cam.pitch, gameHost->onGround);
+      }
       // points of interest within 12 m are discovered
       for (size_t k = 0; k < pois.size(); ++k) {
         float dx = gameHost->pos.x - pois[k].p.x, dz = gameHost->pos.z - pois[k].p.z;
@@ -1365,7 +1398,7 @@ int main(int argc, char **argv) {
         L.emit = cp.lanternLit ? V3{1.f, 0.66f, 0.3f} * (60.f * 1.25f * fl) : V3{0, 0, 0};
         if (std::memcmp(&L, &world.state.lights[handLight], sizeof L) != 0) {
           world.state.lights[handLight] = L;
-          q.memcpy(gWorld, &L, sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(handLight));
+          q.memcpy(gWorld, stage(&L, sizeof L), sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(handLight));
         }
       }
       {  // last frame's transform, for motion vectors (a jump of over 2 m is a teleport: no motion)
@@ -1374,11 +1407,11 @@ int main(int argc, char **argv) {
         if (len(lastPos - c.pos) < 2.f) { c.prevPos = lastPos; c.prevCosY = lastCos; c.prevSinY = lastSin; }
         lastPos = c.pos; lastCos = c.cosY; lastSin = c.sinY;
       }
-      q.memcpy(gWorld, &charRing[slot], sizeof(CharacterSDF), offsetof(WorldState, character));
+      q.memcpy(gWorld, stage(&charRing[slot], sizeof(CharacterSDF)), sizeof(CharacterSDF), offsetof(WorldState, character));
       {  // the wavefront path tracer draws the player in its character passes, not scene() (charMarch)
         static int pass = -1;
         int want = (pathTrace && wavefront && wf && !getenv("PVC_PLAYER_SCENE")) ? 1 : 0;
-        if (want != pass) { pass = want; q.memcpy(gWorld, &pass, sizeof pass, offsetof(WorldState, playerPass)); }
+        if (want != pass) { pass = want; q.memcpy(gWorld, stage(&pass, sizeof pass), sizeof pass, offsetof(WorldState, playerPass)); }
         if (wf) wf->player = pass && charRing[slot].visible;
       }
       if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
@@ -1389,7 +1422,7 @@ int main(int argc, char **argv) {
         vsum += charBaker.lastVoxels();
         if (++bn % 120 == 0) { printf("  player bake %.2f ms, %.2f M voxels\n", bsum / 120, vsum / 120e6); bsum = 0; vsum = 0; }
       }
-      if (autoWalk && (frames % 30) == 0)
+      if (getenv("PVC_AUTOWALK") && (frames % 30) == 0)
         printf("player %.2f %.2f %.2f ground %d orbs %d\n", gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, gameHost->onGround, gameHost->collected);
     } else {
     if (keys['w']) cam.pos = cam.pos + fwd * sp;
@@ -1737,9 +1770,9 @@ int main(int argc, char **argv) {
           if (homeLight >= 0) {  // the lantern inside: lit while it's yours
             PointLight L = world.state.lights[homeLight];
             L.radius = owned ? 0.06f : 0.f; L.emit = owned ? V3{1.f, 0.66f, 0.36f} * 110.f : V3{0, 0, 0};
-            q.memcpy(gWorld, &L, sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
+            q.memcpy(gWorld, stage(&L, sizeof L), sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
             world.state.homeLight = owned ? homeLight : -1;
-            q.memcpy(gWorld, &world.state.homeLight, sizeof(int), offsetof(WorldState, homeLight));
+            q.memcpy(gWorld, stage(&world.state.homeLight, sizeof(int)), sizeof(int), offsetof(WorldState, homeLight));
             resetAccum = true;
           }
         }
@@ -1850,11 +1883,11 @@ int main(int argc, char **argv) {
         st.fog = st.valley = st.shaft = 0.f; st.cover = 0.f; st.clouds = nullptr; st.night = 0.f; st.lamps = 0.f;
         if (wf) wf->atmosphere = false;
         world.state.lamp0 = world.state.nLights;
-        q.memcpy(gWorld, &world.state.lamp0, sizeof(int), offsetof(WorldState, lamp0));
+        q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
       }
       lampsNow = st.lamps;
       skyLut->update(st.sunDir, st.moonDir);
-      q.memcpy(gWorld, &st, sizeof(SkyState), offsetof(WorldState, sky));
+      q.memcpy(gWorld, stage(&st, sizeof(SkyState)), sizeof(SkyState), offsetof(WorldState, sky));
       exposure = st.exposure; night = st.night;
     }
 
@@ -1881,6 +1914,7 @@ int main(int argc, char **argv) {
         sycl::float2 jit = upscaler->nextJitter();
         GBufferView gb = denoiser->gbuffer();
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed, gb, jit);
+        if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
         const V3 *img = wfRad; float scale = 1.f / spp;
         if (denoise) {
           denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
@@ -1893,11 +1927,13 @@ int main(int argc, char **argv) {
         // The denoiser does its own (reprojected) temporal accumulation, so it
         // replaces the running average. Longer history when nothing animates.
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed, denoiser->gbuffer());
+        if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
         denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
         dnOut = denoiser->out;
         denoiseCam = cam; denoiseReset = false;
       } else {
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed);
+        if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
         denoiseReset = true;
       }
       if (static const int furnaceN = getenv("PVC_FURNACE") && atoi(getenv("PVC_FURNACE")) ? (getenv("PVC_FURNACE_FRAMES") ? atoi(getenv("PVC_FURNACE_FRAMES")) : 256) : 0; furnaceN > 0 && !upscaler) {

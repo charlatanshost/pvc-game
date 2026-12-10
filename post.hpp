@@ -9,6 +9,7 @@
 // Grading (saturation, vignette, night tint) happens in the display kernel,
 // see gradeColor().
 #pragma once
+#include "staging.hpp"
 #include <sycl/sycl.hpp>
 #include <cmath>
 #include "vecmath.hpp"
@@ -45,7 +46,7 @@ class PostFX {
     for (int i = 0; i < kLevels; ++i) { sycl::free(down_[i], q_); sycl::free(up_[i], q_); }
     sycl::free(logSum_, q_); sycl::free(expo_, q_);
   }
-  void resetExposure() { float one = 1.f; q_.memcpy(expo_, &one, sizeof(float)); }
+  void resetExposure() { float one = 1.f; q_.memcpy(expo_, stage(&one, sizeof(float)), sizeof(float)); }
 
   // src: HDR image W x H. baseExpo: the scene's exposure (time of day); dt: seconds.
   PostView run(const V3 *src, float baseExpo, float night, float dt, bool bloom, bool autoExposure) {

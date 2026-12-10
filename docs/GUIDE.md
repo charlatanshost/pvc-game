@@ -25,18 +25,18 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 | Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
 |---|---|---|---|
-| `1280 720` | 99 fps | (native by default) | |
-| `1760 940` (fits a 1920x995 screen) | 66 fps | 105 fps | 124 fps |
-| `1920 1080` | 54 fps | 91 fps | 119 fps |
-| `2560 1440` | 33 fps | 60 fps | 83 fps |
-| `3840 2160` | 15 fps | 28 fps | 42 fps |
+| `1280 720` | 101 fps | (native by default) | |
+| `1760 940` (fits a 1920x995 screen) | 67 fps | 107 fps | 136 fps |
+| `1920 1080` | 55 fps | 94 fps | 123 fps |
+| `2560 1440` | 33 fps | 61 fps | 88 fps |
+| `3840 2160` | 15 fps | 28 fps | 43 fps |
 
 ## The open world
 
 `./play.sh open` loads [assets/open.txt](../assets/open.txt): a procedural 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU at startup (about 50 ms).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
-- **Speed:** depends on the view: in the game view on the village green about 65 fps at 1280x720, 70 at 1760x940 and 62 at 1920x1080 (both upscaled); by the lake 106, 111 and 98.
+- **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls
@@ -115,6 +115,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_DUMP_FRAMES` | off | with `PVC_DUMP`: save after this many frames instead, with a fixed 1/30 s time step (repeatable) |
 | `PVC_BEAUTY` | off | number of frames: accumulate that many at native resolution (no denoiser, paused) and save `beauty.ppm` (or `PVC_DUMP`) |
 | `PVC_GRAPH` | off | `1` starts with the frame-time graph on (F3) |
+| `PVC_DUMP_INPUT` | off | test aid: `PVC_DUMP` runs take keyboard and mouse after all, for scripted input (`tests/xinput.cpp`) |
+| `PVC_TRACE` | off | test aid: print the player's position and the camera every frame |
+| `PVC_TICK_EARLY` | `1` | `0`: queue the game step after the whole frame (the old order, for A/B timing) |
 | `PVC_BOUNCE_RANGE`, `PVC_BOUNCE_STEPS` | `60`, `64` | open world: how far and how many steps bounce rays march (references for image tests: `300`, `128`) |
 | `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |

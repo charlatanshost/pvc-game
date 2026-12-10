@@ -8,6 +8,7 @@
 #pragma once
 #include "vecmath.hpp"
 #include <algorithm>
+#include <new>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -118,11 +119,17 @@ static inline sycl::event drawUi(sycl::queue &q, uint32_t *img, int w, int h, co
 }
 
 // Device-side home for draw lists. Host lists live in a ring so each async
-// upload's source stays valid until the queue has run it.
+// upload's source stays valid until the queue has run it. The ring is pinned (USM host)
+// memory: a copy from ordinary memory blocks the CPU until the queue reaches it, which
+// was behind the whole frame's render (FINDINGS "The HUD upload blocked the CPU").
 class UiRenderer {
  public:
-  explicit UiRenderer(sycl::queue &q) : q_(q), font_(makeFontTable()) { dev_ = sycl::malloc_device<UiList>(kRing, q_); }
-  ~UiRenderer() { q_.wait(); sycl::free(dev_, q_); }
+  explicit UiRenderer(sycl::queue &q) : q_(q), font_(makeFontTable()) {
+    dev_ = sycl::malloc_device<UiList>(kRing, q_);
+    ring_ = sycl::malloc_host<UiList>(kRing, q_);
+    for (int k = 0; k < kRing; ++k) new (ring_ + k) UiList{};
+  }
+  ~UiRenderer() { q_.wait(); sycl::free(dev_, q_); sycl::free(ring_, q_); }
   UiList &begin() { slot_ = (slot_ + 1) % kRing; ring_[slot_] = UiList{}; return ring_[slot_]; }
   sycl::event draw(uint32_t *img, int w, int h) {
     q_.memcpy(dev_ + slot_, &ring_[slot_], sizeof(UiList));
@@ -133,7 +140,7 @@ class UiRenderer {
   sycl::queue &q_;
   FontTable font_;
   UiList *dev_;
-  UiList ring_[kRing];
+  UiList *ring_;
   int slot_ = 0;
 };
 

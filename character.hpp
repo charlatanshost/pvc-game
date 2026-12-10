@@ -8,6 +8,7 @@
 // the character doesn't grow with how detailed it is. The shapes themselves are
 // only evaluated at hit points, for exact normals and part colors.
 #pragma once
+#include "staging.hpp"
 #include "scene.hpp"
 #include <cmath>
 #include <cstdio>
@@ -750,8 +751,8 @@ class CharacterBaker {
   // alive until the queue has run the upload. Returns what the renderer needs.
   CharacterSDF bake(const CharPose &pose, const CharacterParams &cp, float yaw, V3 pos, bool visible) {
     const CharGridPlan g = planCharGrid(pose, PVC_CHAR_VOXEL, boundsRing_[ring_], kMaxVoxels);  // 6 mm: fine enough for fingers and lips
-    q_.memcpy(prims_, pose.prims, sizeof(CharPrim) * pose.count);
-    q_.memcpy(bounds_, boundsRing_[ring_], sizeof(sycl::float4) * pose.count);
+    q_.memcpy(prims_, stage(pose.prims, sizeof(CharPrim) * pose.count), sizeof(CharPrim) * pose.count);  // (pinned: async)
+    q_.memcpy(bounds_, stage(boundsRing_[ring_], sizeof(sycl::float4) * pose.count), sizeof(sycl::float4) * pose.count);
     ring_ = (ring_ + 1) % kRing;
     sycl::half *grid = grid_; const CharPrim *prims = prims_; const sycl::float4 *bounds = bounds_; int count = pose.count;
     const V3 lo = g.lo; const float voxel = g.voxel; const int nx = g.nx, ny = g.ny;

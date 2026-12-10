@@ -54,6 +54,7 @@ Three in-order SYCL queues on the PVC:
 | `world.hpp` | Scene files: loads each model once, bakes it, places `model` (traced) and `prop` (baked SDF) entries |
 | `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures |
 | `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
+| `staging.hpp` | Pinned (USM host) staging ring for per-frame uploads: `stage(&x, n)` so a `q.memcpy` doesn't block the CPU |
 | `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation (walking, work poses with a tool), per-frame GPU bake |
@@ -280,6 +281,7 @@ Results:
   - Body = 3 stacked spheres, pushed out along the SDF gradient, sliding on contact, in 4 substeps.
   - Collides with `sceneSolid` plus the traced models' collision proxies.
   - Places the third-person camera by marching the world back from the head.
+- Queued early (main.cpp `submitTick`): frame k+1's step goes on the queue in the middle of frame k, after its path tracing and before its denoise, upscale, post and HUD, and reads back into `gameNext`. The CPU gets it while those passes run and readies frame k+1 meanwhile. It uses the keys and view of frame k's start (a millisecond or two older than before, not a frame); the host re-places the orbit camera for the current view at the step's distance. Loading and restarting drop a pending step (`dropTick`). `PVC_TICK_EARLY=0`: the old order, for A/B.
 - One work-item per orb tests pickup (atomic bit clear), followed by a group reduction for the score.
 
 **HUD and UI** (ui.hpp):
