@@ -265,17 +265,10 @@ class NpcCrowd {
   void setWinter(bool on) {
     if (on == winter_) return;
     winter_ = on;
-    static const V3 kKnit[] = {{0.6f, 0.08f, 0.07f}, {0.12f, 0.3f, 0.15f}, {0.15f, 0.2f, 0.45f}, {0.75f, 0.6f, 0.2f}, {0.85f, 0.82f, 0.75f}, {0.45f, 0.15f, 0.35f}};
     for (size_t i = 0; i < npcs_.size(); ++i) {
       Npc &n = npcs_[i];
-      if (on) {
-        n.summer = n.params;
-        const uint32_t h = uint32_t(i) * 2654435761u + 0x9e3779b9u;
-        if (n.params.top == kTopTee || n.params.top == kTopTank) n.params.top = (h >> 4) & 1u ? kTopHoodie : kTopLong;
-        if (n.params.hat != kHatBeanie && ((h >> 8) % 5u) < 3u) n.params.hat = kHatBeanie;
-        n.params.scarf = true;
-        n.params.colors[kPartAccent] = kKnit[(h >> 12) % 6u];
-      } else n.params = n.summer;
+      if (on) { n.summer = n.params; n.params = winterClothes(n.params, uint32_t(i) * 2654435761u + 0x9e3779b9u, false); }
+      else n.params = n.summer;
     }
   }
   void tick(float dt, V3 player, V3 cam, float tAnim, float hour, int talking = -1) {

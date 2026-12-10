@@ -103,7 +103,7 @@ More character detail comes later.
      - Your garden: done (2026-12-09). Three beds by your house; plant the season's crop, water it daily (rain helps), harvest after three watered days; cooks as vegetables, makes a present.
      - Winter: done (2026-12-09). Snow falls instead of rain, villagers wear winter clothes and scarves, the lake freezes at its edges, and midwinter night gathers the village at the fire for presents.
      - Fishing: done (2026-12-10). The fisher gives you their old rod once you're friendly; cast where you look, pull when the float dips (a big one now and then), through a hole in the ice in winter.
-     - Still to do: villagers carrying lanterns of their own to the green; footprints in the snow; the farmer's and fisher's work changing with the seasons; the player's own winter clothes.
+     - Still to do: villagers carrying lanterns of their own to the green; footprints in the snow; the farmer's and fisher's work changing with the seasons. (The player's own winter clothes: done, 2026-12-10.)
      - Decorating, more: place furniture anywhere in your house (a chair, a rug, a table); crafting furniture at the workbench.
      - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).

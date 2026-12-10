@@ -135,6 +135,20 @@ struct CharacterAnim {
   }
 };
 
+// Winter clothes over someone's own (snow on the ground): long sleeves instead of a T-shirt or
+// tank top, a beanie, a knitted scarf in the accent color. Villagers (npc.hpp setWinter): h picks
+// a hoodie or long sleeves, a beanie for 3 in 5 (over another hat too) and a knit color. The
+// player (main.cpp, keepStyle): their own choices stay: long sleeves, a beanie only if they wear
+// no hat, the scarf in their own accent color.
+inline CharacterParams winterClothes(CharacterParams p, uint32_t h, bool keepStyle) {
+  static const V3 kKnit[] = {{0.6f, 0.08f, 0.07f}, {0.12f, 0.3f, 0.15f}, {0.15f, 0.2f, 0.45f}, {0.75f, 0.6f, 0.2f}, {0.85f, 0.82f, 0.75f}, {0.45f, 0.15f, 0.35f}};
+  if (p.top == kTopTee || p.top == kTopTank) p.top = keepStyle || !((h >> 4) & 1u) ? kTopLong : kTopHoodie;
+  if (keepStyle ? p.hat == kHatNone : (p.hat != kHatBeanie && ((h >> 8) % 5u) < 3u)) p.hat = kHatBeanie;
+  p.scarf = true;
+  if (!keepStyle) p.colors[kPartAccent] = kKnit[(h >> 12) % 6u];
+  return p;
+}
+
 // A believable random person: sex and age first, then body, coloring and clothes
 // that go with them (natural skin, hair and eye colors; everyday clothing colors).
 inline float f01(float x) { return std::fmin(std::fmax(x, 0.f), 1.f); }

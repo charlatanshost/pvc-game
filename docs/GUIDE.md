@@ -397,7 +397,8 @@ when its season ends withers. Home-grown vegetables cook in any recipe that want
 vegetables, make a welcome present, and can go on the feast table if you haven't cooked.
 
 In winter the rain falls as snow (the HUD says SNOW), villagers wrap up in long sleeves,
-beanies and scarves, and the lake freezes out from its shore. Winter's middle day is midwinter
+beanies and scarves (and so do you: long sleeves, a beanie if you wear no hat, a scarf in
+your accent color; the customizer shows and saves your own clothes), and the lake freezes out from its shore. Winter's middle day is midwinter
 night: villagers invite you the day before and that day, and from five in the evening till ten
 the village stands round the fire on the green under the lanterns. Each villager you greet
 there gives you a little present.

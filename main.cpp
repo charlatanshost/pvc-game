@@ -1386,8 +1386,12 @@ int main(int argc, char **argv) {
         cam.yaw = custCamYaw; cam.pitch = pitch;
       }
       uint32_t slot = poseSlot++ & 7;
-      buildCharacter(charParams, charAnim, poseRing[slot]);
-      charRing[slot] = charBaker.bake(poseRing[slot], charParams, charAnim.yaw, g.pos, thirdPerson || customizing);
+      // your clothes: in winter (snow lying, last frame's season) wrapped up over them; the customizer
+      // shows them as they are (and saves those)
+      static CharacterParams wearing;
+      wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
+      buildCharacter(wearing, charAnim, poseRing[slot]);
+      charRing[slot] = charBaker.bake(poseRing[slot], wearing, charAnim.yaw, g.pos, thirdPerson || customizing);
       if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
         PointLight L = world.state.lights[handLight];
         const CharPose &cp = poseRing[slot]; const CharacterSDF &ch = charRing[slot];
