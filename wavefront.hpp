@@ -45,6 +45,11 @@ constexpr float kShadowMapped = 3e30f;
 #ifndef PVC_MESH_SG
 #define PVC_MESH_SG 16
 #endif
+#ifdef PVC_SHADE_SG
+#define PVC_SHADE_ATTR [[sycl::reqd_sub_group_size(PVC_SHADE_SG)]]
+#else
+#define PVC_SHADE_ATTR
+#endif
 
 // How far and how many steps each kind of ray marches. The open world needs
 // much longer rays than the gallery (see main.cpp).
@@ -388,7 +393,7 @@ class WavefrontPT {
     V3 *o = rayO_[cur], *d = rayD_[cur], *ca = charAlb_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     sycl::float2 *huv = hitUV_;
     size_t n = n_;
-    rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+    rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
       const V3 p = o[i] + d[i] * ht[i];
@@ -423,7 +428,7 @@ class WavefrontPT {
     V3 *o = rayO_[cur], *d = rayD_[cur], *thrA = thr_, *rad = radiance;
     float *ht = hitT_; int *hm = hitMat_, *pidQ = rayPid_[cur]; uint32_t *rngA = rng_;
     size_t n = n_;
-    rec(8, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+    rec(8, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
       const SkyState &sk = gWorld.get().sky;
@@ -504,7 +509,7 @@ class WavefrontPT {
     const bool hazeDone = atmosphere;  // the fog pass already applied the haze
     const float off = limits.offset;
     const int *perm = matSort ? perm_ : nullptr;
-    rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) {
+    rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) PVC_SHADE_ATTR {
       size_t i = it.get_global_id(0);
       bool active = i < n && int(i) < *cnt;
       if (perm && active) i = size_t(perm[i]);

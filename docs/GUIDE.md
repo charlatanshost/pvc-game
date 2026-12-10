@@ -25,18 +25,18 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 | Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
 |---|---|---|---|
-| `1280 720` | 98 fps | (native by default) | |
-| `1760 940` (fits a 1920x995 screen) | 62 fps | 110 fps | 157 fps |
-| `1920 1080` | 51 fps | 94 fps | 136 fps |
-| `2560 1440` | 30 fps | 59 fps | 92 fps |
-| `3840 2160` | under 15 fps | 28 fps | 47 fps |
+| `1280 720` | 99 fps | (native by default) | |
+| `1760 940` (fits a 1920x995 screen) | 66 fps | 105 fps | 124 fps |
+| `1920 1080` | 54 fps | 91 fps | 119 fps |
+| `2560 1440` | 33 fps | 60 fps | 83 fps |
+| `3840 2160` | 15 fps | 28 fps | 42 fps |
 
 ## The open world
 
 `./play.sh open` loads [assets/open.txt](../assets/open.txt): a procedural 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU at startup (about 50 ms).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
-- **Speed:** about 80–90 fps at 1280x720 or 1760x940 (upscaled), about 78 fps at 1920x1080 (upscaled).
+- **Speed:** depends on the view: in the game view on the village green about 65 fps at 1280x720, 70 at 1760x940 and 62 at 1920x1080 (both upscaled); by the lake 106, 111 and 98.
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls

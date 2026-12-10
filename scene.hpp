@@ -1830,7 +1830,11 @@ static const V3 kSunDir{0.48f, 0.64f, -0.32f};  // roughly normalized; normalize
 
 static const V3 kSunCol{2.0f, 1.85f, 1.6f};   // sun radiance scale (includes 1/pi of Lambert BRDF)
 static const V3 kEmitRed{5.0f, 0.6f, 0.35f};  // emissive orbiting sphere
-static constexpr int kMaxBounces = 4;
+// 3, not 4: the 4th bounce cost 0.9 ms at 1080p for 1-2% more light indoors (FINDINGS)
+#ifndef PVC_MAX_BOUNCES
+#define PVC_MAX_BOUNCES 3
+#endif
+static constexpr int kMaxBounces = PVC_MAX_BOUNCES;
 
 // Sky radiance seen along rd (no sun disk: sun light comes from next-event estimation).
 static inline V3 skyColor(V3 rd) {

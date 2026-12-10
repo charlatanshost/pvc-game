@@ -4,7 +4,7 @@
 
 **Rendering**
 - SDF raymarcher.
-- Wavefront path tracer: diffuse, metal, emissive, sun NEE, 4 bounces.
+- Wavefront path tracer: diffuse, metal, emissive, sun NEE, 3 bounces.
 - Vulkan zero-copy presentation on the 5070.
 
 **Meshes**
