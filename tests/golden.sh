@@ -46,6 +46,8 @@ VIEWS=(
   "craft|GOLDEN_SAVE=tests/golden/craft_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "shelf|GOLDEN_SAVE=tests/golden/shelf_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "garden|GOLDEN_SAVE=tests/golden/garden_save.txt"
+  "furniture|GOLDEN_SAVE=tests/golden/furniture_save.txt"
+  "furniture_carry|GOLDEN_SAVE=tests/golden/furniture_carry_save.txt"
   "fishing|GOLDEN_SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DUMP_FRAMES=226"
   "ice_fishing|GOLDEN_SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DAY=24 PVC_DUMP_FRAMES=150"
   "winter|PVC_GAME=0 PVC_SEASON=3.5 PVC_CLOUDS=0.97 PVC_CAM=-15,5.2,17,-30,-4 PVC_TIME=11"

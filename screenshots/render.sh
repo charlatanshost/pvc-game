@@ -51,6 +51,7 @@ SHOTS=(
   "61_frozen_lake|PVC_GAME=0 PVC_SEASON=3.5 PVC_CAM=10,2,90,40,1 PVC_TIME=15"
   "62_fishing|SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DUMP_FRAMES=226"
   "63_ice_fishing|SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DAY=24 PVC_DUMP_FRAMES=150"
+  "64_furniture|SAVE=tests/golden/furniture_save.txt"
 )
 
 for v in "${SHOTS[@]}"; do

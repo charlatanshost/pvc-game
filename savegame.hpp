@@ -71,6 +71,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "\n");
     for (size_t b = 0; b < v.garden.size(); ++b)  // your garden: bed, crop, watered days so far, the day last watered
       if (v.garden[b].crop >= 0) fprintf(f, "garden %zu %d %d %d\n", b, v.garden[b].crop, v.garden[b].grown, v.garden[b].watered);
+    for (const HomePiece &pc : v.pieces)  // furniture you made: kind, where in the house (its frame), turned how far, put down (0: carried)
+      fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
@@ -145,6 +147,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d %d", &b, &g.crop, &g.grown, &g.watered) == 4 && b >= 0 && b < kGardenBeds && isGrown(g.crop)) {
         d.village.garden.resize(size_t(kGardenBeds));
         d.village.garden[size_t(b)] = g;
+      }
+    }
+    else if (!strcmp(key, "piece")) {
+      HomePiece pc; int placed = 0;
+      if (sscanf(v, "%d %f %f %f %d", &pc.kind, &pc.x, &pc.z, &pc.yaw, &placed) == 5 && pc.kind >= 0 && pc.kind < kPieceKinds &&
+          int(d.village.pieces.size()) < kPiecesMax && (placed || d.village.carried() < 0)) {
+        pc.placed = placed != 0;
+        d.village.pieces.push_back(pc);
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;

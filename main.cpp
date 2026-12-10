@@ -495,6 +495,17 @@ int main(int argc, char **argv) {
   bool chestOpen = false, craftOpen = false, shelfOpen = false;
   V3 wreathP{}; float wreathYaw = 0.f;
   V3 porch{};  // where a friend calling on you waits
+  // furniture you make at the workbench (errand.hpp HomePiece, kPieceRecipe; scene.hpp shapes 30-32):
+  // made into your arms, carried in front of you (turned to face you, in eighths of a turn from the
+  // walls), E puts it down where it fits inside: within the walls, clear of the furniture, the other
+  // pieces and the doorway (a rug only clear of other rugs: it goes under things). E beside a piece
+  // picks it up again. The house's frame: x along the door wall (homeSide), z out (homeOut).
+  V3 homeC{}, homeSide{}, homeOut{}; float homeW = 0.f, homeD = 0.f, homeYaw = 0.f, homeDoorX = 0.f;
+  struct Rect { float x, z, yaw, hx, hz; };  // a footprint in the house's frame (yaw from the house's)
+  std::vector<Rect> homeFixed;               // the furniture that came with it, and the doorway
+  int nearPiece = -1;                        // a piece of yours in reach (to pick up)
+  bool carryOk = false, carryIn = false;     // the carried one fits where it is; it's inside the house
+  float carryY = 0.f;
   for (int h = 0; h < int(world.houses.size()); ++h) {
     const HousePlaced &hp = world.houses[size_t(h)];
     if (!hp.home || homeIdx >= 0 || !terrain) continue;
@@ -515,7 +526,54 @@ int main(int argc, char **argv) {
     if (getenv("PVC_LIST_OBJ")) printf("wreath at %.2f %.2f %.2f, door out %.2f %.2f\n", wreathP.x, wreathP.y, wreathP.z, hp.out.x, hp.out.z);
     porch = hp.door + hp.out * 1.8f;
     porch.y = terrain->heightAt(porch.x, porch.z);
+    homeC = hp.center; homeSide = side; homeOut = hp.out; homeW = W; homeD = D; homeYaw = hp.yaw;
+    homeDoorX = dot(hp.door - hp.center, side);
+    auto fixed = [&](const Furniture &f, float hx, float hz) {
+      homeFixed.push_back({dot(f.p - hp.center, side), dot(f.p - hp.center, hp.out), std::remainder(f.yaw - hp.yaw, 6.2831853f), hx, hz});
+    };
+    fixed(furn[kFurnBed], 0.96f, 0.48f); fixed(furn[kFurnChest], 0.47f, 0.29f);
+    fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f);
+    homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear
+    if (getenv("PVC_LIST_OBJ")) printf("home frame: center %.2f %.2f %.2f, inside %.2f x %.2f, door at x %.2f\n", homeC.x, homeC.y, homeC.z, 2.f * W, 2.f * D, homeDoorX);
   }
+  auto pieceHalf = [](int kind, float &hx, float &hz) {
+    hx = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.58f : 0.9f;
+    hz = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.38f : 0.55f;
+  };
+  // Do two footprints overlap? (separating axes; a little gap allowed)
+  auto rectsOverlap = [](const Rect &a, const Rect &b) {
+    const float ca = std::cos(a.yaw), sa = std::sin(a.yaw), cb = std::cos(b.yaw), sb = std::sin(b.yaw);
+    const float ax[4][2] = {{ca, -sa}, {sa, ca}, {cb, -sb}, {sb, cb}};  // each one's x and z axes (the item convention)
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    for (const auto &n : ax) {
+      const float ra = a.hx * std::fabs(ax[0][0] * n[0] + ax[0][1] * n[1]) + a.hz * std::fabs(ax[1][0] * n[0] + ax[1][1] * n[1]);
+      const float rb = b.hx * std::fabs(ax[2][0] * n[0] + ax[2][1] * n[1]) + b.hz * std::fabs(ax[3][0] * n[0] + ax[3][1] * n[1]);
+      if (std::fabs(dx * n[0] + dz * n[1]) >= ra + rb - 0.01f) return false;
+    }
+    return true;
+  };
+  // Does piece k fit where it is (inside the walls, clear of the rest)? inside: its middle's in the house
+  auto pieceFits = [&](const std::vector<HomePiece> &ps, int k, bool &inside) {
+    const HomePiece &pc = ps[size_t(k)];
+    Rect r{pc.x, pc.z, pc.yaw, 0.f, 0.f}; pieceHalf(pc.kind, r.hx, r.hz);
+    inside = std::fabs(pc.x) < homeW && std::fabs(pc.z) < homeD;
+    const float c = std::cos(pc.yaw), s = std::sin(pc.yaw);
+    for (int cx = -1; cx <= 1; cx += 2)
+      for (int cz = -1; cz <= 1; cz += 2) {
+        const float x = pc.x + c * r.hx * cx + s * r.hz * cz, z = pc.z - s * r.hx * cx + c * r.hz * cz;
+        if (std::fabs(x) > homeW - 0.03f || std::fabs(z) > homeD - 0.03f) return false;
+      }
+    const bool rug = pc.kind == kPieceRug;
+    if (!rug)
+      for (const Rect &f : homeFixed) if (rectsOverlap(r, f)) return false;
+    for (int j = 0; j < int(ps.size()); ++j) {
+      if (j == k || !ps[size_t(j)].placed || (ps[size_t(j)].kind == kPieceRug) != rug) continue;
+      Rect o{ps[size_t(j)].x, ps[size_t(j)].z, ps[size_t(j)].yaw, 0.f, 0.f}; pieceHalf(ps[size_t(j)].kind, o.hx, o.hz);
+      if (rectsOverlap(r, o)) return false;
+    }
+    return true;
+  };
+  auto pieceWord = [](int kind) { std::string w = kPieceName[kind]; for (char &ch : w) ch = char(std::toupper((unsigned char)ch)); return w; };
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
   int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
@@ -661,14 +719,14 @@ int main(int argc, char **argv) {
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot, float amt = 0.f) {
       if (is.n >= kMaxItems) return;
       if (view) {
-        const float sc = scaleOf(spot), R = (kItemBoundU + kItemCenterU) * sc + 0.3f;
+        const float sc = scaleOf(spot), R = itemBound(shape, sc) + kItemCenterU * sc + 0.3f;
         const V3 d = V3{x, y + kItemCenterU * sc, z} - view->pos;
         const float l = len(d);
         if (l > R && dot(d, vf) < l * std::cos(std::min(1.5707f, 1.16f + std::asin(std::min(1.f, R / l))))) return;  // (1.16 rad: 66 degrees)
       }
       ItemState &it = is.it[is.n];
       it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
-      it.scale = scaleOf(spot); it.amt = amt;
+      it.scale = scaleOf(spot); it.amt = amt; it.bound = itemBound(shape, it.scale);
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
@@ -682,6 +740,10 @@ int main(int argc, char **argv) {
       for (int k = 1; k < kCraftCount; ++k) bits |= village.onShow[k] ? 1 << k : 0;
       for (const Furniture &f : furn) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3, f.shape == 21 ? float(bits) : 0.f);  // the furniture at home
       if (village.onShow[0]) push(wreathP.x, wreathP.y, wreathP.z, wreathYaw, 22, -3);                                // the wreath over the door
+      for (const HomePiece &pc : village.pieces) {  // the furniture you made (the one carried: red where it can't go)
+        const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+        push(w.x, pc.placed ? furn[0].p.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3, pc.placed || carryOk ? 0.f : 1.f);
+      }
     }
     for (const WorkThing &w : workThings)  // the crops, the woodpile, the fish rack
       if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
@@ -722,14 +784,14 @@ int main(int argc, char **argv) {
       }
     }
     if (is.n > 0) {  // a sphere around them all, and the grass trampled around each (a mask near the player)
-      V3 lo = is.it[0].pos, hi = lo; float big = 0.f;
+      V3 lo = is.it[0].pos, hi = lo; float big = 0.f, rb = 0.f;
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        big = std::max(big, is.it[k].scale);
+        big = std::max(big, is.it[k].scale); rb = std::max(rb, is.it[k].bound);
       }
       is.c = (lo + hi) * 0.5f + V3{0.f, kItemCenterU * big, 0.f};
-      is.r = len(hi - lo) * 0.5f + kItemBoundU * big + kItemCenterU * big + 0.05f;
+      is.r = len(hi - lo) * 0.5f + rb + kItemCenterU * big + 0.05f;
       const float half = 0.5f * kTrampleN * kTrampleTexel;
       is.trampleX0 = std::floor((at.x - half) / 2.f) * 2.f; is.trampleZ0 = std::floor((at.z - half) / 2.f) * 2.f;
       for (int k = 0; k < is.n; ++k) {
@@ -1466,8 +1528,47 @@ int main(int argc, char **argv) {
             if (dk < furn[k].reach && dk < best && std::fabs(me.y - furn[k].p.y) < 2.f) { best = dk; nearFurn = k; }
           }
         }
+        // the furniture you made: carrying one, it goes where you look (E: put it down); else the one in reach
+        const int carry = homeIdx >= 0 && village.homeOwned() ? village.carried() : -1;
+        nearPiece = -1;
+        if (carry >= 0) {
+          HomePiece &pc = village.pieces[size_t(carry)];
+          float hx, hz; pieceHalf(pc.kind, hx, hz);
+          const V3 t = me + V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)} * (0.55f + hz);
+          const float q8 = 0.7853982f;  // facing you, square to the walls or diagonal
+          pc.yaw = std::remainder(std::round(std::remainder(cam.yaw + 3.1415927f - homeYaw, 6.2831853f) / q8) * q8, 6.2831853f);
+          pc.x = std::round(dot(t - homeC, homeSide) * 20.f) / 20.f; pc.z = std::round(dot(t - homeC, homeOut) * 20.f) / 20.f;
+          carryOk = pieceFits(village.pieces, carry, carryIn) && std::fabs(me.y - furn[0].p.y) < 0.6f;
+          carryY = carryIn && std::fabs(me.y - furn[0].p.y) < 0.6f ? furn[0].p.y : terrain ? terrain->heightAt(t.x, t.z) : me.y;
+          nearFurn = -1; chestOpen = craftOpen = shelfOpen = cookOpen = false;
+          if (talkPressed && talkNpc < 0 && (carryIn || nearNpc < 0)) {  // (outside, by a villager: E talks)
+            talkPressed = false;
+            if (carryOk) { pc.placed = true; say("YOU PUT THE " + pieceWord(pc.kind) + " DOWN", 2.f); }
+            else say(carryIn ? "NO ROOM FOR THE " + pieceWord(pc.kind) + " THERE" : "TAKE THE " + pieceWord(pc.kind) + " INSIDE YOUR HOUSE", 2.f);
+            if (talkLog) printf("piece %d: %s at %.2f %.2f yaw %.2f\n", pc.kind, pc.placed ? "put down" : "doesn't fit", pc.x, pc.z, pc.yaw);
+          }
+        } else if (homeIdx >= 0 && village.homeOwned() && std::fabs(me.y - furn[0].p.y) < 2.f) {
+          float best = 1e30f;
+          for (int k = 0; k < int(village.pieces.size()); ++k) {
+            const HomePiece &pc = village.pieces[size_t(k)];
+            const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+            const float dk = std::hypot(me.x - w.x, me.z - w.z);
+            if (dk < (pc.kind == kPieceRug ? 0.7f : pc.kind == kPieceTable ? 1.1f : 0.9f) && dk < best) { best = dk; nearPiece = k; }
+          }
+          if (nearPiece >= 0 && nearFurn >= 0) {  // the nearer of the two
+            const float df = std::hypot(me.x - furn[nearFurn].p.x, me.z - furn[nearFurn].p.z);
+            if (df < best) nearPiece = -1; else nearFurn = -1;
+          }
+          if (nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0) {
+            talkPressed = false;
+            village.pieces[size_t(nearPiece)].placed = false;
+            say("YOU PICK UP THE " + pieceWord(village.pieces[size_t(nearPiece)].kind) + " - E  PUT IT DOWN", 2.5f);
+            if (talkLog) printf("piece %d: picked up\n", village.pieces[size_t(nearPiece)].kind);
+            nearPiece = -1;
+          }
+        }
         nearBed = -1;  // your garden: the bed in reach
-        if (nearFurn < 0 && village.homeOwned()) {
+        if (nearFurn < 0 && carry < 0 && village.homeOwned()) {
           float best = 1.3f;
           for (size_t b = 0; b < gardenBeds.size(); ++b) {
             const float db = std::hypot(me.x - gardenBeds[b].p.x, me.z - gardenBeds[b].p.z);
@@ -1509,7 +1610,7 @@ int main(int argc, char **argv) {
           static int fishFrame = 0; ++fishFrame;  // (for the test's prints)
           const GameState &gs = *gameHost;
           const float spd = std::hypot(gs.vel.x, gs.vel.z), dtF = dt;
-          const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain;
+          const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain && carry < 0 && nearPiece < 0;
           fishCan = false;
           if (village.rod && free && fishState == kFishOff && gs.onGround && spd < 0.4f && terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f) {
             // water 1-5 m ahead where you look (wading at the edge is fine), a cast up to 3 m past the edge. A little
@@ -1603,6 +1704,17 @@ int main(int argc, char **argv) {
           giveKey = -1;
         }
         if (talkPressed && noTalk && nearFurn == kFurnBench) { craftOpen = !craftOpen; talkPressed = false; }
+        if (craftOpen && giveKey >= kCraftCount && giveKey < kCraftCount + kPieceKinds) {  // 5-7: make furniture, into your arms
+          const int k = giveKey - kCraftCount, res = village.makePiece(k);
+          const std::string w = pieceWord(k);
+          std::string m = res == 0 ? "YOU MADE A " + w + " - CARRY IT WHERE YOU LIKE, E  PUT IT DOWN"
+                        : res == 1 ? "YOU NEED " + Village::pieceText(k) : res == 2 ? std::string("YOUR HANDS ARE FULL")
+                        : res == 3 ? "THE HOUSE HAS ENOUGH OF THOSE" : std::string("THE HOUSE IS FULL");
+          say(m, res == 0 ? 4.f : 3.f);
+          if (talkLog) printf("make piece %d: %s\n", k, m.c_str());
+          if (res == 0) craftOpen = false;
+          giveKey = -1;
+        }
         if (craftOpen && giveKey >= 0) {  // 1-4: make one
           if (giveKey < kCraftCount) {
             const int r = giveKey, res = village.craft(r);
@@ -2169,11 +2281,18 @@ int main(int argc, char **argv) {
           L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff)) {
+        const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
-          if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
+          if (talkNpc < 0 && carrying && (carryIn || nearNpc < 0)) {  // furniture in your arms: where it goes
+            const std::string w = pieceWord(village.pieces[size_t(village.carried())].kind);
+            lines.push_back(carryOk ? "E  PUT THE " + w + " DOWN" : carryIn ? "NO ROOM FOR THE " + w + " HERE" : "CARRYING THE " + w + " - TAKE IT INSIDE");
+            col = carryOk ? 0xc8ffe0 : 0xffb080;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearPiece >= 0) {
+            lines.push_back("E  PICK UP THE " + pieceWord(village.pieces[size_t(nearPiece)].kind)); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
             lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);
             for (int r = 0; r < kDishCount; ++r) {
               lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemDish + r][0] + "  - " + Village::recipeText(r));
@@ -2195,6 +2314,12 @@ int main(int argc, char **argv) {
               lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemCraft + r][0] + "  - " + Village::craftText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCraft(r) ? 0xc8ffe0 : 0x8a8a8a);
+            }
+            for (int k = 0; k < kPieceKinds; ++k) {  // furniture for the house (how many you have of the most it takes)
+              lines.push_back(std::to_string(kCraftCount + k + 1) + "  " + kPieceName[k] + "  - " + Village::pieceText(k) + "  - HAVE " +
+                              std::to_string(village.pieceCount(k)) + "/" + std::to_string(kPieceMax[k]));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(village.canMakePiece(k) && village.pieceCount(k) < kPieceMax[k] ? 0xc8ffe0 : 0x8a8a8a);
             }
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);

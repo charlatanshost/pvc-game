@@ -53,9 +53,9 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf; at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, pick up a piece of furniture you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
-| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -370,6 +370,13 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   (from your bag) or take it down again. The wreath hangs on your front door, where
   passers-by see it; the rest go on the shelf. Villagers mention the wreath now and then, and
   a friend who calls on you admires what's on your shelf.
+- furniture: the workbench also makes a chair (2 firewood), a table (4 firewood) and a
+  woven rug (3 wildflowers, 2 herbs, berries), keys 5-7. A piece goes straight into your
+  arms and is carried in front of you, turned to face you (square to the walls or diagonal:
+  turn to turn it). Press E to put it down. It goes anywhere inside the house that's clear of
+  the walls, the other furniture and the doorway; a rug only needs to be clear of other rugs,
+  since it goes under things. Where it won't fit it shows red. Press E beside a piece to pick
+  it up again. Up to 4 chairs, 2 tables and 2 rugs, 8 pieces in all; one carried at a time.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present.

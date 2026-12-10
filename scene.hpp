@@ -87,7 +87,8 @@ constexpr float kTrampleTexel = 0.5f;  // the grass trample mask: kTrampleN^2 te
 struct ItemState {
   V3 pos; float cosY, sinY;  // on the ground; its yaw
   int kind; float scale;     // shape (itemShape); times life size (kItemScale, kPlantScale)
-  float amt; int _p;         // how much of it there is (the work things: growth, logs, fish)
+  float amt;                 // how much of it there is (the work things: growth, logs, fish)
+  float bound;               // its bounding sphere's radius (m; centered kItemCenterU * scale up): itemBound
 };
 struct ItemsState {
   int n; float trampleX0, trampleZ0; int _p0;  // items it[0, n); the mask's corner
@@ -463,6 +464,11 @@ static inline float orbsDistance(V3 p, float t) {
 static constexpr float kItemScale = 1.4f, kPlantScale = 2.2f, kFireScale = 3.6f;  // (kFireScale: the village fire, shape 13)
 static constexpr float kFurnScale = 4.6f;  // furniture (shapes 14-16): life size, drawn as items so they cost nothing elsewhere
 static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding sphere per unit of scale: radius, height of its center
+// The bounding sphere's radius (m) for an item of this shape and scale: kItemBoundU * scale,
+// tighter for the furniture you make (they're small for the scale, and fill the view indoors).
+static inline float itemBound(int kind, float scale) {
+  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kItemBoundU * scale;
+}
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
   return sycl::fmin(sycl::fmax(dx, dy), 0.f) + sycl::sqrt(sycl::fmax(dx, 0.f) * sycl::fmax(dx, 0.f) + sycl::fmax(dy, 0.f) * sycl::fmax(dy, 0.f));
@@ -872,6 +878,54 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sycl::fmin(dp, edge) * u, dp <= edge ? pp : 0);
       break;
     }
+    // furniture you made (errand.hpp kPieceShape), local +z its front; amt > 0.5: being carried
+    // where it can't go (itemAlbedo tints it)
+    case 30: { // chair: a seat with a cushion on four legs, a back of two posts and three slats
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.48f, 0.f}, {0.24f, 0.49f, 0.24f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.44f, 0.f}, {0.2f, 0.02f, 0.2f}) - 0.006f) * u, 0);              // seat
+      add((sdBox(p - V3{0.f, 0.485f, 0.02f}, {0.17f, 0.018f, 0.16f}) - 0.012f) * u, 2);         // cushion
+      for (int k = -1; k <= 1; k += 2) {
+        add(sdBox(p - V3{0.175f * k, 0.21f, 0.175f}, {0.022f, 0.21f, 0.022f}) * u, 1);          // front legs
+        add(sdBox(p - V3{0.175f * k, 0.47f, -0.18f}, {0.022f, 0.47f, 0.022f}) * u, 1);          // back legs, up into the back
+        add(sdBox(p - V3{0.175f * k, 0.13f, 0.f}, {0.012f, 0.015f, 0.17f}) * u, 1);             // stretchers
+      }
+      for (int k = 0; k < 3; ++k) add((sdBox(p - V3{0.f, 0.62f + 0.13f * k, -0.18f}, {0.16f, 0.03f, 0.01f}) - 0.004f) * u, 0);  // slats
+      break;
+    }
+    case 31: { // table: a plank top on four turned legs with rails, a jar of wildflowers on it
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.48f, 0.f}, {0.6f, 0.5f, 0.4f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.735f, 0.f}, {0.55f, 0.022f, 0.35f}) - 0.006f) * u, 0);          // top
+      for (int k = -1; k <= 1; k += 2) {
+        for (int l = -1; l <= 1; l += 2) {
+          const V3 lp = p - V3{0.47f * k, 0.f, 0.27f * l};
+          add((sdCyl(lp, 0.026f + 0.008f * sycl::cos(lp.y * 30.f), 0.f, 0.72f)) * u, 1);       // turned legs
+        }
+        add(sdBox(p - V3{0.47f * k, 0.65f, 0.f}, {0.015f, 0.04f, 0.25f}) * u, 1);             // rails
+        add(sdBox(p - V3{0.f, 0.65f, 0.27f * k}, {0.45f, 0.04f, 0.015f}) * u, 1);
+      }
+      const V3 j = p - V3{0.12f, 0.f, -0.05f};
+      const float nearJar = sdBox(j - V3{0.f, 0.89f, 0.f}, {0.09f, 0.14f, 0.09f});
+      if (nearJar < d * kFurnScale) {  // (the jar and flowers: only near them)
+        add(sycl::fmax(sdCyl(j, 0.05f, 0.757f, 0.88f) - 0.006f, -sdCyl(j, 0.042f, 0.77f, 1.f)) * u, 2);  // the jar
+        for (int k = 0; k < 4; ++k) {                                                             // flowers in it
+          const float a = 1.57f * float(k) + 0.4f, fx = 0.045f * sycl::cos(a), fz = 0.045f * sycl::sin(a), h = 0.98f + 0.03f * float(k & 1);
+          add(sdRoundCone(j, V3{0.f, 0.8f, 0.f}, V3{fx, h, fz}, 0.004f, 0.004f) * u, 3);
+          add((len(j - V3{fx * 1.1f, h + 0.012f, fz * 1.1f}) - 0.024f) * u, 3);
+        }
+      }
+      break;
+    }
+    case 32: { // rug: a woven rug in stripes with a fringe at both ends, flat on the floor
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      add((sdBox(p - V3{0.f, 0.006f, 0.f}, {0.82f, 0.004f, 0.52f}) - 0.002f) * u, 0);
+      const float fr = sdBox(p - V3{0.f, 0.003f, 0.f}, {0.9f, 0.003f, 0.5f});                 // the fringe, past the ends
+      add((sycl::fabs(p.x) > 0.83f ? fr : 1e3f) * u, 1);
+      break;
+    }
     case 29: { // fishing float at the water line, red over white, a stick on top (amt: its bob, local units;
                // + 10: in a hole cut in the ice, dark water in a ring of broken ice; + 20: a bite, a ripple round it)
       const bool rip = amt > 15.f; const float a = rip ? amt - 20.f : amt;
@@ -920,7 +974,7 @@ static inline bool itemHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nHit, int 
   for (int k = 0; k < is.n; ++k) {
     const ItemState &it = is.it[k];
     V3 oc = ro - (it.pos + V3{0.f, kItemCenterU * it.scale, 0.f});
-    const float rb = kItemBoundU * it.scale;
+    const float rb = it.bound;
     float b = dot(oc, rd), c = dot(oc, oc) - rb * rb, disc = b * b - c;
     if (disc <= 0.f) continue;
     float sq = sycl::sqrt(disc), t = sycl::fmax(-b - sq, 0.f), t1 = sycl::fmin(-b + sq, best);
@@ -962,6 +1016,21 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind >= 30 && it.kind <= 32) {  // furniture you made: wood, legs, cushion / jar; the rug's stripes
+    V3 c;
+    if (it.kind == 32) {
+      const V3 m = lq * kFurnScale;
+      const float bx = sycl::fabs(m.x), bz = sycl::fabs(m.z);
+      const int band = int(sycl::floor(bx / 0.09f));
+      c = part == 1 ? V3{0.85f, 0.8f, 0.66f} : bx > 0.72f || bz > 0.43f ? V3{0.45f, 0.12f, 0.1f}
+        : band % 3 == 0 ? V3{0.7f, 0.2f, 0.14f} : band % 3 == 1 ? V3{0.86f, 0.74f, 0.46f} : V3{0.2f, 0.3f, 0.45f};
+      if (bx < 0.2f && bz < 0.16f) c = V3{0.86f, 0.74f, 0.46f};  // a plain middle
+    } else {
+      c = part == 0 ? V3{0.52f, 0.36f, 0.2f} : part == 1 ? V3{0.38f, 0.25f, 0.13f}
+        : it.kind == 30 ? V3{0.55f, 0.12f, 0.1f} : part == 2 ? V3{0.55f, 0.62f, 0.6f} : V3{0.92f, 0.75f, 0.25f};
+    }
+    return it.amt > 0.5f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
   }
   if (it.kind == 24 && part == 1 && len(lq * kFurnScale - V3{0.09f, 1.0f, 0.12f}) < 0.05f) return {0.95f, 0.85f, 0.2f};  // scarecrow's buttonhole
   switch (it.kind * 4 + part) {

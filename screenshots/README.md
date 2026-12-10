@@ -72,6 +72,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 61_frozen_lake.png | the lake in midwinter: ice out from the shore, open water beyond |
 | 62_fishing.png | fishing from the shore in summer: a bite, the float pulled under, the rod dipping |
 | 63_ice_fishing.png | fishing in midwinter through a hole cut in the ice, wrapped up in a beanie and scarf |
+| 64_furniture.png | inside your house with furniture you made at the workbench: a table with flowers, two chairs, a striped rug |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

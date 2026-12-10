@@ -142,6 +142,20 @@ static const Recipe kCrafts[kCraftCount] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
 constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
+// Furniture the workbench makes for your house (main.cpp places it): not bag things, made
+// straight into your arms to be put down anywhere inside. Up to kPieceMax of a kind, kPiecesMax in all.
+enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceKinds = 3 };
+[[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug"};
+[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32};  // scene.hpp itemShape
+static const int kPieceMax[] = {4, 2, 2};
+constexpr int kPiecesMax = 8;
+static const Recipe kPieceRecipe[kPieceKinds] = {
+    {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
+    {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
+    {{kItemFlowers, kItemHerbs, kItemBerries}, {3, 2, 1}, "wildflowers, herbs and berries"}};  // woven, dyed with the berries
+// A piece of furniture at home, in the house's own frame: x along the door wall, z out of
+// it (meters from its center), yaw from the house's. Not placed: you're carrying it.
+struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
 constexpr int kFriendGrown = 6;  // something from your garden
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
@@ -445,6 +459,7 @@ struct Village {
   std::vector<int> chest = std::vector<int>(kItemKinds, 0);  // what's stored in it: a count per item kind
   int visitor = -1, visitDay = -1, visitDone = 0;  // a friend calling on you that afternoon; done: they've said hello
   int onShow[kCraftCount] = {};  // things you made, on show at home: the wreath on the door, the rest on the shelf
+  std::vector<HomePiece> pieces;  // furniture you made (kPieceKinds), placed or the one you're carrying
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
   static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
@@ -493,6 +508,11 @@ struct Village {
     if (!canMake(rc)) return 1;
     bag.resize(size_t(kItemKinds));
     if (bag[size_t(out)] >= kBagMax) return 2;
+    use(rc);
+    ++bag[size_t(out)];
+    return 0;
+  }
+  void use(const Recipe &rc) {  // (canMake first)
     for (int k = 0; k < 3; ++k) {
       if (rc.in[k] < 0) continue;
       int need = rc.n[k];
@@ -501,8 +521,6 @@ struct Village {
       if (rc.in[k] == kItemVegetables)  // the rest from the garden's
         for (int g = kItemCarrots; g <= kItemPumpkin && need > 0; ++g) { const int t = std::min(need, bag[size_t(g)]); bag[size_t(g)] -= t; need -= t; }
     }
-    ++bag[size_t(out)];
-    return 0;
   }
   bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
   int cook(int r) { return r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1; }
@@ -523,6 +541,25 @@ struct Village {
   }
   static std::string recipeText(int r) { return makeText(kRecipes[r]); }
   static std::string craftText(int r) { return makeText(kCrafts[r]); }
+  // Furniture: how many of kind k you have (placed or carried), the one you're carrying (-1: none).
+  int pieceCount(int k) const { int n = 0; for (const HomePiece &p : pieces) n += p.kind == k; return n; }
+  int carried() const { for (size_t i = 0; i < pieces.size(); ++i) if (!pieces[i].placed) return int(i); return -1; }
+  // Make piece k at the workbench: 0 made (now carried), 1 something's missing, 2 your hands are
+  // full, 3 you have as many of those as the house takes (kPieceMax), 4 the house is full (kPiecesMax).
+  int makePiece(int k) {
+    if (k < 0 || k >= kPieceKinds) return 1;
+    if (carried() >= 0) return 2;
+    if (pieceCount(k) >= kPieceMax[k]) return 3;
+    if (int(pieces.size()) >= kPiecesMax) return 4;
+    if (!canMake(kPieceRecipe[k])) return 1;
+    bag.resize(size_t(kItemKinds));
+    use(kPieceRecipe[k]);
+    HomePiece p; p.kind = k;
+    pieces.push_back(p);
+    return 0;
+  }
+  bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && canMake(kPieceRecipe[k]); }
+  static std::string pieceText(int k) { return makeText(kPieceRecipe[k]); }
 
   bool homeOwned() const { return homeDay >= 0; }
   // Put crafted thing r on show from the bag, or take it down into the bag: 0 put up, 1 taken

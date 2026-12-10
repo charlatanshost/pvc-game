@@ -46,7 +46,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/62_fishing.png"><img src="screenshots/thumbs/62_fishing.jpg" alt="The player fishing from a sandy shore, the float dipping"></a><br><sub><b>Fishing:</b> the fisher gives you their old rod; cast where you look, and pull when the float dips.</sub></td>
 <td><a href="screenshots/life_sim/63_ice_fishing.png"><img src="screenshots/thumbs/63_ice_fishing.jpg" alt="The player fishing through a hole in the ice"></a><br><sub><b>Ice fishing:</b> in winter you cut a hole in the ice and fish through it.</sub></td>
-<td></td>
+<td><a href="screenshots/life_sim/64_furniture.png"><img src="screenshots/thumbs/64_furniture.jpg" alt="A table with a jar of flowers, two chairs and a striped rug inside the player's house"></a><br><sub><b>Furniture:</b> make chairs, tables and rugs at your workbench, and put them anywhere in your house.</sub></td>
 </tr>
 </table>
 

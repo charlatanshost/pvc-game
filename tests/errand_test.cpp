@@ -491,6 +491,29 @@ int main() {
     const int before = v.mem[0].friendship;
     CHECK(v.give(gc, 0, kItemCarrots, gs) && v.mem[0].friendship == before + kFriendGrown); say("Rosa", gs);
   }
+  {  // furniture: made into your arms (ingredients used), one carried at a time, at most kPieceMax of a kind, kPiecesMax in all
+    Village v; v.resize(2);
+    v.bag[kItemFirewood] = 9; v.bag[kItemFlowers] = 3; v.bag[kItemHerbs] = 2; v.bag[kItemBerries] = 1;
+    CHECK(v.canMakePiece(kPieceChair) && v.canMakePiece(kPieceTable) && v.canMakePiece(kPieceRug));
+    CHECK(v.makePiece(kPieceChair) == 0 && v.bag[kItemFirewood] == 7 && v.carried() == 0 && v.pieceCount(kPieceChair) == 1);
+    CHECK(v.makePiece(kPieceChair) == 2 && v.bag[kItemFirewood] == 7);  // hands full: nothing used
+    v.pieces[0].placed = true;
+    CHECK(v.makePiece(kPieceRug) == 0 && v.bag[kItemFlowers] == 0 && v.bag[kItemHerbs] == 0 && v.bag[kItemBerries] == 0);
+    v.pieces[1].placed = true;
+    CHECK(v.makePiece(kPieceRug) == 1);  // nothing left to make another with
+    for (int k = 0; k < 3; ++k) { v.bag[kItemFirewood] = 9; CHECK(v.makePiece(kPieceChair) == 0); v.pieces.back().placed = true; }
+    CHECK(v.makePiece(kPieceChair) == 3 && v.pieceCount(kPieceChair) == kPieceMax[kPieceChair]);  // enough chairs
+    v.bag[kItemFirewood] = 9;
+    CHECK(v.makePiece(kPieceTable) == 0 && v.bag[kItemFirewood] == 5); v.pieces.back().placed = true;
+    CHECK(v.makePiece(kPieceTable) == 0); v.pieces.back().placed = true;
+    v.bag[kItemFlowers] = 3; v.bag[kItemHerbs] = 2; v.bag[kItemBerries] = 1;
+    CHECK(v.makePiece(kPieceRug) == 0); v.pieces.back().placed = true;
+    CHECK(int(v.pieces.size()) == kPiecesMax && v.makePiece(kPieceRug) == 3);
+    v.pieces.erase(v.pieces.begin() + 1);  // (a rug fewer)
+    v.pieces.push_back(HomePiece{kPieceChair, 0.f, 0.f, 0.f, true});  // (a fifth chair, past the limit: from an edited save)
+    CHECK(v.makePiece(kPieceRug) == 4);  // the house is full
+    CHECK(Village::pieceText(kPieceTable) == "4 FIREWOOD" && Village::pieceText(kPieceRug) == "3 FLOWERS, 2 HERBS, BERRIES");
+  }
   {  // fishing: the fisher's old rod for a friend, at work; the catch into the bag (a big one is two), never past it
     Village v; v.resize(2); v.needDay = 0; TalkSpecial s;
     v.jobs = {kJobFisher, kJobFarmer};
