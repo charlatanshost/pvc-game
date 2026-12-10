@@ -473,6 +473,12 @@ int main(int argc, char **argv) {
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
   std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
   int nearBed = -1;                     // the garden bed in reach (-1: none)
+  // fishing (errand.hpp kCastTime...): off, casting, waiting for a bite, a bite (E now!); where the float is
+  enum { kFishOff, kFishCast, kFishWait, kFishBite };
+  int fishState = kFishOff, fishCasts = 0;
+  float fishT = 0.f, fishWaitT = 0.f, fishYaw = 0.f, fishStrike = 0.f;  // (strike: the rod lifted, after a catch)
+  V3 fishAt{0, 0, 0}; bool fishIce = false;
+  bool fishCan = false; V3 fishSpot{0, 0, 0}; bool fishSpotIce = false;  // facing water now: where a cast would land
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -640,8 +646,8 @@ int main(int argc, char **argv) {
     ItemsState is{};
     V3 vf{0, 0, 1};
     if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
-    // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see
-    auto scaleOf = [](int spot) { return spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot <= -3 ? kFurnScale : kItemScale; };
+    // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see, -5 your fishing float
+    auto scaleOf = [](int spot) { return spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -5 ? kItemScale : spot <= -3 ? kFurnScale : kItemScale; };
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot, float amt = 0.f) {
       if (is.n >= kMaxItems) return;
       if (view) {
@@ -680,6 +686,11 @@ int main(int argc, char **argv) {
         const float amt = g.crop < 0 ? 0.f : 4.f * float(g.crop - kItemCarrots + 1) + (g.watered == day ? 2.f : 0.f) + std::max(village.gardenGrowth(int(b), day), 0.01f);
         push(t.p.x, t.p.y, t.p.z, t.yaw, 28, -4, amt);
       }
+    if (fishState != kFishOff && (fishState != kFishCast || fishT > 0.45f * kCastTime)) {  // the float (scene.hpp shape 29), bobbing; a bite pulls it under
+      const float bob = fishState == kFishBite ? -0.045f * std::fabs(std::sin(fishT * 13.f)) - 0.02f
+                      : fishIce ? 0.f : 0.006f * std::sin(fishT * 2.1f);
+      push(fishAt.x, fishAt.y, fishAt.z, 0.f, 29, -5, (fishIce ? 10.f : 0.f) + (fishState == kFishBite ? 20.f : 0.f) + bob);
+    }
     static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));  // test aid: every day
     if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
       for (StoryThing &t : feastThings)
@@ -1073,6 +1084,7 @@ int main(int argc, char **argv) {
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
+  if (getenv("PVC_ROD")) village.rod = true;  // test aid: the fisher's rod already yours
   bool keys[256] = {};
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
@@ -1317,9 +1329,13 @@ int main(int argc, char **argv) {
       // animate + pose the character, upload in order with this frame's rendering
       const GameState &g = *gameHost;
       float hs = std::sqrt(g.vel.x * g.vel.x + g.vel.z * g.vel.z);
-      charAnim.lantern = lampsNow > 0.35f && !customizing;
+      charAnim.lantern = lampsNow > 0.35f && !customizing && fishState == kFishOff && fishStrike <= 0.f;  // (both hands on the rod)
+      charAnim.work = (fishState != kFishOff || fishStrike > 0.f) && !customizing ? kWorkFish : kWorkNone;
+      charAnim.rodOwn = true;
+      charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
+      if (fishState != kFishOff) charAnim.yaw = fishYaw;  // facing the float
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
         charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
@@ -1450,6 +1466,79 @@ int main(int argc, char **argv) {
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
           say(m, 3.f);
           if (talkLog) printf("garden %d: %s\n", nearBed, m.c_str());
+        }
+        {  // fishing: facing the water with the rod, E casts; E again when the float dips
+          static const bool autoFish = getenv("PVC_AUTOFISH") != nullptr;  // test: cast, and pull a moment into each bite; prints the catch
+          static int fishFrame = 0; ++fishFrame;  // (for the test's prints)
+          const GameState &gs = *gameHost;
+          const float spd = std::hypot(gs.vel.x, gs.vel.z), dtF = dt;
+          const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain;
+          fishCan = false;
+          if (village.rod && free && fishState == kFishOff && gs.onGround && spd < 0.4f && terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f) {
+            // water 1-5 m ahead where you look (wading at the edge is fine), a cast up to 3 m past the edge. A little
+            // to one side (else the other, else straight): cast straight, the float hides behind you on screen
+            const float water = terrain->waterLevel();
+            for (const float off : {0.3f, -0.3f, 0.f}) {
+              const float fx = std::sin(cam.yaw + off), fz = std::cos(cam.yaw + off);
+              for (float t = 1.f; t <= 5.f && !fishCan; t += 0.25f)
+                if (terrain->heightAt(me.x + fx * t, me.z + fz * t) < water - 0.15f) {
+                  float c = t + 3.f;  // as far out as is deep enough: 3 m past the edge, else 2, 1
+                  while (c > t + 0.5f && terrain->heightAt(me.x + fx * c, me.z + fz * c) > water - 0.3f) c -= 1.f;
+                  if (c < t + 0.5f) break;  // (too shallow out there)
+                  const float cx = me.x + fx * c, cz = me.z + fz * c;
+                  fishCan = true; fishSpot = {cx, water, cz};
+                  // winter: is it ice there? (scene.hpp applyWater's edge, without its noise: the ice reaches
+                  // 2.5 m of depth by midwinter)
+                  fishSpotIce = snowCover > 0.45f && water - terrain->heightAt(cx, cz) < 2.5f * snowCover - 0.6f;
+                }
+              if (fishCan) break;
+            }
+          }
+          if (autoFish && ((fishCan && fishState == kFishOff && village.bag[size_t(kItemFish)] < kBagMax) || (fishState == kFishBite && fishT > 0.3f))) talkPressed = true;
+          const bool press = talkPressed && free;
+          if (fishState != kFishOff && (!free || spd > 0.6f)) {  // walked off (or started talking): reel in
+            fishState = kFishOff;
+          } else if (fishState == kFishOff && press && fishCan && village.bag[size_t(kItemFish)] >= kBagMax) {
+            talkPressed = false;
+            say("NO ROOM IN THE BAG FOR MORE FISH", 2.f);
+          } else if (fishState == kFishOff && press && fishCan) {
+            talkPressed = false;
+            fishState = kFishCast; fishT = 0.f; fishAt = fishSpot; fishIce = fishSpotIce; ++fishCasts;
+            fishYaw = std::atan2(fishAt.x - me.x, fishAt.z - me.z);
+            say(fishIce ? "YOU CUT A HOLE IN THE ICE AND DROP YOUR LINE" : "YOU CAST YOUR LINE", 2.f);
+            if (talkLog || autoFish) printf("fish: cast %d at %.1f %.1f%s\n", fishCasts, fishAt.x, fishAt.z, fishIce ? " (ice)" : "");
+          } else if (fishState == kFishCast) {
+            if ((fishT += dtF) >= kCastTime) {
+              fishState = kFishWait; fishT = 0.f;
+              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f);
+            }
+          } else if (fishState == kFishWait) {
+            fishT += dtF;
+            if (press) { talkPressed = false; fishState = kFishOff; say("YOU REEL IN - NOTHING ON THE HOOK", 2.f); }
+            else if (fishT >= fishWaitT) {
+              fishState = kFishBite; fishT = 0.f;
+              if (talkLog || autoFish) printf("fish: a bite, frame %d\n", fishFrame);
+            }
+          } else if (fishState == kFishBite) {
+            fishT += dtF;
+            if (press) {
+              talkPressed = false;
+              const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(kBigFishOdds) == 0u;
+              const int n = village.landFish(big);
+              const std::string m = n == 0 ? "NO ROOM IN THE BAG FOR MORE FISH - YOU LET IT GO"
+                                  : big ? "A BIG ONE! " + std::string(n == 2 ? "TWO FISH'S WORTH" : "ROOM IN THE BAG FOR ONE FISH OF IT")
+                                  : "YOU CAUGHT A FISH";
+              say(m, 3.f);
+              if (talkLog || autoFish) printf("fish: %s (caught %d, cast %d, bit after %.1f s)\n", m.c_str(), village.fishCaught, fishCasts, fishWaitT);
+              fishState = kFishOff; fishStrike = 1.f;
+            } else if (fishT > kBiteWindow) {
+              say("IT GOT AWAY", 2.f);
+              if (talkLog || autoFish) printf("fish: got away (cast %d)\n", fishCasts);
+              fishState = kFishWait; fishT = 0.f;
+              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(++fishCasts) * 104729u), hour, rain > 0.5f);
+            }
+          }
+          fishStrike = std::max(0.f, fishStrike - dtF * 1.5f);
         }
         if (talkPressed && noTalk && nearFurn == kFurnChest) { chestOpen = !chestOpen; talkPressed = false; }
         if (chestOpen && giveKey >= 0) {  // 1-9: put one of that bag slot in; Shift: take one of that chest slot out
@@ -2040,7 +2129,7 @@ int main(int argc, char **argv) {
           L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0)) {
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -2086,6 +2175,10 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && (fishCan || fishState != kFishOff)) {  // fishing: what E does now
+            lines.push_back(fishState == kFishBite ? "A BITE!  E  PULL" : fishState != kFishOff ? "WAITING FOR A BITE...  E  REEL IN"
+                            : village.bag[size_t(kItemFish)] >= kBagMax ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
+            col = fishState == kFishBite ? 0xffd040 : 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0) {
             lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"
                             : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : nearFurn == kFurnShelf ? "E  YOUR SHELF" : "E  COOK AT THE FIRE");

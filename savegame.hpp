@@ -72,6 +72,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (size_t b = 0; b < v.garden.size(); ++b)  // your garden: bed, crop, watered days so far, the day last watered
       if (v.garden[b].crop >= 0) fprintf(f, "garden %zu %d %d %d\n", b, v.garden[b].crop, v.garden[b].grown, v.garden[b].watered);
   }
+  if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -146,6 +147,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
         d.village.garden[size_t(b)] = g;
       }
     }
+    else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {
       d.village.chest.assign(size_t(kItemKinds), 0);

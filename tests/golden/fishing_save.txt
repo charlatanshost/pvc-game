@@ -1,0 +1,15 @@
+# test fixture for tests/golden.sh (fishing) and screenshots/render.sh: summer afternoon on the fisher Anton's shore, facing the lake, the rod yours
+pos -53.5 1.2 32.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 15
+weather 1
+fly 0
+thirdperson 1
+view 3.0 -0.5
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+day 10
+fishing 0 0

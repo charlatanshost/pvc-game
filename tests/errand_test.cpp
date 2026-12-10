@@ -280,6 +280,7 @@ int main() {
     Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
     v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
     c.atWork = {1, 1, 1, 1};
+    v.rod = true;  // (else the fisher's first gift is the rod: the fishing test)
     for (int i = 0; i < 4; ++i) {
       v.mem[size_t(i)].talks = 1; v.mem[size_t(i)].friendship = 30;
       const int before = kJobProduct[v.jobs[size_t(i)]] >= 0 ? v.bag[size_t(kJobProduct[v.jobs[size_t(i)]])] : 0;
@@ -489,6 +490,30 @@ int main() {
     VillageCtx gc = c; gc.day = 30; TalkSpecial gs;
     const int before = v.mem[0].friendship;
     CHECK(v.give(gc, 0, kItemCarrots, gs) && v.mem[0].friendship == before + kFriendGrown); say("Rosa", gs);
+  }
+  {  // fishing: the fisher's old rod for a friend, at work; the catch into the bag (a big one is two), never past it
+    Village v; v.resize(2); v.needDay = 0; TalkSpecial s;
+    v.jobs = {kJobFisher, kJobFarmer};
+    VillageCtx fc = c; fc.atWork = {1, 0};
+    v.mem[0].talks = 1; v.mem[0].friendship = 10;
+    v.greeting(fc, 0, s); CHECK(!v.rod);  // not friendly yet
+    v.mem[0].friendship = 30; v.mem[0].talks = 2;
+    CHECK(v.greeting(fc, 0, s) && v.rod); CHECK(say(c.names[0], s));
+    v.mem[0].talks = 3; CHECK(v.greeting(fc, 0, s) && v.bag[kItemFish] == 1);  // then the day's fish, as before
+    CHECK(v.landFish(false) == 1 && v.landFish(true) == 2 && v.bag[kItemFish] == 4 && v.fishCaught == 2 && v.bigFish == 1);
+    v.bag[kItemFish] = kBagMax - 1;
+    CHECK(v.landFish(true) == 1 && v.landFish(false) == 0 && v.fishCaught == 3 && v.bag[kItemFish] == kBagMax);
+    int teased = 0;  // and they've heard about your catch
+    for (int k = 0; k < 16; ++k) {
+      v.mem[0].talks = 10 + k;
+      if (v.greeting(fc, 0, s) && s.written.find("3 fish") != std::string::npos) { ++teased; CHECK(say(c.names[0], s)); }
+    }
+    CHECK(teased > 0 && teased < 16);
+    for (uint32_t h = 0; h < 2000; h += 7) {  // waits: 6-20 s; shorter at dusk and in the rain
+      const float w = fishWait(talkHash(h), 12.f, false);
+      CHECK(w >= 6.f && w <= 20.f);
+      CHECK(std::fabs(fishWait(talkHash(h), 18.5f, true) - 0.42f * w) < 1e-3f);
+    }
   }
   {  // seasons: what grows when, the feast, and nothing out of season asked for
     CHECK(seasonOf(0) == kSpring && seasonOf(7) == kSummer && seasonOf(20) == kAutumn && seasonOf(21) == kWinter && seasonOf(28) == kSpring);

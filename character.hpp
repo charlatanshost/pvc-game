@@ -111,6 +111,7 @@ struct CharacterAnim {
   int work = kWorkNone;  // set by the owner: the work pose wanted (only while standing still)
   int workKind = kWorkNone; float workAmt = 0.f, workT = 0.f;  // the pose shown, blended in 0..1; its loop time
   bool lantern = false; float lanternAmt = 0.f;  // set by the owner: a lantern carried in the right hand (after dark); blended in
+  bool rodOwn = false; float rod = 0.f;  // the player's rod (kWorkFish): rod -1 pulled down by a bite .. 1 lifted to strike; else the villagers' own tug
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
@@ -359,7 +360,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     auto sm = [](float x) { x = std::fmin(std::fmax(x, 0.f), 1.f); return x * x * (3.f - 2.f * x); };
     auto piece = [&](int part, V3 a, float ra, V3 b, float rb) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb}; };
     if (an.workKind == kWorkFish) {  // rod held at the belly, its tip over the water; it bobs, and now and then a tug
-      const float pitch = 0.42f + 0.04f * std::sin(T * 0.8f) + 0.12f * std::pow(std::fmax(0.f, std::sin(T * 0.37f)), 30.f);
+      const float pitch = 0.42f + 0.04f * std::sin(T * 0.8f) + (an.rodOwn ? 0.22f * an.rod : 0.12f * std::pow(std::fmax(0.f, std::sin(T * 0.37f)), 30.f));
       V3 B = P(0.04f, -0.55f, 0.16f), D = norm(V3{0.03f, std::sin(pitch), std::cos(pitch)});
       grip[1] = B + D * (0.08f * s); grip[0] = B + D * (0.4f * s);
       piece(kPartWood, B, 0.016f * s, B + D * (2.1f * s), 0.007f * s);

@@ -230,6 +230,18 @@ struct GardenBed {
 enum { kGardenPlanted, kGardenWatered, kGardenHarvested, kGardenAlready, kGardenWinter, kGardenFull };
 static const char *kGrownPlural[] = {"carrots", "tomatoes", "pumpkins"};  // kItemCarrots..kItemPumpkin
 
+// Fishing (main.cpp runs it): the fisher gives you their old rod once you're friendly; E facing
+// the water casts (in winter, through a hole in the ice); after a wait the float dips, and E
+// within kBiteWindow s lands a fish, now and then a big one (two). Missed: it got away, wait on.
+constexpr float kCastTime = 0.7f, kBiteWindow = 1.0f;
+constexpr int kBigFishOdds = 8;  // one in this many is a big one
+// Seconds till a bite (h: a hash for this cast): 6-20 s, shorter at dawn and dusk and in rain.
+static inline float fishWait(uint32_t h, float hour, bool rain) {
+  const float u = float(h & 0xffffu) / 65535.f;
+  const bool dusk = (hour >= 5.f && hour < 8.f) || (hour >= 17.f && hour < 20.f);
+  return (6.f + 14.f * u * u) * (dusk ? 0.6f : 1.f) * (rain ? 0.7f : 1.f);
+}
+
 // Midwinter night: winter's middle day, from dusk round the fire on the green under the
 // lanterns (they stay up), and every villager you greet gives you a little present.
 constexpr float kMidwinterFrom = 17.f, kMidwinterTo = 22.f;
@@ -378,6 +390,17 @@ struct Village {
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
+  bool rod = false;                 // the fisher's old rod, given to you (fishing)
+  int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
+
+  // A fish on the line, landed: into the bag (a big one is two); returns how many went in (0: no room)
+  int landFish(bool big) {
+    int &b = bag[size_t(kItemFish)];
+    const int n = std::min(big ? 2 : 1, kBagMax - b);
+    if (n <= 0) return 0;
+    b += n; ++fishCaught; bigFish += big;
+    return n;
+  }
 
   // E at garden bed b: plant the season's crop, water it, or harvest it (a kGarden* result).
   int gardenAct(int b, int day, bool rain) {
@@ -1008,6 +1031,22 @@ struct Village {
     if (size_t(i) < c.atWork.size() && c.atWork[size_t(i)]) {
       const int jb = job(i), it = kJobProduct[jb];
       const uint32_t hw = talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 53u + uint32_t(m.talks));
+      if (jb == kJobFisher && !rod && friendLevel(m.friendship) >= 1) {  // the fisher's old rod, for a friend who keeps coming by
+        rod = true;
+        m.friendship = std::min(100, m.friendship + kFriendTalk);
+        s = {"You're always watching me fish. Here, have my old rod, I've a new one. Face the water and cast, and when the float dips, pull!",
+             "you are fishing; give the traveller your old fishing rod, since they keep stopping to watch. Tell them: face the water, cast, and pull when the float dips.",
+             {"rod"}, -1};
+        s.writtenOnly = true;  // (how to fish: said as written)
+        return true;
+      }
+      if (jb == kJobFisher && rod && fishCaught > 0 && (hw & 2u)) {  // they've seen you at it
+        char w[200];
+        if (bigFish > 0) snprintf(w, sizeof w, "I hear you landed a big one! %d fish so far? You'll put me out of work.", fishCaught);
+        else snprintf(w, sizeof w, "%d fish on my old rod already? It never caught that many for me!", fishCaught);
+        s = {w, "you are fishing; you gave the traveller your old rod and they've caught " + std::to_string(fishCaught) + " fish with it. Tease them kindly about it.", {"fish"}, fishCaught};
+        return true;
+      }
       if (it >= 0 && friendLevel(m.friendship) >= 1 && m.workGiftDay != c.day) {
         static const char *kGive[] = {"", "Good catch this morning! Here, take a fish home with you.",
                                       "Look at these! Take a basket of vegetables, I've more than I can eat.",

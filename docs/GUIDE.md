@@ -53,7 +53,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf; at a garden bed: plant, water, harvest |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf; at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make; shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
@@ -156,6 +156,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
+| `PVC_ROD` | off | test aid: the fisher's rod is already yours |
+| `PVC_AUTOFISH` | off | test aid: casts whenever it can and pulls 0.3 s into each bite; prints casts, bites (with the frame) and catches |
 | `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter; 24: midwinter night) |
 | `PVC_PLAYER_SCENE` | off | `1`: draw the player inside `scene()` as before, instead of in the character passes (A/B timing) |
 | `PVC_SEED` | `0` | another random seed for the path tracer (test aid: two seeds give two noise samples of the same view) |
@@ -396,6 +398,15 @@ beanies and scarves, and the lake freezes out from its shore. Winter's middle da
 night: villagers invite you the day before and that day, and from five in the evening till ten
 the village stands round the fire on the green under the lanterns. Each villager you greet
 there gives you a little present.
+
+Fishing: talk to a fisher while they're at work (mornings at the lake) once you're
+FRIENDLY, and they give you their old rod. Then stand on a shore (or wade in at the edge),
+look at the water and press E to cast. The float lands a few meters out, a little to one
+side so you can see it. After a wait (6 to 20 seconds, shorter at dawn and dusk and in the
+rain) it dips: press E within a second to land a fish, now and then a big one worth two.
+Too late and it gets away; press E while waiting to reel in, and walking off does too. In
+winter, where the lake has frozen, you cut a hole in the ice and fish through it. Fish
+grill at the fire with herbs, and the fisher teases you about your catch.
 
 Autumn's last day is the harvest feast. Villagers invite you the day before and that
 morning; at noon two tables of bread, pies, apples and pumpkins are set beside the fire and

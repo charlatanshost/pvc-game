@@ -872,6 +872,19 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sycl::fmin(dp, edge) * u, dp <= edge ? pp : 0);
       break;
     }
+    case 29: { // fishing float at the water line, red over white, a stick on top (amt: its bob, local units;
+               // + 10: in a hole cut in the ice, dark water in a ring of broken ice; + 20: a bite, a ripple round it)
+      const bool rip = amt > 15.f; const float a = rip ? amt - 20.f : amt;
+      const bool ice = a > 5.f; const V3 f = q - V3{0.f, ice ? a - 10.f : a, 0.f};
+      if (rip) add(sdTorusY(q - V3{0.f, 0.008f, 0.f}, 0.1f, 0.007f), 1);
+      add(len(f - V3{0.f, 0.012f, 0.f}) - 0.045f, f.y > 0.016f ? 0 : 1);  // (bigger than life, to be seen from the shore)
+      add(sdCyl(f, 0.006f, 0.04f, 0.1f), 0);
+      if (ice) {
+        add(sdCyl(q, 0.19f, -0.03f, 0.006f), 2);
+        add(sdTorusY(q - V3{0.f, 0.006f, 0.f}, 0.21f, 0.022f + 0.008f * sycl::sin(sycl::atan2(q.z, q.x) * 7.f)), 3);
+      }
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -944,6 +957,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
     if (part == 2) return crop == 1 ? V3{0.18f, 0.4f, 0.08f} : crop == 2 ? V3{0.1f, 0.28f, 0.07f} : V3{0.12f, 0.3f, 0.08f};
     return crop == 1 ? V3{0.9f, 0.42f, 0.06f} : crop == 2 ? V3{0.75f, 0.08f, 0.05f} : V3{0.78f, 0.28f, 0.03f};
   }
+  if (it.kind == 29) return part == 0 ? V3{0.8f, 0.07f, 0.05f} : part == 1 ? V3{0.92f, 0.92f, 0.88f} : part == 2 ? V3{0.015f, 0.03f, 0.04f} : V3{0.75f, 0.8f, 0.85f};  // the float, the hole, the ice
   if (it.kind == 27 && part == 3) {  // the feast table: pumpkins orange (ribbed), apples red
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));

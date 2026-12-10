@@ -43,6 +43,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/58_midwinter.png"><img src="screenshots/thumbs/58_midwinter.jpg" alt="Villagers round the fire on a snowy night under lanterns"></a><br><sub><b>Midwinter night:</b> the village round the fire in the snow, and a little present from everyone you greet.</sub></td>
 <td><a href="screenshots/life_sim/59_snowfall.png"><img src="screenshots/thumbs/59_snowfall.jpg" alt="Snow falling on the village"></a><br><sub><b>Snowfall:</b> in winter the rain comes down as snow, villagers wear hats and scarves, and the lake freezes at its edges.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/62_fishing.png"><img src="screenshots/thumbs/62_fishing.jpg" alt="The player fishing from a sandy shore, the float dipping"></a><br><sub><b>Fishing:</b> the fisher gives you their old rod; cast where you look, and pull when the float dips.</sub></td>
+<td><a href="screenshots/life_sim/63_ice_fishing.png"><img src="screenshots/thumbs/63_ice_fishing.jpg" alt="The player fishing through a hole in the ice"></a><br><sub><b>Ice fishing:</b> in winter you cut a hole in the ice and fish through it.</sub></td>
+<td></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
