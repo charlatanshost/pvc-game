@@ -96,6 +96,7 @@ struct ItemsState {
   ItemState it[kMaxItems];
   uint32_t trample[kTrampleN * kTrampleN / 32];  // bit: no grass blades in this texel (around the items, so they show)
 };
+#include "footprints.hpp"  // SnowPrints: footprints in the snow near the player
 struct WorldState {
   BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
   PropInstance props[kMaxProps];   // instances: all kPropRender first, then kPropCollide
@@ -120,6 +121,7 @@ struct WorldState {
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
   ItemsState items;                // small things on the ground: the errand item, plants to pick
+  SnowPrints prints;               // footprints in the snow (the host uploads the header, the cells and p[0, n))
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;
@@ -1484,8 +1486,42 @@ static inline V3 seasonGrass(V3 c, float v) {
   c = vlerp(c, V3{0.3f, 0.26f, 0.11f} * (0.8f + 0.4f * v), sk.dry * (0.6f + 0.35f * v));
   return c * (1.f - 0.25f * sk.snow);
 }
+// A footprint pressed into the snow at p: how deep (0..1), and its walls' slope g (the depth's
+// gradient: the wall's normal tilts by it). A shoe: the sole and the heel, two ellipses; the
+// newest prints win the shared cells.
+PVC_INLINE static inline float snowPrintAt(V3 p, sycl::float2 &g) {
+  const SnowPrints &sp = gWorld.get().prints;
+  if (sp.n <= 0) return 0.f;
+  const int cx = int(sycl::floor((p.x - sp.x0) * (1.f / kPrintCell))), cz = int(sycl::floor((p.z - sp.z0) * (1.f / kPrintCell)));
+  if (uint32_t(cx) >= uint32_t(kPrintN) || uint32_t(cz) >= uint32_t(kPrintN)) return 0.f;
+  const uint16_t *c = sp.cell[cz * kPrintN + cx];
+  float best = 0.f, gx = 0.f, gz = 0.f;
+  for (int j = 0; j < kPrintSlots; ++j) {
+    const uint32_t i = c[j];
+    if (i >= uint32_t(kMaxPrints)) break;
+    const float *q = sp.p[i];
+    const float w = sycl::sqrt(q[2] * q[2] + q[3] * q[3]), iw = 1.f / w;
+    const float sy = q[2] * iw, cy = q[3] * iw, dx = p.x - q[0], dz = p.z - q[1];
+    const float u = dx * sy + dz * cy, v = dx * cy - dz * sy;  // along the facing, across it
+    // the sole (ahead) and the heel: e < 0 inside, its gradient along (u, v)
+    const float su = (u - 0.035f) * (1.f / 0.085f), sv = v * (1.f / 0.048f), hu = (u + 0.085f) * (1.f / 0.045f), hv = v * (1.f / 0.04f);
+    const float ls = sycl::sqrt(su * su + sv * sv) + 1e-4f, lh = sycl::sqrt(hu * hu + hv * hv) + 1e-4f;
+    const bool sole = ls < lh;
+    const float e = (sole ? ls : lh) - 1.f;
+    if (e > 0.05f) continue;
+    const float t = sycl::clamp((e + 0.45f) * 2.f, 0.f, 1.f), d = w * (1.f - t * t * (3.f - 2.f * t));
+    if (d <= best) continue;
+    // depth 4 cm: its slope, d(depth)/d(u, v), turned to the world
+    const float dt = -0.04f * w * 12.f * t * (1.f - t);
+    const float du = dt * (sole ? su * (1.f / 0.085f) / ls : hu * (1.f / 0.045f) / lh), dv = dt * (sole ? sv * (1.f / 0.048f) / ls : hv * (1.f / 0.04f) / lh);
+    best = d; gx = du * sy + dv * cy; gz = du * cy - dv * sy;
+  }
+  g = {gx, gz};
+  return best;
+}
 // Snow lying on whatever faces up: ground, rocks, roofs and fences, the tops of crowns.
 // Patchy as it comes and goes (noise against the cover), none under water or on lamps.
+// On the ground, the footprints (snowPrintAt).
 static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
   const SkyState &sk = gWorld.get().sky;
   if (sk.snow <= 0.f || mat == 6 || mat == 7 || mat == 8 || (mat >= 14 && mat != 15)) return;
@@ -1496,9 +1532,23 @@ static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
   float k = up * tsmooth(0.f, 0.3f, sk.snow * 1.4f - 0.4f + 0.3f * nz);
   if (mat == 13) k = sycl::fmax(k, 0.7f * sk.snow);  // blades poking through: frosted
   if (k <= 0.f) return;
+  const float kp = k;  // (footprints: pressed into the cover beside the path too)
   if (mat == 9) k *= 1.f - 0.5f * (1.f - tsmooth(kPathHalfWidth - 0.4f, kPathHalfWidth + 0.3f, pathDist(w.terrain, p.x, p.z) + 0.3f * nz));  // trodden paths
   s.albedo = vlerp(s.albedo, V3{0.8f, 0.82f, 0.86f}, k);
   s.metallic *= 1.f - k; s.roughness += (0.8f - s.roughness) * k;
+  if (mat == 9) {  // footprints: pressed snow, grayer and cooler (in its own shade), with a shoe's tread
+    sycl::float2 g;
+    const float d = snowPrintAt(p, g);
+    if (d > 0.f) {
+      // its walls lit as if the normal tilted: the sun's light on the slope over that on flat ground
+      // (n itself stays: writing it costs every shade 0.04 ms at 1080p, snow or not, FINDINGS.md)
+      const V3 L = sk.lightDir; const float ly = sycl::fmax(L.y, 0.15f);
+      const float lit = sycl::clamp((g.x() * L.x + g.y() * L.z + ly) / (ly * sycl::sqrt(1.f + g.x() * g.x() + g.y() * g.y())), 0.3f, 1.4f);
+      const float f = 1.f + (0.75f * lit - 0.75f) * kp;
+      s.albedo = mul(s.albedo, V3{1.f, 1.f, 1.f} - V3{0.34f, 0.3f, 0.2f} * (d * kp * (0.85f + 0.15f * sycl::sin(91.f * (p.x + p.z))))) * f;
+      s.albedo = vmin(s.albedo, V3{0.95f, 0.95f, 0.95f});
+    }
+  }
 }
 static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
   float a = tsmooth(0.8f, 0.9f, n.y);

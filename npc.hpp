@@ -297,6 +297,8 @@ class NpcCrowd {
       const NpcBody &s = host_[i];
       Npc &npc = npcs_[i];
       npc.anim.work = workPose(i);
+      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone;  // after dark, out and about
+      if (dt <= 0.f) npc.anim.lanternAmt = npc.anim.lantern ? 1.f : 0.f;           // (paused test views: in hand at once)
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       npc.anim.update(dt, s.speed, dir, true);
       npc.anim.yaw = s.yaw;  // the GPU turns them (also toward the player)
@@ -325,6 +327,13 @@ class NpcCrowd {
       if (n.lastBake == slot_ - 1 && len(n.lastPos - c.pos) < 2.f) { c.prevPos = n.lastPos; c.prevCosY = n.lastCos; c.prevSinY = n.lastSin; }
       n.lastBake = slot_; n.lastPos = c.pos; n.lastCos = c.cosY; n.lastSin = c.sinY;
     });
+    lanterns_.clear();  // the lit lanterns in hand, nearest first: their flames in the world
+    for (int k = 0; k < m; ++k) {
+      const CharPose &cp = npcs_[size_t(order[k].second)].pose; const CharacterSDF &c = wp.chars[k];
+      if (!cp.lanternLit) continue;
+      const V3 lq = cp.lantern;
+      lanterns_.push_back(c.pos + V3{c.cosY * lq.x + c.sinY * lq.z, lq.y, -c.sinY * lq.x + c.cosY * lq.z});
+    }
     long total = 0;
     V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
     for (int k = 0; k < m; ++k) {  // each NPC's voxels start on a work-group boundary (no group spans two NPCs)
@@ -365,6 +374,10 @@ class NpcCrowd {
     q_.memcpy(gWorld, &wp, sizeof(NpcBound) + sizeof(CharacterSDF) * m, offsetof(WorldState, npcBound));
     lastVoxels_ = total; drawn_ = m;
   }
+  // After dark everyone out carries a lantern (not while working); lanterns(): the lit ones
+  // drawn last bake, nearest the camera first.
+  void setLanterns(bool on) { lanternsOut_ = on; }
+  const std::vector<V3> &lanterns() const { return lanterns_; }
   long lastVoxels() const { return lastVoxels_; }
   sycl::event lastEvent() const { return lastEv_; }  // the last batched bake (for GPU timing)
   const NpcBody &body(int i) const { return host_[i]; }
@@ -721,6 +734,7 @@ class NpcCrowd {
   int drawn_ = 0;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; V3 gatherC_{}; float gatherUntil_ = 0.f;
+  bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;
   WalkGrid grid_;
   sycl::event lastEv_;

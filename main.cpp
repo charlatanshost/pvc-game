@@ -31,6 +31,7 @@ using namespace sycl;
 #include "npc.hpp"
 #include "errand.hpp"
 #include "forage.hpp"
+#include "footprints.hpp"
 #include "llm.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
@@ -235,6 +236,10 @@ int main(int argc, char **argv) {
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
   int handLight = -1;  // the lantern you carry after dark (lights[handLight]; emit 0 while not carried)
   constexpr int kFestLanterns = 12;
+  constexpr int kNpcLanterns = 4;  // villagers' lanterns lit as lights: the nearest ones (each lamp costs every ray)
+  int npcLight0 = -1;  // lights[npcLight0, +kNpcLanterns), -1: none
+  int lampFirst = 0;   // the first lamp always lit at night: lantern night's and the villagers' come before it
+  bool festLit = false, npcLit = false;  // (lamp0 skips them while they're out: setLamp0)
   int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
   {
     WorldState &ws = world.state;
@@ -247,6 +252,15 @@ int main(int argc, char **argv) {
         PointLight L{};
         L.pos = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z};
         L.orb = -3; L.postY = L.pos.y + 100.f;  // (lit by their own schedule, not the lamps'; no post)
+        ws.lights[ws.nLights++] = L;
+      }
+    }
+    if (openWorld && std::any_of(entries.begin(), entries.end(), [](const SceneEntry &e) { return e.npc; }) &&
+        !(getenv("PVC_NPCS") && !atoi(getenv("PVC_NPCS"))) && ws.nLights + kNpcLanterns <= kMaxLights) {
+      // the villagers' lanterns (moved every frame), after lantern night's so that lamp0 can skip them too while none is lit
+      npcLight0 = ws.nLights;
+      for (int k = 0; k < kNpcLanterns; ++k) {
+        PointLight L{}; L.orb = -3; L.radius = 0.03f;  // (off till they're out with them)
         ws.lights[ws.nLights++] = L;
       }
     }
@@ -303,10 +317,19 @@ int main(int argc, char **argv) {
       PointLight L{}; L.radius = 0.6f; L.emit = kEmitRed; L.orb = -2;
       ws.lights[ws.nLights++] = L;
     }
-    ws.lamp0 = festLight0 >= 0 ? festLight0 + kFestLanterns : 0;  // (off)
+    lampFirst = npcLight0 >= 0 ? npcLight0 + kNpcLanterns : festLight0 >= 0 ? festLight0 + kFestLanterns : 0;
+    ws.lamp0 = lampFirst;  // (both off)
     if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0, ws.homeLight = -1;  // A/B: no light sampling
     printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
   }
+  // lamp0: lantern night's lanterns and the villagers' are skipped by every ray while they're out
+  auto setLamp0 = [&]() {
+    const int lamp0 = festLit ? festLight0 : npcLit ? npcLight0 : lampFirst;
+    if (lamp0 != world.state.lamp0 && !getenv("PVC_NOLIGHTS")) {
+      world.state.lamp0 = lamp0;
+      q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
+    }
+  };
   // highest drawn SDF prop: rays above everything and climbing stop early
   float worldTop = -1e30f;
   for (int i = 0; i < world.state.nRender; ++i) worldTop = std::max(worldTop, world.state.props[i].pos.y + world.state.props[i].radius);
@@ -1359,13 +1382,9 @@ int main(int argc, char **argv) {
         std::memcpy(last, now, sizeof now);
         std::memcpy(&world.state.lights[festLight0], now, sizeof now);
         q.memcpy(gWorld, stage(&world.state.lights[festLight0], sizeof now), sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(festLight0));
-        bool lit = false;
-        for (const PointLight &L : now) lit = lit || L.radius > 0.f;
-        const int lamp0 = lit ? 0 : festLight0 + kFestLanterns;  // (all out: the kernels skip them)
-        if (lamp0 != world.state.lamp0) {
-          world.state.lamp0 = lamp0;
-          q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
-        }
+        festLit = false;
+        for (const PointLight &L : now) festLit = festLit || L.radius > 0.f;
+        setLamp0();  // (all out: the kernels skip them)
       }
     }
 
@@ -1981,6 +2000,7 @@ int main(int argc, char **argv) {
         const int fp = !fireOn ? 0 : feastAll ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : 0) : feastPhase(day, hour);
         crowd->setGather(festPhase == 3 || fp == 3 || mwPhase == 3, fireP, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);
         crowd->setWinter(snowCover > 0.3f);  // coats on while the snow lies (last frame's season)
+        crowd->setLanterns(lampsNow > 0.35f);  // and lanterns out after dark, like yours
       }
       { const auto w0 = std::chrono::steady_clock::now();
         crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
@@ -2013,6 +2033,26 @@ int main(int argc, char **argv) {
       auto c1 = std::chrono::steady_clock::now();
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
+      if (npcLight0 >= 0) {  // the villagers' lanterns: the nearest few lit (a candle's flicker each)
+        PointLight now[kNpcLanterns];
+        const std::vector<V3> &ls = crowd->lanterns();
+        for (int k = 0; k < kNpcLanterns; ++k) {
+          PointLight L = world.state.lights[npcLight0 + k];
+          if (k < int(ls.size())) {
+            const float fl = 0.92f + 0.05f * std::sin(tAnim * 13.f + 2.1f * k) + 0.03f * std::sin(tAnim * 29.f + 1.f + 1.7f * k);
+            L.pos = ls[size_t(k)]; L.postY = L.pos.y; L.emit = V3{1.f, 0.66f, 0.3f} * (60.f * 1.25f * fl);
+          } else {
+            L.emit = V3{0, 0, 0};
+          }
+          now[k] = L;
+        }
+        if (std::memcmp(now, &world.state.lights[npcLight0], sizeof now) != 0) {
+          std::memcpy(&world.state.lights[npcLight0], now, sizeof now);
+          q.memcpy(gWorld, stage(now, sizeof now), sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(npcLight0));
+        }
+        npcLit = !ls.empty();
+        setLamp0();
+      }
       if (prof && crowd->drawn()) {  // the batched bake, timed from 4 frames back
         static sycl::event ring[4]; static bool full[4] = {}; static double nsum = 0; static int nn = 0;
         int r = nn & 3;
@@ -2030,6 +2070,64 @@ int main(int argc, char **argv) {
                tickMs / 120, bakeMs / 120, crowd->drawn(), crowd->indoors(), hour, np, np ? pt / np : 0.f, pm);
         tickMs = bakeMs = 0;
       }
+    }
+
+    // footprints in the snow (footprints.hpp): a print every step on snowy ground, yours and the
+    // villagers'. The ones near you go up when there's a new one, you move on, or they fill in.
+    if (openWorld && terrain) {
+      static Footprints prints;
+      static SnowPrints up;  // (large)
+      static uint32_t upSerial = ~0u; static float upClock = -1e9f, upX0 = 1e9f, upZ0 = 1e9f; static int upN = -1;
+      const float water = terrain->waterLevel();
+      auto onSnow = [&](V3 p) {  // feet on snowy ground: not in the water, on a floor or a rock, in a house
+        if (snowCover < 0.15f) return false;
+        const float gy = terrain->heightAt(p.x, p.z);
+        if (gy < water + 0.05f || std::fabs(p.y - gy) > 0.12f) return false;
+        for (const HousePlaced &h : world.houses) {
+          const V3 d = p - h.center, side{h.out.z, 0.f, -h.out.x};
+          if (std::fabs(dot(d, side)) < h.info.w * 0.5f + 0.3f && std::fabs(dot(d, h.out)) < h.info.d * 0.5f + 0.3f) return false;
+        }
+        return true;
+      };
+      const bool clockOn = dayCycle && !animPaused && !customizing;
+      prints.tick(float(day), hour, clockOn ? dt * 24.f / dayLength : 0.f, snowCover > 0.3f ? rain : 0.f);
+      const V3 me = game ? gameHost->pos : cam.pos;
+      if (game) {
+        const GameState &g = *gameHost;
+        prints.step(0, g.pos.x, g.pos.z, std::hypot(g.vel.x, g.vel.z), g.onGround && !fly && !customizing && onSnow(g.pos));
+      }
+      if (crowd)
+        for (int i = 0; i < crowd->count(); ++i) {
+          const NpcBody &b = crowd->body(i);
+          prints.step(1 + i, b.pos.x, b.pos.z, b.speed, !b.hidden && len(b.pos - me) < 80.f && onSnow(b.pos));
+        }
+      static const char *trail = getenv("PVC_TRAIL");  // test aid: two trails walked in front of the camera
+      static bool laid = false;
+      if (trail && !laid && snowCover >= 0.15f) {
+        laid = true;
+        for (int t = 0; t < 2; ++t) {
+          const float fy = cam.yaw, rx = std::cos(fy), rz = -std::sin(fy);
+          float x = cam.pos.x + std::sin(fy) * (t ? 7.f : 1.5f) - rx * (t ? 6.f : 0.f), z = cam.pos.z + std::cos(fy) * (t ? 7.f : 1.5f) - rz * (t ? 6.f : 0.f);
+          float hd = t ? fy + 1.4f : fy + 0.35f;
+          for (int s = 0; s < 160; ++s) {
+            prints.step(1000 + t, x, z, 1.4f, onSnow(V3{x, terrain->heightAt(x, z), z}));
+            x += std::sin(hd) * 0.1f; z += std::cos(hd) * 0.1f; hd -= t ? 0.004f : 0.01f;
+          }
+        }
+        printf("Trail: %zu prints\n", prints.size());
+      }
+      const float half = 0.5f * kPrintN * kPrintCell;
+      const float x0 = std::floor((me.x - half) / 2.f) * 2.f, z0 = std::floor((me.z - half) / 2.f) * 2.f;
+      if (prints.size() && (prints.serial() != upSerial || x0 != upX0 || z0 != upZ0 || std::fabs(prints.clock() - upClock) > 0.25f)) {
+        const size_t bytes = prints.build(up, me.x, me.z);
+        if (up.n || upN != 0) {
+          q.memcpy(gWorld, stage(&up, bytes), bytes, offsetof(WorldState, prints));
+          if (!game) resetAccum = true;
+        }
+        upSerial = prints.serial(); upClock = prints.clock(); upX0 = x0; upZ0 = z0; upN = up.n;
+      }
+      static int fpN = 0;
+      if (profile && ++fpN % 120 == 0) printf("  footprints: %zu kept, %d near you (snow %.2f)\n", prints.size(), upN, snowCover);
     }
 
     // sky and light for this frame (open world): the table is recomputed on the GPU, in order with rendering

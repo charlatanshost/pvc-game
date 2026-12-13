@@ -51,6 +51,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/65_harvest.png"><img src="screenshots/thumbs/65_harvest.jpg" alt="The farmer holding a basket of cabbages beside the crop beds in autumn"></a><br><sub><b>Work through the year:</b> the farmer sows in spring, hoes in summer and brings in the harvest in autumn.</sub></td>
 <td><a href="screenshots/life_sim/66_winter_work.png"><img src="screenshots/thumbs/66_winter_work.jpg" alt="Two villagers splitting logs at the woodpile by the fire on a snowy green"></a><br><sub><b>Winter work:</b> the farmer splits logs for the fire, the keeper shovels snow, the fisher fishes through the ice.</sub></td>
+<td><a href="screenshots/life_sim/67_footprints.png"><img src="screenshots/thumbs/67_footprints.jpg" alt="Trails of footprints crossing the snowy village green in the morning"></a><br><sub><b>Footprints:</b> you and the villagers leave tracks in the snow, which fill in over a day and a half, faster while it snows.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/68_lanterns.png"><img src="screenshots/thumbs/68_lanterns.jpg" alt="Villagers carrying lit lanterns across the snowy green at night, their tracks around them"></a><br><sub><b>Lanterns:</b> after dark the villagers carry their own lanterns, out to the green and home again.</sub></td>
+<td></td>
 <td></td>
 </tr>
 </table>

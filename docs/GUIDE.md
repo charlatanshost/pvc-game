@@ -158,6 +158,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
+| `PVC_TRAIL` | off | `1`: two trails of footprints walked in front of the starting camera once snow lies (test views) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
 | `PVC_AUTOFISH` | off | test aid: casts whenever it can and pulls 0.3 s into each bite; prints casts, bites (with the frame) and catches |
@@ -419,6 +420,12 @@ night: villagers invite you the day before and that day, and from five in the ev
 the village stands round the fire on the green under the lanterns. Each villager you greet
 there gives you a little present.
 
+While snow lies, you and the villagers leave footprints wherever you walk on it: off the
+paths, round the green, out to the woodpile. They fill in over about a day and a half, faster
+while it snows, and go with the snow. After dark the villagers carry lanterns of their own,
+like yours, out to the green and home again (not while they work); the four nearest light
+their surroundings.
+
 Fishing: talk to a fisher while they're at work (mornings at the lake) once you're
 FRIENDLY, and they give you their old rod. Then stand on a shore (or wade in at the edge),
 look at the water and press E to cast. The float lands a few meters out, a little to one
@@ -456,9 +463,10 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ## Tests
 
 ```bash
-tests/golden.sh            # render 19 fixed views and compare with tests/golden/ (about 30 s)
+tests/golden.sh            # render 35 fixed views and compare with tests/golden/ (about a minute)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
+tests/footprints_test.sh   # footprints in the snow, no GPU (under a second)
 ```
 
 Every test render is deterministic, so on this machine the images match exactly. See
