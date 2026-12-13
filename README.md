@@ -48,6 +48,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/63_ice_fishing.png"><img src="screenshots/thumbs/63_ice_fishing.jpg" alt="The player fishing through a hole in the ice"></a><br><sub><b>Ice fishing:</b> in winter you cut a hole in the ice and fish through it.</sub></td>
 <td><a href="screenshots/life_sim/64_furniture.png"><img src="screenshots/thumbs/64_furniture.jpg" alt="A table with a jar of flowers, two chairs and a striped rug inside the player's house"></a><br><sub><b>Furniture:</b> make chairs, tables and rugs at your workbench, and put them anywhere in your house.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/65_harvest.png"><img src="screenshots/thumbs/65_harvest.jpg" alt="The farmer holding a basket of cabbages beside the crop beds in autumn"></a><br><sub><b>Work through the year:</b> the farmer sows in spring, hoes in summer and brings in the harvest in autumn.</sub></td>
+<td><a href="screenshots/life_sim/66_winter_work.png"><img src="screenshots/thumbs/66_winter_work.jpg" alt="Two villagers splitting logs at the woodpile by the fire on a snowy green"></a><br><sub><b>Winter work:</b> the farmer splits logs for the fire, the keeper shovels snow, the fisher fishes through the ice.</sub></td>
+<td></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

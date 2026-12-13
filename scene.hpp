@@ -21,7 +21,7 @@
 // the rest are derived from them (see partColors in character.hpp).
 enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartEyes,
                 kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth,
-                kPartWood, kPartMetal, kPartStraw,  // work tools (character.hpp work poses)
+                kPartWood, kPartMetal, kPartStraw, kPartLeaf,  // work tools (character.hpp work poses); the harvest
                 kNumParts };
 enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4, kPrimEllipsoid = 5 };
 // CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
@@ -464,10 +464,13 @@ static inline float orbsDistance(V3 p, float t) {
 static constexpr float kItemScale = 1.4f, kPlantScale = 2.2f, kFireScale = 3.6f;  // (kFireScale: the village fire, shape 13)
 static constexpr float kFurnScale = 4.6f;  // furniture (shapes 14-16): life size, drawn as items so they cost nothing elsewhere
 static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding sphere per unit of scale: radius, height of its center
+// Shade's own helpers are forced inline: IGC inlines against a budget for the whole module, so
+// more code elsewhere (an item shape) turned them into calls and made `shade` 0.2 ms slower (FINDINGS.md).
+#define PVC_INLINE __attribute__((always_inline))
 // The bounding sphere's radius (m) for an item of this shape and scale: kItemBoundU * scale,
 // tighter for the furniture you make (they're small for the scale, and fill the view indoors).
 static inline float itemBound(int kind, float scale) {
-  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kItemBoundU * scale;
+  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kItemBoundU * scale;
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -926,6 +929,17 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add((sycl::fabs(p.x) > 0.83f ? fr : 1e3f) * u, 1);
       break;
     }
+    case 33: { // a heap the keeper swept up: autumn leaves, or shoveled snow (amt: its size 0..1, + 10: snow)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const bool snow = amt > 5.f; const float sz = 0.4f + 0.6f * sycl::fmin(sycl::fmax(snow ? amt - 10.f : amt, 0.f), 1.f);
+      const float far = sdBox(p - V3{0.f, 0.2f * sz, 0.f}, {0.62f * sz, 0.26f * sz, 0.5f * sz});
+      if (far > 0.05f) { d = far * u; break; }
+      float m = sdEllipsoid(p, V3{0.55f, 0.32f, 0.45f} * sz);
+      m = sycl::fmin(m, sdEllipsoid(p - V3{0.22f, 0.f, 0.12f} * sz, V3{0.32f, 0.22f, 0.3f} * sz));
+      if (!snow) m += 0.012f * sycl::sin(p.x * 61.f) * sycl::sin(p.z * 53.f + p.y * 37.f);  // leafy, lumpy
+      add(sycl::fmax(m * (snow ? 1.f : 0.8f), -p.y) * u, snow ? 1 : 0);
+      break;
+    }
     case 29: { // fishing float at the water line, red over white, a stick on top (amt: its bob, local units;
                // + 10: in a hole cut in the ice, dark water in a ring of broken ice; + 20: a bite, a ripple round it)
       const bool rip = amt > 15.f; const float a = rip ? amt - 20.f : amt;
@@ -1016,6 +1030,13 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind == 33) {  // a heap of leaves (each its own color) or of snow
+    if (part == 1) return {0.86f, 0.88f, 0.92f};
+    const V3 m = lq * kFurnScale;
+    const float hr = sycl::sin(sycl::floor(m.x * 22.f) * 12.9898f + sycl::floor(m.z * 22.f) * 78.233f + sycl::floor(m.y * 22.f) * 37.719f) * 43758.5453f;
+    const float h = hr - sycl::floor(hr);
+    return h < 0.35f ? V3{0.62f, 0.22f, 0.05f} : h < 0.65f ? V3{0.72f, 0.45f, 0.08f} : h < 0.85f ? V3{0.45f, 0.18f, 0.08f} : V3{0.75f, 0.62f, 0.15f};
   }
   if (it.kind >= 30 && it.kind <= 32) {  // furniture you made: wood, legs, cushion / jar; the rug's stripes
     V3 c;
@@ -1490,7 +1511,7 @@ static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, floa
   a *= 1.f - 0.9f * gWorld.get().sky.snow;  // winter: flattened under the snow
   return a * (0.55f + 0.45f * tsmooth(-0.4f, 0.5f, n1));
 }
-static inline V3 terrainAlbedo(V3 p) {
+PVC_INLINE static inline V3 terrainAlbedo(V3 p) {
   const TerrainView &tv = gWorld.get().terrain;
   V3 n = terrainNormalAt(tv, p.x, p.z);
   float n1 = gnoise(p.x * 0.12f, p.z * 0.12f, 77u), n2 = gnoise(p.x * 0.9f, p.z * 0.9f, 78u), n3 = gnoise(p.x * 0.015f, p.z * 0.015f, 79u);
@@ -1888,7 +1909,7 @@ static inline float march(V3 ro, V3 rd, float t, int &mat, int steps, float maxd
 // 4 mesh (its own material comes from MeshHitInfo::mat / the MaterialSet), 5 baked prop, 6 orb, 7 character,
 // open world: 8 water, 9 terrain, 10 bark, 11 leaves, 12 rock, 13 grass; 14 lamp bulb, 15 lamp post,
 // 16 flowers, 17 errand item
-static inline V3 albedoOf(int mat, V3 p) {
+PVC_INLINE static inline V3 albedoOf(int mat, V3 p) {
   switch (mat) {
     case 0: { int cx = (int)sycl::floor(p.x), cz = (int)sycl::floor(p.z);
               return ((cx + cz) & 1) ? V3{0.8f, 0.8f, 0.8f} : V3{0.3f, 0.3f, 0.35f}; }
@@ -2052,7 +2073,7 @@ static inline float cloudShadow(V3 p, V3 L) {
 // and by the sky, absorbed on the way (red first), blending into the deep body
 // color. Shore foam: white diffuse bands rolling in where the water is shallow.
 static inline V3 waterBody(const SkyState &sk) { return V3{0.004f, 0.014f, 0.016f} * sk.lightCol.y; }
-static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, float time) {
+PVC_INLINE static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, float time) {
   const WorldState &w = gWorld.get();
   const SkyState &sk = w.sky;
   float c = sycl::clamp(-dot(rd, n), 0.f, 1.f), m = 1.f - c;
@@ -2169,7 +2190,7 @@ struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; float sha
 static inline bool isSampledLight(int mat) { return (mat == 3 || mat == 6 || mat == 14) && gWorld.get().nLights > 0; }
 // Orbs and the red sphere only emit. Lamp bulbs also reflect (frosted glass, dark by day).
 static inline bool endsPath(int mat) { return mat == 3 || mat == 6; }
-static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o) {
+PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o) {
   o.wantShadow = false;
   o.specular = false;
   o.sun = false;

@@ -318,6 +318,15 @@ logs, and the fire burns some every night and one for each dish cooked there. Th
 hangs each fish caught on a drying rack up the bank, and it's empty again the next morning.
 All of it is kept in the saved game.
 
+The work follows the seasons. In spring the farmer sows from a seed bag, in summer hoes, and
+in autumn brings in the harvest with a basket (a friend gets two baskets then). In winter the
+field lies bare under the snow, so the farmer splits logs at the woodpile by the fire, and
+gives you firewood instead. The woodcutter stocks up in autumn, and on cold winter nights the
+fire burns more. The fisher's float bobs out on the water, and in winter they fish through a
+hole in the ice. The keeper of the green sweeps the leaves into heaps in autumn and shovels
+the snow into heaps in winter; the heaps grow through the season and are gone when it turns.
+What they say about the work changes with the season too.
+
 **Their own stories.** Once a villager is FRIENDLY, they may ask for help with something
 of their own that takes three chapters, one a day: the fisher wants a boat mended, the
 farmer a scarecrow built, the keeper of the green a bench by the fire, and the retired

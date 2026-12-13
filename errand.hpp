@@ -167,11 +167,10 @@ constexpr int kGiftCount = 11;  // (work products are not in it: they come from 
 // once a day for a friend, hands over some of what they made.
 enum { kJobNone = 0, kJobFisher = 1, kJobFarmer = 2, kJobWoodcutter = 3, kJobKeeper = 4, kJobKinds = 5 };
 [[maybe_unused]] static const char *kJobName[] = {"", "fisher", "farmer", "woodcutter", "keeper of the green"};
-[[maybe_unused]] static const char *kJobDoing[] = {"", "fishing at the lake", "hoeing the field", "chopping wood", "sweeping the green"};
-static const int kJobPose[] = {0, 1, 2, 3, 4};  // character.hpp kWorkFish, kWorkHoe, kWorkChop, kWorkSweep
 [[maybe_unused]] static const char *kJobTitle[] = {"", "FISHER", "FARMER", "WOODCUTTER", "KEEPER"};  // (the talk prompt)
 static const int kJobProduct[] = {-1, kItemFish, kItemVegetables, kItemFirewood, -1};
 static const float kJobHours[][2] = {{0.f, 0.f}, {6.5f, 11.f}, {8.f, 15.f}, {9.f, 16.f}, {7.5f, 10.5f}};
+constexpr float kFarmerWinterHours[2] = {10.f, 14.f};  // in winter, at the woodpile (jobPose)
 constexpr float kRetireAge = 66.f;
 // Each villager's job, from the world seed: the working-age ones share the jobs out
 // (every job taken before any is doubled), the old are retired.
@@ -212,6 +211,31 @@ static inline bool inSeason(int item, int day) {
     default: return true;
   }
 }
+// The work changes with the season (main.cpp re-sets each worker's job when it turns): the
+// pose (character.hpp kWork...), what they're doing (said and given to the language model),
+// what a friend is given. The farmer sows in spring, hoes in summer, brings in the harvest
+// in autumn and in winter, with nothing to do in the field, splits logs at the woodpile; the
+// keeper sweeps up the leaves in autumn and shovels snow in winter; the fisher fishes through
+// the ice; the woodcutter stocks up in autumn.
+static inline int jobPose(int jb, int season) {  // (character.hpp: 1 fish 2 hoe 3 chop 4 sweep 5 sow 6 harvest 7 shovel)
+  switch (jb) {
+    case kJobFisher: return 1;
+    case kJobFarmer: return season == kSpring ? 5 : season == kAutumn ? 6 : season == kWinter ? 3 : 2;
+    case kJobWoodcutter: return 3;
+    case kJobKeeper: return season == kWinter ? 7 : 4;
+    default: return 0;
+  }
+}
+static inline const char *jobDoing(int jb, int season) {
+  switch (jb) {
+    case kJobFisher: return season == kWinter ? "fishing through the ice" : "fishing at the lake";
+    case kJobFarmer: return season == kSpring ? "sowing the field" : season == kAutumn ? "bringing in the harvest" : season == kWinter ? "splitting logs for the fire" : "hoeing the field";
+    case kJobWoodcutter: return season == kAutumn ? "chopping wood for the winter" : "chopping wood";
+    case kJobKeeper: return season == kAutumn ? "sweeping up the leaves on the green" : season == kWinter ? "clearing the snow off the green" : "sweeping the green";
+    default: return "";
+  }
+}
+static inline int jobProduct(int jb, int season) { return jb == kJobFarmer && season == kWinter ? kItemFirewood : kJobProduct[jb]; }
 static inline bool inSeasonAhead(int item, int day) { return inSeason(item, day) && inSeason(item, day + 2); }
 static inline bool recipeInSeason(const Recipe &r, int day) {
   for (int k = 0; k < 3; ++k) if (r.in[k] >= 0 && !inSeasonAhead(r.in[k], day)) return false;
@@ -1066,7 +1090,7 @@ struct Village {
     }
     // at work: some of what they made, for a friend (once a day), or a word about the work
     if (size_t(i) < c.atWork.size() && c.atWork[size_t(i)]) {
-      const int jb = job(i), it = kJobProduct[jb];
+      const int jb = job(i), sn = seasonOf(c.day), it = jobProduct(jb, sn);
       const uint32_t hw = talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 53u + uint32_t(m.talks));
       if (jb == kJobFisher && !rod && friendLevel(m.friendship) >= 1) {  // the fisher's old rod, for a friend who keeps coming by
         rod = true;
@@ -1091,10 +1115,22 @@ struct Village {
         static const char *kGiveTask[] = {"", "you are fishing; give the traveller a fresh fish from your catch, as a friend.",
                                           "you are working in your field; give the traveller a basket of your vegetables, as a friend.",
                                           "you are chopping wood; give the traveller a bundle of firewood, as a friend.", ""};
+        const char *give = kGive[jb], *task = kGiveTask[jb];
+        if (jb == kJobFisher && sn == kWinter) {
+          give = "Pulled this fish up through the ice at dawn. Here, take it home and get warm.";
+          task = "you are fishing through a hole in the ice; give the traveller a fish you caught, as a friend.";
+        } else if (jb == kJobFarmer && sn == kAutumn) {  // the harvest: two
+          give = "The harvest's in and it's a good one! Take two baskets of vegetables, go on.";
+          task = "you are bringing in the harvest; give the traveller two baskets of your vegetables, as a friend.";
+          addToBag(it, i);
+        } else if (jb == kJobFarmer && sn == kWinter) {
+          give = "Nothing grows in the frost, so I split logs for the fire. Here, a bundle of firewood for you.";
+          task = "it's winter and nothing grows, so you are splitting logs at the village woodpile; give the traveller a bundle of firewood, as a friend.";
+        }
         m.workGiftDay = c.day;
         addToBag(it, i);
         giftItem = -1;  // (the line says it)
-        s = {kGive[jb], kGiveTask[jb], {kErrandItems[it][1]}, -1};
+        s = {give, task, {kErrandItems[it][1]}, -1};
         s.writtenOnly = true;
         return true;
       }
@@ -1110,7 +1146,35 @@ struct Village {
                                           "you are hoeing your field; greet the traveller and chat about your crops.",
                                           "you are chopping wood; greet the traveller and chat about the work.",
                                           "you are sweeping the village green; greet the traveller and chat about keeping it tidy."};
-        s = {kWork[jb][(hw >> 1) % 3u], kWorkTask[jb], {}, -1};
+        // the season's own lines, half the time (the farmer and keeper: always, once their work has changed)
+        static const char *kSeasonWork[4][kJobKinds][3] = {
+            {{"", "", ""},  // spring
+             {"The ice is gone and the fish are hungry. Good time to be out early.", "Spring mornings on the lake, there's nothing like it.", "Hello! The water's still cold, but they're biting."},
+             {"Hello! Mind where you step, I've just sown that row.", "A handful at a time, nice and even. That's the trick with seed.", "Sowing's done by the end of the week, if the rain holds off."},
+             {"Hello! Sap's rising. The wood's wet this time of year.", "Spring's for clearing the fallen ones from the winter storms.", "Stand back a bit, chips fly! Hello there."},
+             {"Hello! The green's waking up. Look at all the flowers!", "Spring cleaning, for the whole village.", "Morning! Just sweeping up the last of winter."}},
+            {{"", "", ""},  // summer
+             {"Shh, you'll scare the fish! ...Only joking. Nothing's biting anyway.", "The fish are slow this morning. Patience is the whole trick.", "Hello! Best spot on the lake, this. Don't tell anyone."},
+             {"Hello! These rows won't hoe themselves.", "The soil's good this year. Should be a fine harvest.", "Mind the seedlings, they've only just come up!"},
+             {"Stand back a bit, chips fly! Hello there.", "Hot work in the sun, but a warm house all winter is worth it.", "Hello! This one's a tough old tree."},
+             {"Hello! I keep the green tidy for everyone.", "Lovely day for it. The grass is growing faster than I can keep up.", "Morning! The lamps need trimming later, too."}},
+            {{"", "", ""},  // autumn
+             {"The fish are fattening up for winter. So am I!", "Cold mornings now, but the fishing's good.", "Hello! Not many more weeks before the ice comes."},
+             {"Hello! The harvest's in and it's a good one.", "Busy, busy! Everything has to be in before the frost.", "Look at this basket! Best year in a long while."},
+             {"Every log now is a warm evening in winter.", "Hello! Stocking up, before the snow comes.", "The pile by the fire needs to be twice this. Back to it!"},
+             {"Hello! Leaves, leaves, leaves. I sweep and the trees drop more.", "I pile them up, the wind takes them back. Every year!", "Morning! Mind the leaf piles, the children love jumping in them."}},
+            {{"", "", ""},  // winter
+             {"Hello! Cut the hole myself this morning. The ice is thick enough to stand on.", "Fishing through the ice is a slow business, but it's peaceful.", "Brr! The fish don't mind the cold, but my fingers do."},
+             {"Nothing grows in the frost, so I split logs for the fire. Hello!", "Hello! The field's asleep under the snow till spring.", "The woodcutter can't keep up in this cold, so I help."},
+             {"Hello! The fire eats the logs faster than I can cut them in this cold.", "Cold hands, warm house. That's the deal.", "Stand back a bit, chips fly! Hello there."},
+             {"Hello! Somebody has to dig the paths out.", "Snow, snow and more snow. Mind the heaps!", "Morning! I'll have the green clear by noon, you'll see."}}};
+        static const char *kSeasonTask[4] = {"it is spring", "it is summer", "it is autumn", "it is winter"};
+        const bool own = jb == kJobFarmer || jb == kJobKeeper || (hw & 8u);
+        if (own) {
+          char t[300];
+          snprintf(t, sizeof t, "%s and you are %s; greet the traveller and chat about the work.", kSeasonTask[sn], jobDoing(jb, sn));
+          s = {kSeasonWork[sn][jb][(hw >> 1) % 3u], t, {}, -1};
+        } else s = {kWork[jb][(hw >> 1) % 3u], kWorkTask[jb], {}, -1};
         return true;
       }
     }

@@ -98,12 +98,13 @@ More character detail comes later.
    - Villagers' own stories: done (2026-12-09). Once FRIENDLY, the fisher, farmer, keeper of the green and the retired each have a three-chapter story, one chapter a day (bring firewood, ask someone for something, cook a meal, visit a place, deliver a letter); the end leaves a boat on the lake, a scarecrow by the crops, a bench by the fire or flowers by the door, a present and a closer friend.
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); paths for the long way round in under a millisecond (a landmark heuristic, or searching on a worker thread); villagers preferring the footpaths.
    - Life-sim ideas, next:
-     - More of the work to see: a jetty and boat for the fisher; the harvest, logs and catch carried home by the workers.
+     - The work through the seasons: done (2026-12-11). Sowing, hoeing, the harvest basket; the farmer splitting logs at the woodpile in winter; the keeper's leaf and snow heaps; the fishers' floats and ice holes; seasonal talk and gifts.
+     - More of the work to see: a jetty and the fisher out in their boat (villagers can't stand over water yet: the walk kernel keeps them on dry ground, and items aren't solid); the harvest, logs and catch carried home by the workers.
      - Seasons: done (2026-12-09). Four seasons of a week each: the grass, leaves, flowers and snow follow the year (six tints in `SkyState`, about 0.15 ms), what grows wild follows it too, and autumn ends with a harvest feast at tables by the fire, where a dish you bring is shared.
      - Your garden: done (2026-12-09). Three beds by your house; plant the season's crop, water it daily (rain helps), harvest after three watered days; cooks as vegetables, makes a present.
      - Winter: done (2026-12-09). Snow falls instead of rain, villagers wear winter clothes and scarves, the lake freezes at its edges, and midwinter night gathers the village at the fire for presents.
      - Fishing: done (2026-12-10). The fisher gives you their old rod once you're friendly; cast where you look, pull when the float dips (a big one now and then), through a hole in the ice in winter.
-     - Still to do: villagers carrying lanterns of their own to the green; footprints in the snow; the farmer's and fisher's work changing with the seasons. (The player's own winter clothes: done, 2026-12-10.)
+     - Still to do: villagers carrying lanterns of their own to the green; footprints in the snow. (The player's own winter clothes: done, 2026-12-10; the work changing with the seasons: done, 2026-12-11.)
      - Furniture: done (2026-12-10). Chairs, tables and rugs made at the workbench, carried and put down anywhere in your house, picked up again to move them.
      - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; sitting on a chair; villagers who visit coming in and noticing it.
      - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.

@@ -94,6 +94,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   out[kPartWood] = {0.36f, 0.24f, 0.13f};
   out[kPartMetal] = {0.42f, 0.42f, 0.43f};
   out[kPartStraw] = {0.62f, 0.5f, 0.27f};
+  out[kPartLeaf] = {0.2f, 0.42f, 0.1f};
   // hair greys with age (from about 40, mostly grey by 70)
   float grey = std::fmin(std::fmax((cp.age - 38.f) / 32.f, 0.f), 1.f);
   grey = grey * grey * (3.f - 2.f * grey);
@@ -101,7 +102,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
 }
 
 // Work poses (villagers at work, npc.hpp): a tool in both hands, moving in a loop.
-enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4 };
+enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7 };
 
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
@@ -366,14 +367,14 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- work: a tool held in both hands (fishing rod, hoe, axe, broom); the arms reach for its grips
   const float wb = an.workKind != kWorkNone ? an.workAmt : 0.f;
   V3 grip[2] = {};  // hand targets: [0] left (side -1), [1] right
-  struct ToolPiece { int part; V3 a; float ra; V3 b; float rb; };
+  struct ToolPiece { int part; V3 a; float ra; V3 b; float rb; int type; };  // (type: a round cone; kPrimCyl / kPrimTorus: a center, radius, axis, half-height / tube)
   ToolPiece tool[4]; int nTool = 0;
   if (wb > 0.f) {
     const float T = an.workT;
     auto P = [&](float x, float y, float z) { return V3{x * s, shoulderY + y * s, z * s}; };
     auto fr = [](float x) { return x - std::floor(x); };
     auto sm = [](float x) { x = std::fmin(std::fmax(x, 0.f), 1.f); return x * x * (3.f - 2.f * x); };
-    auto piece = [&](int part, V3 a, float ra, V3 b, float rb) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb}; };
+    auto piece = [&](int part, V3 a, float ra, V3 b, float rb, int type = kPrimRoundCone) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb, type}; };
     if (an.workKind == kWorkFish) {  // rod held at the belly, its tip over the water; it bobs, and now and then a tug
       const float pitch = 0.42f + 0.04f * std::sin(T * 0.8f) + (an.rodOwn ? 0.22f * an.rod : 0.12f * std::pow(std::fmax(0.f, std::sin(T * 0.37f)), 30.f));
       V3 B = P(0.04f, -0.55f, 0.16f), D = norm(V3{0.03f, std::sin(pitch), std::cos(pitch)});
@@ -404,6 +405,36 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       grip[1] = Tp; grip[0] = Tp + (Bt - Tp) * 0.22f;
       piece(kPartWood, Bt + D * (0.1f * s), 0.014f * s, Tp + D * (0.15f * s), 0.014f * s);
       piece(kPartStraw, Bt + D * (0.16f * s), 0.03f * s, Bt - D * (0.02f * s), 0.065f * s);
+    } else if (an.workKind == kWorkSow) {  // a seed bag on the left hip; the right hand dips in and casts the seed in an arc
+      const float u = fr(T / 1.8f);
+      const V3 bag = P(-0.2f, -0.6f, 0.1f), dip = P(-0.13f, -0.5f, 0.14f);
+      grip[0] = P(-0.21f, -0.48f, 0.1f);
+      if (u < 0.3f) grip[1] = dip + (P(0.08f, -0.42f, 0.22f) - dip) * (1.f - sm(u / 0.3f));        // to the bag
+      else if (u < 0.7f) {                                                                       // and out in an arc
+        const float a = sm((u - 0.3f) / 0.4f) * 1.6f;
+        grip[1] = P(0.05f + 0.32f * std::sin(a), -0.42f + 0.1f * std::sin(a * 1.4f), 0.14f + 0.3f * std::sin(a * 0.9f + 0.2f));
+      } else grip[1] = P(0.37f, -0.36f, 0.32f) + (P(0.08f, -0.42f, 0.22f) - P(0.37f, -0.36f, 0.32f)) * sm((u - 0.7f) / 0.3f);
+      piece(kPartStraw, bag, 0.085f * s, bag + V3{0.f, 0.14f * s, 0.f}, 0.06f * s);              // the bag
+      piece(kPartStraw, bag + V3{0.f, 0.14f * s, 0.f}, 0.035f * s, P(-0.12f, 0.f, 0.f), 0.01f * s);  // its strap, over the shoulder
+    } else if (an.workKind == kWorkHarvest) {  // a basket of the harvest held low in front, lifted now and then to settle it
+      const float u = fr(T / 2.6f), b = 0.05f * std::pow(std::fmax(0.f, std::sin(6.2831853f * u)), 4.f);
+      const V3 c = P(0.f, -0.74f + b, 0.27f);
+      grip[0] = c + V3{-0.16f * s, 0.04f * s, 0.f}; grip[1] = c + V3{0.16f * s, 0.04f * s, 0.f};
+      piece(kPartStraw, c, 0.15f * s, V3{0.f, 1.f, 0.f}, 0.065f * s, kPrimCyl);                       // the basket
+      piece(kPartWood, c + V3{0.f, 0.065f * s, 0.f}, 0.15f * s, V3{0.f, 1.f, 0.f}, 0.014f * s, kPrimTorus);  // its rim
+      piece(kPartLeaf, c + V3{-0.06f * s, 0.07f * s, 0.f}, 0.075f * s, c + V3{0.06f * s, 0.08f * s, 0.f}, 0.07f * s);  // cabbages heaped in it
+    } else if (an.workKind == kWorkShovel) {  // push the shovel into the snow, lift, toss it to the right, back
+      const float u = fr(T / 2.2f);
+      const float push = u < 0.45f ? sm(u / 0.45f) : 1.f, lift = u < 0.45f ? 0.f : u < 0.7f ? sm((u - 0.45f) / 0.25f) : 1.f - sm((u - 0.7f) / 0.3f);
+      const float back = u < 0.7f ? 0.f : sm((u - 0.7f) / 0.3f);
+      V3 Bt{-0.04f * s, 0.04f * s, (0.5f + 0.25f * (push - back)) * s};
+      Bt = Bt + (V3{0.42f * s, 0.6f * s, 0.55f * s} - Bt) * lift;
+      const V3 Tp = P(0.08f + 0.1f * lift, -0.3f + 0.05f * lift, 0.12f + 0.08f * push);
+      const V3 D = norm(Tp - Bt), across = norm(cross(D, V3{0.f, 1.f, 0.f}));
+      grip[1] = Tp; grip[0] = Tp + (Bt - Tp) * 0.3f;
+      const V3 h = Bt + D * (0.26f * s);
+      piece(kPartWood, h, 0.015f * s, Tp + D * (0.06f * s), 0.016f * s);
+      for (int k = -1; k <= 1; ++k) piece(kPartMetal, h + across * (0.065f * k * s), 0.026f * s, Bt + across * (0.075f * k * s), 0.022f * s);
     }
   }
   // two-bone reach: elbow and wrist for a wrist target (elbow toward `pole`)
@@ -472,7 +503,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     cone(kPartSkin, tb, 0.0105f * hs, tb + fd * (0.04f * hs) - across * (0.016f * hs) + inward * (0.02f * hs), 0.008f * hs, 0.008f);
   }
   if (wb > 0.5f)  // the tool (it appears once the hands are on their way to it)
-    for (int k = 0; k < nTool; ++k) cone(tool[k].part, tool[k].a, tool[k].ra, tool[k].b, tool[k].rb, 0.f);
+    for (int k = 0; k < nTool; ++k) add(tool[k].type, tool[k].part, tool[k].a, tool[k].ra, tool[k].b, tool[k].rb, 0.f);
   out.lanternLit = false;
   if (la > 0.5f) {  // the lantern hangs straight down from the fist: a bail, a roof, four corner bars, a base
     const V3 gp = rWr + rFd * (0.06f * hs), dn{0, -1, 0};

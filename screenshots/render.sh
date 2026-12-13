@@ -52,6 +52,8 @@ SHOTS=(
   "62_fishing|SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DUMP_FRAMES=226"
   "63_ice_fishing|SAVE=tests/golden/fishing_save.txt PVC_AUTOFISH=1 PVC_DAY=24 PVC_DUMP_FRAMES=150"
   "64_furniture|SAVE=tests/golden/furniture_save.txt"
+  "65_harvest|PVC_GAME=0 PVC_ATWORK=1 PVC_WORKFULL=1 PVC_DAY=16 PVC_SEASON=2.5 PVC_TIME=10.5 PVC_CAM=-30.58,2.70,50.83,10.0,7.8 PVC_DUMP_FRAMES=60"
+  "66_winter_work|PVC_GAME=0 PVC_ATWORK=1 PVC_WORKFULL=1 PVC_DAY=22 PVC_SEASON=3.3 PVC_TIME=11 PVC_CAM=-15.80,4.00,17.95,-60.0,-7.6 PVC_DUMP_FRAMES=60"
 )
 
 for v in "${SHOTS[@]}"; do

@@ -19,6 +19,7 @@ struct SaveData {
   Village village;          // errand, favors, news, what each villager remembers
   std::vector<std::pair<int, int>> picked;  // forage spots picked (spot, day) that haven't grown back
   std::vector<std::pair<float, float>> work; // the work to see, in placing order (main.cpp WorkThing): amount, day sown
+  std::vector<float> piles;                  // the keepers' heaps of leaves or snow, in placing order: how big
 };
 
 inline std::string saveGamePath() {
@@ -43,6 +44,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "day %d\n", d.day);
   for (auto &[k, pd] : d.picked) fprintf(f, "picked %d %d\n", k, pd);
   for (auto &[amt, sown] : d.work) fprintf(f, "work %.2f %.4f\n", amt, sown);
+  for (float a : d.piles) fprintf(f, "pile %.2f\n", a);
   const Village &v = d.village;
   const Errand &e = v.errand, &n = v.news;
   fprintf(f, "errand %d %d %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, e.need, e.story, v.favors);
@@ -134,6 +136,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     } else if (!strcmp(key, "needday")) sscanf(v, "%d", &d.village.needDay);
     else if (!strcmp(key, "meet")) sscanf(v, "%d %d %d", &d.village.meetA, &d.village.meetB, &d.village.meetDay);
     else if (!strcmp(key, "day")) sscanf(v, "%d", &d.day);
+    else if (!strcmp(key, "pile")) { float a; if (sscanf(v, "%f", &a) == 1) d.piles.push_back(a); }
     else if (!strcmp(key, "work")) { float a, s; if (sscanf(v, "%f %f", &a, &s) == 2) d.work.push_back({a, s}); }
     else if (!strcmp(key, "picked")) { int k, pd; if (sscanf(v, "%d %d", &k, &pd) == 2) d.picked.push_back({k, pd}); }
     else if (!strcmp(key, "home")) sscanf(v, "%d", &d.village.homeDay);

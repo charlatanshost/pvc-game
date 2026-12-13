@@ -491,6 +491,33 @@ int main() {
     const int before = v.mem[0].friendship;
     CHECK(v.give(gc, 0, kItemCarrots, gs) && v.mem[0].friendship == before + kFriendGrown); say("Rosa", gs);
   }
+  {  // the seasons' work: each job's lines pass the checks in every season; the farmer's harvest (two) and winter firewood
+    CHECK(jobPose(kJobFarmer, kSpring) == 5 && jobPose(kJobFarmer, kSummer) == 2 && jobPose(kJobFarmer, kAutumn) == 6 && jobPose(kJobFarmer, kWinter) == 3);
+    CHECK(jobPose(kJobKeeper, kWinter) == 7 && jobPose(kJobKeeper, kAutumn) == 4 && jobPose(kJobFisher, kWinter) == 1);
+    CHECK(std::string(jobDoing(kJobFisher, kWinter)) == "fishing through the ice" && jobProduct(kJobFarmer, kWinter) == kItemFirewood);
+    const int saved = c.day;
+    for (int sn = 0; sn < 4; ++sn) {
+      c.day = sn * kSeasonDays + 2;
+      Village v; v.resize(4); v.needDay = c.day; TalkSpecial s;
+      v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+      c.atWork = {1, 1, 1, 1};
+      v.rod = true;
+      for (int i = 0; i < 4; ++i) {
+        v.mem[size_t(i)].talks = 1; v.mem[size_t(i)].friendship = 30;
+        const int it = jobProduct(v.jobs[size_t(i)], sn), before = it >= 0 ? v.bag[size_t(it)] : 0;
+        const bool said = v.greeting(c, i, s);
+        if (it >= 0) { CHECK(said); CHECK(say(c.names[i], s)); }
+        if (it >= 0) CHECK(v.bag[size_t(it)] == before + (v.jobs[size_t(i)] == kJobFarmer && sn == kAutumn ? 2 : 1));
+        int chats = 0;
+        for (int k = 0; k < 24; ++k) {
+          v.mem[size_t(i)].talks = 2 + k;
+          if (v.greeting(c, i, s)) { ++chats; CHECK(say(c.names[i], s)); }
+        }
+        CHECK(chats > 0);
+      }
+    }
+    c.atWork.clear(); c.day = saved;
+  }
   {  // furniture: made into your arms (ingredients used), one carried at a time, at most kPieceMax of a kind, kPiecesMax in all
     Village v; v.resize(2);
     v.bag[kItemFirewood] = 9; v.bag[kItemFlowers] = 3; v.bag[kItemHerbs] = 2; v.bag[kItemBerries] = 1;

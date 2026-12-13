@@ -475,6 +475,14 @@ int main(int argc, char **argv) {
   // hangs the day's catch on, a fish a spell, empty again the next day. Saved (`work` lines).
   struct WorkThing { V3 p; float yaw; int shape; float amt; int who; float sown; };
   std::vector<WorkThing> workThings;
+  // the seasons' work (errand.hpp jobPose, jobDoing): each worker's own spots, kept, since the
+  // season sends some elsewhere (the farmer to the woodpile in winter; applySeason below), and
+  // the keepers' heaps (scene.hpp shape 33), one ahead of each of their spots: swept-up leaves in
+  // autumn, shoveled snow in winter, growing with each spell there, gone when the season turns
+  struct JobPlace { V3 sp[4], fc[4]; int n = 0; };
+  std::vector<JobPlace> jobPlace;
+  std::vector<WorkThing> piles;
+  int workSeason = -1;
   // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26), placed with the
   // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
   // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door.
@@ -747,7 +755,24 @@ int main(int argc, char **argv) {
     }
     for (const WorkThing &w : workThings)  // the crops, the woodpile, the fish rack
       if (std::hypot(at.x - w.p.x, at.z - w.p.z) < 90.f)
-        push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f) : w.amt);
+        push(w.p.x, w.p.y, w.p.z, w.yaw, w.shape, -4, w.shape == 17 ? (seasonOf(day) == kWinter ? 0.f : std::clamp((float(day) + hour / 24.f - w.sown) / kGrowDays, 0.f, 1.f)) : w.amt);
+    if (seasonOf(day) >= kAutumn)  // the keepers' heaps: leaves, or snow
+      for (const WorkThing &p : piles)
+        if (p.amt > 0.01f && std::hypot(at.x - p.p.x, at.z - p.p.z) < 90.f) push(p.p.x, p.p.y, p.p.z, p.yaw, 33, -4, p.amt + (seasonOf(day) == kWinter ? 10.f : 0.f));
+    if (crowd && terrain)  // the fishers' floats, out where their lines go (through the ice in winter)
+      for (int i = 0; i < crowd->count(); ++i) {
+        if (crowd->workPose(i) != kWorkFish) continue;
+        const NpcBrain &b = crowd->brain(i);
+        const V3 s0 = b.workSpot[b.workK], f0 = b.workFace[b.workK];
+        const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
+        const float water = terrain->waterLevel();
+        float t = 2.5f;  // out where it's a little deep, then a meter more (under the rod's tip)
+        while (t < 6.f && water - terrain->heightAt(s0.x + ux * t, s0.z + uz * t) < 0.35f) t += 0.25f;
+        const float fx = s0.x + ux * (t + 1.f), fz = s0.z + uz * (t + 1.f), depth = water - terrain->heightAt(fx, fz);
+        if (t >= 6.f || depth < 0.35f || std::hypot(at.x - fx, at.z - fz) > 90.f) continue;
+        const bool ice = snowCover > 0.45f && depth < 2.5f * snowCover - 0.6f;
+        push(fx, water, fz, 0.f, 29, -5, ice ? 10.f : 0.006f * std::sin(hour * 63.f + float(i)));  // (the clock: about 2 rad/s)
+      }
     static const bool storyAll = getenv("PVC_STORYALL");  // test aid: every story done
     if (village.homeOwned())  // your garden: amt = crop (1 carrots, 2 tomatoes, 3 pumpkin) * 4 + 2 if watered today + growth
       for (size_t b = 0; b < gardenBeds.size() && b < village.garden.size(); ++b) {
@@ -939,7 +964,10 @@ int main(int argc, char **argv) {
       if (!n) jb = kJobNone;
       village.jobs[size_t(i)] = jb;
       for (int k = 0; k < n; ++k) taken.push_back(sp[k]);
-      crowd->setJob(i, kJobPose[jb], kJobHours[jb][0], kJobHours[jb][1], sp, fc, n);
+      crowd->setJob(i, jobPose(jb, seasonOf(day)), kJobHours[jb][0], kJobHours[jb][1], sp, fc, n);
+      jobPlace.resize(size_t(crowd->count()));
+      for (int k = 0; k < n; ++k) { jobPlace[size_t(i)].sp[k] = sp[k]; jobPlace[size_t(i)].fc[k] = fc[k]; }
+      jobPlace[size_t(i)].n = n;
       if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) {
         const V3 c = crowd->brain(i).home;
         printf("job %s: %s, %d spots, first at %.1f %.1f %.1f facing %.1f %.1f (%.0f m from the green)\n", crowd->name(i), n ? kJobName[jb] : "none", n,
@@ -990,6 +1018,16 @@ int main(int argc, char **argv) {
             if (!terrain->clearSpot(x, z, 0.9f, 0.35f) || !clearOf(x, z, 1.f) || !apart(x, z, 1.8f) || !offPath(x, z, 1.2f)) continue;
             addThing({x, 0.f, z}, std::atan2(fireP.x - x, fireP.z - z), 18, 9.f, i, 0.f, 1.1f); done = true;
           }
+      }
+    }
+    for (int i = 0; i < crowd->count() && i < int(jobPlace.size()); ++i) {  // the keepers' heaps: 1.1 m ahead of each spot
+      if (village.job(i) != kJobKeeper) continue;
+      const JobPlace &jp = jobPlace[size_t(i)];
+      for (int k = 0; k < jp.n; ++k) {
+        const float fx = jp.fc[k].x - jp.sp[k].x, fz = jp.fc[k].z - jp.sp[k].z, fl = std::max(std::hypot(fx, fz), 0.1f);
+        const float x = jp.sp[k].x + fx / fl * 1.1f, z = jp.sp[k].z + fz / fl * 1.1f;
+        if (!terrain->clearSpot(x, z, 0.5f, 0.4f) || nearFireAt(x, z, 2.f)) continue;
+        piles.push_back({V3{x, H(x, z) - 0.03f, z}, 6.2831853f * float(talkHash(uint32_t(i) * 31u + uint32_t(k)) & 1023u) / 1024.f, 33, 0.f, i, 0.f});
       }
     }
     // the story things (StoryThing): a spot for each, kept for when it's done
@@ -1132,9 +1170,41 @@ int main(int argc, char **argv) {
     for (size_t k = 0; k < forage.picked.size(); ++k)
       if (forage.picked[k] >= 0 && day - forage.picked[k] < kRegrowDays) d.picked.push_back({int(k), forage.picked[k]});
     for (const WorkThing &w : workThings) d.work.push_back({w.amt, w.sown});
+    for (const WorkThing &w : piles) d.piles.push_back(w.amt);
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
+  };
+  // The season's work (errand.hpp jobPose): each worker's pose, hours and spots for season sn;
+  // turned: it has just changed (the heaps are cleared away).
+  auto applySeason = [&](int sn, bool turned) {
+    workSeason = sn;
+    if (!crowd) return;
+    const WorkThing *pile = nullptr;
+    for (const WorkThing &w : workThings) if (w.shape == 18) pile = &w;
+    int farmers = 0;
+    for (int i = 0; i < crowd->count() && i < int(jobPlace.size()); ++i) {
+      const int jb = village.job(i); const JobPlace &jp = jobPlace[size_t(i)];
+      if (jb == kJobNone || jp.n == 0) continue;
+      if (jb == kJobFarmer && sn == kWinter) {  // nothing to do in the field: splitting logs beside the woodpile's stump, facing it
+        V3 sp{}, fc{}; int n = 0;
+        if (pile && terrain) {
+          const float c = std::cos(pile->yaw), sn2 = std::sin(pile->yaw);
+          auto at = [&](float lx, float lz) { return V3{pile->p.x + c * lx + sn2 * lz, 0.f, pile->p.z - sn2 * lx + c * lz}; };  // (the item's local frame)
+          const V3 stump = at(0.85f, 0.2f);
+          const float cand[3][2] = {{0.85f, 0.95f}, {1.6f, 0.2f}, {0.85f, -0.55f}};
+          for (int k = 0; k < 3 && !n; ++k) {
+            const int kk = (k + farmers) % 3;
+            V3 p = at(cand[kk][0], cand[kk][1]);
+            if (!terrain->clearSpot(p.x, p.z, 0.4f, 0.4f)) continue;
+            p.y = terrain->heightAt(p.x, p.z); sp = p; fc = {stump.x, p.y, stump.z}; n = 1;
+          }
+          ++farmers;
+        }
+        crowd->setJob(i, jobPose(jb, sn), kFarmerWinterHours[0], kFarmerWinterHours[1], &sp, &fc, n);
+      } else crowd->setJob(i, jobPose(jb, sn), kJobHours[jb][0], kJobHours[jb][1], jp.sp, jp.fc, jp.n);
+    }
+    if (turned) for (WorkThing &p : piles) p.amt = 0.f;
   };
   auto loadGame = [&](bool quiet) {
     SaveData d;
@@ -1150,6 +1220,7 @@ int main(int argc, char **argv) {
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
     if (d.work.size() == workThings.size())  // (placed the same way every run; a different count: a different island, start fresh)
       for (size_t k = 0; k < workThings.size(); ++k) { workThings[k].amt = d.work[k].first; workThings[k].sown = d.work[k].second; }
+    for (size_t k = 0; k < piles.size(); ++k) piles[k].amt = k < d.piles.size() ? d.piles[k] : 0.f;
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     say("GAME LOADED");
@@ -1157,6 +1228,8 @@ int main(int argc, char **argv) {
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
+  applySeason(seasonOf(day), false);
+  if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
   if (getenv("PVC_ROD")) village.rod = true;  // test aid: the fisher's rod already yours
   bool keys[256] = {};
   bool dragging = false; int lastX = 0, lastY = 0;
@@ -1366,6 +1439,7 @@ int main(int argc, char **argv) {
         village.newDay(vc);  // needs fade and come up once a day
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
+        if (crowd && seasonOf(day) != workSeason) applySeason(seasonOf(day), true);  // the season turned: its work
         if (crowd) {  // the work to see: what the spells of work just finished change
           static std::vector<std::pair<int, V3>> done;
           crowd->takeWorkDone(done);
@@ -1378,13 +1452,21 @@ int main(int argc, char **argv) {
               const char *what = nullptr;
               if (&w == bed && now - w.sown >= kGrowDays) {
                 w.sown = now; what = "harvested and sowed a bed";  // ripe: in, and sown again
-              } else if (w.shape == 18 && village.job(who) == kJobWoodcutter) {
-                w.amt = std::min(w.amt + 3.f, kPileMax); what = "stacked logs";
+              } else if (w.shape == 18 && village.job(who) == kJobWoodcutter) {  // (stocking up in autumn)
+                w.amt = std::min(w.amt + (seasonOf(day) == kAutumn ? 4.f : 3.f), kPileMax); what = "stacked logs";
+              } else if (w.shape == 18 && village.job(who) == kJobFarmer && seasonOf(day) == kWinter) {
+                w.amt = std::min(w.amt + 2.f, kPileMax); what = "split logs for the pile";
               } else if (w.shape == 19 && w.who == who) {
                 w.amt = std::min(w.amt + 1.f, kRackMax); what = "hung up a fish";
               }
               if (what && getenv("PVC_NPCLOG")) printf("work: %s %s (%.0f)\n", crowd->name(who), what, w.amt);
             }
+            if (village.job(who) == kJobKeeper && seasonOf(day) >= kAutumn)  // a heap ahead of that spot grows
+              for (WorkThing &p : piles)
+                if (p.who == who && std::hypot(p.p.x - at.x, p.p.z - at.z) < 1.6f) {
+                  p.amt = std::min(p.amt + 0.25f, 1.f);
+                  if (getenv("PVC_NPCLOG")) printf("work: %s swept up a heap (%.2f)\n", crowd->name(who), p.amt);
+                }
           }
           {  // the garden: each day that ends, watered beds grow (rain waters them); out of season, unripe ones wither
             static int gDay = day; static bool gRain = false;
@@ -1395,8 +1477,9 @@ int main(int argc, char **argv) {
           }
           if (day != workDay) {  // a new day: the night's fire burned logs, yesterday's catch is gone
             for (WorkThing &w : workThings)
-              if (w.shape == 18) w.amt = std::max(w.amt - 6.f, 0.f);
+              if (w.shape == 18) w.amt = std::max(w.amt - (seasonOf(day) == kWinter ? 9.f : 6.f), 0.f);  // (cold nights: more)
               else if (w.shape == 19) w.amt = 0.f;
+              else if (w.shape == 17 && seasonOf(day) == kWinter) w.sown = float(day);  // fallow: sown again as spring comes
             workDay = day;
           }
         }
@@ -1766,7 +1849,7 @@ int main(int argc, char **argv) {
           ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
           if (village.job(talkNpc) != kJobNone) ti.job = kJobName[village.job(talkNpc)];
-          ti.atWork = crowd->atWork(talkNpc) ? kJobDoing[village.job(talkNpc)] : nullptr;
+          ti.atWork = crowd->atWork(talkNpc) ? jobDoing(village.job(talkNpc), seasonOf(day)) : nullptr;
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -1973,6 +2056,7 @@ int main(int argc, char **argv) {
         snowCover = sl.snow;
         st.wet *= 1.f - sl.snow;  // (snow doesn't wet the ground)
       }
+      if (!game && !getenv("PVC_ITEM") && (fireOn || homeIdx >= 0 || !workThings.empty())) uploadItems(cam.pos, &cam);  // (views: the fishers' floats, the ice; uploaded only when changed)
       st.fog *= 1.f + 5.f * rain;
       // atmosphere: valley fog thickest around dawn, some at night and in rain; haze for light shafts
       {
