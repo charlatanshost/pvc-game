@@ -107,7 +107,8 @@ More character detail comes later.
      - Footprints in the snow and the villagers' own lanterns: done (2026-12-13). Everyone walking on snow leaves prints, which fill in over a day and a half (faster while it snows); after dark the villagers carry lit lanterns, the four nearest as lights. (The player's own winter clothes: done, 2026-12-10; the work changing with the seasons: done, 2026-12-11.)
      - Furniture: done (2026-12-10). Chairs, tables and rugs made at the workbench, carried and put down anywhere in your house, picked up again to move them.
      - Guests: done (2026-12-13). A friend calling on you comes in after their hello and sits on one of your chairs (at your table if one is near) for two hours, then leaves; villagers can sit (character.hpp `sitAmt`).
-     - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; you sitting on a chair too; guests remarking on the furniture; two guests at once, or a meal together at the table.
+     - A meal together: done (2026-12-14). You can sit on your chairs (E; Q picks a chair up). Sitting across the table from your guest, 1-5 serves a dish you cooked: a serving dish and two plates on the table (scene.hpp shape 34) are eaten over 40 s while you both sit, then the guest thanks you (`kFriendMeal`, 14). Guests remark on your furniture once they've sat down.
+     - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; two guests at once; an eating motion (hands to the mouth) during a meal.
      - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**

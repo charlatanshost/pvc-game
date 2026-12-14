@@ -135,6 +135,7 @@ static const Recipe kRecipes[kDishCount] = {
     {{kItemHerbs, kItemFlowers, -1}, {1, 1, 0}, "herbs and wildflowers"},
     {{kItemVegetables, kItemFirewood, -1}, {2, 1, 0}, "vegetables and firewood"}};
 constexpr int kFriendDish = 9;  // a dish you cooked: liked by everyone, nearly as much as their favorite thing
+constexpr int kFriendMeal = 14;  // a dish shared with a guest at your table, eaten together: more than handing it over
 // What the workbench makes, one per crafted thing (kItemCraft + k).
 static const Recipe kCrafts[kCraftCount] = {
     {{kItemFlowers, kItemHerbs, -1}, {3, 1, 0}, "wildflowers and herbs"},

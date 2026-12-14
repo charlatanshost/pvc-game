@@ -537,6 +537,16 @@ int main(int argc, char **argv) {
   int nearPiece = -1;                        // a piece of yours in reach (to pick up)
   bool carryOk = false, carryIn = false;     // the carried one fits where it is; it's inside the house
   float carryY = 0.f;
+  // sitting on a chair of yours: E beside it (Q picks a chair up); moving, or E with nobody in reach,
+  // stands you up. You're drawn on the seat (sliding onto it, like a guest); your feet stay where you were.
+  // A meal: sitting at the table your guest sits at, 1-5 puts a dish of yours on it; it's eaten while
+  // you both sit there (kMealSecs), then the guest thanks you (kFriendMeal), and it's cleared when they go.
+  int sitPiece = -1; V3 sitAt{}; float sitYaw = 0.f;
+  bool pickPressed = false, seatFirst = false, mealOpen = false;
+  int nearSeat = -1;
+  int guestWho = -1, guestChair = -1;  // a friend sitting a while (the guest block)
+  int mealDish = -1, mealTable = -1, mealChair = -1, mealDay = -1; float mealEaten = 0.f; bool mealDone = false;
+  constexpr float kMealSecs = 40.f;
   for (int h = 0; h < int(world.houses.size()); ++h) {
     const HousePlaced &hp = world.houses[size_t(h)];
     if (!hp.home || homeIdx >= 0 || !terrain) continue;
@@ -774,6 +784,34 @@ int main(int argc, char **argv) {
       for (const HomePiece &pc : village.pieces) {  // the furniture you made (the one carried: red where it can't go)
         const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
         push(w.x, pc.placed ? furn[0].p.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3, pc.placed || carryOk ? 0.f : 1.f);
+      }
+      if (mealDish >= 0 && mealTable < int(village.pieces.size()) && village.pieces[size_t(mealTable)].placed) {
+        // the meal (scene.hpp shape 34): the dish in the middle, a plate at the edge in front of each of you
+        const HomePiece &t = village.pieces[size_t(mealTable)];
+        const V3 tc = homeC + homeSide * t.x + homeOut * t.z;
+        const float ty = homeYaw + t.yaw, top = furn[0].p.y + 0.763f, e = std::min(mealEaten, 0.99f);
+        const V3 ax{std::cos(ty), 0.f, -std::sin(ty)}, az{std::sin(ty), 0.f, std::cos(ty)};
+        float plx[2], plz[2]; int np = 0;
+        for (int c : {guestChair, mealChair}) {
+          if (c < 0 || c >= int(village.pieces.size())) continue;
+          const HomePiece &ch = village.pieces[size_t(c)];
+          const V3 d = homeC + homeSide * ch.x + homeOut * ch.z - tc;
+          float lx = dot(d, ax), lz = dot(d, az);
+          if (std::fabs(lz) / 0.35f > std::fabs(lx) / 0.55f) { lz = std::copysign(0.23f, lz); lx = std::clamp(lx, -0.4f, 0.4f); }
+          else { lx = std::copysign(0.42f, lx); lz = std::clamp(lz, -0.2f, 0.2f); }
+          const V3 pp = tc + ax * lx + az * lz;
+          push(pp.x, top, pp.z, ty, 34, -3, 10.f + float(mealDish) + e);
+          plx[np] = lx; plz[np++] = lz;
+        }
+        const float cand[3][2] = {{-0.25f, 0.f}, {0.33f, 0.06f}, {-0.02f, 0.05f}};  // the dish: where it's clearest of the plates (the jar's at 0.12 -0.05)
+        int bc = 0; float bd = -1.f;
+        for (int c = 0; c < 3; ++c) {
+          float dm = 1e9f;
+          for (int k = 0; k < np; ++k) dm = std::min(dm, std::hypot(cand[c][0] - plx[k], cand[c][1] - plz[k]));
+          if (dm > bd + 0.03f) { bd = dm; bc = c; }
+        }
+        const V3 mid = tc + ax * cand[bc][0] + az * cand[bc][1];
+        push(mid.x, top, mid.z, ty + 0.5f, 34, -3, float(mealDish) + e);
       }
     }
     for (const WorkThing &w : workThings)  // the crops, the woodpile, the fish rack
@@ -1314,6 +1352,7 @@ int main(int argc, char **argv) {
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
         if (down && ks == XK_e) talkPressed = true;
+        if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
@@ -1397,7 +1436,7 @@ int main(int argc, char **argv) {
       const V3 fw{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, rt{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
       V3 wish{0, 0, 0};
       static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
-      if (!customizing) {
+      if (!customizing && sitPiece < 0) {  // (sitting: a move key stands you up first)
         if (keys['w'] || autoWalk) wish = wish + fw;
         if (keys['s']) wish = wish - fw;
         if (keys['d']) wish = wish + rt;
@@ -1407,7 +1446,7 @@ int main(int argc, char **argv) {
       // the customizer freezes the game (dt 0: no movement, the timer stops). Queued early (tickEarly),
       // the step is the next frame's: this frame's dt stands in for its own, and the clock runs ahead by it
       const float tA = early && !animPaused ? tAnim + dt : tAnim;
-      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing) ? 1 : 0, fly ? 1 : 0,
+      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0) ? 1 : 0, fly ? 1 : 0,
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
       jumpPressed = false;
@@ -1437,6 +1476,10 @@ int main(int argc, char **argv) {
         gameHost->camPos = pivot - V3{std::sin(cam.yaw) * cp, std::sin(cam.pitch), std::cos(cam.yaw) * cp} * dist;
       }
       cam.pos = gameHost->camPos;
+      if (charAnim.sitAmt > 0.f && !customizing) {  // sitting: the view follows you onto the seat, lower
+        const float a = charAnim.sitAmt, st = a * a * (3.f - 2.f * a);
+        cam.pos = cam.pos + (V3{sitAt.x, gameHost->pos.y, sitAt.z} - gameHost->pos) * std::fmin(a * 1.5f, 1.f) + V3{0.f, -0.42f * st, 0.f};
+      }
       static const bool trace = getenv("PVC_TRACE") != nullptr;  // test aid: the player and camera, every frame
       if (trace) {
         static int tf = 0;
@@ -1530,6 +1573,8 @@ int main(int argc, char **argv) {
       charAnim.work = (fishState != kFishOff || fishStrike > 0.f) && !customizing ? kWorkFish : kWorkNone;
       charAnim.rodOwn = true;
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
+      charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
+      if (animPaused) charAnim.sitAmt = charAnim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
       if (fishState != kFishOff) charAnim.yaw = fishYaw;  // facing the float
@@ -1555,7 +1600,13 @@ int main(int argc, char **argv) {
       static CharacterParams wearing;
       wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
       buildCharacter(wearing, charAnim, poseRing[slot]);
-      charRing[slot] = charBaker.bake(poseRing[slot], wearing, charAnim.yaw, g.pos, thirdPerson || customizing);
+      V3 drawAt = g.pos; float drawYaw = charAnim.yaw;
+      if (charAnim.sitAmt > 0.f && !customizing) {  // sitting: slid onto the seat and turned to face out of the chair
+        const float a = std::fmin(charAnim.sitAmt * 1.5f, 1.f);
+        drawAt = g.pos + (V3{sitAt.x, g.pos.y, sitAt.z} - g.pos) * a;
+        drawYaw = charAnim.yaw + std::remainder(sitYaw - charAnim.yaw, 6.2831853f) * a;
+      }
+      charRing[slot] = charBaker.bake(poseRing[slot], wearing, drawYaw, drawAt, thirdPerson || customizing);
       if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
         PointLight L = world.state.lights[handLight];
         const CharPose &cp = poseRing[slot]; const CharacterSDF &ch = charRing[slot];
@@ -1633,7 +1684,7 @@ int main(int argc, char **argv) {
         }
         // the furniture you made: carrying one, it goes where you look (E: put it down); else the one in reach
         const int carry = homeIdx >= 0 && village.homeOwned() ? village.carried() : -1;
-        nearPiece = -1;
+        nearPiece = -1; nearSeat = -1; seatFirst = false;
         if (carry >= 0) {
           HomePiece &pc = village.pieces[size_t(carry)];
           float hx, hz; pieceHalf(pc.kind, hx, hz);
@@ -1662,12 +1713,75 @@ int main(int argc, char **argv) {
             const float df = std::hypot(me.x - furn[nearFurn].p.x, me.z - furn[nearFurn].p.z);
             if (df < best) nearPiece = -1; else nearFurn = -1;
           }
-          if (nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0) {
+          // a free chair in reach (not your guest's): E sits, if it's nearer than anyone to talk to
+          nearSeat = -1; float bestSeat = 0.9f;
+          const bool guestIn = guestWho >= 0 && crowd->guest(guestWho);
+          for (int k = 0; k < int(village.pieces.size()) && sitPiece < 0; ++k) {
+            const HomePiece &pc = village.pieces[size_t(k)];
+            if (pc.kind != kPieceChair || !pc.placed || (guestIn && k == guestChair)) continue;
+            const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+            const float dk = std::hypot(me.x - w.x, me.z - w.z);
+            if (dk < bestSeat) { bestSeat = dk; nearSeat = k; }
+          }
+          seatFirst = nearSeat >= 0 && talkNpc < 0 && (nearNpc < 0 || bestSeat < len(crowd->body(nearNpc).pos - me));
+          if (seatFirst && talkPressed) {
             talkPressed = false;
+            sitPiece = nearSeat;
+            if (talkLog) printf("sit: chair %d\n", sitPiece);
+          }
+          if (sitPiece >= 0) nearPiece = -1;
+          const bool pickE = nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && village.pieces[size_t(nearPiece)].kind != kPieceChair;
+          if (nearPiece >= 0 && (pickPressed || pickE)) {
+            talkPressed = pickPressed = false;
             village.pieces[size_t(nearPiece)].placed = false;
             say("YOU PICK UP THE " + pieceWord(village.pieces[size_t(nearPiece)].kind) + " - E  PUT IT DOWN", 2.5f);
+            seatFirst = false; nearSeat = -1;
             if (talkLog) printf("piece %d: picked up\n", village.pieces[size_t(nearPiece)].kind);
             nearPiece = -1;
+          }
+        }
+        if (sitPiece >= 0) {  // sitting: where the seat is; a move key (or E with nobody to talk to) stands you up
+          const bool ok = homeIdx >= 0 && village.homeOwned() && sitPiece < int(village.pieces.size()) && village.pieces[size_t(sitPiece)].placed &&
+                          village.carried() < 0;
+          if (ok) {
+            const HomePiece &pc = village.pieces[size_t(sitPiece)];
+            sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
+          }
+          const bool up = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || jumpPressed || getenv("PVC_AUTOWALK") ||
+                          (talkPressed && nearNpc < 0 && talkNpc < 0 && !mealOpen);
+          if (!ok || up) {
+            if (talkPressed && nearNpc < 0) talkPressed = false;
+            jumpPressed = false;
+            if (talkLog) printf("stand up from chair %d\n", sitPiece);
+            sitPiece = -1;
+          }
+          nearFurn = -1; nearPiece = -1; nearSeat = -1; seatFirst = false;
+          chestOpen = craftOpen = shelfOpen = cookOpen = false;
+        }
+        // a meal: sitting at the table your guest sits at (before you've eaten together today), 1-5 serves a dish
+        mealOpen = false;
+        if (sitPiece >= 0 && guestWho >= 0 && crowd->seated(guestWho) && mealDish < 0 && mealDay != day && talkNpc < 0) {
+          const HomePiece &me0 = village.pieces[size_t(sitPiece)], &gc = village.pieces[size_t(guestChair)];
+          int table = -1;
+          for (int k = 0; k < int(village.pieces.size()) && table < 0; ++k) {
+            const HomePiece &t = village.pieces[size_t(k)];
+            if (t.placed && t.kind == kPieceTable && std::hypot(t.x - me0.x, t.z - me0.z) < 1.2f && std::hypot(t.x - gc.x, t.z - gc.z) < 1.2f) table = k;
+          }
+          mealOpen = table >= 0;
+          if (mealOpen && giveKey >= 0 && giveKey < kDishCount) {
+            const int r = giveKey; giveKey = -1;
+            if (village.bag[size_t(kItemDish + r)] > 0) {
+              --village.bag[size_t(kItemDish + r)];
+              mealDish = r; mealTable = table; mealChair = sitPiece; mealEaten = 0.f; mealDone = false; mealDay = day; mealOpen = false;
+              std::string m = std::string(crowd->name(guestWho)) + ": " + (r == 3 ? "TEA? HOW LOVELY. I'LL POUR." : std::string("YOU COOKED ") + kErrandItems[kItemDish + r][0] + "? IT SMELLS WONDERFUL. LET'S EAT!");
+              for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+              say(m, 4.f);
+              if (talkLog) printf("meal: %s with %s\n", kErrandItems[kItemDish + r][0], crowd->name(guestWho));
+            } else {
+              std::string m = std::string("NO ") + kErrandItems[kItemDish + r][1] + " IN YOUR BAG - COOK IT AT THE STOVE";
+              for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+              say(m, 2.5f);
+            }
           }
         }
         nearBed = -1;  // your garden: the bed in reach
@@ -1955,7 +2069,7 @@ int main(int argc, char **argv) {
           if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; giftMode = false; }
         }
       }
-      talkPressed = false; giveKey = -1;
+      talkPressed = pickPressed = false; giveKey = -1;
       if (game) {  // needs change the routine: the ill keep to their door, friends visit
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
@@ -1974,7 +2088,7 @@ int main(int argc, char **argv) {
         // after their hello, they come in and sit a while on one of your chairs (one at a table if
         // there is one, else the nearest the door), till two hours on (6 pm at the latest), or till
         // you go off (or move the chair); without a chair they go on with their day
-        static int guestWho = -1, guestDay = -1, guestChair = -1, guestSaid = -1;
+        static int guestDay = -1, guestSaid = -1;
         static float guestUntil = 0.f;
         static const bool guestNow = getenv("PVC_GUEST") && atoi(getenv("PVC_GUEST"));  // test aid: a friend who's said hello is already sitting
         if (village.visitDay == day && village.visitDone && guestDay != day && homeIdx >= 0 && village.visitor >= 0 &&
@@ -2023,13 +2137,73 @@ int main(int argc, char **argv) {
         }
         if (guestWho >= 0 && crowd->guest(guestWho)) {
           const bool chairOk = guestChair < int(village.pieces.size()) && village.pieces[size_t(guestChair)].placed;
-          const bool stay = guestDay == day && hour < guestUntil && chairOk && std::hypot(gameHost->pos.x - homeC.x, gameHost->pos.z - homeC.z) < 30.f;
+          const bool eating = mealDish >= 0 && !mealDone && hour < 19.f;  // (a meal on the table: they stay to finish it)
+          const bool stay = guestDay == day && (hour < guestUntil || eating) && chairOk && std::hypot(gameHost->pos.x - homeC.x, gameHost->pos.z - homeC.z) < 30.f;
           if (!stay) crowd->setGuest(guestWho, nullptr);
+          static float remarkT = -1.f;  // then a word about your furniture
           if (crowd->seated(guestWho) && guestSaid != day) {
             guestSaid = day;
             std::string m = std::string(crowd->name(guestWho)) + " SITS DOWN FOR A WHILE";
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
-            say(m, 3.5f);
+            say(m, 3.5f); remarkT = 3.6f;
+          }
+          if (remarkT > 0.f && (remarkT -= ndt) <= 0.f && crowd->seated(guestWho) && mealDish < 0) {
+            int tables = 0, rugs = 0, chairs = 0;
+            for (const HomePiece &o : village.pieces)
+              if (o.placed) { tables += o.kind == kPieceTable; rugs += o.kind == kPieceRug; chairs += o.kind == kPieceChair; }
+            const int v = (day + guestWho) % 2;
+            const char *r = tables && rugs ? (v ? "WHAT A LOVELY ROOM YOU'VE MADE. THE RUG, THE TABLE... ALL YOUR OWN WORK?" : "IT FEELS LIKE A HOME IN HERE NOW. I LOVE THE RUG.")
+                          : tables ? (v ? "WHAT A FINE TABLE. DID YOU MAKE IT YOURSELF?" : "A TABLE OF YOUR OWN! WE COULD HAVE A MEAL HERE ONE DAY.")
+                          : rugs ? "THIS RUG IS SO COSY UNDERFOOT. YOU MADE IT?"
+                          : chairs > 1 ? "A CHAIR FOR ME AND ONE FOR YOU. VERY THOUGHTFUL." : "A COMFORTABLE CHAIR. YOU'VE MADE THE PLACE YOUR OWN.";
+            std::string m = std::string(crowd->name(guestWho)) + ": " + r;
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 4.5f);
+            if (getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK")) printf("guest remark: %s\n", m.c_str());
+          }
+          // the meal: eaten while you both sit at its table; then their thanks
+          if (mealDish >= 0 && !mealDone) {
+            const bool both = crowd->seated(guestWho) && sitPiece == mealChair && charAnim.sitAmt > 0.9f;
+            if (both) mealEaten += ndt / kMealSecs;
+            if (mealEaten >= 1.f) {
+              mealDone = true; mealEaten = 1.f;
+              NpcMemory &gm = village.mem[size_t(guestWho)];
+              gm.friendship = std::min(100, gm.friendship + kFriendMeal); gm.giftDay = day;
+              const char *t = mealDish == 3 ? "THAT WAS JUST WHAT I NEEDED. A CUP OF TEA AT A FRIEND'S TABLE." : "THAT WAS DELICIOUS. THANK YOU FOR HAVING ME - I'LL REMEMBER THIS.";
+              say(std::string(crowd->name(guestWho)) + ": " + t, 5.f);
+              for (char &ch : toast) ch = char(std::toupper((unsigned char)ch));
+              if (getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK")) printf("meal eaten: %s friendship %d\n", crowd->name(guestWho), gm.friendship);
+            }
+          }
+        }
+        if (mealDish >= 0 && (guestWho < 0 || !crowd->guest(guestWho))) mealDish = mealTable = mealChair = -1;  // they've gone: the table cleared
+        {  // test aids: PVC_SIT=1 you're sitting at the free chair nearest the guest's; PVC_MEAL=1-5 a dish is served (PVC_MEAL_EATEN: this much eaten)
+          static bool sitDone = false;
+          static const bool sitNow = getenv("PVC_SIT") && atoi(getenv("PVC_SIT"));
+          if (sitNow && !sitDone && guestWho >= 0 && crowd->guest(guestWho) && guestChair >= 0) {
+            sitDone = true;
+            const HomePiece &gc = village.pieces[size_t(guestChair)];
+            float best = 1e30f;
+            for (int k = 0; k < int(village.pieces.size()); ++k) {
+              const HomePiece &pc = village.pieces[size_t(k)];
+              if (k == guestChair || !pc.placed || pc.kind != kPieceChair) continue;
+              const float dk = std::hypot(pc.x - gc.x, pc.z - gc.z);
+              if (dk < best) { best = dk; sitPiece = k; }
+            }
+            if (sitPiece >= 0) {
+              const HomePiece &pc = village.pieces[size_t(sitPiece)];
+              sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
+              if (getenv("PVC_TALKLOG")) printf("sit (test): chair %d at %.2f %.2f %.2f yaw %.2f\n", sitPiece, sitAt.x, sitAt.y, sitAt.z, sitYaw);
+              static const int mealNow = getenv("PVC_MEAL") ? atoi(getenv("PVC_MEAL")) : 0;
+              for (int k = 0; k < int(village.pieces.size()) && mealNow >= 1 && mealNow <= kDishCount; ++k) {
+                const HomePiece &t = village.pieces[size_t(k)];
+                if (t.placed && t.kind == kPieceTable && std::hypot(t.x - pc.x, t.z - pc.z) < 1.2f) {
+                  mealDish = mealNow - 1; mealTable = k; mealChair = sitPiece; mealDay = day; mealDone = false;
+                  mealEaten = getenv("PVC_MEAL_EATEN") ? float(atof(getenv("PVC_MEAL_EATEN"))) : 0.f;
+                  break;
+                }
+              }
+            }
           }
         }
         static int festSaid = -1, festRise = -1;  // lantern night: said once each
@@ -2527,7 +2701,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0)) {
+        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -2535,8 +2709,25 @@ int main(int argc, char **argv) {
             const std::string w = pieceWord(village.pieces[size_t(village.carried())].kind);
             lines.push_back(carryOk ? "E  PUT THE " + w + " DOWN" : carryIn ? "NO ROOM FOR THE " + w + " HERE" : "CARRYING THE " + w + " - TAKE IT INSIDE");
             col = carryOk ? 0xc8ffe0 : 0xffb080;
+          } else if (talkNpc < 0 && mealOpen) {  // at the table with your guest: a dish to share (the ones in the bag in green)
+            std::string h = "SHARE A MEAL WITH " + std::string(crowd->name(guestWho)) + " - PRESS A NUMBER";
+            for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
+            lines.push_back(h); cols.push_back(0xffd040);
+            for (int r = 0; r < kDishCount; ++r) {
+              const int n = village.bag[size_t(kItemDish + r)];
+              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemDish + r][0] + (n ? "  - HAVE " + std::to_string(n) : "  - COOK IT AT THE STOVE"));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(n ? 0xc8ffe0 : 0x8a8a8a);
+            }
+            lines.push_back("E  TALK    W  STAND UP"); cols.push_back(0xc8ffe0);
+          } else if (talkNpc < 0 && sitPiece >= 0 && (nearNpc < 0 || (mealDish >= 0 && !mealDone))) {
+            if (mealDish >= 0 && !mealDone) { lines.push_back("EATING TOGETHER..."); cols.push_back(0xffe0a0); }
+            lines.push_back(nearNpc >= 0 ? "E  TALK    W  STAND UP" : "E  STAND UP"); cols.push_back(0xc8ffe0);
+          } else if (talkNpc < 0 && seatFirst) {
+            lines.push_back("E  SIT DOWN    Q  PICK UP THE CHAIR"); col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearPiece >= 0) {
-            lines.push_back("E  PICK UP THE " + pieceWord(village.pieces[size_t(nearPiece)].kind)); col = 0xc8ffe0;
+            const int k = village.pieces[size_t(nearPiece)].kind;
+            lines.push_back((k == kPieceChair ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k)); col = 0xc8ffe0;
           } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
             lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);
             for (int r = 0; r < kDishCount; ++r) {

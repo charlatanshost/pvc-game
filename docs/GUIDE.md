@@ -53,7 +53,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, pick up a piece of furniture you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
+| Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
@@ -160,6 +161,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
 | `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
+| `PVC_SIT` | off | `1`: with a guest (`PVC_GUEST=1`), you're sitting on the free chair nearest theirs (test views) |
+| `PVC_MEAL` | off | `1`-`5`: with `PVC_SIT=1`, that dish (soup, pie, fish, tea, stew) is on the table between you, if your chair is at one |
+| `PVC_MEAL_EATEN` | 0 | with `PVC_MEAL`: how much of it is eaten already (0-1) |
 | `PVC_TRAIL` | off | `1`: two trails of footprints walked in front of the starting camera once snow lies (test views) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
@@ -387,14 +391,25 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   arms and is carried in front of you, turned to face you (square to the walls or diagonal:
   turn to turn it). Press E to put it down. It goes anywhere inside the house that's clear of
   the walls, the other furniture and the doorway; a rug only needs to be clear of other rugs,
-  since it goes under things. Where it won't fit it shows red. Press E beside a piece to pick
-  it up again. Up to 4 chairs, 2 tables and 2 rugs, 8 pieces in all; one carried at a time.
+  since it goes under things. Where it won't fit it shows red. Press Q beside a piece to pick
+  it up again (E too, for a table or rug). Up to 4 chairs, 2 tables and 2 rugs, 8 pieces in
+  all; one carried at a time.
+- sitting: press E beside a chair to sit on it; E again (with nobody to talk to) or any move
+  key stands you up. You can talk to someone in reach while you sit.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking
 they come in and sit on it a while (at your table, if a chair is near one), till two hours
 on (6 pm at the latest); then they get up and go back out to their day. They also leave if
-you go off more than 30 m, or pick up their chair. You can talk to them while they sit.
+you go off more than 30 m, or pick up their chair. You can talk to them while they sit, and
+once they've settled they say something about your furniture.
+
+Sit down across the table from them and you can share a meal: the keys 1-5 put a dish you
+cooked on the table (the ones in your bag show in green). A plate goes in front of each of you
+and you eat together for about forty seconds while you both sit there; standing up pauses it.
+When it's eaten your friend thanks you, and the friendship grows by more than a dish handed
+over would (14 instead of 9). One meal a visit; the dishes are cleared when they go, and
+they'll stay past the two hours to finish a meal (till 7 pm at the latest).
 
 Every fifth day (days 3, 8, 13 and so on) is lantern night. The day before and on the day,
 villagers invite you. From half past seven in the evening the village gathers in a ring

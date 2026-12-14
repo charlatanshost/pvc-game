@@ -57,6 +57,7 @@ SHOTS=(
   "67_footprints|NOPAUSE=1 PVC_GAME=0 PVC_TRAIL=1 PVC_DAY=23 PVC_SEASON=3.4 PVC_TIME=9.2 PVC_CAM=-20,3.9,15,-25,-25 PVC_DUMP_FRAMES=900"
   "68_lanterns|NOPAUSE=1 PVC_GAME=0 PVC_DAY=22 PVC_SEASON=3.3 PVC_TIME=18.4 PVC_CAM=-17,4.3,24.5,-150,-6 PVC_DUMP_FRAMES=900"
   "69_guest|SAVE=tests/golden/guest_save.txt PVC_GUEST=1"
+  "70_meal|SAVE=screenshots/fixtures/meal_save.txt PVC_GUEST=1 PVC_SIT=1 PVC_MEAL=2 PVC_MEAL_EATEN=0.3"
 )
 
 for v in "${SHOTS[@]}"; do
