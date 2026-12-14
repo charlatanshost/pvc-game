@@ -106,7 +106,8 @@ More character detail comes later.
      - Fishing: done (2026-12-10). The fisher gives you their old rod once you're friendly; cast where you look, pull when the float dips (a big one now and then), through a hole in the ice in winter.
      - Footprints in the snow and the villagers' own lanterns: done (2026-12-13). Everyone walking on snow leaves prints, which fill in over a day and a half (faster while it snows); after dark the villagers carry lit lanterns, the four nearest as lights. (The player's own winter clothes: done, 2026-12-10; the work changing with the seasons: done, 2026-12-11.)
      - Furniture: done (2026-12-10). Chairs, tables and rugs made at the workbench, carried and put down anywhere in your house, picked up again to move them.
-     - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; sitting on a chair; villagers who visit coming in and noticing it.
+     - Guests: done (2026-12-13). A friend calling on you comes in after their hello and sits on one of your chairs (at your table if one is near) for two hours, then leaves; villagers can sit (character.hpp `sitAmt`).
+     - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; you sitting on a chair too; guests remarking on the furniture; two guests at once, or a meal together at the table.
      - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**

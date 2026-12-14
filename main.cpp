@@ -531,7 +531,7 @@ int main(int argc, char **argv) {
   // walls), E puts it down where it fits inside: within the walls, clear of the furniture, the other
   // pieces and the doorway (a rug only clear of other rugs: it goes under things). E beside a piece
   // picks it up again. The house's frame: x along the door wall (homeSide), z out (homeOut).
-  V3 homeC{}, homeSide{}, homeOut{}; float homeW = 0.f, homeD = 0.f, homeYaw = 0.f, homeDoorX = 0.f;
+  V3 homeC{}, homeSide{}, homeOut{}, homeDoor{}; float homeW = 0.f, homeD = 0.f, homeYaw = 0.f, homeDoorX = 0.f;
   struct Rect { float x, z, yaw, hx, hz; };  // a footprint in the house's frame (yaw from the house's)
   std::vector<Rect> homeFixed;               // the furniture that came with it, and the doorway
   int nearPiece = -1;                        // a piece of yours in reach (to pick up)
@@ -557,7 +557,7 @@ int main(int argc, char **argv) {
     if (getenv("PVC_LIST_OBJ")) printf("wreath at %.2f %.2f %.2f, door out %.2f %.2f\n", wreathP.x, wreathP.y, wreathP.z, hp.out.x, hp.out.z);
     porch = hp.door + hp.out * 1.8f;
     porch.y = terrain->heightAt(porch.x, porch.z);
-    homeC = hp.center; homeSide = side; homeOut = hp.out; homeW = W; homeD = D; homeYaw = hp.yaw;
+    homeC = hp.center; homeSide = side; homeOut = hp.out; homeDoor = hp.door; homeW = W; homeD = D; homeYaw = hp.yaw;
     homeDoorX = dot(hp.door - hp.center, side);
     auto fixed = [&](const Furniture &f, float hx, float hz) {
       homeFixed.push_back({dot(f.p - hp.center, side), dot(f.p - hp.center, hp.out), std::remainder(f.yaw - hp.yaw, 6.2831853f), hx, hz});
@@ -1616,7 +1616,8 @@ int main(int argc, char **argv) {
         static const bool autoTalk = getenv("PVC_AUTOTALK") != nullptr;  // test: press E every 45 frames, print the lines
         static const bool talkLog = autoTalk || getenv("PVC_TALKLOG");    // print conversations (and model timing) to the terminal
         static int talkFrames = 0;
-        if (autoTalk && ++talkFrames % 45 == 0) talkPressed = true;
+        static const int autoTalkN = getenv("PVC_AUTOTALK_N") ? atoi(getenv("PVC_AUTOTALK_N")) : 1 << 30;  // (only this many presses)
+        if (autoTalk && ++talkFrames % 45 == 0 && talkFrames / 45 <= autoTalkN) talkPressed = true;
         static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
         if (autoTalk && autoGive > 0 && talkFrames == 70) { giftMode = true; giveKey = autoGive - 1; }
         static const int autoAsk = getenv("PVC_AUTOASK") ? atoi(getenv("PVC_AUTOASK")) : 0;  // test: choose n (1-5) after the first line
@@ -1970,6 +1971,67 @@ int main(int argc, char **argv) {
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
           say(m, 4.f);
         }
+        // after their hello, they come in and sit a while on one of your chairs (one at a table if
+        // there is one, else the nearest the door), till two hours on (6 pm at the latest), or till
+        // you go off (or move the chair); without a chair they go on with their day
+        static int guestWho = -1, guestDay = -1, guestChair = -1, guestSaid = -1;
+        static float guestUntil = 0.f;
+        static const bool guestNow = getenv("PVC_GUEST") && atoi(getenv("PVC_GUEST"));  // test aid: a friend who's said hello is already sitting
+        if (village.visitDay == day && village.visitDone && guestDay != day && homeIdx >= 0 && village.visitor >= 0 &&
+            village.visitor < crowd->count() && hour < 18.f && (guestNow || len(crowd->body(village.visitor).pos - porch) < 6.f)) {
+          guestDay = day; guestChair = -1;
+          float best = 1e30f;
+          GuestSeat gs{};
+          for (int k = 0; k < int(village.pieces.size()); ++k) {
+            const HomePiece &pc = village.pieces[size_t(k)];
+            if (pc.kind != kPieceChair || !pc.placed) continue;
+            const float fx = std::sin(pc.yaw), fz = std::cos(pc.yaw);  // its front and side, in the house's frame
+            bool table = false;
+            for (const HomePiece &o : village.pieces)
+              table = table || (o.placed && o.kind == kPieceTable && std::hypot(o.x - pc.x, o.z - pc.z) < 1.2f);
+            // a spot beside it to come from: in front, either side, behind; inside the walls, clear of things
+            const float cand[4][2] = {{fx, fz}, {fz, -fx}, {-fz, fx}, {-fx, -fz}};
+            int ok = -1;
+            for (int c = 0; c < 4 && ok < 0; ++c) {
+              Rect r{pc.x + cand[c][0] * 0.62f, pc.z + cand[c][1] * 0.62f, 0.f, 0.2f, 0.2f};
+              bool clear = std::fabs(r.x) < homeW - 0.35f && std::fabs(r.z) < homeD - 0.35f;
+              for (size_t f = 0; f + 1 < homeFixed.size() && clear; ++f) clear = !rectsOverlap(r, homeFixed[f]);  // (not the doorway: that's fine)
+              for (int j = 0; j < int(village.pieces.size()) && clear; ++j) {
+                const HomePiece &o = village.pieces[size_t(j)];
+                if (j == k || !o.placed || o.kind == kPieceRug) continue;
+                Rect orr{o.x, o.z, o.yaw, 0.f, 0.f}; pieceHalf(o.kind, orr.hx, orr.hz);
+                clear = !rectsOverlap(r, orr);
+              }
+              if (clear) ok = c;
+            }
+            if (ok < 0) continue;
+            const float score = std::hypot(pc.x - homeDoorX, pc.z - homeD) - (table ? 100.f : 0.f);
+            if (score >= best) continue;
+            best = score; guestChair = k;
+            auto at = [&](float x, float z) { V3 w = homeC + homeSide * x + homeOut * z; w.y = furn[0].p.y; return w; };
+            gs.doorOut = homeDoor + homeOut * 0.9f; gs.doorOut.y = terrain->heightAt(gs.doorOut.x, gs.doorOut.z);
+            gs.doorIn = at(homeDoorX, homeD - 0.75f);
+            gs.near = at(pc.x + cand[ok][0] * 0.62f, pc.z + cand[ok][1] * 0.62f);
+            gs.seat = at(pc.x, pc.z);
+            gs.yaw = homeYaw + pc.yaw; gs.seatH = 0.49f;
+          }
+          if (guestChair >= 0) {
+            guestWho = village.visitor; guestUntil = std::min(hour + 2.f, 18.f);
+            crowd->setGuest(guestWho, &gs, guestNow);
+            if (getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK")) printf("guest %s: to chair %d at %.2f %.2f %.2f yaw %.2f\n", crowd->name(guestWho), guestChair, gs.seat.x, gs.seat.y, gs.seat.z, gs.yaw);
+          }
+        }
+        if (guestWho >= 0 && crowd->guest(guestWho)) {
+          const bool chairOk = guestChair < int(village.pieces.size()) && village.pieces[size_t(guestChair)].placed;
+          const bool stay = guestDay == day && hour < guestUntil && chairOk && std::hypot(gameHost->pos.x - homeC.x, gameHost->pos.z - homeC.z) < 30.f;
+          if (!stay) crowd->setGuest(guestWho, nullptr);
+          if (crowd->seated(guestWho) && guestSaid != day) {
+            guestSaid = day;
+            std::string m = std::string(crowd->name(guestWho)) + " SITS DOWN FOR A WHILE";
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 3.5f);
+          }
+        }
         static int festSaid = -1, festRise = -1;  // lantern night: said once each
         if (festPhase == 3 && festSaid != day) { festSaid = day; say("LANTERN NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
         static int feastSaid = -1, seasonSaid = day;  // the harvest feast, a new season: said once each
@@ -2018,6 +2080,7 @@ int main(int argc, char **argv) {
                  std::hypot(s.pos.x - b.door.x, s.pos.z - b.door.z), b.ailing ? " ill" : "");
           if (b.visit >= 0) printf(" visiting %s %.1f m", crowd->name(b.visit), len(crowd->body(b.visit).pos - s.pos));
           if (b.atWork) printf(" working"); else if (b.toWork) printf(" to work");
+          if (b.guest) printf(b.seated ? " guest, seated" : " guest, %s %d of %d", b.guestOut ? "out" : "in", b.guestK + 1, b.guestN);
           if (b.path.size() > 1) printf(" (waypoint %d of %zu)", b.pathK + 1, b.path.size());
           printf("\n");
         }

@@ -8,7 +8,8 @@
 // looking. Press E near one to talk (npcSay).
 // Their needs (errand.hpp) change the routine: the sick keep close to their door and
 // move slowly; a friend visiting someone walks over to them, and the two stand and
-// talk (setNeeds).
+// talk (setNeeds). A friend calling on the player can come inside and sit on one of their
+// chairs a while (setGuest).
 //
 // Split between CPU and GPU:
 // - The routine is a script on the CPU (NpcBrain, NpcCrowd::think): schedule,
@@ -139,6 +140,10 @@ struct NpcBrain {
   int visit = -1;             // spending the day with this villager
   bool calling = false;       // calling on the player: standing about on their porch (callAt)
   V3 callAt{};
+  // a guest in the player's house (setGuest): the way in (outside the door, inside it, beside
+  // the chair, the seat), walked straight; then seated, facing guestYaw. Leaving: back the same way.
+  bool guest = false, guestOut = false, seated = false;
+  V3 guestWay[4], guestSeat; int guestK = 0, guestN = 0; float guestYaw = 0.f, guestSeatH = 0.49f;
   // work (setJob): a few spots to work at in turn during working hours, each with a point to face
   int work = kWorkNone;       // the pose at work (character.hpp)
   float workFrom = 0.f, workTo = 0.f;
@@ -159,6 +164,8 @@ struct NpcBrain {
 
 // A group from an "npc" line.
 struct NpcGroup { V3 home; int count; float radius; };
+// Where a guest sits (NpcCrowd::setGuest): the way in and the seat, its height and facing.
+struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; };
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
 struct NpcHome { V3 door, out; bool mine = false; };  // mine: the player's (nobody lives in it)
 
@@ -297,7 +304,10 @@ class NpcCrowd {
       const NpcBody &s = host_[i];
       Npc &npc = npcs_[i];
       npc.anim.work = workPose(i);
-      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone;  // after dark, out and about
+      const NpcBrain &br = brains_[size_t(i)];
+      npc.anim.sit = br.seated; npc.anim.seatH = br.guestSeatH;
+      if (dt <= 0.f) npc.anim.sitAmt = br.seated ? 1.f : 0.f;  // (paused test views: seated at once)
+      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone && !br.guest;  // after dark, out and about (not indoors as a guest)
       if (dt <= 0.f) npc.anim.lanternAmt = npc.anim.lantern ? 1.f : 0.f;           // (paused test views: in hand at once)
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       npc.anim.update(dt, s.speed, dir, true);
@@ -318,7 +328,15 @@ class NpcCrowd {
       std::copy(npc.pose.prims, npc.pose.prims + npc.pose.count, up.prims + k * kMaxCharPrims);
       up.jobs[k] = {g.lo, g.voxel, g.nx, g.ny, g.nz, npc.pose.count, 0};
       const NpcBody &s = host_[i];
-      wp.chars[k] = charSDF(g, npc.pose, npc.params, s.yaw, s.pos, true, grids_ + size_t(k) * kGridVoxels,
+      // sitting: drawn sliding onto the seat (the body stops short of it) and turned to face out
+      V3 at = s.pos; float yaw = s.yaw;
+      if (npc.anim.sitAmt > 0.f) {
+        const NpcBrain &br = brains_[size_t(i)];
+        const float a = npc.anim.sitAmt;
+        at = at + (V3{br.guestSeat.x, s.pos.y, br.guestSeat.z} - at) * std::fmin(a * 1.5f, 1.f);
+        yaw = s.yaw + std::remainder(br.guestYaw - s.yaw, 6.2831853f) * std::fmin(a * 1.5f, 1.f);
+      }
+      wp.chars[k] = charSDF(g, npc.pose, npc.params, yaw, at, true, grids_ + size_t(k) * kGridVoxels,
                             upDev_->prims + k * kMaxCharPrims, upDev_->bounds + k * kMaxCharPrims);
       // motion vectors: where this NPC (not this slot: slots are re-sorted every frame) was last
       // frame, if it was drawn then and didn't jump (appearing at a door, a teleport)
@@ -423,6 +441,36 @@ class NpcCrowd {
     b.calling = porch != nullptr;
     if (porch) b.callAt = *porch;
   }
+  // Villager i comes into the player's house and sits on the seat g (nullptr: gets up and leaves,
+  // back the way they came). Only someone out and about starts; a new seat while in is ignored.
+  // now: already in and seated (test aid; also with the clock paused).
+  void setGuest(int i, const GuestSeat *g, bool now = false) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    if (g && !b.guest && b.phase == kNpcOut) {
+      b.guest = true; b.guestOut = b.seated = false;
+      b.guestWay[0] = g->doorOut; b.guestWay[1] = g->doorIn; b.guestWay[2] = g->near; b.guestWay[3] = g->seat;
+      b.guestSeat = g->seat; b.guestN = 4; b.guestK = 0; b.guestYaw = g->yaw; b.guestSeatH = g->seatH; b.wait = 0.f;
+      setTarget(b, b.guestWay[0], false);
+      if (now) {
+        setTarget(b, g->near, false);
+        b.guestK = 4; b.seated = b.appear = true;
+        cmdHost_[i] = NpcCmd{g->near, kNpcAppear, g->seat + V3{std::sin(g->yaw), 0.f, std::cos(g->yaw)} * 3.f, 1, b.walkSpeed, b.serial, {0, 0}};
+      }
+    } else if (!g && b.guest && !b.guestOut) {  // the way out: the points passed, in reverse (not the seat)
+      const int passed = std::min(b.seated ? 3 : b.guestK, 3);
+      if (passed == 0) { b.guest = false; b.wait = 0.5f; return; }  // (not in yet)
+      V3 way[3];
+      for (int k = 0; k < passed; ++k) way[k] = b.guestWay[passed - 1 - k];
+      for (int k = 0; k < passed; ++k) b.guestWay[k] = way[k];
+      b.guestN = passed; b.guestK = 0; b.guestOut = true;
+      b.wait = b.seated ? 1.f : 0.f;  // (getting up first)
+      b.seated = false;
+      setTarget(b, b.guestWay[0], false);
+    }
+  }
+  bool seated(int i) const { return i >= 0 && i < n_ && brains_[i].seated; }
+  bool guest(int i) const { return i >= 0 && i < n_ && brains_[i].guest; }
   // Villager i's work: the pose, the hours (from..to), up to 4 spots to stand at in turn and
   // the point each faces (the water, a tree, along the furrow). n 0: no work.
   void setJob(int i, int pose, float from, float to, const V3 *spots, const V3 *faces, int n) {
@@ -575,6 +623,47 @@ class NpcCrowd {
     setTarget(b, c);
   }
 
+  // A guest's step (setGuest): straight from point to point of the way in (or out), slowly
+  // indoors; stuck there, they're put at the point (indoors, out of the way of the walk grid).
+  // Talking to the player before they're in: they stand and finish the conversation first.
+  void thinkGuest(int i, float dt, V3 player, bool talking) {
+    NpcBrain &b = brains_[i];
+    const NpcBody &s = host_[i];
+    NpcCmd &c = cmdHost_[i];
+    c.walkSpeed = b.walkSpeed * (b.guestK > 0 || b.guestOut ? 0.6f : 1.f); c.faceOn = 0;
+    const V3 front{std::sin(b.guestYaw), 0.f, std::cos(b.guestYaw)};
+    if (b.seated) {
+      c.mode = kNpcStand; c.face = b.guestSeat + front * 3.f; c.faceOn = 1;
+    } else if (talking && b.guestK == 0 && !b.guestOut) {
+      c.mode = kNpcStand; c.face = player; c.faceOn = 1;
+    } else if (b.wait > 0.f) {
+      b.wait -= dt; c.mode = kNpcStand;
+    } else {
+      const bool checked = s.serial == b.serial, seat = !b.guestOut && b.guestK == 3;
+      V3 d = b.target - s.pos; d.y = 0.f;
+      bool there = checked && len(d) < (seat ? 0.45f : 0.35f);
+      if (checked && !s.targetOk && seat) there = true;  // (a seat by the wall: sat on from beside it)
+      bool stuck = checked && !s.targetOk;
+      if (!there && checked && !stuck) {  // no closer for a while: stuck
+        if (len(d) < b.progBest - 0.1f) { b.progBest = len(d); b.progT = 0.f; }
+        else stuck = (b.progT += dt) > 3.f;
+      }
+      if (!there && stuck) {
+        if (seat) there = true;
+        else { b.appear = true; b.progBest = 1e30f; b.progT = 0.f; }  // (put there; on from there next step)
+      }
+      c.mode = kNpcWalk;
+      if (there) {
+        if (++b.guestK < b.guestN) setTarget(b, b.guestWay[b.guestK], false);
+        else if (b.guestOut) {  // out of the door again: back to the day
+          b.guest = b.guestOut = false; b.wait = 1.f + npcRand(b.rng); c.mode = kNpcStand;
+        } else { b.seated = true; c.mode = kNpcStand; c.face = b.guestSeat + front * 3.f; c.faceOn = 1; }
+      }
+    }
+    c.target = b.target; c.serial = b.serial;
+    if (b.appear) { c.mode = kNpcAppear; b.appear = false; }
+  }
+
   // The routine of NPC i for one step. Writes its command for the GPU.
   void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
     NpcBrain &b = brains_[i];
@@ -594,6 +683,7 @@ class NpcCrowd {
     }
     if (gatherOn_ && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
+    if (b.guest) { thinkGuest(i, dt, player, talking); return; }
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
       if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door

@@ -55,7 +55,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/68_lanterns.png"><img src="screenshots/thumbs/68_lanterns.jpg" alt="Villagers carrying lit lanterns across the snowy green at night, their tracks around them"></a><br><sub><b>Lanterns:</b> after dark the villagers carry their own lanterns, out to the green and home again.</sub></td>
-<td></td>
+<td><a href="screenshots/life_sim/69_guest.png"><img src="screenshots/thumbs/69_guest.jpg" alt="A villager sitting at the table in the player's house, on a chair the player made"></a><br><sub><b>Guests:</b> a friend who calls on you comes in after saying hello and sits a while on one of your chairs.</sub></td>
 <td></td>
 </tr>
 </table>

@@ -158,6 +158,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
+| `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
+| `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
 | `PVC_TRAIL` | off | `1`: two trails of footprints walked in front of the starting camera once snow lies (test views) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
@@ -389,7 +391,10 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   it up again. Up to 4 chairs, 2 tables and 2 rugs, 8 pieces in all; one carried at a time.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
-they give you a housewarming present.
+they give you a housewarming present. If you've made a chair, once you've finished talking
+they come in and sit on it a while (at your table, if a chair is near one), till two hours
+on (6 pm at the latest); then they get up and go back out to their day. They also leave if
+you go off more than 30 m, or pick up their chair. You can talk to them while they sit.
 
 Every fifth day (days 3, 8, 13 and so on) is lantern night. The day before and on the day,
 villagers invite you. From half past seven in the evening the village gathers in a ring

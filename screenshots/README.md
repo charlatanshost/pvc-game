@@ -77,6 +77,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 66_winter_work.png | winter on the green: the farmer splitting logs at the woodpile beside the woodcutter, the keeper's snow heaps |
 | 67_footprints.png | footprints in the snow: a trail past the fire and the villagers' tracks across the green on a winter morning |
 | 68_lanterns.png | a winter evening on the green: villagers carrying lit lanterns over their own tracks in the snow |
+| 69_guest.png | a friend who called this afternoon sitting at your table, on a chair you made |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

@@ -114,6 +114,7 @@ struct CharacterAnim {
   int workKind = kWorkNone; float workAmt = 0.f, workT = 0.f;  // the pose shown, blended in 0..1; its loop time
   bool lantern = false; float lanternAmt = 0.f;  // set by the owner: a lantern carried in the right hand (after dark); blended in
   bool rodOwn = false; float rod = 0.f;  // the player's rod (kWorkFish): rod -1 pulled down by a bite .. 1 lifted to strike; else the villagers' own tug
+  bool sit = false; float sitAmt = 0.f, seatH = 0.49f;  // set by the owner: sitting on a seat seatH up (m, under the feet); blended in
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
@@ -123,6 +124,7 @@ struct CharacterAnim {
     workAmt += (wt - workAmt) * std::fmin(1.f, dt * 3.f);
     workT = workAmt > 0.01f ? workT + dt : 0.f;
     lanternAmt += ((lantern ? 1.f : 0.f) - lanternAmt) * std::fmin(1.f, dt * 4.f);
+    sitAmt += ((sit ? 1.f : 0.f) - sitAmt) * std::fmin(1.f, dt * 2.5f);
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
@@ -290,18 +292,28 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
 
   // ---- legs: thigh, knee, shin with a calf, foot. Proportions of an adult (1.75 m: hip joint at 0.91 m).
   const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.085f * s;
-  const float hipY = thigh + shin + ankleH - 0.02f * s + bob;
+  // sitting (an.sitAmt): the hips just above the seat (the buttocks on it), the thighs forward
+  // and the shins down to the floor (forward too, if the seat is low for them)
+  const float st = an.sitAmt * an.sitAmt * (3.f - 2.f * an.sitAmt);
+  const float hipSit = an.seatH + 0.09f * s, drop = hipSit - ankleH + 0.02f * s;  // (hip to ankle, down)
+  float swSit = 1.5707963f, saSit = 0.f;  // thigh pitch from straight down; shin pitch (forward +)
+  if (drop >= shin) swSit = std::acos(std::fmin((drop - shin) / thigh, 0.95f));
+  else saSit = std::acos(std::fmax(drop / shin, 0.f));
+  const float hipY = mixf(thigh + shin + ankleH - 0.02f * s + bob, hipSit, st);
   const float hp = cp.hips * (1.f + 0.1f * f);
   const int thighPart = cp.bottom == kBottomPants ? kPartPants : cp.bottom == kBottomSkirt ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
   const int shinPart = cp.bottom == kBottomPants ? kPartPants : kPartSkin;
   const float legR = mixf(1.f, 0.95f, f) * std::sqrt(w) * (1.f + 0.16f * mus);
   const float thR = cp.thighs, fl = cp.feet;  // thigh thickness, foot length
   float kneeY = 0.f;
+  V3 lap[2] = {};  // sitting: where each hand rests, on the thigh
   for (int side = -1; side <= 1; side += 2) {
     float swing = side * sw + 0.35f * an.air;                       // hip pitch (forward +)
     float knee = 0.1f + tuck + 0.9f * amt * std::fmax(0.f, std::sin(an.phase * side + 1.3f) * side * side);
+    swing = mixf(swing, swSit + 0.04f * side, st); knee = mixf(knee, swSit + 0.04f * side - saSit, st);  // (a little apart)
     V3 hip{side * (0.088f + 0.012f * f) * w * hp * s, hipY, 0};
     V3 kn = hip + V3{0, -std::cos(swing), std::sin(swing)} * thigh;
+    lap[side > 0] = hip + (kn - hip) * 0.62f + V3{side * 0.025f * s, 0.085f * legR * thR * s, 0.f};
     kneeY = kn.y;
     float sa = swing - knee;
     V3 shinDir{0, -std::cos(sa), std::sin(sa)}, back{0, -std::sin(sa), -std::cos(sa)};
@@ -346,9 +358,11 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   }
   if (cp.belly > 0.01f)
     ball(kPartShirt, V3{0, waistY - 0.03f * s, 0.035f * s + 0.05f * cp.belly * s}, (0.07f + 0.07f * cp.belly) * w * s, 0.1f);
-  if (cp.bottom == kBottomSkirt)
-    clip(cone2(kPartShirt, kPartPants, 0.f, V3{0, waistY - 0.05f * s, 0}, 0.13f * w * hp * s, V3{0, kneeY + 0.06f * s, 0.01f * s},
-          0.19f * w * hp * s, 0.03f), V3{0, 1, 0}, V3{0, kneeY + 0.07f * s, 0});  // flat hem; (its rounded top shows the shirt: clean waistline)
+  if (cp.bottom == kBottomSkirt) {  // (sitting: over the lap, toward the knees)
+    const V3 top{0, waistY - 0.05f * s, 0}, hem = V3{0, kneeY + 0.06f * s, 0.01f * s} + (V3{0, hipY - 0.01f * s, 0.3f * L * s} - V3{0, kneeY + 0.06f * s, 0.01f * s}) * st;
+    const V3 up = st > 0.f ? norm(top - hem) : V3{0, 1, 0};
+    clip(cone2(kPartShirt, kPartPants, 0.f, top, 0.13f * w * hp * s, hem, 0.19f * w * hp * s, 0.03f), up, hem + up * (0.01f * s));  // flat hem; (its rounded top shows the shirt: clean waistline)
+  }
   // shoulders: deltoids at the joints and the trapezius slope up to the neck
   const int shoulderPart = cp.top == kTopTank ? kPartSkin : kPartShirt;
   for (int side = -1; side <= 1; side += 2) {
@@ -452,7 +466,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- arms, swinging opposite to the legs
   const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
-  const float la = an.lanternAmt * (1.f - wb);  // the lantern (not while at work)
+  const float la = an.lanternAmt * (1.f - wb) * (1.f - st);  // the lantern (not while at work or sitting)
   V3 rWr{}, rFd{0, -1, 0};                      // the right hand, for the lantern
   for (int side = -1; side <= 1; side += 2) {
     float swing = -side * sw * 0.8f - 0.6f * an.air;
@@ -467,6 +481,12 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       V3 g = grip[side > 0], wt = g + norm(sh - g) * (0.06f * hs), we, ww;
       reach(sh, wt, upper, fore, V3{side * 0.7f, -1.f, -0.3f}, we, ww);
       el = el + (we - el) * wb; wr = wr + (ww - wr) * wb;
+      dir2 = norm(wr - el);
+    }
+    if (st > 0.f && wb <= 0.f) {  // sitting: the hands rest on the thighs, elbows back and out
+      V3 we, ww;
+      reach(sh, lap[side > 0] - V3{0.f, 0.f, 0.07f * hs}, upper, fore, V3{side * 0.5f, -0.4f, -1.f}, we, ww);
+      el = el + (we - el) * st; wr = wr + (ww - wr) * st;
       dir2 = norm(wr - el);
     }
     if (side > 0 && la > 0.f) {  // carrying the lantern: the forearm forward, the hand a little out, swaying with the stride
