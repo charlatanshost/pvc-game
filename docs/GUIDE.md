@@ -348,13 +348,14 @@ What they say about the work changes with the season too.
 
 **Their own stories.** Once a villager is FRIENDLY, they may ask for help with something
 of their own that takes three chapters, one a day: the fisher wants a boat mended, the
-farmer a scarecrow built, the keeper of the green a bench by the fire, and the retired
-want to find an old friend again. A chapter is a small errand (bring firewood, ask the
+farmer a scarecrow built, the keeper of the green a bench by the fire, the woodcutter a
+signpost for travellers, and the retired want to find an old friend again. A chapter is a small errand (bring firewood, ask the
 woodcutter for pine tar, cook them a meal, visit a place, deliver a letter), asked with
 1 WHAT DID YOU NEED? or offered in the news. The HUD names the story and its chapter.
 When the last chapter is done, it stays in the world: the boat on the lake off the
 fisher's spot, the scarecrow past the farmer's crop beds, the bench by the fire, flowers
-beside the old villager's door. They thank you with a present and become closer friends,
+beside the old villager's door, and the signpost by a path near the green, its three
+green arms pointing the way to three of the island's places. They thank you with a present and become closer friends,
 and the village talks about it.
 
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot

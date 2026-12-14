@@ -80,6 +80,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 69_guest.png | a friend who called this afternoon sitting at your table, on a chair you made |
 | 70_meal.png | you and that friend sitting across the table from each other, sharing a berry pie you baked |
 | 71_walk.png | out by the lake in the late afternoon with a close friend walking beside you |
+| 72_signpost.png | the woodcutter's signpost by the path near the green, its arms pointing to three of the island's places |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

@@ -583,16 +583,16 @@ int main() {
     CHECK(asked[kItemDish + 0] == 0 && asked[kItemDish + 1] == 0 && asked[kItemDish + 3] == 0);  // (mushroom soup, berry pie, herb tea with flowers)
     printf("seasons: winter needs: herbs %d, grilled fish %d, stew %d\n", asked[kItemHerbs], asked[kItemDish + 2], asked[kItemDish + 4]);
   }
-  {  // stories: each played through, a chapter a day; the woodcutter has none and helps
+  {  // stories: each played through, a chapter a day (the woodcutter also helps in others)
     VillageCtx sc = c;
     sc.names = {"Rosa", "Bram", "Ida", "Olav", "Mara"}; sc.ages = {40, 40, 40, 40, 72};
     sc.npcX = {10.f, 20.f, 30.f, 40.f, 50.f}; sc.npcZ = {0.f, 0.f, 5.f, 5.f, 5.f};
     sc.seed = 3; sc.cooking = true; sc.forage = true;
-    static const int kKindOf[] = {kStoryBoat, kStoryScarecrow, -1, kStoryBench, kStoryFriends};
-    for (int g : {0, 1, 3, 4}) {  // fisher, farmer, keeper, the retired (2, Ida: the woodcutter)
+    static const int kKindOf[] = {kStoryBoat, kStoryScarecrow, kStorySignpost, kStoryBench, kStoryFriends};
+    for (int g : {0, 1, 2, 3, 4}) {  // fisher, farmer, woodcutter, keeper, the retired
       Village v; v.resize(5); sc.day = 8; v.needDay = sc.day;  // (summer: what the stories ask for grows all three days)
       v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper, kJobNone};
-      CHECK(v.storyKind(sc, g) == kKindOf[g] && v.storyKind(sc, 2) == -1);
+      CHECK(v.storyKind(sc, g) == kKindOf[g]);
       TalkSpecial s;
       CHECK(!v.storyOffer(sc, g, s));  // a stranger: not yet
       v.mem[size_t(g)].friendship = 25; v.mem[size_t(g)].talks = 1;

@@ -509,7 +509,7 @@ int main(int argc, char **argv) {
   // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26), placed with the
   // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
   // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door.
-  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; };
+  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; };
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
   std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
@@ -863,7 +863,7 @@ int main(int argc, char **argv) {
       if ((storyAll || village.storyDone(t.who)) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
         if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
         t.avoided = true;
-        push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
+        push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4, t.amt);
       }
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
@@ -1163,6 +1163,28 @@ int main(int argc, char **argv) {
               addStory({x, H(x, z) - 0.02f, z}, -std::atan2(sdv.z, sdv.x), 26, i, 0.6f); done = true;
             }
           }
+        }
+        else if (st == kStorySignpost && fireOn) {  // beside a footpath near the green, facing the fire; its arms point to three places
+          for (int pass = 0; pass < 2 && !done; ++pass)  // (beside a path if there's room; else anywhere off the paths)
+            for (float r = 7.f; r < 16.f && !done; r += 1.f)
+              for (int a = 0; a < 24 && !done; ++a) {
+                const float an = 6.2831853f * (a + 0.5f) / 24.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+                if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !clearOf(x, z, 0.9f) || !apart(x, z, 2.f) || !offPath(x, z, 0.9f) || (pass == 0 && offPath(x, z, 2.2f))) continue;
+                const float yaw = std::atan2(fireP.x - x, fireP.z - z);
+                std::vector<std::pair<float, float>> by;  // the places, nearest first (20 m or more away): their bearings
+                for (const Poi &pp : pois) { const float dd = std::hypot(pp.p.x - x, pp.p.z - z); if (dd > 20.f) by.push_back({dd, std::atan2(pp.p.x - x, pp.p.z - z)}); }
+                std::sort(by.begin(), by.end());
+                std::vector<float> arms;
+                for (auto &[dd, b] : by) {  // three, at least 40 degrees apart
+                  bool ok = true;
+                  for (float o : arms) ok = ok && std::fabs(std::remainder(b - o, 6.2831853f)) > 0.7f;
+                  if (ok && arms.size() < 3) arms.push_back(b);
+                }
+                while (arms.size() < 3) arms.push_back(yaw + 3.1415927f + 1.2f * float(arms.size()));  // (too few places: along the path)
+                int bits = 0;
+                for (int k = 0; k < 3; ++k) bits |= (int(std::round(std::remainder(arms[size_t(k)] - yaw, 6.2831853f) / 6.2831853f * 32.f)) & 31) << (5 * k);
+                addStory({x, H(x, z) - 0.02f, z}, yaw, 35, i, 0.5f); storyThings.back().amt = float(bits); done = true;
+              }
         }
         if (st >= 0 && !done && (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))) printf("story thing for %s: no room\n", crowd->name(i));
       }

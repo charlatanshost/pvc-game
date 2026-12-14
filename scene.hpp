@@ -472,7 +472,7 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 // The bounding sphere's radius (m) for an item of this shape and scale: kItemBoundU * scale,
 // tighter for the furniture you make (they're small for the scale, and fill the view indoors).
 static inline float itemBound(int kind, float scale) {
-  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kItemBoundU * scale;
+  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f : kItemBoundU * scale;
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -942,6 +942,24 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sycl::fmax(m * (snow ? 1.f : 0.8f), -p.y) * u, snow ? 1 : 0);
       break;
     }
+    case 35: { // the woodcutter's signpost: a squared post with a little roof, three painted arms with pointed
+               // ends (amt: each arm's direction in 32nds of a turn from the post's +z, 5 bits each, lowest the top arm)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.15f, 0.f}, {0.8f, 1.2f, 0.8f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 1.05f, 0.f}, {0.055f, 1.05f, 0.055f}) - 0.006f) * u, 0);                  // post
+      add(sycl::fmax(sdBox(p - V3{0.f, 2.17f, 0.f}, {0.11f, 0.07f, 0.11f}), sycl::fabs(p.x) + p.y - 2.3f) * u, 2);  // its roof
+      int bits = int(amt);
+      for (int k = 0; k < 3; ++k) {
+        const float a = 6.2831853f * float(bits & 31) / 32.f, sa = sycl::sin(a), ca = sycl::cos(a), h = 1.88f - 0.25f * float(k);
+        bits >>= 5;
+        const float along = p.x * sa + p.z * ca, across = p.x * ca - p.z * sa, y = p.y - h;
+        float b = sdBox(V3{along - 0.4f, y, across}, {0.36f, 0.065f, 0.018f});
+        b = sycl::fmax(b, (along - 0.7f) + sycl::fabs(y) * 0.9f);  // the pointed end
+        add((b - 0.004f) * u, 1);
+      }
+      break;
+    }
     case 34: { // a meal on your table (pushed at the top's height): amt = dish (0-4: errand.hpp kItemDish + k)
                // + 10 for a plate (else the serving dish) + how much is eaten (0..0.99). Parts: 0 crockery, 1 food, 2 crust/garnish
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
@@ -1076,6 +1094,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
   }
+  if (it.kind == 35) return part == 0 ? V3{0.4f, 0.27f, 0.15f} : part == 1 ? V3{0.2f, 0.42f, 0.3f} : V3{0.3f, 0.2f, 0.12f};  // the signpost: wood, green paint, roof
   if (it.kind == 34) {  // a meal: glazed crockery (the teapot blue), and the food
     const float a = it.amt >= 9.5f ? it.amt - 10.f : it.amt; const int dish = sycl::min(int(a), 4);
     if (part == 0) return dish == 3 && it.amt < 9.5f ? V3{0.2f, 0.35f, 0.6f} : V3{0.86f, 0.84f, 0.78f};

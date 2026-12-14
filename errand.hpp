@@ -314,10 +314,11 @@ static inline SeasonLook seasonLook(float ph) {
 // Villagers' stories: three chapters each, a day apart, offered once you're FRIENDLY. Each
 // chapter is an errand (so the compass, the HUD line and reminders work as for any other);
 // the last leaves something in the world (main.cpp: the fisher's boat on the lake, the farmer's
-// scarecrow by the crops, a bench by the fire on the green, flowers at an old villager's door).
-// The woodcutter has no story of their own: they help in two. A chapter the village can't do
+// scarecrow by the crops, a bench by the fire on the green, flowers at an old villager's door,
+// the woodcutter's signpost by the path, its arms pointing to the island's places). The
+// woodcutter also helps in two of the others. A chapter the village can't do
 // (no woodcutter for firewood, no fire to cook on, no places) is skipped.
-enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStoryKinds = 4 };
+enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStorySignpost = 4, kStoryKinds = 5 };
 constexpr int kStoryChapters = 3, kFriendStory = 10;  // (the last chapter: this much more friendship)
 struct StoryStep {
   int kind;                 // kErrBring, kErrAsk, kErrMeal, kErrVisit or kErrDeliver (a letter)
@@ -326,7 +327,7 @@ struct StoryStep {
   const char *thing;        // ask: what they hand over
   const char *offer, *reminder, *reply, *thanks;  // {G} the giver, {T} the one to ask, {P} the place
 };
-static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends"};
+static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends", "the signpost"};
 static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
     {{kErrBring, kItemFirewood, 2, false, "",
       "Can I tell you something? I've always wanted a little boat. The fish bite better out in the middle. Could you bring me 2 bundles of firewood? I'll pick out planks.",
@@ -378,7 +379,20 @@ static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
      {kErrDeliver, 1, 0, false, "",
       "{T} and I fell out years ago, over something so silly I can't even remember it. I've written to say sorry. Would you take them this letter?",
       "Did you give {T} my letter? I can't stop wondering what they'll say.",
-      "A letter from {G}? After all these years... Tell them I'll come over today. I've missed them.", ""}}};
+      "A letter from {G}? After all these years... Tell them I'll come over today. I've missed them.", ""}},
+    {{kErrVisit, 0, 0, false, "",
+      "Travellers keep asking me the way. I'd like to carve a signpost for the green. Would you walk out to {P} first, to check the way?",
+      "Have you been out to {P}? I want the signpost to point true.", "",
+      "Still there, and still the same way round? Good. I'll start carving the arms tonight."},
+     {kErrAsk, 0, 0, false, "pot of paint",
+      "The arms are carved, but bare wood won't last a winter. {T} has paint left from their shutters. Would you ask them for it?",
+      "Did {T} have that paint? The arms need a coat before the rain gets at them.",
+      "My leftover paint, for {G}'s signpost? Take it, and welcome. Tell them I want my name on an arm!",
+      "Lovely color. It'll want a day to dry, mind."},
+     {kErrMeal, kItemDish + 3, 0, false, "",
+      "It's up, and the paint's drying. A woodcutter can't sit still without a cup of something. Would you brew me herb tea on the village fire?",
+      "A cup of herb tea while the paint dries: herbs and wildflowers, on the village fire.", "",
+      "Just the thing. Go and see the signpost by the path: every arm points true. Thank you."}}};
 static inline std::string storyText(const char *t, const char *g, const char *o, const std::string &p) {
   std::string s = t;
   for (auto [k, v] : {std::pair<const char *, std::string>{"{G}", g ? g : ""}, {"{T}", o ? o : ""}, {"{P}", p}})
@@ -1287,12 +1301,13 @@ struct Village {
   }
 
   // ---- stories (kStory) -----------------------------------------------------------------
-  // Villager i's story (kStory*), -1: none (the woodcutter, and anyone without a job under kRetireAge).
+  // Villager i's story (kStory*), -1: none (anyone without a job under kRetireAge).
   int storyKind(const VillageCtx &c, int i) const {
     switch (job(i)) {
       case kJobFisher: return kStoryBoat;
       case kJobFarmer: return kStoryScarecrow;
       case kJobKeeper: return kStoryBench;
+      case kJobWoodcutter: return kStorySignpost;
       case kJobNone: return size_t(i) < c.ages.size() && c.ages[size_t(i)] >= kRetireAge ? kStoryFriends : -1;
       default: return -1;
     }
@@ -1585,7 +1600,8 @@ struct Village {
         static const char *kDone[] = {"Have you seen {G}'s boat out on the lake? I hear you helped build her!",
                                       "{G}'s scarecrow has a straw hat and a buttonhole now. Your doing, I hear!",
                                       "I sat on {G}'s new bench by the fire last night. Lovely work, the pair of you.",
-                                      "{G} and {T} are friends again after all these years! I hear you carried the letter."};
+                                      "{G} and {T} are friends again after all these years! I hear you carried the letter.",
+                                      "Have you seen {G}'s signpost by the path? I followed it all the way out to the cape!"};
         s = {storyText(kDone[news.item % kStoryKinds], g, news.target >= 0 ? c.names[size_t(news.target)] : "", ""), "", {g}, -1};
         s.writtenOnly = true;
         return true;
