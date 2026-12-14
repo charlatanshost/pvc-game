@@ -547,6 +547,12 @@ int main(int argc, char **argv) {
   int guestWho = -1, guestChair = -1;  // a friend sitting a while (the guest block)
   int mealDish = -1, mealTable = -1, mealChair = -1, mealDay = -1; float mealEaten = 0.f; bool mealDone = false;
   constexpr float kMealSecs = 40.f;
+  // a walk with a close friend (talk choice 6, at CLOSE FRIEND): they come along (npc.hpp
+  // setCompanion) till you send them home, go into your house, or it's getting dark (19:30);
+  // now and then a word about where you are, and sometimes something they found for you
+  int walkWho = -1; float walkT = 0.f, walkSayT = 0.f, walkFindT = 0.f; uint32_t walkPois = 0; uint64_t walkMet = 0; int walkLine = 0;
+  int walkEnd = 0;             // 1: sent home (talk choice 6), said already
+  std::vector<int> walkedDay;  // per villager: the day of your last walk together
   for (int h = 0; h < int(world.houses.size()); ++h) {
     const HousePlaced &hp = world.houses[size_t(h)];
     if (!hp.home || homeIdx >= 0 || !terrain) continue;
@@ -1972,6 +1978,29 @@ int main(int argc, char **argv) {
           if (ch <= 3) ask = ch;
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
+          else if (ch == 6 && village.level(talkNpc) >= 3) {  // a walk together (or the end of one)
+            const int w = talkNpc;
+            if (walkedDay.size() < size_t(crowd->count())) walkedDay.resize(size_t(crowd->count()), -1);
+            std::string r;
+            if (walkWho == w) { r = "All right, I'll head back. Thank you - that was lovely."; walkEnd = 1; }
+            else if (walkWho >= 0) r = std::string("Aren't you out walking with ") + crowd->name(walkWho) + "? Another day!";
+            else if (village.ailing(w)) r = "I'm not well enough for a walk today. Another time?";
+            else if (crowd->guest(w)) r = "Let's sit a while first.";
+            else if (crowd->workHours(w)) r = "I'd love to, but there's work to do. Ask me when I'm done.";
+            else if (hour >= 18.5f || hour < 6.5f) r = "It's getting late for a walk. Tomorrow?";
+            else if (walkedDay[size_t(w)] == day) r = "We've had our walk today. My legs have had enough!";
+            else {
+              crowd->setPlayerHeading(V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)}, true);
+              crowd->setCompanion(w, true);
+              if (crowd->companion(w)) {
+                walkWho = w; walkT = 0.f; walkSayT = 25.f; walkFindT = 45.f; walkPois = 0; walkMet = 0; walkLine = day;
+                r = "A walk? I'd love to. Lead the way!";
+                if (talkLog) printf("walk: %s comes along\n", crowd->name(w));
+              } else r = "Not just now. Another time?";
+            }
+            talkText = r; talkT = kTalkHold;
+            if (talkLog) printf("talk %s (walk): %s\n", crowd->name(w), r.c_str());
+          }
         }
         if (ask >= 0) {
           const int who = ask == 0 ? nearNpc : talkNpc;
@@ -2204,6 +2233,98 @@ int main(int argc, char **argv) {
                 }
               }
             }
+          }
+        }
+        static const bool talkLog = getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK");
+        if (walkWho >= 0) {  // a walk with a close friend: on till it's dark, you go home, or you send them home
+          const GameState &gs = *gameHost;
+          const float spd = std::hypot(gs.vel.x, gs.vel.z);
+          const V3 me = gs.pos;
+          const bool ashore = !terrain || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.3f;
+          if (spd > 0.5f) crowd->setPlayerHeading(V3{gs.vel.x / spd, 0.f, gs.vel.z / spd}, true, spd, ashore);
+          else crowd->setPlayerHeading(V3{0, 0, 1}, false, 0.f, ashore);
+          const bool inHome = homeIdx >= 0 && village.homeOwned() && std::fabs(dot(me - homeC, homeSide)) < homeW && std::fabs(dot(me - homeC, homeOut)) < homeD;
+          std::string bye;
+          if (walkEnd) bye = "-";
+          else if (!crowd->companion(walkWho)) bye = "-";
+          else if (hour >= 19.5f || hour < 6.f) bye = "IT'S GETTING DARK - I'LL HEAD HOME. THANK YOU FOR THE WALK!";
+          else if (inHome) bye = "I'LL LEAVE YOU AT YOUR DOOR. THANK YOU FOR THE WALK - LET'S GO AGAIN SOON.";
+          else if (village.ailing(walkWho)) bye = "I DON'T FEEL SO WELL. I'D BETTER GO HOME.";
+          if (!bye.empty()) {
+            const int w = walkWho;
+            crowd->setCompanion(w, false);
+            if (walkedDay.size() < size_t(crowd->count())) walkedDay.resize(size_t(crowd->count()), -1);
+            const bool counts = walkT >= 60.f && walkedDay[size_t(w)] != day;
+            walkedDay[size_t(w)] = day;
+            if (counts) { NpcMemory &m = village.mem[size_t(w)]; m.friendship = std::min(100, m.friendship + kFriendWalk); }
+            if (bye != "-") say(std::string(crowd->name(w)) + ": " + bye, 4.5f);
+            for (char &ch : toast) ch = char(std::toupper((unsigned char)ch));
+            if (talkLog) printf("walk: %s goes home after %.0f s%s\n", crowd->name(w), walkT, counts ? " (friendship up)" : "");
+            walkWho = -1; walkEnd = 0;
+          } else {
+            walkT += ndt;
+            const bool chatting = talkNpc == walkWho;
+            const V3 fp = crowd->body(walkWho).pos;
+            const bool close = len(V3{fp.x - me.x, 0.f, fp.z - me.z}) < 6.f;
+            // a word now and then: a place you've come to, someone you pass, the view, the weather, the hour, how they are
+            if ((walkSayT -= ndt) <= 0.f && !chatting && close && toastT <= 0.f) {
+              walkSayT = 30.f + 20.f * float((walkLine * 7 + 3) % 10) / 10.f;
+              std::string m;
+              for (size_t k = 0; k < pois.size() && m.empty(); ++k)
+                if (!(walkPois >> k & 1u) && std::hypot(me.x - pois[k].p.x, me.z - pois[k].p.z) < 16.f) {
+                  walkPois |= 1u << k;
+                  const char *t[] = {"%s! I haven't been out here in years.", "%s. My father used to bring me here.", "Look - %s. Isn't it something?"};
+                  char b[160]; snprintf(b, sizeof b, t[(walkLine + int(k)) % 3], pois[k].name.c_str()); m = b;
+                }
+              for (int j = 0; j < crowd->count() && m.empty(); ++j) {
+                if (j == walkWho || j >= 64 || (walkMet >> j & 1u) || crowd->body(j).hidden || len(crowd->body(j).pos - me) > 8.f) continue;
+                walkMet |= uint64_t(1) << j;
+                m = std::string("There's ") + crowd->name(j) + (crowd->atWork(j) ? ". Hard at work, as always." : ". Shall we say hello?");
+              }
+              if (m.empty()) {
+                const int k = walkLine++ % 6;
+                const bool high = terrain && me.y - terrain->waterLevel() > 35.f;
+                m = high && k < 3 ? "What a view from up here. You can see half the island."
+                  : k == 0 && rain > 0.5f ? (snowCover > 0.3f ? "Listen to the snow under our feet." : "A little rain never hurt anyone. Well, not much.")
+                  : k == 1 && hour >= 17.f ? "The light goes so golden this time of day."
+                  : k == 1 ? (seasonOf(day) == kSpring ? "Everything's coming up green. I love the spring." : seasonOf(day) == kSummer ? "Smell that? Warm grass. Summer's the best of it."
+                              : seasonOf(day) == kAutumn ? "The leaves are turning. It goes so quickly." : "Cold enough for you? I like the quiet of winter.")
+                  : k == 2 ? "It's good to get out. I spend too long at home."
+                  : k == 3 ? "I'm glad you asked me. Not many people do."
+                  : k == 4 ? "Do you walk out here often? You know the way better than I do."
+                  : "We should do this again.";
+              }
+              m = std::string(crowd->name(walkWho)) + ": " + m;
+              for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+              say(m, 5.f);
+              if (talkLog) printf("walk remark: %s\n", m.c_str());
+            }
+            // sometimes they find something for you on the way: whatever grows wild now
+            if ((walkFindT -= ndt) <= 0.f && close && !chatting) {
+              walkFindT = 50.f + 30.f * float((walkLine * 5 + 1) % 10) / 10.f;
+              int wild[4], nw = 0;
+              for (int k = kItemHerbs; k <= kItemBerries; ++k) if (inSeason(k, day) && village.bag[size_t(k)] < kBagMax) wild[nw++] = k;
+              if (nw > 0 && (walkLine + int(walkT)) % 5 < 3) {
+                const int it = wild[(walkLine * 3 + int(walkT)) % nw];
+                ++village.bag[size_t(it)];
+                std::string m = std::string(crowd->name(walkWho)) + " FOUND " + kErrandItems[it][0] + " FOR YOU";
+                for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+                say(m, 4.f);
+                if (talkLog) printf("walk find: %s\n", kErrandItems[it][0]);
+              }
+            }
+          }
+        }
+        {  // test aid: PVC_WALK=n villager n is out walking with you (beside you at once; also with the clock paused)
+          static bool walkDone = false;
+          static const int walkNow = getenv("PVC_WALK") ? atoi(getenv("PVC_WALK")) : -1;
+          if (walkNow >= 0 && !walkDone && walkNow < crowd->count()) {
+            walkDone = true;
+            const V3 f{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+            crowd->setPlayerHeading(f, true);
+            crowd->setCompanion(walkNow, true, &gameHost->pos);
+            if (crowd->companion(walkNow)) { walkWho = walkNow; walkT = 0.f; walkSayT = 20.f; walkFindT = 40.f; walkPois = 0; walkMet = 0; walkLine = day; }
+            if (talkLog) printf("walk (test): %s %s\n", crowd->name(walkNow), walkWho == walkNow ? "comes along" : "can't come");
           }
         }
         static int festSaid = -1, festRise = -1;  // lantern night: said once each
@@ -2813,6 +2934,9 @@ int main(int argc, char **argv) {
               const bool canGive = village.bagSlot(0) >= 0;
               const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
+              if (village.level(talkNpc) >= 3) {  // a close friend: a walk together
+                lines.push_back(walkWho == talkNpc ? "6  YOU CAN HEAD HOME NOW" : "6  COME FOR A WALK?"); cols.push_back(0xc8ffe0);
+              }
             }
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";

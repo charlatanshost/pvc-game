@@ -58,6 +58,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/69_guest.png"><img src="screenshots/thumbs/69_guest.jpg" alt="A villager sitting at the table in the player's house, on a chair the player made"></a><br><sub><b>Guests:</b> a friend who calls on you comes in after saying hello and sits a while on one of your chairs.</sub></td>
 <td><a href="screenshots/life_sim/70_meal.png"><img src="screenshots/thumbs/70_meal.jpg" alt="The player and a visiting villager sitting across the table from each other, a pie and two plates between them"></a><br><sub><b>A meal together:</b> sit down across the table from your guest and share a dish you cooked.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/71_walk.png"><img src="screenshots/thumbs/71_walk.jpg" alt="The player and a villager walking side by side through a meadow by the lake in the late afternoon"></a><br><sub><b>A walk together:</b> ask a close friend to come along, and they walk beside you, chatting and finding things on the way.</sub></td>
+<td></td>
+<td></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

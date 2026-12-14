@@ -109,7 +109,8 @@ More character detail comes later.
      - Guests: done (2026-12-13). A friend calling on you comes in after their hello and sits on one of your chairs (at your table if one is near) for two hours, then leaves; villagers can sit (character.hpp `sitAmt`).
      - A meal together: done (2026-12-14). You can sit on your chairs (E; Q picks a chair up). Sitting across the table from your guest, 1-5 serves a dish you cooked: a serving dish and two plates on the table (scene.hpp shape 34) are eaten over 40 s while you both sit, then the guest thanks you (`kFriendMeal`, 14). Guests remark on your furniture once they've sat down.
      - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; two guests at once; an eating motion (hands to the mouth) during a meal.
-     - Deeper friendships: best friends who come along on a walk; a story for the woodcutter, and second stories once the first is done.
+     - A walk with a close friend: done (2026-12-14). Talk choice 6 at CLOSE FRIEND: they follow beside you at your pace (npc.hpp `setCompanion`), remark on places, passers-by, the view, weather, season and hour, now and then find you something growing wild, and go home when you send them, go indoors or it's dark (`kFriendWalk`).
+     - Deeper friendships, more: a story for the woodcutter, and second stories once the first is done; a walk to somewhere the friend wants to show you; companions who sit with you on a bench.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.

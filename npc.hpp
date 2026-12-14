@@ -144,6 +144,9 @@ struct NpcBrain {
   // the chair, the seat), walked straight; then seated, facing guestYaw. Leaving: back the same way.
   bool guest = false, guestOut = false, seated = false;
   V3 guestWay[4], guestSeat; int guestK = 0, guestN = 0; float guestYaw = 0.f, guestSeatH = 0.49f;
+  // out for a walk with the player (setCompanion): a spot beside and a little behind them,
+  // walked to (jogging, to keep up) whenever the player has moved on from it
+  bool companion = false, compRight = false; float compStuck = 0.f;
   // work (setJob): a few spots to work at in turn during working hours, each with a point to face
   int work = kWorkNone;       // the pose at work (character.hpp)
   float workFrom = 0.f, workTo = 0.f;
@@ -282,6 +285,7 @@ class NpcCrowd {
     if (!n_) return;
     if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
     dt = std::fmin(dt, 0.05f);
+    clock_ += dt;
     if (dt > 0.f)
       for (int i = 0; i < n_; ++i) think(i, dt, player, cam, hour, i == talking);
     std::copy(cmdHost_, cmdHost_ + n_, cmdStage_);  // (the copy runs later: cmdHost_ may change meanwhile)
@@ -468,6 +472,33 @@ class NpcCrowd {
       b.seated = false;
       setTarget(b, b.guestWay[0], false);
     }
+  }
+  // Villager i comes along with the player on a walk (false: back to their day, from where they are).
+  // Only someone out and about (not a guest) starts.
+  // now (test aid; also with the clock paused): already at their spot beside the player at `at`.
+  void setCompanion(int i, bool on, const V3 *now = nullptr) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    if (on && !b.companion && b.phase == kNpcOut && !b.guest) {
+      b.companion = true; b.compStuck = 0.f; b.wait = 0.f; b.calling = false;
+      setTarget(b, host_[i].pos, false);
+      if (now) {
+        const V3 f = playerFwd_, right{f.z, 0.f, -f.x};
+        V3 p = *now - right * 1.3f - f * 0.5f; p.y = groundAt(p.x, p.z, now->y);
+        setTarget(b, p, false); b.appear = true;
+        cmdHost_[i] = NpcCmd{p, kNpcAppear, p + f * 3.f, 1, b.walkSpeed, b.serial, {0, 0}};
+      }
+    } else if (!on && b.companion) {
+      b.companion = false; b.wait = 1.f + npcRand(b.rng);
+      setTarget(b, host_[i].pos, false);
+    }
+  }
+  bool companion(int i) const { return i >= 0 && i < n_ && brains_[i].companion; }
+  // Where the player is heading (unit, horizontal; set each frame while someone walks with them).
+  // speed: theirs (m/s); ashore: false while they're in the water (a companion waits on the shore).
+  void setPlayerHeading(V3 fwd, bool moving, float speed = 0.f, bool ashore = true) {
+    if (moving) playerFwd_ = fwd;
+    playerMoving_ = moving; playerSpeed_ = speed; playerAshore_ = ashore;
   }
   bool seated(int i) const { return i >= 0 && i < n_ && brains_[i].seated; }
   bool guest(int i) const { return i >= 0 && i < n_ && brains_[i].guest; }
@@ -664,6 +695,58 @@ class NpcCrowd {
     if (b.appear) { c.mode = kNpcAppear; b.appear = false; }
   }
 
+  // A companion's step (setCompanion): their spot is 1.3 m to the player's left and 0.5 m back
+  // (beside them on screen, not between them and the camera; the right if the left can't be stood
+  // on). The target moves when the player has moved on 1 m from it; walked straight, the GPU
+  // steering round what's in the way, faster the farther behind (up to a jog, 6 m/s). Left far
+  // behind (running, a cliff, water), they catch up from out of view: 6 m behind the player,
+  // behind the camera. Standing by: they face the player now and then, or the way they're heading.
+  void thinkCompanion(int i, float dt, V3 player, V3 cam, bool talking) {
+    NpcBrain &b = brains_[i];
+    const NpcBody &s = host_[i];
+    NpcCmd &c = cmdHost_[i];
+    const V3 f = playerFwd_, right{f.z, 0.f, -f.x};  // (camera convention: forward (sin y, cos y), right (cos y, -sin y))
+    const bool useRight = b.compRight;
+    auto spotAt = [&](float side) { V3 p = player + right * (side * 1.3f) - f * 0.5f; p.y = groundAt(p.x, p.z, player.y); return p; };
+    const float side = useRight ? 1.f : -1.f;
+    V3 toP = player - s.pos; toP.y = 0.f;
+    const float pd = len(toP);
+    const bool checked = s.serial == b.serial;
+    // far behind: catch up from out of view
+    V3 behind = player - f * 6.f; behind.y = groundAt(behind.x, behind.z, player.y);
+    V3 toB = behind - cam; toB.y = 0.f;
+    const V3 camF = player - cam;
+    const bool behindHidden = dot(toB, V3{camF.x, 0.f, camF.z}) < 0.f;  // (behind the camera)
+    if ((pd > 30.f || b.compStuck > 4.f) && behindHidden && playerAshore_) {
+      setTarget(b, behind, false); b.appear = true; b.compStuck = 0.f;
+    }
+    V3 want = spotAt(side);
+    if (playerMoving_) want = want + f * 1.f;  // (a step ahead of the spot while you walk: they keep level, not trailing)
+    if (checked && !s.targetOk && len(V3{b.target.x - want.x, 0.f, b.target.z - want.z}) < 0.05f) {
+      b.compRight = !b.compRight;  // that side can't be stood on: the other side from now on
+      want = spotAt(-side);
+    }
+    V3 dT = want - b.target; dT.y = 0.f;
+    if (!b.appear && len(dT) > (playerMoving_ ? 0.7f : 1.6f) && playerAshore_) setTarget(b, want, false);  // (stopped: not a step back for the lead)  // (you in the water: they wait on the shore)
+    V3 d = b.target - s.pos; d.y = 0.f;
+    const float dist = len(d);
+    c.walkSpeed = std::fmin(std::fmax(b.walkSpeed, playerSpeed_ + 1.2f * std::fmax(pd - 1.5f, 0.f)), 7.f);  // your pace, faster when behind
+    c.mode = dist > 0.5f && !talking && playerAshore_ ? kNpcWalk : kNpcStand;
+    // stuck: no closer while the player is far
+    if (c.mode == kNpcWalk && checked && pd > 4.f) {
+      if (dist < b.progBest - 0.2f) { b.progBest = dist; b.progT = 0.f; }
+      else b.compStuck += dt;
+    } else b.compStuck = 0.f;
+    c.faceOn = 0;
+    if (c.mode == kNpcStand) {
+      // standing by: now and then a look at the player, else the way you're both facing
+      const float ph = std::fmod(float(i) * 3.7f + clock_, 9.f);
+      c.face = talking || ph < 3.f ? player : s.pos + f * 3.f; c.faceOn = 1;
+    }
+    c.target = b.target; c.serial = b.serial;
+    if (b.appear) { c.mode = kNpcAppear; b.appear = false; c.face = player; c.faceOn = 1; }
+  }
+
   // The routine of NPC i for one step. Writes its command for the GPU.
   void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
     NpcBrain &b = brains_[i];
@@ -684,6 +767,7 @@ class NpcCrowd {
     if (gatherOn_ && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
     if (b.guest) { thinkGuest(i, dt, player, talking); return; }
+    if (b.companion) { thinkCompanion(i, dt, player, cam, talking); return; }
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
       if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door
@@ -824,6 +908,7 @@ class NpcCrowd {
   int drawn_ = 0;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; V3 gatherC_{}; float gatherUntil_ = 0.f;
+  V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;
   WalkGrid grid_;

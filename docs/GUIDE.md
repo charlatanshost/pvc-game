@@ -164,6 +164,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_SIT` | off | `1`: with a guest (`PVC_GUEST=1`), you're sitting on the free chair nearest theirs (test views) |
 | `PVC_MEAL` | off | `1`-`5`: with `PVC_SIT=1`, that dish (soup, pie, fish, tea, stew) is on the table between you, if your chair is at one |
 | `PVC_MEAL_EATEN` | 0 | with `PVC_MEAL`: how much of it is eaten already (0-1) |
+| `PVC_WALK` | off | `n`: villager n is out on a walk with you, already beside you (test views; also with `PVC_PAUSE`) |
 | `PVC_TRAIL` | off | `1`: two trails of footprints walked in front of the starting camera once snow lies (test views) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
@@ -299,7 +300,18 @@ without a need of their own may tell you about someone who has one.
 gave you the errand reminds you of it; anyone else tells you who asked you for what; with
 no errand going, they ask for help if they need it), 2 ANY NEWS? (gossip, who needs a hand,
 orb hints, places, small talk: what E gives too), 3 WHAT DO YOU LIKE?, 4 GIVE A GIFT...
-and 5 GOODBYE.
+and 5 GOODBYE. With a CLOSE FRIEND there's also 6 COME FOR A WALK? (see below).
+
+**A walk with a close friend.** Ask a CLOSE FRIEND (6 while talking) and they'll come along
+with you, unless they're working, ill, it's getting late (after half past six) or you've
+already walked together today. They keep beside you, a little behind on your left (or right,
+if the left can't be stood on), at your pace. If you run off, they catch up from out of
+sight; if you wade into the lake, they wait on the shore. Now and then they say something:
+about a place you've come to, someone you pass, the view from high up, the weather, the
+season or the hour. Every minute or so they may find something growing wild for you, which
+goes in your bag. The walk ends when you choose 6 YOU CAN HEAD HOME NOW, go into your
+house, or it gets dark (half past seven); then they go back to their day. A walk of a
+minute or more brings you a little closer (4 friendship), once a day.
 
 The errand is shown under the compass with its distance, and a magenta mark on the
 compass points to where to go next. Finished errands count as FAVORS on the HUD.
