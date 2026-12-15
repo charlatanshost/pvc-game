@@ -186,14 +186,14 @@ class World {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
     for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc && !e.fire) loadModel(e.file);
-    // every house gets its own copy of its windows' material, so each can light up on its own
+    // every house gets its own copy of its windows' material: clear panes, so you see in (and out of your home)
+    // and daylight comes in (a cutout that's never there; the collision bake uses the house's own material, so
+    // they still stop you). At night a lantern inside lights the room (main.cpp).
     for (const SceneEntry &e : entries)
       if (e.house && models_.count(e.file) && models_[e.file].ok) {
         materials.mats.push_back(materials.mats[houseInfo_[e.file].glassMat]);
-        if (e.home) {  // your home's panes are clear: you see out, daylight comes in (a cutout that's never there;
-          Material &g = materials.mats.back();  // the collision bake uses the house's own material, so they still stop you)
-          g.alpha = 0.f; g.alphaCutoff = 0.5f;
-        }
+        Material &g = materials.mats.back();
+        g.alpha = 0.f; g.alphaCutoff = 0.5f;
         houseGlass_.push_back(int(materials.mats.size()) - 1);
       }
     uploadMaterials();
@@ -208,13 +208,6 @@ class World {
     printf("World: %zu entries, %zu models, %d bakes, %zu traced triangles, %d SDF instances, in %.0f ms\n", entries.size(),
            models_.size(), nBakes_, tracedTris.size(), state.nProps,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
-  }
-  // a house's windows: lit (emissive) or dark; device update in order on the render queue
-  void setWindows(int h, V3 emissive) {
-    if (h < 0 || h >= int(houses.size())) return;
-    Material &m = materials.mats[houses[h].glassMat];
-    m.emissive = emissive;
-    q_.memcpy(&mats_[houses[h].glassMat], stage(&m, sizeof(Material)), sizeof(Material));
   }
   ~World() {
     q_.wait();

@@ -113,7 +113,8 @@ struct WorldState {
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
-  float orbRadius, _p1[3];
+  float orbRadius;
+  int houseLight0, houseLightN, _p1;  // the lanterns inside the villagers' houses: lights[houseLight0, +houseLightN)
   float orbBaseY[kOrbs];           // each orb's resting height
   PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
   int nLights, nLamps;
@@ -2496,7 +2497,7 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
     float fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
     if (!(fade > 0.f)) continue;
     wk *= fade;
-    if (k == w.homeLight && !inHome) wk *= 0.2f;  // (only through a window or the door)
+    if ((k == w.homeLight && !inHome) || unsigned(k - w.houseLight0) < unsigned(w.houseLightN)) wk *= 0.2f;  // (only through a window or the door)
     W += wk;
     float pr = wk / W;
     if (u < pr) { sel = k; selW = wk; selFade = fade; u = u / pr; } else u = (u - pr) / (1.f - pr);

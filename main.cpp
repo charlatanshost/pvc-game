@@ -234,6 +234,7 @@ int main(int argc, char **argv) {
     }
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
+  int houseLight0 = -1;  // the lanterns inside the villagers' houses: lights[houseLight0 + h] for house h (off by day)
   int handLight = -1;  // the lantern you carry after dark (lights[handLight]; emit 0 while not carried)
   constexpr int kFestLanterns = 12;
   constexpr int kNpcLanterns = 4;  // villagers' lanterns lit as lights: the nearest ones (each lamp costs every ray)
@@ -302,6 +303,17 @@ int main(int argc, char **argv) {
       L.pos = h.center + V3{0.f, h.info.h - 0.55f, 0.f};
       L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off; homeLantern() lights it)
       ws.lights[ws.nLights++] = L;
+    }
+    ws.houseLight0 = ws.houseLightN = 0;
+    if (ws.nLights + int(world.houses.size()) <= kMaxLights) {  // a lantern hanging inside each house, lit while someone's home
+      houseLight0 = ws.nLights;                                 // and awake (your home's stays dark: it has homeLight, above)
+      for (const HousePlaced &h : world.houses) {
+        PointLight L{};
+        L.pos = h.center + V3{0.f, h.info.h - 0.55f, 0.f};
+        L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off)
+        ws.lights[ws.nLights++] = L;
+      }
+      ws.houseLight0 = houseLight0; ws.houseLightN = int(world.houses.size());
     }
     if (openWorld && ws.nLights < kMaxLights) {  // the lantern you carry: moved to your hand every frame
       handLight = ws.nLights;
@@ -584,6 +596,23 @@ int main(int argc, char **argv) {
     fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f);
     homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear
     if (getenv("PVC_LIST_OBJ")) printf("home frame: center %.2f %.2f %.2f, inside %.2f x %.2f, door at x %.2f\n", homeC.x, homeC.y, homeC.z, 2.f * W, 2.f * D, homeDoorX);
+  }
+  // the villagers' houses, furnished (seen through the windows and the door): a bed and a stove along the back
+  // wall, a table and a chair under the front window, on the side away from the door (the open door swings
+  // in on its other side). Drawn as items, the nearest few houses only (main.cpp uploadItems).
+  struct HouseFurn { V3 c; Furniture f[4]; };
+  std::vector<HouseFurn> houseFurn;
+  for (const HousePlaced &hp : world.houses) {
+    if (hp.home || !terrain) continue;
+    const V3 side{hp.out.z, 0.f, -hp.out.x};
+    const float W = hp.info.w * 0.5f - kHouseWall, D = hp.info.d * 0.5f - kHouseWall, s = hp.info.doorX >= 0.f ? -1.f : 1.f;
+    auto at = [&](float lx, float lz) { return hp.center + side * lx + hp.out * lz; };
+    HouseFurn hf; hf.c = hp.center;
+    hf.f[0] = {at(s * (W - 1.f), -D + 0.5f), hp.yaw, 14, 0.f};                  // the bed in the back corner on the table's side,
+    hf.f[1] = {at(-s * (W - 0.45f), -D + 0.35f), hp.yaw, 16, 0.f};              // the stove in the other
+    hf.f[2] = {at(s * (W - 0.75f), D - 0.62f), hp.yaw, 31, 0.f};                // the table under the front window,
+    hf.f[3] = {at(s * (W - 0.75f), D - 1.3f), hp.yaw, 30, 0.f};                 // its chair facing it
+    houseFurn.push_back(hf);
   }
   auto pieceHalf = [](int kind, float &hx, float &hz) {
     hx = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.58f : 0.9f;
@@ -900,6 +929,17 @@ int main(int argc, char **argv) {
         t.avoided = true;
         push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4, t.amt);
       }
+    }
+    {  // the villagers' furniture: the nearest 3 houses within 45 m (4 items each; the view cone culls the rest)
+      static std::vector<std::pair<float, int>> near;
+      near.clear();
+      for (int h = 0; h < int(houseFurn.size()); ++h) {
+        const float d = std::hypot(at.x - houseFurn[size_t(h)].c.x, at.z - houseFurn[size_t(h)].c.z);
+        if (d < 45.f) near.push_back({d, h});
+      }
+      std::sort(near.begin(), near.end());
+      for (size_t k = 0; k < near.size() && k < 3; ++k)
+        for (const Furniture &f : houseFurn[size_t(near[k].second)].f) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3);
     }
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
@@ -2537,12 +2577,18 @@ int main(int argc, char **argv) {
           printf("\n");
         }
       }
-      {  // a house's windows glow while someone is home and awake
+      if (houseLight0 >= 0) {  // a villager's house: the lantern inside lit while someone is home and awake
         static std::vector<int> lit;
         lit.resize(world.houses.size(), -1);
         for (int h = 0; h < int(world.houses.size()); ++h) {
-          int on = (world.houses[size_t(h)].home ? village.homeOwned() && (hour >= 18.f || hour < 0.5f) : crowd->lampsOn(h, hour)) ? 1 : 0;
-          if (on != lit[h]) { world.setWindows(h, on ? V3{2.4f, 1.3f, 0.5f} : V3{0, 0, 0}); lit[h] = on; }
+          static const bool allLit = getenv("PVC_HOUSELIT") != nullptr;  // test aid: every villager's lantern lit
+          const int on = !world.houses[size_t(h)].home && (allLit || crowd->lampsOn(h, hour)) ? 1 : 0;
+          if (on == lit[h]) continue;
+          lit[h] = on;
+          PointLight &L = world.state.lights[houseLight0 + h];
+          L.radius = on ? 0.06f : 0.f; L.emit = on ? V3{1.f, 0.62f, 0.3f} * 110.f : V3{0, 0, 0};
+          q.memcpy(gWorld, stage(&L, sizeof L), sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(houseLight0 + h));
+          if (npcLog) printf("house %d: lantern %s at %.2f\n", h, on ? "lit" : "out", hour);
         }
       }
       auto c1 = std::chrono::steady_clock::now();
