@@ -61,7 +61,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/71_walk.png"><img src="screenshots/thumbs/71_walk.jpg" alt="The player and a villager walking side by side through a meadow by the lake in the late afternoon"></a><br><sub><b>A walk together:</b> ask a close friend to come along, and they walk beside you, chatting and finding things on the way.</sub></td>
 <td><a href="screenshots/life_sim/72_signpost.png"><img src="screenshots/thumbs/72_signpost.jpg" alt="A wooden signpost with three green arms beside a path on the village green"></a><br><sub><b>The woodcutter's story:</b> help carve and paint a signpost whose arms point the way to the island's places.</sub></td>
-<td></td>
+<td><a href="screenshots/life_sim/73_second_stories.png"><img src="screenshots/thumbs/73_second_stories.jpg" alt="A stone well with a little roof on the village green, and a carved wooden bear on a stump"></a><br><sub><b>Second stories:</b> become a friend and each villager has another story: a jetty, bees, a well, a bird table, a carved bear.</sub></td>
 </tr>
 </table>
 

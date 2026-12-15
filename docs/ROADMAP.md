@@ -111,7 +111,8 @@ More character detail comes later.
      - Decorating, more: more kinds (a lamp, a cupboard, curtains, a plant pot); colors to choose; two guests at once; an eating motion (hands to the mouth) during a meal.
      - A walk with a close friend: done (2026-12-14). Talk choice 6 at CLOSE FRIEND: they follow beside you at your pace (npc.hpp `setCompanion`), remark on places, passers-by, the view, weather, season and hour, now and then find you something growing wild, and go home when you send them, go indoors or it's dark (`kFriendWalk`).
      - The woodcutter's story: done (2026-12-14). "The signpost": walk out to a place to check the way, ask a neighbour for paint, brew herb tea while it dries; a signpost by the path near the green, its arms pointing to three of the island's places (scene.hpp shape 35).
-     - Deeper friendships, more: second stories once the first is done; a walk to somewhere the friend wants to show you; companions who sit with you on a bench.
+     - Second stories: done (2026-12-15). A few days after the first, at FRIEND: the fisher's jetty, the farmer's bees, the keeper's well on the green, the retired villager's bird table and the woodcutter's carved bear (scene.hpp shapes 36-40). Story chapters that need something out of season now wait for it instead of being skipped.
+     - Deeper friendships, more: a walk to somewhere the friend wants to show you; companions who sit with you on a bench.
      - Paging in the bag and the chest, if more kinds of things arrive (the number keys reach 9).
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.

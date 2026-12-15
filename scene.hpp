@@ -472,7 +472,8 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 // The bounding sphere's radius (m) for an item of this shape and scale: kItemBoundU * scale,
 // tighter for the furniture you make (they're small for the scale, and fill the view indoors).
 static inline float itemBound(int kind, float scale) {
-  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f : kItemBoundU * scale;
+  return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
+       : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kItemBoundU * scale;
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1016,6 +1017,103 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    // ---- the second stories' (main.cpp places them), in meters
+    case 36: { // jetty: plank deck on two stringers and posts, from the shore (-x) out over the water (+x), the item at
+               // the water line; taller mooring posts and a coil of rope at the far end
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, -0.05f, 0.f}, {2.3f, 0.7f, 0.62f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{p.x, p.y, sycl::fabs(p.z)};  // (mirrored across)
+      const float cx = sycl::fmin(sycl::fmax(sycl::round(p.x * 5.f), -11.f), 11.f) * 0.2f;  // the nearest plank
+      add((sdBox(p - V3{cx, 0.33f, 0.f}, {0.086f, 0.022f, 0.52f}) - 0.004f) * u, 0);
+      add(sdBox(m - V3{0.f, 0.26f, 0.42f}, {2.2f, 0.05f, 0.04f}) * u, 1);                     // stringers
+      const float px = sycl::fmin(sycl::fmax(sycl::round(p.x / 1.45f), -1.f), 1.f) * 1.45f;
+      add(sdCyl(m - V3{px, 0.f, 0.5f}, 0.065f, -0.75f, 0.3f) * u, 1);                         // posts
+      add((sdCyl(m - V3{2.14f, 0.f, 0.5f}, 0.075f, -0.75f, 0.62f) - 0.01f) * u, 1);           // mooring posts
+      add(sdTorusY(p - V3{1.75f, 0.385f, -0.15f}, 0.1f, 0.026f) * u, 2);                      // a coil of rope
+      add(sdTorusY(p - V3{1.75f, 0.425f, -0.15f}, 0.08f, 0.024f) * u, 2);
+      break;
+    }
+    case 37: { // beehive: a straw skep on a little stand, its door to local +z; flowers planted round the foot
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.45f, 0.f}, {0.6f, 0.5f, 0.6f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, sycl::fabs(p.z)};
+      add((sdBox(p - V3{0.f, 0.42f, 0.f}, {0.3f, 0.022f, 0.3f}) - 0.005f) * u, 0);              // the stand: top,
+      add(sdBox(m - V3{0.24f, 0.2f, 0.24f}, {0.03f, 0.2f, 0.03f}) * u, 0);                     // legs
+      const V3 h = p - V3{0.f, 0.447f, 0.f};
+      add(sycl::fmax(sdEllipsoid(h, {0.25f, 0.4f, 0.25f}) + 0.006f * sycl::sin(h.y * 80.f), -h.y) * u, 1);  // coiled straw
+      add(sdBox(h - V3{0.f, 0.035f, 0.235f}, {0.055f, 0.03f, 0.025f}) * u, 2);                 // its door
+      for (int k = 0; k < 5; ++k) {  // flowers
+        const float a = 1.2566f * k + 0.4f, x = 0.48f * sycl::cos(a), z = 0.48f * sycl::sin(a), hgt = 0.26f + 0.05f * float(k % 3);
+        add(sdRoundCone(p, V3{x, 0.f, z}, V3{x, hgt, z}, 0.009f, 0.006f) * u, 3);
+        add(sdEllipsoid(p - V3{x, hgt + 0.02f, z}, {0.05f, 0.03f, 0.05f}) * u, 4);
+      }
+      break;
+    }
+    case 38: { // well: a stone wall round dark water, two posts holding a little gabled roof (ridge along x), a
+               // windlass with a rope down to the bucket
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.02f, 0.f}, {0.92f, 1.08f, 0.92f});
+      if (far > 0.05f) { d = far * u; break; }
+      const float r = sycl::sqrt(p.x * p.x + p.z * p.z);
+      add(sycl::fmax(sycl::fabs(r - 0.62f) - 0.13f, sycl::fabs(p.y - 0.37f) - 0.37f) * u, 0);  // the wall
+      add(sdCyl(p, 0.5f, 0.f, 0.3f) * u, 1);                                                   // the water
+      const V3 m{sycl::fabs(p.x), p.y, p.z};
+      add(sdBox(m - V3{0.66f, 1.05f, 0.f}, {0.05f, 0.75f, 0.05f}) * u, 2);                      // posts
+      const float sl = (sycl::fabs(p.z) * 0.8f + p.y - 2.05f) * 0.78f;                         // the roof's slopes
+      add(sycl::fmax(sycl::fmax(sycl::fabs(sl + 0.03f) - 0.03f, sycl::fabs(p.x) - 0.84f), sycl::fabs(p.z) - 0.64f) * u, 3);
+      add(sdRoundCone(p, V3{-0.64f, 1.3f, 0.f}, V3{0.64f, 1.3f, 0.f}, 0.055f, 0.055f) * u, 2);   // the windlass
+      add(sdBox(p - V3{0.76f, 1.22f, 0.f}, {0.02f, 0.1f, 0.02f}) * u, 2);                      // its handle
+      add(sdCyl(p, 0.012f, 0.98f, 1.3f) * u, 4);                                               // the rope
+      add(sycl::fmax(sdCyl(p, 0.11f, 0.8f, 0.98f), -sdCyl(p, 0.095f, 0.82f, 1.1f)) * u, 2);    // the bucket
+      add(sdTorusY(p - V3{0.f, 0.92f, 0.f}, 0.113f, 0.008f) * u, 4);                           // its band
+      break;
+    }
+    case 39: { // bird table: a post on crossed feet, a tray with a rim and a little roof; berries and seed on it, a
+               // robin (looking along +x) and a finch
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.88f, 0.f}, {0.4f, 0.92f, 0.38f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, sycl::fabs(p.z)};
+      add(sdBox(p - V3{0.f, 0.66f, 0.f}, {0.035f, 0.66f, 0.035f}) * u, 0);                      // post
+      add(sycl::fmin(sdBox(p - V3{0.f, 0.035f, 0.f}, {0.28f, 0.035f, 0.035f}), sdBox(p - V3{0.f, 0.035f, 0.f}, {0.035f, 0.035f, 0.28f})) * u, 0);
+      add(sycl::fmax(sdBox(p - V3{0.f, 1.33f, 0.f}, {0.27f, 0.035f, 0.21f}), -sdBox(p - V3{0.f, 1.37f, 0.f}, {0.245f, 0.035f, 0.185f})) * u, 0);  // tray
+      add(sdBox(m - V3{0.23f, 1.5f, 0.f}, {0.018f, 0.16f, 0.018f}) * u, 0);                     // roof posts
+      const float sl = (sycl::fabs(p.z) * 0.75f + p.y - 1.8f) * 0.8f;
+      add(sycl::fmax(sycl::fmax(sycl::fabs(sl + 0.015f) - 0.015f, sycl::fabs(p.x) - 0.33f), sycl::fabs(p.z) - 0.3f) * u, 1);
+      for (int k = 0; k < 4; ++k) add((len(p - V3{-0.02f + 0.035f * float(k & 1), 1.385f, 0.08f + 0.03f * float(k >> 1)}) - 0.016f) * u, 3);  // berries
+      add(sdEllipsoid(p - V3{-0.03f, 1.37f, -0.08f}, {0.07f, 0.012f, 0.05f}) * u, 6);          // seed
+      const float bu = u * 1.5f;  // (the birds: half again life size, to be seen)
+      const V3 rb = (p - V3{0.1f, 1.37f, 0.f}) * (1.f / 1.5f);  // the robin
+      add(smin(sdEllipsoid(rb - V3{0.f, 0.05f, 0.f}, {0.06f, 0.045f, 0.042f}), len(rb - V3{0.05f, 0.1f, 0.f}) - 0.033f, 0.02f) * bu, 2);
+      add(sdEllipsoid(rb - V3{0.035f, 0.055f, 0.f}, {0.035f, 0.04f, 0.036f}) * bu, 3);         // its red breast
+      add(sdBox(rb - V3{-0.075f, 0.065f, 0.f}, {0.03f, 0.006f, 0.016f}) * bu, 2);              // tail
+      add(sdRoundCone(rb, V3{0.078f, 0.1f, 0.f}, V3{0.1f, 0.097f, 0.f}, 0.007f, 0.002f) * bu, 4);  // beak
+      const V3 fb = (p - V3{-0.15f, 1.37f, -0.04f}) * (1.f / 1.5f);  // the finch, looking the other way
+      add(smin(sdEllipsoid(fb - V3{0.f, 0.045f, 0.f}, {0.05f, 0.038f, 0.035f}), len(fb - V3{-0.042f, 0.085f, 0.f}) - 0.027f, 0.018f) * bu, 5);
+      add(sdRoundCone(fb, V3{-0.065f, 0.083f, 0.f}, V3{-0.083f, 0.08f, 0.f}, 0.008f, 0.003f) * bu, 4);
+      break;
+    }
+    case 40: { // carved wooden bear sitting on a stump, facing local +z, a carved fish in its paws
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.62f, 0.f}, {0.5f, 0.66f, 0.5f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, p.z};
+      add((sdCyl(p, 0.38f, 0.f, 0.14f) - 0.01f) * u, 1);                                       // the stump
+      float b = sdEllipsoid(p - V3{0.f, 0.5f, -0.03f}, {0.31f, 0.36f, 0.27f});                  // body
+      b = smin(b, len(p - V3{0.f, 0.96f, 0.05f}) - 0.18f, 0.06f);                               // head
+      b = smin(b, sdEllipsoid(p - V3{0.f, 0.92f, 0.2f}, {0.08f, 0.065f, 0.1f}), 0.03f);         // snout
+      b = sycl::fmin(b, len(m - V3{0.12f, 1.11f, 0.02f}) - 0.055f);                             // ears
+      b = smin(b, sdRoundCone(m, V3{0.22f, 0.7f, 0.04f}, V3{0.12f, 0.46f, 0.2f}, 0.085f, 0.065f), 0.03f);  // arms
+      b = smin(b, sdEllipsoid(m - V3{0.16f, 0.22f, 0.15f}, {0.11f, 0.1f, 0.17f}), 0.04f);       // legs
+      add(b * u, 0);
+      add((len(p - V3{0.f, 0.94f, 0.3f}) - 0.028f) * u, 2);                                    // nose
+      add((len(m - V3{0.07f, 1.01f, 0.19f}) - 0.018f) * u, 2);                                  // eyes
+      add(sycl::fmin(sdEllipsoid(p - V3{0.f, 0.47f, 0.27f}, {0.15f, 0.045f, 0.035f}),           // the fish
+                     sycl::fmax(sdBox(p - V3{0.17f, 0.47f, 0.27f}, {0.04f, 0.05f, 0.012f}), sycl::fabs(p.y - 0.47f) - (p.x - 0.13f) * 1.2f)) * u, 3);
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -1093,6 +1191,41 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind >= 36 && it.kind <= 40) {  // the second stories'
+    const V3 m = lq * kFurnScale;
+    switch (it.kind * 8 + part) {
+      case 288: return V3{0.5f, 0.38f, 0.25f} * (0.85f + 0.15f * sycl::sin(m.x * 31.f) * sycl::sin(m.z * 7.f));  // jetty: weathered planks,
+      case 289: return {0.3f, 0.22f, 0.14f};                                                                   // posts,
+      case 290: return {0.7f, 0.6f, 0.42f};                                                                    // rope
+      case 296: return {0.42f, 0.3f, 0.18f};                                                                   // hive: stand,
+      case 297: return V3{0.78f, 0.62f, 0.32f} * (0.85f + 0.15f * sycl::sin(m.y * 80.f));                      // straw,
+      case 298: return {0.03f, 0.02f, 0.015f};                                                                 // door
+      case 299: return {0.12f, 0.32f, 0.08f};                                                                  // flowers' stems,
+      case 300: return sycl::sin(sycl::atan2(m.z, m.x) * 2.5f) > 0.f ? V3{0.55f, 0.4f, 0.9f} : V3{0.95f, 0.82f, 0.2f};
+      case 304: {                                                                                              // well: stones and mortar
+        const float a = sycl::atan2(m.z, m.x) * 9.f / 3.1415927f, row = sycl::floor(m.y / 0.14f);
+        const float fa = a + 0.5f * row - sycl::floor(a + 0.5f * row), fy = m.y / 0.14f - row;
+        const float h = sycl::sin(sycl::floor(a + 0.5f * row) * 12.9898f + row * 78.233f) * 43758.5453f;
+        const float v = 0.8f + 0.3f * (h - sycl::floor(h));
+        return fa < 0.06f || fy < 0.1f ? V3{0.62f, 0.6f, 0.55f} : V3{0.45f, 0.43f, 0.4f} * v;
+      }
+      case 305: return {0.02f, 0.035f, 0.04f};                                                                 // water,
+      case 306: return {0.4f, 0.28f, 0.16f};                                                                   // wood,
+      case 307: return {0.35f, 0.22f, 0.14f};                                                                  // roof shingles,
+      case 308: return {0.62f, 0.55f, 0.4f};                                                                   // rope, band
+      case 312: return {0.5f, 0.36f, 0.22f};                                                                   // bird table: wood,
+      case 313: return {0.2f, 0.36f, 0.28f};                                                                   // green roof,
+      case 314: return {0.42f, 0.3f, 0.2f};                                                                    // robin,
+      case 315: return {0.8f, 0.25f, 0.08f};                                                                   // breast, berries
+      case 316: return {0.05f, 0.04f, 0.035f};                                                                 // beaks
+      case 317: return m.y > 1.48f ? V3{0.75f, 0.12f, 0.08f} : V3{0.55f, 0.55f, 0.2f};                         // finch
+      case 318: return {0.72f, 0.6f, 0.38f};                                                                   // seed
+      case 320: return V3{0.5f, 0.36f, 0.22f} * (0.94f + 0.06f * sycl::sin(m.y * 90.f + sycl::sin(m.x * 20.f) * 2.f));  // bear: carved wood,
+      case 321: return {0.3f, 0.21f, 0.13f};                                                                   // stump bark,
+      case 322: return {0.06f, 0.04f, 0.03f};                                                                  // eyes, nose
+      default: return {0.68f, 0.52f, 0.32f};                                                                   // the fish
+    }
   }
   if (it.kind == 35) return part == 0 ? V3{0.4f, 0.27f, 0.15f} : part == 1 ? V3{0.2f, 0.42f, 0.3f} : V3{0.3f, 0.2f, 0.12f};  // the signpost: wood, green paint, roof
   if (it.kind == 34) {  // a meal: glazed crockery (the teapot blue), and the food

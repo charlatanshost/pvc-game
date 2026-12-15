@@ -94,7 +94,7 @@ struct NpcMemory {
   int festDay = -1;     // the last day they talked about lantern night (not saved)
   int feastDay = -1;    // ... and the harvest feast (not saved)
   int winterDay = -1;   // ... and midwinter night (not saved)
-  int story = 0;        // chapters of their story done (kStoryChapters: all, its result is in the world)
+  int story = 0;        // chapters of their stories done (kStoryChapters: the first, its result in the world; twice that: the second too)
   int storyDay = -1;    // the day the last one was done (the next waits for the next day)
 };
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
@@ -318,8 +318,13 @@ static inline SeasonLook seasonLook(float ph) {
 // the woodcutter's signpost by the path, its arms pointing to the island's places). The
 // woodcutter also helps in two of the others. A chapter the village can't do
 // (no woodcutter for firewood, no fire to cook on, no places) is skipped.
-enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStorySignpost = 4, kStoryKinds = 5 };
+// A second story (kStoryFirsts + their first's kind) follows once they're a FRIEND, a few days
+// after the first ends: a jetty for the boat, bees by the crops, a well on the green, a bird
+// table by the old villager's door, a carved bear by the woodpile.
+enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStorySignpost = 4, kStoryFirsts = 5,
+       kStoryJetty = 5, kStoryHive = 6, kStoryWell = 7, kStoryBirds = 8, kStoryBear = 9, kStoryKinds = 10 };
 constexpr int kStoryChapters = 3, kFriendStory = 10;  // (the last chapter: this much more friendship)
+constexpr int kStoryRest = 2;  // days between the end of the first story and the offer of the second
 struct StoryStep {
   int kind;                 // kErrBring, kErrAsk, kErrMeal, kErrVisit or kErrDeliver (a letter)
   int item, count;          // bring: what and how many; meal: the dish
@@ -327,7 +332,8 @@ struct StoryStep {
   const char *thing;        // ask: what they hand over
   const char *offer, *reminder, *reply, *thanks;  // {G} the giver, {T} the one to ask, {P} the place
 };
-static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends", "the signpost"};
+static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends", "the signpost",
+                                   "a jetty for the boat", "the bees", "a well on the green", "the bird table", "the carved bear"};
 static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
     {{kErrBring, kItemFirewood, 2, false, "",
       "Can I tell you something? I've always wanted a little boat. The fish bite better out in the middle. Could you bring me 2 bundles of firewood? I'll pick out planks.",
@@ -392,7 +398,73 @@ static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
      {kErrMeal, kItemDish + 3, 0, false, "",
       "It's up, and the paint's drying. A woodcutter can't sit still without a cup of something. Would you brew me herb tea on the village fire?",
       "A cup of herb tea while the paint dries: herbs and wildflowers, on the village fire.", "",
-      "Just the thing. Go and see the signpost by the path: every arm points true. Thank you."}}};
+      "Just the thing. Go and see the signpost by the path: every arm points true. Thank you."}},
+    // ---- second stories
+    {{kErrBring, kItemFirewood, 3, false, "",
+      "The boat's a joy, but I soak my boots every time I climb aboard. A little jetty would fix that. Could you bring me 3 bundles of firewood for the planks?",
+      "3 bundles of firewood for the jetty planks, when you can. My boots will thank you.", "",
+      "Fine planks. I'll sink the posts at first light."},
+     {kErrAsk, 0, 0, false, "coil of rope",
+      "The posts are in! I need rope to lash the cross-beams. {T} has a coil of rope in their shed. Would you ask them for it?",
+      "Did {T} have that rope? The beams won't hold without lashing.",
+      "Rope for {G}'s jetty? Take the whole coil. Tell them a good knot beats two nails!",
+      "That'll hold, storm or no storm. Tomorrow we try her out."},
+     {kErrMeal, kItemDish + 4, 0, false, "",
+      "It's done! Let's sit on the end with our feet over the water and eat. Would you cook a vegetable stew on the village fire?",
+      "A vegetable stew to eat on the jetty: vegetables and firewood, on the village fire.", "",
+      "Look at that: the boat tied up snug at her own jetty. Dry boots at last! Thank you, friend."}},
+    {{kErrBring, kItemFlowers, 3, false, "",
+      "My beans set poorly this year. Not enough bees about. I'd like to keep a hive! Would you bring me 3 bunches of wildflowers to plant round it?",
+      "3 bunches of wildflowers by the hive, so the bees feel at home.", "",
+      "Lovely. Now the hive just needs some bees."},
+     {kErrVisit, 0, 0, false, "",
+      "They say there's a wild swarm out at {P}. Would you go and see if they're still there? I'll fetch them in a basket at dusk.",
+      "Have you been out to {P}? Listen for the humming.", "",
+      "Still humming away? I'll go out with my basket at dusk. Wish me luck!"},
+     {kErrAsk, 0, 0, false, "honey jars",
+      "They've settled in! Come summer's end there'll be honey. {T} has some empty jars put by. Would you ask them for a few?",
+      "Did {T} give you those jars? The bees are busy already.",
+      "Jars for {G}'s honey? Take them, and tell them I want one back full!",
+      "Jars at the ready. Go and look by the beds: hear them humming? The first jar's yours."}},
+    {{kErrVisit, 0, 0, false, "",
+      "Folk carry every drop up from the lake. I'd like to dig a well by the green. The best stones are out at {P}. Would you go and see if there are enough?",
+      "Have you been out to {P} for me? I need to know about those stones.", "",
+      "Plenty of good flat stones? Then I start digging tomorrow."},
+     {kErrAsk, 0, 0, true, "bucket",
+      "The wall's up and the water's coming in sweet. Now it wants a bucket. {T} makes a stout one. Would you ask them for one?",
+      "Did {T} have a bucket for the well? A well's no use without one.",
+      "A bucket for {G}'s well? Here, with a good rope on it. Watertight, mind: I made it myself!",
+      "Down it goes... and up it comes, full! One more day."},
+     {kErrMeal, kItemDish + 3, 0, false, "",
+      "Clear, cold water, right on the green! Let's drink to it. Would you brew us herb tea with the first bucketful, on the village fire?",
+      "Herb tea from the new well: herbs and wildflowers, on the village fire.", "",
+      "Go and draw a bucket from the well on the green. The first one's yours. Thank you."}},
+    {{kErrBring, kItemFirewood, 2, false, "",
+      "I sit out every morning now, watching the birds. I'd love a bird table by my door. Could you bring me 2 bundles of firewood?",
+      "2 bundles of firewood for the bird table, dear.", "",
+      "Lovely wood. I'll have it built by tomorrow."},
+     {kErrBring, kItemBerries, 2, false, "",
+      "It's up, but the birds don't know it's there yet. Would you bring me 2 handfuls of berries to tempt them?",
+      "2 handfuls of berries for the bird table. They'll come, I'm sure of it.", "",
+      "Berries on the table. Now we wait and see."},
+     {kErrAsk, 0, 0, false, "bag of seed",
+      "A blackbird came for the berries! They'll want seed when the cold comes. {T} keeps seed for the hens. Would you ask them for a little?",
+      "Did {T} spare some seed? My blackbird's waiting.",
+      "Seed for {G}'s birds? Here's a good scoop. Tell them I'll come and watch too!",
+      "Look at them on the bird table, a robin and a finch already! Thank you, dear."}},
+    {{kErrVisit, 0, 0, false, "",
+      "My grandfather swore a bear lived out by {P} when he was a boy. I've a mind to carve one from an old stump. Would you go and see if there's any sign of it?",
+      "Been out to {P} yet? Any sign of that old bear?", "",
+      "Not a hair of it? Just as well! I'll carve him from Grandad's stories, then."},
+     {kErrAsk, 0, 0, false, "sharp chisel",
+      "He's roughed out, but my big chisel's gone blunt. {T} has a fine one. Would you ask if I may borrow it?",
+      "Did {T} lend you that chisel? I can't do his face with mine.",
+      "My good chisel, for {G}'s bear? Of course. Tell them to bring it back sharp!",
+      "Ah, that bites the wood sweetly. Ears and nose tomorrow."},
+     {kErrMeal, kItemDish + 2, 0, false, "",
+      "He's finished, and every bear deserves a fish! So does a hungry carver. Would you grill one on the village fire?",
+      "A grilled fish for me and my bear: a fish and some herbs, on the village fire.", "",
+      "Go and meet him by the woodpile, sitting up and keeping watch. Thank you, friend."}}};
 static inline std::string storyText(const char *t, const char *g, const char *o, const std::string &p) {
   std::string s = t;
   for (auto [k, v] : {std::pair<const char *, std::string>{"{G}", g ? g : ""}, {"{T}", o ? o : ""}, {"{P}", p}})
@@ -747,7 +819,7 @@ struct Village {
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
     if (errand.kind != kErrNone && (!ok(errand) || errand.kind == kErrStory || !storyOk(errand))) errand = Errand{};
-    for (NpcMemory &m : mem) m.story = std::min(std::max(m.story, 0), kStoryChapters);
+    for (NpcMemory &m : mem) m.story = std::min(std::max(m.story, 0), 2 * kStoryChapters);
     if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
     for (auto &m : mem) {
       if (m.poiTold >= nPoi) m.poiTold = -1;
@@ -1313,6 +1385,12 @@ struct Village {
     }
   }
   bool storyDone(int i) const { return size_t(i) < mem.size() && mem[size_t(i)].story >= kStoryChapters; }
+  bool storyDone2(int i) const { return size_t(i) < mem.size() && mem[size_t(i)].story >= 2 * kStoryChapters; }  // (their second too)
+  // The story villager i is on (or has finished): their first, then their second (-1: none).
+  int storyNow(const VillageCtx &c, int i) const {
+    const int k = storyKind(c, i);
+    return k < 0 ? -1 : storyDone(i) ? k + kStoryFirsts : k;
+  }
   // Who villager i sends you to: the woodcutter if wanted (and there is one), else someone else.
   int storyOther(const VillageCtx &c, int i, bool woodcutter) const {
     const int n = int(c.names.size());
@@ -1322,32 +1400,37 @@ struct Village {
     const int j = int(talkHash(c.seed * 61u + uint32_t(i) * 433u) % uint32_t(n - 1));
     return j >= i ? j + 1 : j;
   }
-  // Can chapter ch (1..3) of villager i's story be done in this village?
-  bool storyStepOk(const VillageCtx &c, int i, int ch) const {
-    const int k = storyKind(c, i);
-    if (k < 0 || ch < 1 || ch > kStoryChapters) return false;
+  // Can chapter ch (1..3) of villager i's story be done in this village? 1: yes, 0: never (no
+  // woodcutter for firewood, no fire to cook on, no places), 2: not this season (it waits).
+  int storyStepOk(const VillageCtx &c, int i, int k, int ch) const {
+    if (k < 0 || ch < 1 || ch > kStoryChapters) return 0;
     const StoryStep &st = kStory[k][ch - 1];
     switch (st.kind) {
       case kErrBring:
-        if (st.item == kItemFirewood) { for (int j = 0; j < int(c.names.size()); ++j) if (j != i && job(j) == kJobWoodcutter) return true; return false; }
-        return st.item < kItemHerbs || st.item > kItemBerries || (c.forage && inSeasonAhead(st.item, c.day));
-      case kErrMeal: return c.cooking && (!isDish(st.item) || recipeInSeason(kRecipes[st.item - kItemDish], c.day));
-      case kErrVisit: return !c.pois.empty();
-      default: return storyOther(c, i, st.woodcutter) >= 0;
+        if (st.item == kItemFirewood) { for (int j = 0; j < int(c.names.size()); ++j) if (j != i && job(j) == kJobWoodcutter) return 1; return 0; }
+        if (st.item < kItemHerbs || st.item > kItemBerries) return 1;
+        return !c.forage ? 0 : inSeasonAhead(st.item, c.day) ? 1 : 2;
+      case kErrMeal:
+        if (!c.cooking) return 0;
+        return !isDish(st.item) || recipeInSeason(kRecipes[st.item - kItemDish], c.day) ? 1 : 2;
+      case kErrVisit: return c.pois.empty() ? 0 : 1;
+      default: return storyOther(c, i, st.woodcutter) >= 0 ? 1 : 0;
     }
   }
   // The next chapter of villager i's story, as their errand (false: none today). Chapters the
-  // village can't do are passed over; if none is left, the story is simply done.
+  // village can't do are passed over (if none is left, the story is simply done); one that
+  // needs what doesn't grow this season waits for it.
   bool storyOffer(const VillageCtx &c, int i, TalkSpecial &s) {
     NpcMemory &m = mem[size_t(i)];
-    const int k = storyKind(c, i);
-    if (k < 0 || m.story >= kStoryChapters || friendLevel(m.friendship) < 1 || errand.kind != kErrNone || lastHelped_ == i ||
-        (m.story > 0 && m.storyDay >= c.day))
+    const int k = storyNow(c, i), second = k >= kStoryFirsts, base = second ? kStoryChapters : 0;
+    if (k < 0 || m.story >= 2 * kStoryChapters || friendLevel(m.friendship) < 1 + second || errand.kind != kErrNone || lastHelped_ == i ||
+        (m.story > 0 && m.storyDay + (m.story == kStoryChapters ? kStoryRest : 0) >= c.day))
       return false;
-    int ch = m.story + 1;
-    while (ch <= kStoryChapters && !storyStepOk(c, i, ch)) ++ch;
-    if (ch > kStoryChapters) { m.story = kStoryChapters; m.storyDay = c.day; return false; }
-    m.story = ch - 1;
+    int ch = m.story - base + 1, ok = 0;
+    while (ch <= kStoryChapters && (ok = storyStepOk(c, i, k, ch)) == 0) ++ch;
+    if (ok == 2) return false;
+    if (ch > kStoryChapters) { m.story = base + kStoryChapters; m.storyDay = c.day; return false; }
+    m.story = base + ch - 1;
     const StoryStep &st = kStory[k][ch - 1];
     Errand e;
     e.kind = st.kind; e.giver = i; e.story = k * 4 + ch; e.item = st.item; e.count = st.count;
@@ -1375,7 +1458,7 @@ struct Village {
   void finishStory(const VillageCtx &c, int who) {
     const int g = errand.giver, k = errand.story / 4, ch = errand.story % 4;
     NpcMemory &m = mem[size_t(g)];
-    m.story = ch; m.storyDay = c.day;
+    m.story = (k >= kStoryFirsts ? kStoryChapters : 0) + ch; m.storyDay = c.day;
     ++favors; ++m.helped;
     m.friendship = std::min(100, m.friendship + kFriendHelp + (ch == kStoryChapters ? kFriendStory : 0));
     if (ch == kStoryChapters) {
@@ -1601,7 +1684,12 @@ struct Village {
                                       "{G}'s scarecrow has a straw hat and a buttonhole now. Your doing, I hear!",
                                       "I sat on {G}'s new bench by the fire last night. Lovely work, the pair of you.",
                                       "{G} and {T} are friends again after all these years! I hear you carried the letter.",
-                                      "Have you seen {G}'s signpost by the path? I followed it all the way out to the cape!"};
+                                      "Have you seen {G}'s signpost by the path? I followed it all the way out to the cape!",
+                                      "{G} has a jetty for the boat now. I hear you found the rope for it!",
+                                      "{G}'s keeping bees by the crops! Hear them humming? They say you found the swarm.",
+                                      "Have you drawn water from {G}'s new well on the green? Sweet as anything!",
+                                      "There's a bird table by {G}'s door now. A robin was on it this morning!",
+                                      "Have you seen the bear {G} carved? Gave me a fright at dusk!"};
         s = {storyText(kDone[news.item % kStoryKinds], g, news.target >= 0 ? c.names[size_t(news.target)] : "", ""), "", {g}, -1};
         s.writtenOnly = true;
         return true;

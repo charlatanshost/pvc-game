@@ -155,7 +155,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
-| `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed) as if all were done, for test views |
+| `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed, signpost) as if all were done, for test views; `2`: their second stories' too (jetty, beehive, well, bird table, carved bear) |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
@@ -358,6 +358,18 @@ beside the old villager's door, and the signpost by a path near the green, its t
 green arms pointing the way to three of the island's places. They thank you with a present and become closer friends,
 and the village talks about it.
 
+**Their second stories.** A few days after their first story ends, once you're a FRIEND,
+each of them has another. The fisher wants a jetty so they can climb into the boat dry-shod
+(planks, a coil of rope, a stew to eat on the end of it); the farmer wants bees for the beans
+(wildflowers round the hive, a wild swarm to find, jars for the honey); the keeper wants a
+well on the green (stones to find, a bucket from the woodcutter, tea with the first water);
+the retired villager wants a bird table by the door (firewood, berries to tempt the birds,
+seed for the winter); and the woodcutter carves a bear from an old stump (a place to look
+for one, a borrowed chisel, a grilled fish for the carver). The jetty reaches out from the
+shore beside the boat, the straw hive stands by the crop beds among its flowers, the well with
+its roof and bucket stands on the green, a robin and a finch sit on the bird table, and the
+bear sits on its stump by the woodpile, a carved fish in its paws.
+
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
 on a tripod over flickering flames (sparks rising, a thread of smoke above) that light
 the green after dark (after dark you also carry a lantern). Stand beside it and press E to see the recipes (the
@@ -437,7 +449,8 @@ gold and rust, and the meadow flowers are gone; in winter snow lies on the groun
 and the treetops (it comes and thaws over a day), and the turned leaves go brown. What grows
 wild follows the seasons: herbs all year, wildflowers in spring and summer, berries in summer
 and autumn, mushrooms in spring and autumn. Villagers only ask for what will still be growing
-for a couple of days, and a story chapter that needs flowers waits for them to come back.
+for a couple of days, and a story chapter that needs what's out of season (flowers, berries,
+a dish made with them) waits for it to come back.
 
 Once the house is yours, so are the three garden beds in front of it. Press E at a bed to
 plant the season's crop (carrots in spring, tomatoes in summer, pumpkins in autumn; nothing

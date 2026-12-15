@@ -596,11 +596,22 @@ int main() {
       TalkSpecial s;
       CHECK(!v.storyOffer(sc, g, s));  // a stranger: not yet
       v.mem[size_t(g)].friendship = 25; v.mem[size_t(g)].talks = 1;
-      printf("story %s: %s\n", sc.names[size_t(g)], kStoryTitle[kKindOf[g]]);
       int lastTarget = -1;
+      for (int part = 0; part < 2; ++part) {  // their first story, then their second
+      const int K = kKindOf[g] + part * kStoryFirsts;
+      printf("story %s: %s\n", sc.names[size_t(g)], kStoryTitle[K]);
+      if (part) {  // a few days' rest first, and they must be a FRIEND
+        CHECK(v.storyNow(sc, g) == K);
+        const int f0 = v.mem[size_t(g)].friendship;
+        sc.day = v.mem[size_t(g)].storyDay + kStoryRest; CHECK(!v.storyOffer(sc, g, s));
+        ++sc.day; v.mem[size_t(g)].friendship = 40; CHECK(!v.storyOffer(sc, g, s));
+        v.mem[size_t(g)].friendship = f0;
+      }
       for (int ch = 1; ch <= kStoryChapters; ++ch) {
-        CHECK(v.storyOffer(sc, g, s)); CHECK(say(sc.names[size_t(g)], s));
-        CHECK(v.errand.story == kKindOf[g] * 4 + ch && v.errand.giver == g);
+        if (part) for (int wait = 0; wait < 28 && !v.storyOffer(sc, g, s); ++wait) ++sc.day;  // (out of season: it waits)
+        else CHECK(v.storyOffer(sc, g, s));
+        CHECK(v.errand.kind != kErrNone); CHECK(say(sc.names[size_t(g)], s));
+        CHECK(v.errand.story == K * 4 + ch && v.errand.giver == g);
         CHECK(!v.hudLine(sc).empty());
         TalkSpecial r, q; CHECK(v.reminder(sc, g, r)); CHECK(say(sc.names[size_t(g)], r));
         CHECK(v.askNeed(sc, g, q) && q.written == r.written);
@@ -613,7 +624,7 @@ int main() {
           case kErrVisit: CHECK(!v.update(sc, v.errand.poi).empty()); break;
           case kErrAsk: {
             const int t = v.errand.target;
-            CHECK(t != g && (kStory[kKindOf[g]][ch - 1].woodcutter ? t == 2 : true));
+            CHECK(t != g && (kStory[K][ch - 1].woodcutter ? t == 2 : true));
             CHECK(v.greeting(sc, t, s)); CHECK(say(sc.names[size_t(t)], s)); CHECK(v.errand.reached);
             break;
           }
@@ -622,16 +633,18 @@ int main() {
         }
         lastTarget = v.errand.target;
         CHECK(v.greeting(sc, who, s)); CHECK(say(sc.names[size_t(who)], s));  // the chapter done
-        CHECK(v.errand.kind == kErrNone && v.mem[size_t(g)].story == ch);
+        CHECK(v.errand.kind == kErrNone && v.mem[size_t(g)].story == part * kStoryChapters + ch);
         v.lastHelpedReset();
         CHECK(!v.storyOffer(sc, g, s));  // the next one waits for tomorrow
         ++sc.day;
       }
-      CHECK(v.storyDone(g) && v.mem[size_t(g)].friendship >= 25 + 3 * kFriendHelp + kFriendStory);
-      if (kKindOf[g] == kStoryFriends) { CHECK(v.meetA == lastTarget && v.meetB == g); }
+      CHECK(v.storyDone(g) && v.storyDone2(g) == (part == 1) && v.mem[size_t(g)].friendship >= std::min(100, 25 + 3 * kFriendHelp + kFriendStory));
+      if (K == kStoryFriends) { CHECK(v.meetA == lastTarget && v.meetB == g); }
       const int o = g == 1 ? 0 : 1;  // someone else hears of it
       if (o != lastTarget) { CHECK(v.secondLine(sc, o, s, false)); CHECK(say(sc.names[size_t(o)], s)); CHECK(!s.must.empty() && s.must[0] == sc.names[size_t(g)]); }
-      CHECK(!v.storyOffer(sc, g, s));  // done: nothing more
+      CHECK(!v.storyOffer(sc, g, s));  // done: nothing more today
+      }
+      sc.day += 10; v.lastHelpedReset(); CHECK(!v.storyOffer(sc, g, s));  // both done: nothing more ever
     }
     {  // no woodcutter: the firewood chapter is passed over, the pine tar asked of someone else
       Village v; v.resize(5); sc.day = 10;

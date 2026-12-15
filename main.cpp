@@ -506,10 +506,11 @@ int main(int argc, char **argv) {
   std::vector<JobPlace> jobPlace;
   std::vector<WorkThing> piles;
   int workSeason = -1;
-  // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26), placed with the
+  // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26, 35-40), placed with the
   // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
-  // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door.
-  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; };
+  // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door,
+  // the woodcutter's signpost; their second stories' jetty, beehive, well, bird table and carved bear.
+  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; bool second = false; };
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
   std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
@@ -840,7 +841,7 @@ int main(int argc, char **argv) {
         const bool ice = snowCover > 0.45f && depth < 2.5f * snowCover - 0.6f;
         push(fx, water, fz, 0.f, 29, -5, ice ? 10.f : 0.006f * std::sin(hour * 63.f + float(i)));  // (the clock: about 2 rad/s)
       }
-    static const bool storyAll = getenv("PVC_STORYALL");  // test aid: every story done
+    static const int storyAll = getenv("PVC_STORYALL") ? atoi(getenv("PVC_STORYALL")) : 0;  // test aid: every story done (2: the second stories too)
     if (village.homeOwned())  // your garden: amt = crop (1 carrots, 2 tomatoes, 3 pumpkin) * 4 + 2 if watered today + growth
       for (size_t b = 0; b < gardenBeds.size() && b < village.garden.size(); ++b) {
         StoryThing &t = gardenBeds[b]; const GardenBed &g = village.garden[b];
@@ -859,8 +860,8 @@ int main(int argc, char **argv) {
     if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
       for (StoryThing &t : feastThings)
         if (std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
-    for (StoryThing &t : storyThings)  // the boat, scarecrow, bench, flowers: once their story is done
-      if ((storyAll || village.storyDone(t.who)) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
+    for (StoryThing &t : storyThings)  // the boat, scarecrow, bench, flowers...: once their story is done
+      if ((storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who))) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
         if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
         t.avoided = true;
         push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4, t.amt);
@@ -1109,7 +1110,7 @@ int main(int argc, char **argv) {
     auto addStory = [&](V3 p, float yaw, int shape, int who, float keepOut) {
       storyThings.push_back({p, yaw, shape, who, keepOut, false});
       taken.push_back(p);
-      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("story thing %d for %s (%d) at %.1f %.1f\n", shape, crowd->name(who), who, p.x, p.z);
+      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("story thing %d for %s (%d) at %.1f %.1f (ground %.2f)\n", shape, crowd->name(who), who, p.x, p.z, p.y);
     };
     {
       const VillageCtx vc = villageCtx();
@@ -1187,6 +1188,82 @@ int main(int argc, char **argv) {
               }
         }
         if (st >= 0 && !done && (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))) printf("story thing for %s: no room\n", crowd->name(i));
+        // their second story's (scene.hpp shapes 36-40)
+        bool done2 = false;
+        auto addStory2 = [&](V3 p, float yaw, int shape, float keepOut) {
+          addStory(p, yaw, shape, i, keepOut); storyThings.back().second = true; done2 = true;
+        };
+        if (st == kStoryBoat && b.nWork > 0) {  // a jetty from the shore beside the fisher's spot, out past the boat
+          const V3 s0 = b.workSpot[0], f0 = b.workFace[0];
+          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
+          const StoryThing *boat = nullptr;
+          for (const StoryThing &t : storyThings) if (t.who == i && t.shape == 23) boat = &t;
+          for (float sd : {1.8f, -1.8f, 2.6f, -2.6f, 3.4f, -3.4f, 4.2f, -4.2f}) {
+            const float ox = s0.x - uz * sd, oz = s0.z + ux * sd;
+            float t0 = -9.f;  // the land end: where the bank comes down to the deck's height
+            for (float t = -1.f; t < 6.f && t0 < -5.f; t += 0.1f) if (H(ox + ux * t, oz + uz * t) < water + 0.3f) t0 = t;
+            if (t0 < -0.9f) continue;
+            const float x0 = ox + ux * t0, z0 = oz + uz * t0;
+            bool ok = clearOf(x0, z0, 0.6f) && apart(x0, z0, 1.f);  // room at the land end; over water from a meter out, deep enough at the end
+            for (float t = 1.2f; t <= 4.4f; t += 0.4f) ok = ok && H(x0 + ux * t, z0 + uz * t) < water - 0.05f;
+            ok = ok && H(x0 + ux * 4.2f, z0 + uz * 4.2f) < water - 0.3f;
+            if (boat) {  // clear of the boat
+              const float bx = boat->p.x - x0, bz = boat->p.z - z0, along = std::clamp(bx * ux + bz * uz, 0.f, 4.4f);
+              ok = ok && std::hypot(bx - ux * along, bz - uz * along) > 1.15f;  // (moored alongside is fine)
+            }
+            if (!ok) continue;
+            addStory2({x0 + ux * 2.2f, water, z0 + uz * 2.2f}, -std::atan2(ux, -uz), 36, 0.f);
+            break;
+          }
+        } else if (st == kStoryScarecrow) {  // a beehive on its stand beside the crop beds, its door to them
+          std::vector<V3> beds;
+          for (const WorkThing &w : workThings) if (w.shape == 17 && w.who == i) beds.push_back(w.p);
+          if (beds.size() >= 2) {
+            const V3 a = beds.front(), e = beds.back(), mid = (a + e) * 0.5f;
+            const float al = std::max(std::hypot(e.x - a.x, e.z - a.z), 0.1f), ux = (e.x - a.x) / al, uz = (e.z - a.z) / al;
+            for (float off = 2.2f; off < 4.5f && !done2; off += 0.5f)
+              for (float along : {0.f, 1.2f, -1.2f, 2.4f, -2.4f})
+                for (int sg = -1; sg <= 1 && !done2; sg += 2) {
+                  const float x = mid.x + ux * along - uz * off * sg, z = mid.z + uz * along + ux * off * sg;
+                  if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !clearOf(x, z, 0.5f) || !apart(x, z, 1.4f) || !offPath(x, z, 1.f)) continue;
+                  addStory2({x, H(x, z) - 0.02f, z}, std::atan2(mid.x + ux * along - x, mid.z + uz * along - z), 37, 0.5f);
+                }
+          }
+        } else if (st == kStoryBench && fireOn) {  // a well on the green, outside the ring that gathers round the fire
+          for (float r = 8.f; r < 13.f && !done2; r += 1.f)
+            for (int a = 0; a < 24 && !done2; ++a) {
+              const float an = 6.2831853f * (a + 0.25f) / 24.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+              if (!terrain->clearSpot(x, z, 1.f, 0.3f) || !propsClear(x, z, 1.1f) || !clearOf(x, z, 1.f) || !apart(x, z, 2.5f) || !offPath(x, z, 1.4f)) continue;
+              if (std::any_of(storyThings.begin(), storyThings.end(), [&](const StoryThing &t) { return t.shape == 38 && std::hypot(t.p.x - x, t.p.z - z) < 12.f; })) continue;  // (two keepers: wells well apart)
+              addStory2({x, H(x, z) - 0.02f, z}, std::atan2(fireP.x - x, fireP.z - z), 38, 1.f);
+            }
+        } else if (st == kStoryFriends) {  // a bird table by the door, the other side from the flowers
+          const HousePlaced *hp = nullptr; float best = 4.f;
+          for (const HousePlaced &h : world.houses)
+            if (!h.home && std::hypot(h.door.x - b.door.x, h.door.z - b.door.z) < best) { best = std::hypot(h.door.x - b.door.x, h.door.z - b.door.z); hp = &h; }
+          if (hp) {
+            const V3 out = hp->out, sdv{out.z, 0.f, -out.x};
+            for (int k = 0; k < 8 && !done2; ++k) {
+              const float sg = k & 1 ? -1.f : 1.f, along = 1.4f + 0.4f * (k >> 1);
+              const float x = hp->door.x + out.x * 1.3f + sdv.x * along * sg, z = hp->door.z + out.z * 1.3f + sdv.z * along * sg;
+              if (!terrain->clearSpot(x, z, 0.4f, 0.3f) || !propsClear(x, z, 0.5f, hp) || nearFireAt(x, z, 3.f) || !apart(x, z, 1.1f)) continue;
+              addStory2({x, H(x, z) - 0.02f, z}, std::atan2(out.x, out.z), 39, 0.4f);
+            }
+          }
+        } else if (st == kStorySignpost) {  // a carved bear sitting by the woodpile (else near the fire), facing the green
+          const WorkThing *pile = nullptr;
+          for (const WorkThing &w : workThings) if (w.shape == 18) pile = &w;
+          const V3 c = pile ? pile->p : fireP;
+          if (pile || fireOn)
+            for (float r = pile ? 1.8f : 4.5f; r < (pile ? 4.f : 8.f) && !done2; r += 0.4f)
+              for (int a = 0; a < 16 && !done2; ++a) {
+                const float an = 6.2831853f * (a + 0.5f) / 16.f, x = c.x + r * std::cos(an), z = c.z + r * std::sin(an);
+                if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !clearOf(x, z, 0.6f) || !apart(x, z, 1.3f) || !offPath(x, z, 0.9f)) continue;
+                const V3 to = fireOn ? fireP : c;
+                addStory2({x, H(x, z) - 0.02f, z}, std::atan2(to.x - x, to.z - z), 40, 0.6f);
+              }
+        }
+        if (st >= 0 && !done2 && (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))) printf("second story thing for %s: no room\n", crowd->name(i));
       }
     }
     if (fireOn) {  // the harvest feast's two tables: outside the ring that gathers round the fire, long side to it
