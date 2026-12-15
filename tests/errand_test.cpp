@@ -699,6 +699,35 @@ int main() {
     CHECK(v.askNeed(c, 1, s)); CHECK(say("Bram", s)); CHECK(v.errand.kind == kErrVisit && v.errand.giver == 1);  // a need: the errand
     TalkSpecial n; CHECK(!v.secondLine(c, 1, n, false) || n.written != s.written);  // news without the reminder
   }
+  {  // the errand queue: up to kErrandMax held, the newest in hand; talk to a giver to bring theirs forward
+    Village v; v.resize(5); c.seed = 5; v.needDay = 0;
+    TalkSpecial s;
+    NpcNeed nd; nd.kind = kNeedCurious;
+    for (int i = 0; i < 5; ++i) v.needs[size_t(i)] = nd;
+    CHECK(v.askNeed(c, 0, s) && v.errand.giver == 0 && v.errandCount() == 1);
+    CHECK(v.askNeed(c, 1, s) && v.errand.giver == 1 && v.errandCount() == 2 && v.queued[0].giver == 0);
+    CHECK(v.askNeed(c, 2, s) && v.errand.giver == 2 && v.errandCount() == 3);
+    CHECK(!v.errandRoom());
+    CHECK(v.askNeed(c, 3, s) && v.errandCount() == 3 && s.written.find("plate") != std::string::npos);  // full: come back later
+    for (int i = 0; i < 3; ++i) CHECK(v.givesErrand(i));
+    CHECK(!v.givesErrand(3));
+    CHECK(!v.errandLine(c, v.queued[0]).empty() && !v.errandLine(c, v.queued[1]).empty());
+    v.focus(1);  // the book: follow another one
+    CHECK(v.errand.giver == 0 && v.errandCount() == 3);
+    CHECK(v.askNeed(c, 1, s) && v.errand.giver == 1 && say(c.names[1], s));  // their reminder: theirs is in hand now
+    // a waiting one moves on too: the place visited while another is in hand
+    int wq = -1;
+    for (size_t k = 0; k < v.queued.size(); ++k) if (v.queued[k].giver == 2) wq = int(k);
+    CHECK(wq >= 0);
+    const int poi2 = v.queued[size_t(wq)].poi;
+    CHECK(!v.update(c, poi2).empty() || v.errand.poi == poi2);
+    v.lastHelpedReset();
+    CHECK(v.greeting(c, 2, s));  // back to the giver: done
+    CHECK(!v.givesErrand(2) && v.errandCount() == 2 && v.errand.kind != kErrNone);  // the next one up
+    CHECK(v.mem[2].friendship >= kFriendHelp);
+    v.validate(5, int(c.pois.size()));
+    CHECK(v.errandCount() == 2);
+  }
   // the checks catch what they should
   {
     TalkInfo t{}; t.name = "Rosa"; t.special = true;

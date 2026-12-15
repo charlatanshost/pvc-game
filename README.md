@@ -70,6 +70,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/77_lend_a_hand.png"><img src="screenshots/thumbs/77_lend_a_hand.jpg" alt="The player and the woodcutter chopping at the same oak, a progress bar reading HELPING ROSA"></a><br><sub><b>Lending a hand:</b> work beside anyone at their job for a while, then take some of it home: firewood, vegetables or a fish.</sub></td>
+<td><a href="screenshots/life_sim/78_villager_book.png"><img src="screenshots/thumbs/78_villager_book.jpg" alt="The villager book open over the village green: three errands, a list of villagers with friendship bars, and one villager's details"></a><br><sub><b>The villager book:</b> your errands (up to three at once) and everyone you've met; choose one to follow on the compass.</sub></td>
 </tr>
 </table>
 

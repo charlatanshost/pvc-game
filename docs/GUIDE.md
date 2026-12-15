@@ -53,6 +53,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
+| J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes) |
 | Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
@@ -153,6 +154,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
+| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n (test views) |
+| `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
 | `PVC_ATHOME` | off | `1`: every villager with a house starts seated at their table, their lantern lit (test views of an evening at home) |
 | `PVC_DECKDUMP` | off | `1`: print the walk grid round each jetty's deck when it's added (`.` reachable from the deck) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
@@ -283,7 +286,8 @@ Test assets in [assets/](../assets/), all Khronos glTF samples unless noted:
 
 Every day (DAY on the HUD; a day lasts 12 minutes) some villagers come to need
 something. Talk to them and ask what they need (1, or E again for their news) and they'll
-ask you for help, one errand at a time:
+ask you for help. You can hold three errands at once (ask while all three are open and they'll
+say to come back later):
 - **A gift for a friend:** take something (a jar of honey, a book...) to another villager.
 - **Missing a friend:** take a letter to a friend they haven't seen in days. The friend
   then goes over and spends the day with them.
@@ -316,8 +320,23 @@ goes in your bag. The walk ends when you choose 6 YOU CAN HEAD HOME NOW, go into
 house, or it gets dark (half past seven); then they go back to their day. A walk of a
 minute or more brings you a little closer (4 friendship), once a day.
 
-The errand is shown under the compass with its distance, and a magenta mark on the
-compass points to where to go next. Finished errands count as FAVORS on the HUD.
+The errand you're on is shown under the compass with its distance, a magenta mark on the
+compass points to where to go next, and a magenta arrow over the place or person (when it's in
+view, with its distance). Finished errands count as FAVORS on the HUD. The newest errand is
+the one you're on; the others wait (and still count what you do for them: a place visited,
+a thing found, enough gathered). Choose another in the book, or just talk to the villager a
+waiting errand is from or for: it becomes the one you're on. When one's done, the next one
+waiting takes its place.
+
+**The villager book (J).** Your errands, the one you're on first, then everyone you've met,
+friendliest first, with a friendship bar (marks at FRIENDLY, FRIEND and CLOSE FRIEND). Choose
+one with W/S (or the arrows) to see more: where they are and how far, how many points to the
+next level, what they like (once someone has told you), their story's chapters, what you've
+done together today (talked, a gift, a hand at work) and whether they want a hand with
+something. Before the empty house is yours, the top line counts the friends it takes. E on
+an errand: it's the one you're on. E on a villager: follow them, a cyan mark on the compass
+and an arrow over their head, until you reach them (E again stops). While the book is open
+you stand still.
 
 **Gathering.** Things grow wild all over the island: mushrooms under trees, berries
 beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. Walk over

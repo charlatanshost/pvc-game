@@ -107,6 +107,7 @@ constexpr int kBagMax = 9;                       // of each kind
 constexpr int kChestMax = 99;                    // the chest at home: of each kind
 constexpr int kFriendLent = 5;                    // lending a worker a hand (once a day each)
 constexpr float kLendTime = 15.f;                // seconds of work beside them
+constexpr int kErrandMax = 3;                    // errands held at once (the one you're on and two waiting)
 constexpr int kHomeFriends = 3;                  // friendly with this many villagers: the empty house is yours
 
 static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
@@ -511,6 +512,7 @@ static inline std::string titleCase(const std::string &s) {
 
 struct Village {
   Errand errand;
+  std::vector<Errand> queued;  // errands waiting (the one you're on is `errand`; errandCount, focus)
   std::vector<NpcMemory> mem;
   int favors = 0;
   // the latest news: an errand done (its copy) and an id that grows
@@ -592,6 +594,29 @@ struct Village {
     return errand.item;
   }
   int level(int i) const { return size_t(i) < mem.size() ? friendLevel(mem[size_t(i)].friendship) : 0; }
+  // The errands you hold: `errand` is the one you're on (the compass and HUD follow it), `queued` the
+  // others, waiting (kErrandMax in all). Talking to someone a waiting errand is for brings it forward.
+  int errandCount() const { return (errand.kind != kErrNone ? 1 : 0) + int(queued.size()); }
+  bool errandRoom() const { return errandCount() < kErrandMax; }
+  bool givesErrand(int i) const {
+    if (errand.kind != kErrNone && errand.giver == i) return true;
+    for (const Errand &q : queued) if (q.giver == i) return true;
+    return false;
+  }
+  // Make waiting errand k (0..) the one you're on; the one you were on waits in its place.
+  void focus(int k) {
+    if (size_t(k) >= queued.size()) return;
+    if (errand.kind == kErrNone) { errand = queued[size_t(k)]; queued.erase(queued.begin() + k); }
+    else std::swap(errand, queued[size_t(k)]);
+  }
+  // Talking to villager i: a waiting errand they gave (else one for them) becomes the one you're on.
+  void bringForward(int i) {
+    auto involves = [&](const Errand &e) { return e.kind != kErrNone && (e.giver == i || e.target == i); };
+    if (involves(errand)) return;
+    for (int pass = 0; pass < 2; ++pass)
+      for (size_t k = 0; k < queued.size(); ++k)
+        if (pass ? involves(queued[k]) : queued[k].giver == i) { focus(int(k)); return; }
+  }
   // A gift from someone, set when an errand is done or a close friend gives a present;
   // main.cpp shows it once (takeGift) and it is already in the bag.
   int giftItem = -1, giftFrom = -1;
@@ -739,7 +764,7 @@ struct Village {
     int sick = 0;
     for (int i = 0; i < n; ++i) {
       NpcNeed &d = needs[size_t(i)];
-      const bool busy = errand.kind != kErrNone && errand.giver == i;
+      const bool busy = givesErrand(i);
       if (d.kind != kNeedNone && !busy && c.day - d.day >= kNeedDays) d = NpcNeed{};
       sick += d.kind == kNeedSick;
     }
@@ -747,7 +772,7 @@ struct Village {
       NpcNeed &d = needs[size_t(i)];
       uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u);
       if (d.kind != kNeedNone || (h & 0xffu) > 120u) continue;  // about half of them, each day
-      if (errand.kind != kErrNone && errand.giver == i) continue;
+      if (givesErrand(i)) continue;
       int kinds[kNeedKinds + 1], nk = 0;
       const bool fetch = c.poiX.size() == c.pois.size() && !c.pois.empty();
       if (n > 1) { kinds[nk++] = kNeedGift; kinds[nk++] = kNeedBorrow; kinds[nk++] = kNeedLonely; }
@@ -824,6 +849,10 @@ struct Village {
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
     if (errand.kind != kErrNone && (!ok(errand) || errand.kind == kErrStory || !storyOk(errand))) errand = Errand{};
+    for (size_t k = queued.size(); k-- > 0;)
+      if (queued[k].kind == kErrNone || !ok(queued[k]) || queued[k].kind == kErrStory || !storyOk(queued[k])) queued.erase(queued.begin() + long(k));
+    while (errandCount() > kErrandMax) queued.pop_back();
+    promote();
     for (NpcMemory &m : mem) m.story = std::min(std::max(m.story, 0), 2 * kStoryChapters);
     if (newsId > 0 && !ok(news)) { news = Errand{}; newsId = 0; for (auto &m : mem) m.heardNews = 0; }
     for (auto &m : mem) {
@@ -857,15 +886,19 @@ struct Village {
   // A meal errand, and the dish is in the bag.
   bool hasMeal() const { return errand.kind == kErrMeal && size_t(errand.item) < bag.size() && bag[size_t(errand.item)] > 0; }
   // The fetch item lying in the world (false: none to draw).
-  bool itemInWorld(float &x, float &z, int &kind) const {
-    if (errand.kind != kErrFetch || errand.reached) return false;
-    x = errand.ix; z = errand.iz; kind = errand.item;
+  bool itemInWorld(float &x, float &z, int &kind, int k = 0) const {  // (k: 0 the active errand's, 1.. the waiting ones')
+    const Errand &e = k == 0 ? errand : size_t(k - 1) < queued.size() ? queued[size_t(k - 1)] : errand;
+    if (e.kind != kErrFetch || e.reached || (k > 0 && size_t(k - 1) >= queued.size())) return false;
+    x = e.ix; z = e.iz; kind = e.item;
     return true;
   }
   // One line for the HUD ("" without an errand).
-  std::string hudLine(const VillageCtx &c) const {
+  std::string hudLine(const VillageCtx &c) const { return errandLine(c, errand); }
+  // The same for any errand (the active one, or one waiting in `queued`).
+  std::string errandLine(const VillageCtx &c, const Errand &e) const {
     char b[128];
-    const Errand &e = errand;
+    const bool meal = e.kind == kErrMeal && size_t(e.item) < bag.size() && bag[size_t(e.item)] > 0;
+    const StoryStep *ss = e.story >= 0 ? &kStory[e.story / 4][e.story % 4 - 1] : nullptr;
     switch (e.kind) {
       case kErrDeliver: snprintf(b, sizeof b, "ERRAND: TAKE THE %s TO %s", kErrandItems[e.item][0], c.names[e.target]); break;
       case kErrVisit:
@@ -890,7 +923,7 @@ struct Village {
         break;
       }
       case kErrMeal:
-        if (hasMeal()) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
+        if (meal) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
         else snprintf(b, sizeof b, "ERRAND: COOK %s FOR %s - %s", kErrandItems[e.item][1], c.names[e.giver], recipeText(e.item - kItemDish).c_str());
         break;
       case kErrBorrow:
@@ -904,8 +937,9 @@ struct Village {
         break;
       }
       case kErrAsk:
-        if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", storyStep().thing, c.names[e.giver]);
-        else snprintf(b, sizeof b, "ERRAND: ASK %s FOR THE %s", c.names[e.target], storyStep().thing);
+        if (!ss) return "";
+        if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", ss->thing, c.names[e.giver]);
+        else snprintf(b, sizeof b, "ERRAND: ASK %s FOR THE %s", c.names[e.target], ss->thing);
         break;
       default: return "";
     }
@@ -916,6 +950,11 @@ struct Village {
   }
   // Called every frame with the player's progress: returns a message when a step is done.
   std::string update(const VillageCtx &c, int poiNear) {
+    std::string m = progress(c, poiNear, errand);
+    for (Errand &q : queued) { std::string mq = progress(c, poiNear, q); if (m.empty()) m = mq; }  // (waiting ones move on too)
+    return m;
+  }
+  std::string progress(const VillageCtx &c, int poiNear, Errand &errand) {
     if (errand.kind == kErrVisit && !errand.reached && poiNear == errand.poi) {
       errand.reached = 1;
       return "NOW TELL " + std::string(c.names[errand.giver]) + " ABOUT IT";
@@ -951,6 +990,7 @@ struct Village {
   // The first line of a conversation with villager i: finishing an errand, a memory,
   // or nothing special (the normal greeting). May finish the errand.
   bool greeting(const VillageCtx &c, int i, TalkSpecial &s) {
+    bringForward(i);  // (an errand of theirs, or for them, waiting: it's the one in hand now)
     NpcMemory &m = mem[size_t(i)];
     if (m.lastTalkDay != c.day) { m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk); }  // a talk a day
     const bool said = greetingLine(c, i, s);
@@ -1381,6 +1421,7 @@ struct Village {
   // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).
   bool give(const VillageCtx &c, int i, int item, TalkSpecial &s) {
     if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;
+    bringForward(i);
     --bag[size_t(item)];
     NpcMemory &m = mem[size_t(i)];
     const char *what = kErrandItems[item][0], *word = kErrandItems[item][1];
@@ -1489,7 +1530,7 @@ struct Village {
   bool storyOffer(const VillageCtx &c, int i, TalkSpecial &s) {
     NpcMemory &m = mem[size_t(i)];
     const int k = storyNow(c, i), second = k >= kStoryFirsts, base = second ? kStoryChapters : 0;
-    if (k < 0 || m.story >= 2 * kStoryChapters || friendLevel(m.friendship) < 1 + second || errand.kind != kErrNone || lastHelped_ == i ||
+    if (k < 0 || m.story >= 2 * kStoryChapters || friendLevel(m.friendship) < 1 + second || !errandRoom() || givesErrand(i) || lastHelped_ == i ||
         (m.story > 0 && m.storyDay + (m.story == kStoryChapters ? kStoryRest : 0) >= c.day))
       return false;
     int ch = m.story - base + 1, ok = 0;
@@ -1503,6 +1544,7 @@ struct Village {
     if (st.kind == kErrAsk || st.kind == kErrDeliver) e.target = storyOther(c, i, st.woodcutter);
     if (st.kind == kErrVisit) e.poi = int(talkHash(c.seed * 97u + uint32_t(i) * 7u) % uint32_t(c.pois.size()));
     if (st.kind == kErrMeal) { e.ix = c.fireX; e.iz = c.fireZ; }
+    shelve();
     errand = e;
     s = storyLine(c, st.offer);
     ++m.errands;
@@ -1541,6 +1583,7 @@ struct Village {
     }
     lastHelped_ = who;
     errand = Errand{};
+    promote();
   }
   // The first line with villager i, if it moves their story on (false: not this time).
   bool storyGreeting(const VillageCtx &c, int i, TalkSpecial &s) {
@@ -1647,17 +1690,20 @@ struct Village {
   // else says who asked for what. With no errand, their need if they have one (a new errand).
   bool askNeed(const VillageCtx &c, int i, TalkSpecial &s) {
     char w[240];
-    if (errand.kind != kErrNone) {
-      if (reminder(c, i, s)) return true;
+    bringForward(i);
+    if (givesErrand(i) && reminder(c, i, s)) return true;
+    if (!errandRoom() && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {
+      s = {"I could use a hand, but you've enough on your plate already. Come back when you've done a few!", "", {}, -1};
+    } else if (storyOffer(c, i, s)) {
+      return true;
+    } else if (errandRoom() && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone && offer(c, i, s)) {
+      ++mem[size_t(i)].errands;
+      return true;
+    } else if (errand.kind != kErrNone) {  // nothing of theirs: the one in hand
       std::vector<std::string> must{c.names[errand.giver]};
       int num = -1;
       snprintf(w, sizeof w, "Me? Nothing. But didn't %s ask you to %s?", c.names[errand.giver], errandPhrase(c, &must, &num).c_str());
       s = {w, "", must, num};
-    } else if (storyOffer(c, i, s)) {
-      return true;
-    } else if (lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone && offer(c, i, s)) {
-      ++mem[size_t(i)].errands;
-      return true;
     } else if (lastHelped_ == i) {
       s = {"You've done more than enough for me today. Thank you!", "", {}, -1};
     } else {
@@ -1808,7 +1854,7 @@ struct Village {
       return true;
     }
     if (storyOffer(c, i, s)) return true;  // the next chapter of their story
-    if (errand.kind == kErrNone && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {  // a new errand
+    if (errandRoom() && !givesErrand(i) && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {  // a new errand
       if (offer(c, i, s)) { ++m.errands; return true; }
     }
     // someone else in the village needs a hand
@@ -1816,7 +1862,7 @@ struct Village {
     for (int k = 0; k < n; ++k) {
       const int j = int((uint32_t(i) + 1u + uint32_t(k)) % uint32_t(n));
       NpcNeed &d = needs[size_t(j)];
-      if (j == i || d.kind == kNeedNone || d.hinted || (errand.kind != kErrNone && errand.giver == j)) continue;
+      if (j == i || d.kind == kNeedNone || d.hinted || givesErrand(j)) continue;
       const char *who = c.names[j];
       switch (d.kind) {
         case kNeedSick:
@@ -1935,6 +1981,8 @@ struct Village {
 
  private:
   int lastHelped_ = -1;  // they just thanked you: no new errand in the same breath
+  void shelve() { if (errand.kind != kErrNone) { queued.insert(queued.begin(), errand); errand = Errand{}; } }  // (a new one in hand)
+  void promote() { if (errand.kind == kErrNone && !queued.empty()) { errand = queued.front(); queued.erase(queued.begin()); } }
 
   void addToBag(int item, int from) {
     bag.resize(size_t(kItemKinds));
@@ -1958,6 +2006,7 @@ struct Village {
     if (errand.target >= 0) mem[size_t(errand.target)].heardNews = newsId;
     lastHelped_ = who;
     errand = Errand{};
+    promote();
   }
 
   // The errand that meets villager i's need (false: none possible right now).
@@ -2056,6 +2105,7 @@ struct Village {
       s = {w, t, {"orb"}, e.count};
     }
     s.writtenOnly = true;
+    shelve();
     errand = e;
     return true;
   }

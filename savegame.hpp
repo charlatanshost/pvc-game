@@ -49,6 +49,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   const Errand &e = v.errand, &n = v.news;
   fprintf(f, "errand %d %d %d %d %d %d %d %d %d %d\nfavors %d\n", e.kind, e.giver, e.target, e.poi, e.item, e.count, e.start, e.reached, e.need, e.story, v.favors);
   if (e.kind == kErrFetch) fprintf(f, "fetch %.3f %.3f\n", e.ix, e.iz);  // where the item lies
+  for (const Errand &q : v.queued)  // errands waiting: as the errand line, then where a fetch item lies (or a meal's fire)
+    fprintf(f, "queued %d %d %d %d %d %d %d %d %d %d %.3f %.3f\n", q.kind, q.giver, q.target, q.poi, q.item, q.count, q.start, q.reached, q.need, q.story, q.ix, q.iz);
   fprintf(f, "news %d %d %d %d %d %d %d\n", v.newsId, n.kind, n.giver, n.target, n.poi, n.item, n.need);
   for (size_t i = 0; i < v.mem.size(); ++i)  // villager i's story: chapters done, the day the last was done
     if (v.mem[i].story) fprintf(f, "story %zu %d %d\n", i, v.mem[i].story, v.mem[i].storyDay);
@@ -110,6 +112,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
       Errand &e = d.village.errand;
       sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &e.kind, &e.giver, &e.target, &e.poi, &e.item, &e.count, &e.start, &e.reached, &e.need, &e.story);  // (story: since 2026-12-09)
       if (e.kind < kErrNone || e.kind > kErrAsk || e.item < 0 || e.item >= kItemKinds || e.need < 0 || e.need >= kNeedKinds) e = Errand{};
+    } else if (!strcmp(key, "queued")) {
+      Errand q;
+      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %f %f", &q.kind, &q.giver, &q.target, &q.poi, &q.item, &q.count, &q.start, &q.reached, &q.need, &q.story, &q.ix, &q.iz) == 12 &&
+          q.kind > kErrNone && q.kind <= kErrAsk && q.item >= 0 && q.item < kItemKinds && q.need >= 0 && q.need < kNeedKinds && d.village.queued.size() < size_t(kErrandMax))
+        d.village.queued.push_back(q);
     } else if (!strcmp(key, "fetch")) sscanf(v, "%f %f", &d.village.errand.ix, &d.village.errand.iz);
     else if (!strcmp(key, "favors")) sscanf(v, "%d", &d.village.favors);
     else if (!strcmp(key, "news")) {

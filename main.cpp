@@ -668,6 +668,11 @@ int main(int argc, char **argv) {
   std::unique_ptr<DialogueLLM> llm;
   TalkInfo talkInfo{};
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
+  // the villager book (J): your errands (E on one: it's the one you're on, the compass follows it) and
+  // the villagers you've met (E: follow them on the compass, `trackNpc`). W/S or the arrows choose.
+  bool bookOpen = getenv("PVC_BOOK") && atoi(getenv("PVC_BOOK")), bookPick = false;
+  int bookSel = getenv("PVC_BOOKSEL") ? atoi(getenv("PVC_BOOKSEL")) : 0, bookMove = 0;
+  int trackNpc = getenv("PVC_TRACK") ? atoi(getenv("PVC_TRACK")) : -1;  // (PVC_BOOK, PVC_BOOKSEL, PVC_TRACK: test aids)
   constexpr float kTalkHold = 20.f;    // a conversation ends after this long without a word (time to read the choices)
   int talkReq = 0;                     // model request in flight (0 none): the box shows "..."
   std::chrono::steady_clock::time_point talkAsked;
@@ -812,6 +817,19 @@ int main(int argc, char **argv) {
     }
     return c;
   };
+  // The book's rows: your errands (kind 0; idx 0 the one you're on, k + 1 waiting one k), then the villagers
+  // you've met, friendliest first (kind 1; idx the villager).
+  struct BookRow { int kind, idx; };
+  auto bookRows = [&]() {
+    std::vector<BookRow> r;
+    if (village.errand.kind != kErrNone) r.push_back({0, 0});
+    for (size_t k = 0; k < village.queued.size(); ++k) r.push_back({0, int(k) + 1});
+    std::vector<int> met;
+    for (int i = 0; crowd && i < crowd->count(); ++i) if (size_t(i) < village.mem.size() && village.mem[size_t(i)].talks > 0) met.push_back(i);
+    std::stable_sort(met.begin(), met.end(), [&](int a, int b) { return village.mem[size_t(a)].friendship > village.mem[size_t(b)].friendship; });
+    for (int i : met) r.push_back({1, i});
+    return r;
+  };
   // small things on the ground, drawn by their own ray passes (scene.hpp ItemsState): the
   // errand item and the plants nearest the player. Uploaded when the list changes.
   ItemsState itemsUp{}; itemsUp.n = -1;
@@ -838,10 +856,11 @@ int main(int argc, char **argv) {
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
-    if (terrain && village.itemInWorld(x, z, kind)) {
-      float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
-      push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
-    }
+    for (int k = 0; k < kErrandMax; ++k)  // the errands' things to fetch (waiting ones' too)
+      if (terrain && village.itemInWorld(x, z, kind, k)) {
+        float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
+        push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
+      }
     if (fireOn && std::hypot(at.x - fireP.x, at.z - fireP.z) < 90.f) push(fireP.x, fireP.y - 0.02f, fireP.z, 0.4f, 13, -2);  // the cooking fire
     if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f) {
       int bits = 0;  // what's on the shelf (scene.hpp shape 21)
@@ -1567,6 +1586,9 @@ int main(int argc, char **argv) {
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
         if (down && ks == XK_e) talkPressed = true;
+        if (down && ks == XK_j && game && !customizing) bookOpen = !bookOpen;
+        if (down && bookOpen && (ks == XK_w || ks == XK_Up)) --bookMove;
+        if (down && bookOpen && (ks == XK_s || ks == XK_Down)) ++bookMove;
         if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
@@ -1651,7 +1673,7 @@ int main(int argc, char **argv) {
       const V3 fw{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, rt{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
       V3 wish{0, 0, 0};
       static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
-      if (!customizing && sitPiece < 0) {  // (sitting: a move key stands you up first)
+      if (!customizing && sitPiece < 0 && !bookOpen) {  // (sitting: a move key stands you up first; the book: W/S choose)
         if (keys['w'] || autoWalk) wish = wish + fw;
         if (keys['s']) wish = wish - fw;
         if (keys['d']) wish = wish + rt;
@@ -1661,7 +1683,7 @@ int main(int argc, char **argv) {
       // the customizer freezes the game (dt 0: no movement, the timer stops). Queued early (tickEarly),
       // the step is the next frame's: this frame's dt stands in for its own, and the clock runs ahead by it
       const float tA = early && !animPaused ? tAnim + dt : tAnim;
-      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0) ? 1 : 0, fly ? 1 : 0,
+      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0 && !bookOpen) ? 1 : 0, fly ? 1 : 0,
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
       jumpPressed = false;
@@ -1901,6 +1923,29 @@ int main(int argc, char **argv) {
         if (autoTalk && autoGive > 0 && talkFrames == 70) { giftMode = true; giveKey = autoGive - 1; }
         static const int autoAsk = getenv("PVC_AUTOASK") ? atoi(getenv("PVC_AUTOASK")) : 0;  // test: choose n (1-5) after the first line
         if (autoTalk && autoAsk > 0 && talkFrames == 70) giveKey = autoAsk - 1;
+        if (bookOpen) {  // the book takes E (follow), W/S (choose) and the number keys while it's open
+          const std::vector<BookRow> rows = bookRows();
+          bookSel = rows.empty() ? 0 : std::min(std::max(bookSel + bookMove, 0), int(rows.size()) - 1);
+          if (talkPressed && !rows.empty()) {
+            const BookRow r = rows[size_t(bookSel)];
+            std::string m;
+            if (r.kind == 0) {  // an errand: the one you're on now
+              if (r.idx > 0) village.focus(r.idx - 1);
+              trackNpc = -1;
+              m = "FOLLOWING: " + village.hudLine(villageCtx()).substr(village.errand.story >= 0 ? 0 : 8);
+              bookSel = 0;
+            } else if (trackNpc == r.idx) { trackNpc = -1; m = "NO LONGER FOLLOWING " + std::string(crowd->name(r.idx)); }
+            else { trackNpc = r.idx; m = "FOLLOWING " + std::string(crowd->name(r.idx)) + " ON THE COMPASS"; }
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 3.f);
+          }
+          talkPressed = false; giveKey = -1;
+        }
+        bookMove = 0;
+        if (trackNpc >= 0 && (trackNpc >= crowd->count() || nearNpc == trackNpc)) {  // found them
+          if (trackNpc < crowd->count()) { std::string m = "YOU FOUND " + std::string(crowd->name(trackNpc)); for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); say(m, 3.f); }
+          trackNpc = -1;
+        }
         // the cooking fire: E beside it (with nobody to talk to) opens the recipes; 1-5 cooks one
         nearFurn = -1;  // at home: the bed, stove or chest in reach (the nearest)
         if (homeIdx >= 0 && village.homeOwned()) {
@@ -1975,7 +2020,7 @@ int main(int argc, char **argv) {
             const HomePiece &pc = village.pieces[size_t(sitPiece)];
             sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
           }
-          const bool up = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || jumpPressed || getenv("PVC_AUTOWALK") ||
+          const bool up = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || jumpPressed)) || getenv("PVC_AUTOWALK") ||
                           (talkPressed && nearNpc < 0 && talkNpc < 0 && !mealOpen);
           if (!ok || up) {
             if (talkPressed && nearNpc < 0) talkPressed = false;
@@ -2357,7 +2402,7 @@ int main(int argc, char **argv) {
           if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; giftMode = false; }
         }
         if (lendWho >= 0) {  // lending a hand: the work goes on until it's done, you move, or they stop
-          const bool moved = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || customizing;
+          const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing;
           V3 d = crowd->body(lendWho).pos - me; d.y = 0.f;
           const bool on = crowd->atWork(lendWho) && !crowd->body(lendWho).hidden && len(d) < 4.f;
           if (!moved && on) lendT += dt;
@@ -2998,6 +3043,8 @@ int main(int argc, char **argv) {
         L.text(12 + 2 * u, by + 2 * u, u, l1, g.won ? 0xffd040 : 0xd8d8d8);
         L.text(12 + 2 * u, by + 2 * u + 9 * u, u, l2, 0xd8d8d8);
         // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
+        struct Waypoint { V3 p; uint32_t col; std::string label; };
+        std::vector<Waypoint> waypoints;  // (also marked where they are in the view, below)
         {
           // centered unless that runs into the stats box: then right of it, or below it if there's no room
           const int cw = 150 * u, chh = 10 * u, statsR = 12 + UiList::textWidth(l0, u) + 4 * u + 3 * u;
@@ -3056,6 +3103,17 @@ int main(int argc, char **argv) {
               float r = rel(bearingTo(goalP));
               r = std::fmax(-86.f, std::fmin(86.f, r));  // pinned to the edge when behind
               L.rect(xOf(r) - u, cy + u / 2, 2 * u, chh - u, 0xff60ff);
+              V3 at = goalP;
+              if (gn >= 0) at.y += 2.15f;  // (over their head)
+              else at.y = (terrain ? terrain->heightAt(at.x, at.z) : at.y) + 0.8f;
+              waypoints.push_back({at, 0xff60ff, gn >= 0 ? std::string(crowd->name(gn)) : std::string()});
+            }
+            if (trackNpc >= 0 && trackNpc < crowd->count()) {  // a villager you're following (the book)
+              const V3 tp = crowd->body(trackNpc).pos;
+              float r = rel(bearingTo(tp));
+              r = std::fmax(-86.f, std::fmin(86.f, r));
+              L.rect(xOf(r) - u, cy + u / 2, 2 * u, chh - u, 0x40e0ff);
+              if (!crowd->body(trackNpc).hidden) waypoints.push_back({tp + V3{0.f, 2.15f, 0.f}, 0x40e0ff, crowd->name(trackNpc)});
             }
           }
           char info[96] = "";
@@ -3085,10 +3143,122 @@ int main(int argc, char **argv) {
             L.text(cx - ew / 2, ly + u, u, el.c_str(), 0xff90ff);
             ly += 10 * u;
           }
+          if (crowd && trackNpc >= 0 && trackNpc < crowd->count()) {
+            const V3 tp = crowd->body(trackNpc).pos;
+            std::string fl = "FOLLOWING " + std::string(crowd->name(trackNpc)) + "  " + std::to_string(int(std::hypot(tp.x - g.pos.x, tp.z - g.pos.z) + 0.5f)) + " M" +
+                             (crowd->body(trackNpc).hidden ? "  - INDOORS" : "");
+            for (char &ch : fl) ch = char(std::toupper((unsigned char)ch));
+            int fw = UiList::textWidth(fl.c_str(), u);
+            L.rect(cx - fw / 2 - 2 * u, ly, fw + 4 * u, 9 * u, 0x000000, 120);
+            L.text(cx - fw / 2, ly + u, u, fl.c_str(), 0x40e0ff);
+            ly += 10 * u;
+          }
           if (toastT > 0.f && !toast.empty()) {
             int tw2 = UiList::textWidth(toast.c_str(), u);
             L.rect(cx - tw2 / 2 - 3 * u, ly + u, tw2 + 6 * u, 10 * u, 0x000000, 170);
             L.text(cx - tw2 / 2, ly + 2 * u + u / 2, u, toast.c_str(), 0xffffff);
+          }
+        }
+        // waypoints in the view: a marker over each (the errand's goal magenta, a villager you follow cyan), its distance under it
+        if (!bookOpen && !customizing) {
+          const float cp = std::cos(cam.pitch);
+          const V3 f{std::sin(cam.yaw) * cp, std::sin(cam.pitch), std::cos(cam.yaw) * cp};
+          const V3 rr = norm(cross(V3{0, 1, 0}, f)), up = cross(f, rr);
+          for (const Waypoint &wp : waypoints) {
+            const V3 d = wp.p - cam.pos;
+            const float zf = dot(d, f), dist = std::hypot(wp.p.x - g.pos.x, wp.p.z - g.pos.z);
+            if (zf < 0.5f || dist < 4.f) continue;  // behind you, or there already
+            const int sx = int((1.5f * dot(d, rr) / zf * float(H) + float(W)) * 0.5f), sy = int((float(H) - 1.5f * dot(d, up) / zf * float(H)) * 0.5f);
+            if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
+            for (int k = 0; k < 3; ++k) L.rect(sx - (3 - k) * u / 2 - u / 2, sy - 3 * u + k * u, (3 - k) * u + u, u, wp.col);  // a little arrow, pointing down
+            std::string t = std::to_string(int(dist + 0.5f)) + " M";
+            if (!wp.label.empty()) t = wp.label + "  " + t;
+            for (char &ch : t) ch = char(std::toupper((unsigned char)ch));
+            const int tw2 = UiList::textWidth(t.c_str(), u);
+            L.rect(sx - tw2 / 2 - u, sy - 13 * u, tw2 + 2 * u, 9 * u, 0x000000, 110);
+            L.text(sx - tw2 / 2, sy - 12 * u, u, t.c_str(), wp.col);
+          }
+        }
+        // the villager book (J): your errands, then everyone you've met; details of the one chosen below
+        if (bookOpen && crowd && game) {
+          const VillageCtx vc = villageCtx();
+          const std::vector<BookRow> rows = bookRows();
+          struct Ln { std::string t; uint32_t c; int bar = -1; int sel = 0; };  // (bar: friendship 0-100 drawn after the text)
+          std::vector<Ln> ls;
+          auto up = [](std::string t) { for (char &ch : t) ch = char(std::toupper((unsigned char)ch)); return t; };
+          auto pad = [](std::string t, size_t n) { if (t.size() < n) t.resize(n, ' '); return t; };
+          ls.push_back({"VILLAGER BOOK", 0xffd040});
+          if (homeIdx >= 0 && !village.homeOwned())
+            ls.push_back({village.friendlyCount() >= kHomeFriends ? std::string("TALK TO A FRIENDLY VILLAGER: THE EMPTY HOUSE IS YOURS NOW")
+                          : "FRIENDLY WITH " + std::to_string(village.friendlyCount()) + " OF " + std::to_string(kHomeFriends) + " VILLAGERS - THEN THE EMPTY HOUSE IS YOURS", 0xffe0a0});
+          ls.push_back({"", 0});
+          ls.push_back({"ERRANDS  " + std::to_string(village.errandCount()) + " OF " + std::to_string(kErrandMax), 0xff90ff});
+          if (village.errandCount() == 0) ls.push_back({"  NONE - ASK SOMEONE WHAT THEY NEED", 0x8a8a8a});
+          size_t k = 0;
+          for (; k < rows.size() && rows[k].kind == 0; ++k) {
+            const Errand &e = rows[k].idx == 0 ? village.errand : village.queued[size_t(rows[k].idx - 1)];
+            std::string t = village.errandLine(vc, e);
+            if (t.rfind("ERRAND: ", 0) == 0) t = t.substr(8);
+            const bool on = rows[k].idx == 0 && trackNpc < 0;
+            ls.push_back({(on ? "> " : "  ") + t, on ? 0xff90ffu : 0xd8b0d8u, -1, int(k) == bookSel ? 1 : 0});
+          }
+          ls.push_back({"", 0});
+          ls.push_back({"VILLAGERS YOU'VE MET  " + std::to_string(rows.size() - k) + " OF " + std::to_string(crowd->count()), 0x40e0ff});
+          for (; k < rows.size(); ++k) {
+            const int i = rows[k].idx, lv = village.level(i);
+            const NpcMemory &m = village.mem[size_t(i)];
+            std::string t = (trackNpc == i ? "> " : "  ") + pad(up(crowd->name(i)), 8) + pad(village.job(i) != kJobNone ? kJobTitle[village.job(i)] : "", 12) +
+                            pad(lv ? kFriendLevel[lv] : "STRANGER", 14);
+            ls.push_back({t, trackNpc == i ? 0x40e0ffu : 0xd8d8d8u, m.friendship, int(k) == bookSel ? 1 : 0});
+          }
+          // the chosen one, in more detail
+          ls.push_back({"", 0});
+          if (size_t(bookSel) < rows.size() && rows[size_t(bookSel)].kind == 1) {
+            const int i = rows[size_t(bookSel)].idx, lv = village.level(i);
+            const NpcMemory &m = village.mem[size_t(i)];
+            const NpcBody &nb = crowd->body(i);
+            std::string where = village.ailing(i) ? "UNWELL, KEEPING CLOSE TO HOME" : crowd->atWork(i) ? "AT WORK" : crowd->atHome(i, hour) ? "AT HOME, AT THE TABLE"
+                              : nb.hidden ? "INDOORS" : "OUT AND ABOUT";
+            const int dist = int(std::hypot(nb.pos.x - g.pos.x, nb.pos.z - g.pos.z) + 0.5f);
+            ls.push_back({up(std::string(crowd->name(i)) + (village.job(i) != kJobNone ? std::string(" THE ") + kJobName[village.job(i)] : std::string())) + " - " + where + ", " + std::to_string(dist) + " M AWAY", 0xffffff});
+            const int next = lv == 0 ? 20 : lv == 1 ? 50 : lv == 2 ? 80 : -1;
+            ls.push_back({"FRIENDSHIP " + std::to_string(m.friendship) + " - " + (lv ? kFriendLevel[lv] : "STRANGER") +
+                          (next > 0 ? " - " + std::to_string(next - m.friendship) + " MORE TO " + kFriendLevel[lv + 1] : std::string()), 0xd8d8d8});
+            if (m.likeKnown) ls.push_back({up(std::string("LIKES A ") + kErrandItems[Village::likes(vc, i)][0] + ", NEVER A " + kErrandItems[Village::dislikes(vc, i)][0]), 0xd8d8d8});
+            else ls.push_back({lv ? "ASK THEM WHAT THEY LIKE" : "WHAT THEY LIKE: ASK ONCE YOU'RE FRIENDLY", 0x8a8a8a});
+            const int sk = village.storyNow(vc, i);
+            if (sk >= 0) {
+              const int base = sk >= kStoryFirsts ? kStoryChapters : 0, done = std::min(std::max(m.story - base, 0), kStoryChapters);
+              ls.push_back({up(std::string("STORY: ") + kStoryTitle[sk]) + " - " + (done >= kStoryChapters ? std::string("DONE") : std::to_string(done) + " OF " + std::to_string(kStoryChapters) + " DONE") +
+                            (lv < 1 + (base > 0) ? std::string(" - ONCE YOU'RE ") + kFriendLevel[1 + (base > 0)] : std::string()), 0xd8d8d8});
+            }
+            std::string today = m.lastTalkDay == day ? "TODAY: TALKED" : "TODAY: NOT YET TALKED";
+            if (m.giftDay == day) today += ", GIFT GIVEN";
+            if (m.lentDay == day) today += ", HELPED AT WORK";
+            else if (crowd->atWork(i) && village.job(i) != kJobNone) today += " - AT WORK: YOU CAN LEND A HAND";
+            ls.push_back({today, 0xd8d8d8});
+            if (size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i))
+              ls.push_back({"WANTS A HAND WITH SOMETHING - ASK THEM WHAT THEY NEED", 0xffd040});
+          } else if (size_t(bookSel) < rows.size()) {
+            ls.push_back({rows[size_t(bookSel)].idx == 0 ? (trackNpc < 0 ? "YOU'RE ON THIS ONE: THE COMPASS POINTS THE WAY" : "E  FOLLOW THIS ONE AGAIN") : "E  FOLLOW THIS ONE INSTEAD", 0xd8d8d8});
+          }
+          ls.push_back({"", 0});
+          ls.push_back({"W S  CHOOSE    E  FOLLOW    J  CLOSE", 0xc8ffe0});
+          const int barW = 40 * u, lh = 10 * u;
+          int tw = 0;
+          for (const Ln &l : ls) tw = std::max(tw, UiList::textWidth(l.t.c_str(), u) + (l.bar >= 0 ? barW + 6 * u : 0));
+          const int bw = tw + 12 * u, bh = int(ls.size()) * lh + 8 * u, bx = W / 2 - bw / 2, by = std::max(4 * u, H / 2 - bh / 2);
+          L.rect(bx, by, bw, bh, 0x000000, 190);
+          for (size_t n = 0; n < ls.size(); ++n) {
+            const int y = by + 4 * u + int(n) * lh;
+            if (ls[n].sel) L.rect(bx + 2 * u, y - u, bw - 4 * u, lh, 0x305060, 200);
+            if (!ls[n].t.empty()) L.text(bx + 6 * u, y, u, ls[n].t.c_str(), ls[n].c);
+            if (ls[n].bar >= 0) {
+              const int x0 = bx + 6 * u + UiList::textWidth(ls[n].t.c_str(), u) + 4 * u, lv = friendLevel(ls[n].bar);
+              L.rect(x0, y + u, barW, 5 * u, 0x303030);
+              L.rect(x0, y + u, std::max(1, barW * ls[n].bar / 100), 5 * u, lv >= 3 ? 0xffd040 : lv == 2 ? 0x8ce070 : lv == 1 ? 0x60b0e0 : 0x909090);
+              for (int t : {20, 50, 80}) L.rect(x0 + barW * t / 100, y, std::max(1, u / 2), 7 * u, 0x000000);
+            }
           }
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
@@ -3110,7 +3280,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst)) {
+        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -3244,7 +3414,7 @@ int main(int argc, char **argv) {
           for (size_t k = 0; k < lines.size(); ++k)
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
         }
-        if (lendWho >= 0 && crowd) {  // lending a hand: how far along, above the talk box
+        if (lendWho >= 0 && crowd && !bookOpen) {  // lending a hand: how far along, above the talk box
           std::string h = std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
           for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
           const int tw = std::max(UiList::textWidth(h.c_str(), u), 90 * u), bw = tw + 8 * u, bh = 19 * u;

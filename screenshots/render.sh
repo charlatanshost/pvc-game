@@ -65,6 +65,7 @@ SHOTS=(
   "75_lit_houses|PVC_GAME=0 PVC_HOUSELIT=1 PVC_CAM=-4,6,16,-80,-9 PVC_TIME=21.5"
   "76_at_home|PVC_GAME=0 PVC_ATHOME=1 PVC_CAM=-12.5,3.9,3.2,-95,-4 PVC_TIME=21.5"
   "77_lend_a_hand|SAVE=tests/golden/lend_save.txt NOPAUSE=1 PVC_ATWORK=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOASK=6 PVC_DUMP_FRAMES=300"
+  "78_villager_book|SAVE=tests/golden/book_save.txt PVC_BOOK=1 PVC_BOOKSEL=7"
 )
 
 for v in "${SHOTS[@]}"; do
