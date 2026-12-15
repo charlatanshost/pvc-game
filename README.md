@@ -66,6 +66,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/74_jetty.png"><img src="screenshots/thumbs/74_jetty.jpg" alt="A fisher with a rod standing at the end of a wooden jetty over a small lake, a rowing boat beside it"></a><br><sub><b>Out on the jetty:</b> walk out on the fisher's jetty once it's built; they fish from its end, and so can you.</sub></td>
 <td><a href="screenshots/life_sim/75_lit_houses.png"><img src="screenshots/thumbs/75_lit_houses.jpg" alt="The village green at night, villagers with lanterns, warm light in the houses' windows and doorways"></a><br><sub><b>Furnished houses:</b> clear windows into the villagers' rooms, lit by a lantern inside in the evening.</sub></td>
+<td><a href="screenshots/life_sim/76_at_home.png"><img src="screenshots/thumbs/76_at_home.jpg" alt="Through a house's side window at night, two villagers sitting at their table by lantern light"></a><br><sub><b>An evening at home:</b> after dark the villagers sit at their table by the lantern before bed, and have breakfast there in the morning; walk in and they'll welcome you.</sub></td>
 </tr>
 </table>
 

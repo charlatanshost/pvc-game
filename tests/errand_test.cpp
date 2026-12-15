@@ -306,6 +306,20 @@ int main() {
     for (int k = 0; k < 6; ++k) { v.mem[1].talks = 20 + k; v.greeting(c, 1, s); }
     CHECK(v.bag[kItemVegetables] == 1);
     c.atWork.clear();
+    // at home at their table: a welcome now and then (evening or breakfast), no gift
+    for (char when : {char(1), char(2)}) {
+      c.atHome = {when, 0, 0, 0};
+      int welcomes = 0;
+      for (int k = 0; k < 12; ++k) {
+        v.mem[0].talks = 40 + k;
+        if (v.greeting(c, 0, s) && s.task.find("at home") != std::string::npos) {
+          ++welcomes; CHECK(say(c.names[0], s));
+          CHECK(s.task.find(when == 2 ? "breakfast" : "evening") != std::string::npos);
+        }
+      }
+      CHECK(welcomes > 0 && welcomes < 12);
+    }
+    c.atHome.clear();
     // a worker you help often hands over their work as the reward
     int products = 0;
     for (int k = 0; k < 30; ++k) {

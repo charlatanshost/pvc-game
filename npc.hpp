@@ -121,13 +121,17 @@ static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd
 }
 
 // The routine, on the CPU: one per NPC.
-enum { kNpcOut = 0, kNpcGoingHome = 1, kNpcIndoors = 2, kNpcEntering = 3, kNpcLeaving = 4 };
+enum { kNpcOut = 0, kNpcGoingHome = 1, kNpcIndoors = 2, kNpcEntering = 3, kNpcLeaving = 4, kNpcHome = 5 };
+constexpr float kHomeEvening = 1.5f;  // hours at home after going in at bedtime (sitting at the table), then to bed
+// A seat in a villager's house (main.cpp: its furniture): where to sit and a spot beside it to sit down from.
+struct HomeSeat { V3 near, seat; float yaw, seatH; };
 constexpr float kNpcHideDist = 25.f;  // they go in and come out only this far from the camera (no popping in view)
 struct NpcBrain {
   V3 home; float radius;      // wanders within radius of home
   V3 door; bool doorOk;       // their porch, or without a house a spot on the edge of the green (tried until reachable)
   int house = -1;             // their house (NpcHome index), -1: none
   V3 inside;                  // a spot inside it, past the doorway
+  int homeK = 0;              // at home (kNpcHome): 0 walking to beside their seat, 1 to the seat, 2 seated
   float wake, bed;            // hours they come out and go in
   float walkSpeed;
   int phase = kNpcOut;
@@ -311,7 +315,7 @@ class NpcCrowd {
       const NpcBrain &br = brains_[size_t(i)];
       npc.anim.sit = br.seated; npc.anim.seatH = br.guestSeatH;
       if (dt <= 0.f) npc.anim.sitAmt = br.seated ? 1.f : 0.f;  // (paused test views: seated at once)
-      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone && !br.guest;  // after dark, out and about (not indoors as a guest)
+      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone && !br.guest && br.phase != kNpcHome;  // after dark, out and about (not indoors as a guest)
       if (dt <= 0.f) npc.anim.lanternAmt = npc.anim.lantern ? 1.f : 0.f;           // (paused test views: in hand at once)
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       npc.anim.update(dt, s.speed, dir, true);
@@ -424,7 +428,9 @@ class NpcCrowd {
   bool lampsOn(int h, float hour) const {
     for (int i = 0; i < n_; ++i) {
       const NpcBrain &b = brains_[i];
-      if (b.house != h || b.phase != kNpcIndoors) continue;
+      if (b.house != h) continue;
+      if (b.phase == kNpcHome) return true;  // (up, at the table)
+      if (b.phase != kNpcIndoors) continue;
       if (std::fmod(hour - b.bed + 48.f, 24.f) < 1.5f || std::fmod(b.wake - hour + 48.f, 24.f) < 1.f) return true;
     }
     return false;
@@ -526,6 +532,29 @@ class NpcCrowd {
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
+  // At home at their table: 0 no, 1 of an evening, 2 at breakfast (before they wake for the day).
+  int atHome(int i, float hour) const {
+    const NpcBrain &b = brains_[i];
+    if (b.phase != kNpcHome) return 0;
+    return std::fmod(b.wake - hour + 48.f, 24.f) < 1.f ? 2 : 1;
+  }
+  // The seats in house h, for its residents in turn (the first resident the first seat...).
+  void setHomeSeats(int h, const std::vector<HomeSeat> &seats) {
+    if (h < 0) return;
+    if (int(homeSeats_.size()) <= h) homeSeats_.resize(size_t(h) + 1);
+    homeSeats_[size_t(h)] = seats;
+  }
+  // (test aid, PVC_ATHOME) everyone with a seat at home: seated there now (also with the clock paused)
+  void startAtHome() {
+    for (int i = 0; i < n_; ++i) {
+      const HomeSeat *hs = homeSeat(i);
+      if (!hs) continue;
+      NpcBrain &b = brains_[i];
+      b.phase = kNpcHome; b.homeK = 2; sitDown(b, *hs);
+      setTarget(b, hs->near, false); b.appear = true;
+      cmdHost_[i] = NpcCmd{hs->near, kNpcAppear, hs->seat + V3{std::sin(hs->yaw), 0.f, std::cos(hs->yaw)} * 3.f, 1, b.walkSpeed, b.serial, {0, 0}};
+    }
+  }
   // A deck to walk on (a jetty): onto the walk grid (the collision world has it already, gWorld.decks).
   // Would a villager standing at `from` get onto deck e (on a copy of the walk grid with it added)?
   bool deckJoins(const Deck &e, V3 from) const {
@@ -691,6 +720,61 @@ class NpcCrowd {
     setTarget(b, c);
   }
 
+  // Villager i's seat at home (nullptr: none: no house, or more residents than seats).
+  const HomeSeat *homeSeat(int i) const {
+    const NpcBrain &b = brains_[i];
+    if (b.house < 0 || b.house >= int(homeSeats_.size())) return nullptr;
+    int k = 0;
+    for (int j = 0; j < i; ++j) k += brains_[j].house == b.house;
+    const std::vector<HomeSeat> &v = homeSeats_[size_t(b.house)];
+    return k < int(v.size()) ? &v[size_t(k)] : nullptr;
+  }
+  void sitDown(NpcBrain &b, const HomeSeat &hs) {
+    b.seated = true; b.guestSeat = hs.seat; b.guestYaw = hs.yaw; b.guestSeatH = hs.seatH;
+  }
+  // An evening (or early morning) at home: walk from inside the door to beside their seat and sit,
+  // facing the table, while the lantern's lit; then to bed (out of sight, the lantern out with the
+  // last one), or in the morning up and out of the door. Talking to the player, they stay seated.
+  void thinkHome(int i, float dt, float hour, float bed, bool night, bool talking) {
+    NpcBrain &b = brains_[i];
+    const NpcBody &s = host_[i];
+    NpcCmd &c = cmdHost_[i];
+    const HomeSeat *hs = homeSeat(i);
+    c.walkSpeed = b.walkSpeed * 0.6f; c.faceOn = 0;
+    const bool evening = std::fmod(hour - bed + 48.f, 24.f) < kHomeEvening, morning = std::fmod(b.wake - hour + 48.f, 24.f) < 1.f;
+    if (!hs || !night || (!evening && !morning)) {
+      b.seated = false;
+      if (!night) {  // morning: up from the table and out of the door
+        b.phase = kNpcLeaving; b.wait = 0.f; b.greet = false;  // (to inside the door first: straight, in the room;
+        setTarget(b, b.inside, false);                          // from there the way out, as every morning)
+        c.mode = kNpcWalk;
+      } else {        // bedtime
+        b.phase = kNpcIndoors; c.mode = kNpcHidden;
+      }
+      c.target = b.target; c.serial = b.serial;
+      return;
+    }
+    const V3 front{std::sin(hs->yaw), 0.f, std::cos(hs->yaw)};
+    if (b.homeK == 2) {
+      c.mode = kNpcStand; c.face = hs->seat + front * 3.f; c.faceOn = 1;
+    } else {
+      const bool checked = s.serial == b.serial;
+      V3 d = b.target - s.pos; d.y = 0.f;
+      bool there = checked && len(d) < (b.homeK == 1 ? 0.45f : 0.35f);
+      if (checked && !s.targetOk) there = true;  // (by the table: sat on from beside it)
+      if (!there && checked) {
+        if (len(d) < b.progBest - 0.1f) { b.progBest = len(d); b.progT = 0.f; }
+        else if ((b.progT += dt) > 3.f) there = true;
+      }
+      c.mode = kNpcWalk;
+      if (there && b.homeK == 0) { b.homeK = 1; setTarget(b, hs->seat, false); }
+      else if (there) { b.homeK = 2; sitDown(b, *hs); c.mode = kNpcStand; c.face = hs->seat + front * 3.f; c.faceOn = 1; }
+    }
+    (void)talking;
+    c.target = b.target; c.serial = b.serial;
+    if (b.appear) { c.mode = kNpcAppear; b.appear = false; }
+  }
+
   // A guest's step (setGuest): straight from point to point of the way in (or out), slowly
   // indoors; stuck there, they're put at the point (indoors, out of the way of the walk grid).
   // Talking to the player before they're in: they stand and finish the conversation first.
@@ -805,8 +889,17 @@ class NpcCrowd {
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
     if (b.guest) { thinkGuest(i, dt, player, talking); return; }
     if (b.companion) { thinkCompanion(i, dt, player, cam, talking); return; }
+    if (b.phase == kNpcHome) { thinkHome(i, dt, hour, bed, night, talking); return; }
     if (b.phase == kNpcIndoors) {  // asleep; out again in the morning, when nobody is watching the door
       c.mode = kNpcHidden;
+      const HomeSeat *hs = homeSeat(i);
+      if (hs && night && std::fmod(b.wake - hour + 48.f, 24.f) < 1.f && len(cam - hs->seat) > 6.f) {  // up an hour before
+        b.phase = kNpcHome; b.homeK = 2; sitDown(b, *hs); b.greet = false;                           // going out: breakfast
+        setTarget(b, hs->near, false); c.mode = kNpcAppear;
+        c.face = hs->seat + V3{std::sin(hs->yaw), 0.f, std::cos(hs->yaw)} * 3.f; c.faceOn = 1;
+        c.target = b.target; c.serial = b.serial;
+        return;
+      }
       if (!night && b.house >= 0 && len(cam - b.inside) > 5.f) {  // from inside the house, out through the door
         b.phase = kNpcLeaving; b.wait = 0.5f + npcRand(b.rng); b.greet = false;
         setTarget(b, b.inside, false); c.mode = kNpcAppear;
@@ -879,7 +972,13 @@ class NpcCrowd {
           b.phase = kNpcEntering; setTarget(b, b.inside, false); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
           return;
         } else if (b.phase == kNpcEntering) {
-          b.phase = kNpcIndoors;                                    // inside: out of sight for the night
+          const HomeSeat *hs = homeSeat(i);                         // inside: an evening at the table, if it's still early
+          if (hs && night && std::fmod(hour - bed + 48.f, 24.f) < kHomeEvening - 0.1f) {
+            b.phase = kNpcHome; b.homeK = 0; setTarget(b, hs->near, false);
+            c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
+            return;
+          }
+          b.phase = kNpcIndoors;                                    // else out of sight for the night
         } else if (b.phase == kNpcLeaving) {
           b.phase = kNpcOut; b.wait = 0.5f + 2.f * npcRand(b.rng);  // out of the door: a look at the day, then off
         } else if (b.phase == kNpcGoingHome) {
@@ -949,5 +1048,6 @@ class NpcCrowd {
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;
   WalkGrid grid_;
+  std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
   sycl::event lastEv_;
 };

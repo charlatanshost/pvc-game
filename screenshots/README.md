@@ -84,6 +84,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 73_second_stories.png | second stories, done: the keeper's well on the green and the woodcutter's carved bear by the woodpile, the signpost behind |
 | 74_jetty.png | the fisher fishing from the end of their jetty, the boat moored beside it |
 | 75_lit_houses.png | the green at night (`PVC_HOUSELIT=1`): the villagers' lanterns lit inside their houses, seen through the windows and doorways |
+| 76_at_home.png | an evening at home (`PVC_ATHOME=1`, 21:30): two villagers sitting at their table by the lantern, seen through the side window |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

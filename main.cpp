@@ -600,18 +600,22 @@ int main(int argc, char **argv) {
   // the villagers' houses, furnished (seen through the windows and the door): a bed and a stove along the back
   // wall, a table and a chair under the front window, on the side away from the door (the open door swings
   // in on its other side). Drawn as items, the nearest few houses only (main.cpp uploadItems).
-  struct HouseFurn { V3 c; Furniture f[4]; };
+  struct HouseFurn { V3 c; Furniture f[5]; int h; HomeSeat seat[2]; };
   std::vector<HouseFurn> houseFurn;
   for (const HousePlaced &hp : world.houses) {
     if (hp.home || !terrain) continue;
     const V3 side{hp.out.z, 0.f, -hp.out.x};
     const float W = hp.info.w * 0.5f - kHouseWall, D = hp.info.d * 0.5f - kHouseWall, s = hp.info.doorX >= 0.f ? -1.f : 1.f;
     auto at = [&](float lx, float lz) { return hp.center + side * lx + hp.out * lz; };
-    HouseFurn hf; hf.c = hp.center;
+    HouseFurn hf; hf.c = hp.center; hf.h = int(&hp - world.houses.data());
+    const float tx = s * (W - 0.75f), tz = D - 0.62f, endYaw = hp.yaw + s * 1.5707963f;
     hf.f[0] = {at(s * (W - 1.f), -D + 0.5f), hp.yaw, 14, 0.f};                  // the bed in the back corner on the table's side,
     hf.f[1] = {at(-s * (W - 0.45f), -D + 0.35f), hp.yaw, 16, 0.f};              // the stove in the other
-    hf.f[2] = {at(s * (W - 0.75f), D - 0.62f), hp.yaw, 31, 0.f};                // the table under the front window,
-    hf.f[3] = {at(s * (W - 0.75f), D - 1.3f), hp.yaw, 30, 0.f};                 // its chair facing it
+    hf.f[2] = {at(tx, tz), hp.yaw, 31, 0.f};                                    // the table under the front window,
+    hf.f[3] = {at(tx, tz - 0.68f), hp.yaw, 30, 0.f};                            // a chair facing it from the room
+    hf.f[4] = {at(tx - s * 0.88f, tz), endYaw, 30, 0.f};                        // and one at its end (the residents sit there in the evening)
+    hf.seat[0] = {at(tx, tz - 1.3f), hf.f[3].p, hp.yaw, 0.49f};                 // (sat on from behind the chair)
+    hf.seat[1] = {at(tx - s * 1.5f, tz), hf.f[4].p, endYaw, 0.49f};
     houseFurn.push_back(hf);
   }
   auto pieceHalf = [](int kind, float &hx, float &hz) {
@@ -729,6 +733,11 @@ int main(int argc, char **argv) {
                                          }) : nullptr,
                                          terrainEntry ? terrainEntry->seed : 1u, homes);
       printf("NPCs: %d\n", crowd->count());
+      for (const HouseFurn &hf : houseFurn) {
+        crowd->setHomeSeats(hf.h, {hf.seat[0], hf.seat[1]});  // (an evening at the table)
+        if (getenv("PVC_LIST_OBJ")) printf("house %d seats at %.2f %.2f and %.2f %.2f\n", hf.h, hf.seat[0].seat.x, hf.seat[0].seat.z, hf.seat[1].seat.x, hf.seat[1].seat.z);
+      }
+      if (getenv("PVC_ATHOME")) crowd->startAtHome();  // test aid: everyone at home at their table
     }
   }
 #ifdef PVC_HAVE_LLM
@@ -774,6 +783,7 @@ int main(int argc, char **argv) {
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
+    if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atHome.push_back(char(crowd->atHome(i, hour)));
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
     c.midwinter = !fireOn ? 0 : getenv("PVC_MIDWINTER") && atoi(getenv("PVC_MIDWINTER")) ? (hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0) : midwinterPhase(day, hour);
     c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
@@ -2563,7 +2573,7 @@ int main(int argc, char **argv) {
       static float npcLogT = 0.f;
       if (npcLog && (npcLogT += ndt) >= 2.f) {
         npcLogT = 0.f;
-        static const char *kPhase[] = {"out", "going home", "indoors", "entering", "leaving"};
+        static const char *kPhase[] = {"out", "going home", "indoors", "entering", "leaving", "at home"};
         printf("hour %.2f\n", hour);
         for (int i = 0; i < crowd->count(); ++i) {
           const NpcBrain &b = crowd->brain(i); const NpcBody &s = crowd->body(i);

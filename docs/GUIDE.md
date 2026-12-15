@@ -153,6 +153,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
+| `PVC_ATHOME` | off | `1`: every villager with a house starts seated at their table, their lantern lit (test views of an evening at home) |
 | `PVC_DECKDUMP` | off | `1`: print the walk grid round each jetty's deck when it's added (`.` reachable from the deck) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`); a fisher with a jetty, out on its end |
@@ -225,7 +226,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   ```
 
 - **`fire <x> <z>`:** the village's cooking fire (open world): stones, logs and a pot, glowing orange from dusk. Press E beside it to cook. Villagers keep out of it. `assets/open.txt` has one on the green.
-- **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, clear windows (you can see in: a bed, a stove, a table and a chair; a lantern inside is lit in the evening while someone's home and awake), an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, its windows glow for a while, and in the morning they come out again. You can walk in too. `assets/open.txt` has five around the green.
+- **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, clear windows (you can see in: a bed, a stove, a table and a chair; a lantern inside is lit in the evening while someone's home and awake), an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, sit at their table for an hour and a half by the lantern (you can see them through the window, or walk in and talk: they'll welcome you), then go to bed; in the morning they're up an hour early for breakfast at the table before they come out again. You can walk in too. `assets/open.txt` has five around the green.
   ```
   house  -38 24  90 3
   ```

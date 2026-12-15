@@ -488,6 +488,7 @@ struct VillageCtx {
   int day = 0;                       // days since the game started
   bool forage = false;               // things grow wild to be gathered (gather errands)
   std::vector<char> atWork;          // villager i is at work right now (empty: nobody)
+  std::vector<char> atHome;          // villager i is at home at their table: 1 of an evening, 2 at breakfast (empty: nobody)
   bool cooking = false;              // there's a fire to cook at (meal needs), at fireX, fireZ
   float fireX = 0.f, fireZ = 0.f;
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
@@ -1264,6 +1265,24 @@ struct Village {
           snprintf(t, sizeof t, "%s and you are %s; greet the traveller and chat about the work.", kSeasonTask[sn], jobDoing(jb, sn));
           s = {kSeasonWork[sn][jb][(hw >> 1) % 3u], t, {}, -1};
         } else s = {kWork[jb][(hw >> 1) % 3u], kWorkTask[jb], {}, -1};
+        return true;
+      }
+    }
+    // at home at their table (you've looked in at the door): a welcome, half the time
+    if (size_t(i) < c.atHome.size() && c.atHome[size_t(i)]) {
+      const uint32_t hh = talkHash(uint32_t(c.day) * 577u + uint32_t(i) * 41u + uint32_t(m.talks));
+      if (hh & 1u) {
+        static const char *kEvening[] = {"Oh, hello! Come in, come in. I've just put the kettle on.",
+                                         "Evening! We're just sitting down to supper. Stay a moment.",
+                                         "You're out late! Mind the step. It's cosy in here, isn't it?"};
+        static const char *kMorning[] = {"Morning! You're up early. Have a bite of bread before you go.",
+                                         "Good morning! Just a quick breakfast, then off to work.",
+                                         "Oh, hello! The kettle's still warm, if you'd like a cup."};
+        const bool morning = c.atHome[size_t(i)] == 2;
+        s = {(morning ? kMorning : kEvening)[(hh >> 1) % 3u],
+             morning ? "you are at home having breakfast at your table early in the morning, and the traveller has looked in at your door; welcome them warmly."
+                     : "you are at home of an evening, sitting at your table, and the traveller has looked in at your door; welcome them in warmly.",
+             {}, -1};
         return true;
       }
     }
