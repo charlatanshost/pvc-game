@@ -534,6 +534,9 @@ int main(int argc, char **argv) {
   float fishT = 0.f, fishWaitT = 0.f, fishYaw = 0.f, fishStrike = 0.f;  // (strike: the rod lifted, after a catch)
   V3 fishAt{0, 0, 0}; bool fishIce = false, fishJetty = false;
   bool fishCan = false; V3 fishSpot{0, 0, 0}; bool fishSpotIce = false;  // facing water now: where a cast would land
+  // lending a worker a hand (talk choice 6 while they're at work, errand.hpp lendOffer): kLendTime of their
+  // work beside them (you're drawn at lendAt in their pose, lendAmt blends it in); a move key stops it
+  int lendWho = -1, lendPose = 0; float lendT = 0.f, lendYaw = 0.f, lendAmt = 0.f; V3 lendAt{0, 0, 0};
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -1692,6 +1695,10 @@ int main(int argc, char **argv) {
         const float a = charAnim.sitAmt, st = a * a * (3.f - 2.f * a);
         cam.pos = cam.pos + (V3{sitAt.x, gameHost->pos.y, sitAt.z} - gameHost->pos) * std::fmin(a * 1.5f, 1.f) + V3{0.f, -0.42f * st, 0.f};
       }
+      if (lendAmt > 0.f && !customizing) {  // lending a hand: the view follows you to the work
+        const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
+        cam.pos = cam.pos + (lendAt - gameHost->pos) * a;
+      }
       static const bool trace = getenv("PVC_TRACE") != nullptr;  // test aid: the player and camera, every frame
       if (trace) {
         static int tf = 0;
@@ -1784,6 +1791,9 @@ int main(int argc, char **argv) {
       charAnim.lantern = lampsNow > 0.35f && !customizing && fishState == kFishOff && fishStrike <= 0.f;  // (both hands on the rod)
       charAnim.work = (fishState != kFishOff || fishStrike > 0.f) && !customizing ? kWorkFish : kWorkNone;
       charAnim.rodOwn = true;
+      lendAmt = lendWho >= 0 && !customizing ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
+      if (animPaused && lendWho >= 0) lendAmt = 1.f;
+      if (lendWho >= 0 && !customizing) { charAnim.work = lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
       if (animPaused) charAnim.sitAmt = charAnim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
@@ -1817,6 +1827,12 @@ int main(int argc, char **argv) {
         const float a = std::fmin(charAnim.sitAmt * 1.5f, 1.f);
         drawAt = g.pos + (V3{sitAt.x, g.pos.y, sitAt.z} - g.pos) * a;
         drawYaw = charAnim.yaw + std::remainder(sitYaw - charAnim.yaw, 6.2831853f) * a;
+      }
+      if (lendAmt > 0.f && !customizing) {  // lending a hand: beside the worker, facing the work
+        const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
+        drawAt = g.pos + (lendAt - g.pos) * a;
+        drawYaw = charAnim.yaw + std::remainder(lendYaw - charAnim.yaw, 6.2831853f) * a;
+        if (lendWho >= 0) charAnim.yaw = drawYaw;  // (stays facing the work when you walk off)
       }
       charRing[slot] = charBaker.bake(poseRing[slot], wearing, drawYaw, drawAt, thirdPerson || customizing);
       if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
@@ -2042,7 +2058,7 @@ int main(int argc, char **argv) {
           const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain && carry < 0 && nearPiece < 0;
           fishCan = false;
           const bool onJetty = onDeck(decksUp, me);  // (out on a jetty: deep water, big ones bite more often)
-          if (village.rod && free && fishState == kFishOff && gs.onGround && spd < 0.4f && (onJetty || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f)) {
+          if (village.rod && free && lendWho < 0 && fishState == kFishOff && gs.onGround && spd < 0.4f && (onJetty || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f)) {
             // water 1-5 m ahead where you look (wading at the edge is fine), a cast up to 3 m past the edge. A little
             // to one side (else the other, else straight): cast straight, the float hides behind you on screen
             const float water = terrain->waterLevel();
@@ -2185,6 +2201,42 @@ int main(int argc, char **argv) {
           if (ch <= 3) ask = ch;
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
+          else if (ch == 6 && crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // lend a hand
+            const int w = talkNpc;
+            std::string r;
+            const bool busy = fishState != kFishOff || sitPiece >= 0 || (homeIdx >= 0 && village.carried() >= 0) || walkWho >= 0;
+            if (busy) r = "Your hands look full already!";
+            else if (village.lendOffer(villageCtx(), w, r)) {
+              // where you stand: beside them, at the same work; for the woodcutter, round the trunk, facing it
+              const V3 W0 = crowd->body(w).pos, Fp = crowd->workFaceNow(w);
+              V3 f = Fp - W0; f.y = 0.f; f = len(f) > 1e-3f ? norm(f) : V3{0, 0, 1};
+              const V3 side{f.z, 0.f, -f.x};
+              lendPose = crowd->workKind(w);
+              const bool deck = onDeck(decksUp, W0);
+              V3 at[2]; float yaw[2];
+              for (int k = 0; k < 2; ++k) {
+                const float sg = k ? -1.f : 1.f;
+                if (lendPose == kWorkChop) {  // the tree: a quarter of the way round it from them
+                  V3 r0 = W0 - Fp; r0.y = 0.f;
+                  const float rl = std::fmax(len(r0), 0.75f);
+                  r0 = len(r0) > 1e-3f ? norm(r0) : f * -1.f;
+                  const float a = 1.45f * sg;
+                  at[k] = Fp + (r0 * std::cos(a) + V3{r0.z, 0.f, -r0.x} * std::sin(a)) * rl;
+                  yaw[k] = std::atan2(Fp.x - at[k].x, Fp.z - at[k].z);
+                } else {
+                  at[k] = W0 + (deck ? f * -0.8f + side * (0.4f * sg) : side * (1.1f * sg));
+                  yaw[k] = std::atan2(f.x, f.z);
+                }
+                at[k].y = W0.y + (deck || !terrain ? 0.f : terrain->heightAt(at[k].x, at[k].z) - terrain->heightAt(W0.x, W0.z));
+              }
+              const V3 me0 = gameHost->pos;
+              const int k = len(at[0] - me0) <= len(at[1] - me0) ? 0 : 1;
+              lendWho = w; lendT = 0.f; lendAt = at[k]; lendYaw = yaw[k];
+              if (talkLog) printf("lend: %s (pose %d) at %.2f %.2f %.2f yaw %.2f\n", crowd->name(w), lendPose, lendAt.x, lendAt.y, lendAt.z, lendYaw);
+            }
+            talkText = r; talkT = lendWho == w ? 5.f : kTalkHold;  // (helping: their word, then the work)
+            if (talkLog) printf("talk %s (lend): %s\n", crowd->name(w), r.c_str());
+          }
           else if (ch == 6 && village.level(talkNpc) >= 3) {  // a walk together (or the end of one)
             const int w = talkNpc;
             if (walkedDay.size() < size_t(crowd->count())) walkedDay.resize(size_t(crowd->count()), -1);
@@ -2303,6 +2355,28 @@ int main(int argc, char **argv) {
           V3 d = crowd->body(talkNpc).pos - me; d.y = 0.f;
           talkT -= dt;
           if (len(d) > 3.5f || talkT <= 0.f || crowd->body(talkNpc).hidden) { talkNpc = -1; talkT = 0.f; talkReq = 0; giftMode = false; }
+        }
+        if (lendWho >= 0) {  // lending a hand: the work goes on until it's done, you move, or they stop
+          const bool moved = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || customizing;
+          V3 d = crowd->body(lendWho).pos - me; d.y = 0.f;
+          const bool on = crowd->atWork(lendWho) && !crowd->body(lendWho).hidden && len(d) < 4.f;
+          if (!moved && on) lendT += dt;
+          if (lendT >= kLendTime || (!on && !moved && lendT >= 0.6f * kLendTime)) {  // done (or near enough when they call it a day)
+            std::string r;
+            const int it = village.lendDone(villageCtx(), lendWho, r);
+            std::string m = std::string("YOU HELPED ") + crowd->name(lendWho) + (it >= 0 ? std::string(" - GOT A ") + kErrandItems[it][0] : std::string());
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 4.f);
+            if (on) { talkNpc = lendWho; talkText = r; talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; }
+            if (talkLog) printf("lend done: %s (item %d): %s\n", crowd->name(lendWho), it, r.c_str());
+            lendWho = -1;
+          } else if (moved || !on) {
+            if (talkLog) printf("lend stopped: %s after %.1f s\n", crowd->name(lendWho), lendT);
+            std::string m = on ? "YOU STOP HELPING" : std::string(crowd->name(lendWho)) + " HAS STOPPED WORK";
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 2.5f);
+            lendWho = -1;
+          }
         }
       }
       talkPressed = pickPressed = false; giveKey = -1;
@@ -2567,7 +2641,8 @@ int main(int argc, char **argv) {
         crowd->setLanterns(lampsNow > 0.35f);  // and lanterns out after dark, like yours
       }
       { const auto w0 = std::chrono::steady_clock::now();
-        crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc);
+        crowd->setHelper(lendWho);
+        crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc == lendWho && lendWho >= 0 ? -1 : talkNpc);  // (helping: they work on while you talk)
         hostWaitNpc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
       static float npcLogT = 0.f;
@@ -3147,7 +3222,10 @@ int main(int argc, char **argv) {
               const bool canGive = village.bagSlot(0) >= 0;
               const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
-              if (village.level(talkNpc) >= 3) {  // a close friend: a walk together
+              if (crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // at work: lend a hand
+                const bool lent = size_t(talkNpc) < village.mem.size() && village.mem[size_t(talkNpc)].lentDay == day;
+                lines.push_back("6  LEND A HAND"); cols.push_back(lent ? 0x8a8a8a : 0xc8ffe0);
+              } else if (village.level(talkNpc) >= 3) {  // a close friend: a walk together
                 lines.push_back(walkWho == talkNpc ? "6  YOU CAN HEAD HOME NOW" : "6  COME FOR A WALK?"); cols.push_back(0xc8ffe0);
               }
             }
@@ -3165,6 +3243,17 @@ int main(int argc, char **argv) {
           L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
           for (size_t k = 0; k < lines.size(); ++k)
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
+        }
+        if (lendWho >= 0 && crowd) {  // lending a hand: how far along, above the talk box
+          std::string h = std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
+          for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
+          const int tw = std::max(UiList::textWidth(h.c_str(), u), 90 * u), bw = tw + 8 * u, bh = 19 * u;
+          const int bx = W / 2 - bw / 2, by = std::max(4 * u, int(H * 0.72f) - 60 * u - bh);
+          L.rect(bx, by, bw, bh, 0x000000, 160);
+          L.text(bx + 4 * u, by + 2 * u, u, h.c_str(), 0xffd040);
+          const float fr = std::fmin(lendT / kLendTime, 1.f);
+          L.rect(bx + 4 * u, by + 12 * u, tw, 4 * u, 0x404040);
+          L.rect(bx + 4 * u, by + 12 * u, std::max(1, int(float(tw) * fr)), 4 * u, 0x8ce070);
         }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;

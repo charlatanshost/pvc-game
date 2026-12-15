@@ -532,6 +532,10 @@ class NpcCrowd {
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
+  int workKind(int i) const { return brains_[i].work; }  // the pose of their work (kWorkNone: no job)
+  V3 workFaceNow(int i) const { const NpcBrain &b = brains_[i]; return b.nWork > 0 ? b.workFace[b.workK] : host_[i].pos; }  // what they work at
+  // You lending villager i a hand (-1: nobody): they keep at their work beside you instead of stopping to greet you.
+  void setHelper(int i) { helper_ = i; }
   // At home at their table: 0 no, 1 of an evening, 2 at breakfast (before they wake for the day).
   int atHome(int i, float hour) const {
     const NpcBrain &b = brains_[i];
@@ -934,7 +938,8 @@ class NpcCrowd {
     // someone close by: stop and look at them for a while (once per visit), longer while talking
     V3 toP = player - s.pos; toP.y = 0.f;
     const float pd = len(toP);
-    if (pd < 2.2f && !b.greet) { b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng)); }
+    if (i == helper_ && b.atWork && !talking) { b.greet = false; if (b.workNow) b.wait = std::fmax(b.wait, 1.f); }  // you're helping: on with the work
+    else if (pd < 2.2f && !b.greet) { b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng)); }
     else if (b.greet && pd > 3.f) b.greet = false;
     if (talking) b.wait = std::fmax(b.wait, 0.5f);
     // a friend come to visit (or the friend being visited) close by: stand and talk
@@ -1049,5 +1054,6 @@ class NpcCrowd {
   std::vector<std::pair<int, V3>> workDone_;
   WalkGrid grid_;
   std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
+  int helper_ = -1;  // setHelper
   sycl::event lastEv_;
 };

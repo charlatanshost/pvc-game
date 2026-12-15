@@ -68,6 +68,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/75_lit_houses.png"><img src="screenshots/thumbs/75_lit_houses.jpg" alt="The village green at night, villagers with lanterns, warm light in the houses' windows and doorways"></a><br><sub><b>Furnished houses:</b> clear windows into the villagers' rooms, lit by a lantern inside in the evening.</sub></td>
 <td><a href="screenshots/life_sim/76_at_home.png"><img src="screenshots/thumbs/76_at_home.jpg" alt="Through a house's side window at night, two villagers sitting at their table by lantern light"></a><br><sub><b>An evening at home:</b> after dark the villagers sit at their table by the lantern before bed, and have breakfast there in the morning; walk in and they'll welcome you.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/77_lend_a_hand.png"><img src="screenshots/thumbs/77_lend_a_hand.jpg" alt="The player and the woodcutter chopping at the same oak, a progress bar reading HELPING ROSA"></a><br><sub><b>Lending a hand:</b> work beside anyone at their job for a while, then take some of it home: firewood, vegetables or a fish.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

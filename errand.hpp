@@ -90,6 +90,7 @@ struct NpcMemory {
   int presentDay = -1;  // the last day they gave you a present (close friends)
   int giftDay = -1;     // the last day you gave them something
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
+  int lentDay = -1;     // the last day you lent them a hand at their work
   int wreathDay = -1;   // the last day they mentioned the wreath on your door (not saved)
   int festDay = -1;     // the last day they talked about lantern night (not saved)
   int feastDay = -1;    // ... and the harvest feast (not saved)
@@ -104,6 +105,8 @@ constexpr int kFriendTalk = 2, kFriendHelp = 15, kFriendHelped = 5, kFriendLiked
 constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without a talk, this much less a day
 constexpr int kBagMax = 9;                       // of each kind
 constexpr int kChestMax = 99;                    // the chest at home: of each kind
+constexpr int kFriendLent = 5;                    // lending a worker a hand (once a day each)
+constexpr float kLendTime = 15.f;                // seconds of work beside them
 constexpr int kHomeFriends = 3;                  // friendly with this many villagers: the empty house is yours
 
 static const char *kErrandItems[][2] = {  // what, and the word a reply must contain
@@ -1332,6 +1335,49 @@ struct Village {
   }
 
  public:
+  // Lending a worker a hand (talk choice 6 while they're at work, any friendship): r is their
+  // answer. True: they take you up on it (main.cpp: kLendTime of work beside them, then lendDone).
+  bool lendOffer(const VillageCtx &c, int i, std::string &r) const {
+    if (size_t(i) >= mem.size() || job(i) == kJobNone) { r = "Thank you, but I'm managing fine."; return false; }
+    if (mem[size_t(i)].lentDay == c.day) { r = "You've done your share today! Come back tomorrow, if you like."; return false; }
+    const int sn = seasonOf(c.day);
+    switch (job(i)) {
+      case kJobFisher:
+        r = sn == kWinter ? "Here, take my spare line and fish the hole with me. Shout if it bites!"
+                          : "Grab my spare rod and stand there. Watch the float, and don't splash!";
+        break;
+      case kJobFarmer:
+        r = sn == kSpring ? "Take a handful from the seed bag and scatter it along the row. Thinly, now!"
+          : sn == kAutumn ? "Grab a basket! Cut them low and stack them gently."
+          : sn == kWinter ? "Take the other axe and split a few logs with me. Keeps us both warm!"
+                          : "There's a spare hoe. Take the next row, and mind the seedlings!";
+        break;
+      case kJobWoodcutter: r = "Grab the other axe and help me with this one. Swing from the hip!"; break;
+      default:
+        r = sn == kAutumn ? "Take a broom and help me heap these leaves up."
+          : sn == kWinter ? "Grab a shovel. The paths first, then round the fire."
+                          : "There's a spare broom. You take that side of the green!";
+    }
+    return true;
+  }
+  // The work's done: they're friendlier, and give you some of it to take home (its item, or -1:
+  // the keeper of the green has nothing to give, or your bag is full). r: what they say.
+  int lendDone(const VillageCtx &c, int i, std::string &r) {
+    if (size_t(i) >= mem.size()) return -1;
+    NpcMemory &m = mem[size_t(i)];
+    m.lentDay = c.day;
+    m.friendship = std::min(100, m.friendship + kFriendLent);
+    const int it = jobProduct(job(i), seasonOf(c.day));
+    if (it < 0) { r = "Many hands make light work! Thank you. The green's never looked so tidy."; return -1; }
+    bag.resize(size_t(kItemKinds));
+    if (bag[size_t(it)] >= kBagMax) { r = "Thank you, that was a real help! I'd give you some, but your bag's full."; return -1; }
+    addToBag(it, i);
+    giftItem = -1;  // (the line says it)
+    r = it == kItemFish ? "Thanks for the help! Here, one of today's catch is yours."
+      : it == kItemVegetables ? "Good work! Take a basket of vegetables home with you."
+                              : "Good work! That's a bundle of firewood for you. You earned it.";
+    return it;
+  }
   // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).
   bool give(const VillageCtx &c, int i, int item, TalkSpecial &s) {
     if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;

@@ -320,6 +320,25 @@ int main() {
       CHECK(welcomes > 0 && welcomes < 12);
     }
     c.atHome.clear();
+    // lending a hand: any friendship, once a day each; the work to take home (the keeper has none), friendlier
+    for (int i = 0; i < 4; ++i) { v.mem[size_t(i)].friendship = 0; v.mem[size_t(i)].lentDay = -1; }
+    {
+      std::string r;
+      const int wood = v.bag[kItemFirewood];
+      CHECK(v.lendOffer(c, 2, r)); CHECK(!r.empty());
+      CHECK(v.lendDone(c, 2, r) == kItemFirewood); CHECK(v.bag[kItemFirewood] == wood + 1);
+      CHECK(v.mem[2].friendship == kFriendLent); CHECK(v.mem[2].lentDay == c.day);
+      CHECK(!v.lendOffer(c, 2, r)); CHECK(r.find("tomorrow") != std::string::npos);  // once a day
+      CHECK(v.lendOffer(c, 3, r)); CHECK(v.lendDone(c, 3, r) == -1); CHECK(v.mem[3].friendship == kFriendLent);  // the keeper: thanks only
+      v.bag[kItemVegetables] = kBagMax;
+      CHECK(v.lendOffer(c, 1, r)); CHECK(v.lendDone(c, 1, r) == -1 && (jobProduct(kJobFarmer, seasonOf(c.day)) != kItemVegetables || r.find("full") != std::string::npos));
+      v.bag[kItemVegetables] = 1;
+      Village nj; nj.resize(2);
+      CHECK(!nj.lendOffer(c, 0, r));  // no job: no work to share
+      c.day += 1;
+      CHECK(v.lendOffer(c, 2, r));  // the next day
+      c.day -= 1;
+    }
     // a worker you help often hands over their work as the reward
     int products = 0;
     for (int k = 0; k < 30; ++k) {

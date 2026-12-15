@@ -63,7 +63,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (size_t i = 0; i < v.mem.size(); ++i) {  // villager i: friendship, last talk day, their like known, last present day, last gift day, last work gift day
     const NpcMemory &m = v.mem[i];
     if (m.friendship || m.lastTalkDay >= 0 || m.likeKnown)
-      fprintf(f, "friend %zu %d %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay, m.workGiftDay);
+      fprintf(f, "friend %zu %d %d %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay, m.workGiftDay, m.lentDay);
   }
   if (v.homeOwned()) {  // your house: since when; what's in the chest (a count per item kind); a friend calling today
     fprintf(f, "home %d\nchest", v.homeDay);
@@ -186,11 +186,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
         d.village.mem[size_t(i)].story = ch; d.village.mem[size_t(i)].storyDay = sd;
       }
     } else if (!strcmp(key, "friend")) {
-      int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1, wd = -1;
-      if (sscanf(v, "%d %d %d %d %d %d %d", &i, &fr, &td, &lk, &pd, &gd, &wd) >= 6 && i >= 0 && i < 256) {
+      int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1, wd = -1, ld = -1;
+      if (sscanf(v, "%d %d %d %d %d %d %d %d", &i, &fr, &td, &lk, &pd, &gd, &wd, &ld) >= 6 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         NpcMemory &m = d.village.mem[size_t(i)];
-        m.friendship = fr; m.lastTalkDay = td; m.likeKnown = lk; m.presentDay = pd; m.giftDay = gd; m.workGiftDay = wd;
+        m.friendship = fr; m.lastTalkDay = td; m.likeKnown = lk; m.presentDay = pd; m.giftDay = gd; m.workGiftDay = wd; m.lentDay = ld;
       }
     }
   }

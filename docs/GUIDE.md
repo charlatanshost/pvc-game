@@ -126,7 +126,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
 | `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
-| `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-5) after the first line (test aid) |
+| `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-6) after the first line (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -303,7 +303,7 @@ without a need of their own may tell you about someone who has one.
 gave you the errand reminds you of it; anyone else tells you who asked you for what; with
 no errand going, they ask for help if they need it), 2 ANY NEWS? (gossip, who needs a hand,
 orb hints, places, small talk: what E gives too), 3 WHAT DO YOU LIKE?, 4 GIVE A GIFT...
-and 5 GOODBYE. With a CLOSE FRIEND there's also 6 COME FOR A WALK? (see below).
+and 5 GOODBYE. With a CLOSE FRIEND there's also 6 COME FOR A WALK? (see below); with anyone at work, 6 LEND A HAND.
 
 **A walk with a close friend.** Ask a CLOSE FRIEND (6 while talking) and they'll come along
 with you, unless they're working, ill, it's getting late (after half past six) or you've
@@ -332,6 +332,13 @@ shows the job once you've met them (E TALK TO ANTON THE FISHER). Workers chat ab
 work, and a friend at work gives you some of it once a day: a fresh fish, a basket of
 vegetables, a bundle of firewood. These go in your bag like any gift, and helping a
 worker is often rewarded with them too.
+
+**Lending a hand.** Anyone at work, friend or not, will take your help once a day: talk to
+them and press 6 LEND A HAND. You pick up a spare tool and work beside them for 15 seconds
+(an axe at the woodcutter's tree, a hoe, the seed bag or a basket in the field, a rod by the
+lake, a broom or shovel on the green); a bar shows how far along you are, and a move key
+stops. Then they give you some of the work to take home (firewood, vegetables or a fish; the
+keeper of the green just thanks you) and like you a little more.
 
 The work shows. Beside the farmer's furrow are four beds of cabbages that ripen over two
 and a half days; when one is ripe, the farmer's next spell of work there harvests it and
