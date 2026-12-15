@@ -99,7 +99,8 @@ More character detail comes later.
    - NPCs, next: more of them with cheaper far LODs (re-bake far ones every few frames); paths for the long way round in under a millisecond (a landmark heuristic, or searching on a worker thread); villagers preferring the footpaths.
    - Life-sim ideas, next:
      - The work through the seasons: done (2026-12-11). Sowing, hoeing, the harvest basket; the farmer splitting logs at the woodpile in winter; the keeper's leaf and snow heaps; the fishers' floats and ice holes; seasonal talk and gifts.
-     - More of the work to see: a jetty and the fisher out in their boat (villagers can't stand over water yet: the walk kernel keeps them on dry ground, and items aren't solid); the harvest, logs and catch carried home by the workers.
+     - More of the work to see: the fisher out in their boat; the harvest, logs and catch carried home by the workers.
+     - Out on the jetty: done (2026-12-15). Once it's built you and the villagers walk on the fisher's jetty (a deck in the collision world, game.hpp `Deck`); the fisher works at its end some mornings, and you can fish from it (big ones twice as often). Villagers can stand over water there now, which the boat would build on.
      - Seasons: done (2026-12-09). Four seasons of a week each: the grass, leaves, flowers and snow follow the year (six tints in `SkyState`, about 0.15 ms), what grows wild follows it too, and autumn ends with a harvest feast at tables by the fire, where a dish you bring is shared.
      - Your garden: done (2026-12-09). Three beds by your house; plant the season's crop, water it daily (rain helps), harvest after three watered days; cooks as vegetables, makes a present.
      - Winter: done (2026-12-09). Snow falls instead of rain, villagers wear winter clothes and scarves, the lake freezes at its edges, and midwinter night gathers the village at the fire for presents.

@@ -274,7 +274,8 @@ static const char *kGrownPlural[] = {"carrots", "tomatoes", "pumpkins"};  // kIt
 // the water casts (in winter, through a hole in the ice); after a wait the float dips, and E
 // within kBiteWindow s lands a fish, now and then a big one (two). Missed: it got away, wait on.
 constexpr float kCastTime = 0.7f, kBiteWindow = 1.0f;
-constexpr int kBigFishOdds = 8;  // one in this many is a big one
+constexpr int kBigFishOdds = 8;       // one in this many is a big one
+constexpr int kBigFishOddsJetty = 4;  // out from a jetty, over deeper water
 // Seconds till a bite (h: a hash for this cast): 6-20 s, shorter at dawn and dusk and in rain.
 static inline float fishWait(uint32_t h, float hour, bool rain) {
   const float u = float(h & 0xffffu) / 65535.f;

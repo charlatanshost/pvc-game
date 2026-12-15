@@ -63,6 +63,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/72_signpost.png"><img src="screenshots/thumbs/72_signpost.jpg" alt="A wooden signpost with three green arms beside a path on the village green"></a><br><sub><b>The woodcutter's story:</b> help carve and paint a signpost whose arms point the way to the island's places.</sub></td>
 <td><a href="screenshots/life_sim/73_second_stories.png"><img src="screenshots/thumbs/73_second_stories.jpg" alt="A stone well with a little roof on the village green, and a carved wooden bear on a stump"></a><br><sub><b>Second stories:</b> become a friend and each villager has another story: a jetty, bees, a well, a bird table, a carved bear.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/74_jetty.png"><img src="screenshots/thumbs/74_jetty.jpg" alt="A fisher with a rod standing at the end of a wooden jetty over a small lake, a rowing boat beside it"></a><br><sub><b>Out on the jetty:</b> walk out on the fisher's jetty once it's built; they fish from its end, and so can you.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

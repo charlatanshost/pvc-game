@@ -82,6 +82,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 71_walk.png | out by the lake in the late afternoon with a close friend walking beside you |
 | 72_signpost.png | the woodcutter's signpost by the path near the green, its arms pointing to three of the island's places |
 | 73_second_stories.png | second stories, done: the keeper's well on the green and the woodcutter's carved bear by the woodpile, the signpost behind |
+| 74_jetty.png | the fisher fishing from the end of their jetty, the boat moored beside it |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

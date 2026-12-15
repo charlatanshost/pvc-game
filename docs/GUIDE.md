@@ -152,8 +152,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing; 23-26: boat, scarecrow, bench, flower bed) |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
+| `PVC_DECKDUMP` | off | `1`: print the walk grid round each jetty's deck when it's added (`.` reachable from the deck) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
-| `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`) |
+| `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`); a fisher with a jetty, out on its end |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed, signpost) as if all were done, for test views; `2`: their second stories' too (jetty, beehive, well, bird table, carved bear) |
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
@@ -366,7 +367,9 @@ well on the green (stones to find, a bucket from the woodcutter, tea with the fi
 the retired villager wants a bird table by the door (firewood, berries to tempt the birds,
 seed for the winter); and the woodcutter carves a bear from an old stump (a place to look
 for one, a borrowed chisel, a grilled fish for the carver). The jetty reaches out from the
-shore beside the boat, the straw hive stands by the crop beds among its flowers, the well with
+shore near the boat, and you can walk out on it: the fisher fishes from its end some
+mornings, and so can you, out over deeper water where big ones bite twice as often (a friend
+walking with you waits on the shore). The straw hive stands by the crop beds among its flowers, the well with
 its roof and bucket stands on the green, a robin and a finch sit on the bird table, and the
 bear sits on its stump by the woodpile, a carved fish in its paws.
 
@@ -473,7 +476,8 @@ like yours, out to the green and home again (not while they work); the four near
 their surroundings.
 
 Fishing: talk to a fisher while they're at work (mornings at the lake) once you're
-FRIENDLY, and they give you their old rod. Then stand on a shore (or wade in at the edge),
+FRIENDLY, and they give you their old rod. Then stand on a shore (or wade in at the edge, or
+go out on a fisher's jetty),
 look at the water and press E to cast. The float lands a few meters out, a little to one
 side so you can see it. After a wait (6 to 20 seconds, shorter at dawn and dusk and in the
 rain) it dips: press E within a second to land a fish, now and then a big one worth two.

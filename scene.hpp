@@ -96,6 +96,11 @@ struct ItemsState {
   ItemState it[kMaxItems];
   uint32_t trample[kTrampleN * kTrampleN / 32];  // bit: no grass blades in this texel (around the items, so they show)
 };
+// Decks to walk on (the jetties, scene.hpp shape 36): flat boxes in the collision world only (game.hpp
+// collideDist), so the player and the villagers stand on them. Drawn as items; nothing here costs the render.
+constexpr int kMaxDecks = 4;
+struct Deck { V3 c; float ux; float uz, hl, hw, _p; };  // the top's center; along (ux, 0, uz): half length hl, half width hw
+struct Decks { int n, _p[3]; Deck d[kMaxDecks]; };
 #include "footprints.hpp"  // SnowPrints: footprints in the snow near the player
 struct WorldState {
   BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
@@ -122,6 +127,7 @@ struct WorldState {
   CharacterSDF npcs[kMaxNpcs];
   ItemsState items;                // small things on the ground: the errand item, plants to pick
   SnowPrints prints;               // footprints in the snow (the host uploads the header, the cells and p[0, n))
+  Decks decks;                     // the jetties' decks (collision only)
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;

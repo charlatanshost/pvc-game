@@ -33,12 +33,33 @@ struct GameInput {
 
 constexpr float kEyeHeight = 1.5f, kBodyRadius = 0.3f;
 
+// Distance to the decks (a slab 0.2 m thick under each top).
+static inline float deckDist(const Decks &ds, V3 p) {
+  float d = 1e30f;
+  for (int k = 0; k < ds.n; ++k) {
+    const Deck &e = ds.d[k];
+    const V3 r = p - e.c;
+    d = sycl::fmin(d, sdBox(V3{r.x * e.ux + r.z * e.uz, r.y + 0.1f, r.z * e.ux - r.x * e.uz}, V3{e.hl, 0.1f, e.hw}));
+  }
+  return d;
+}
+// Is p standing on a deck (feet within `edge` of its outline, near its top)?
+static inline bool onDeck(const Decks &ds, V3 p, float edge = 0.2f) {
+  for (int k = 0; k < ds.n; ++k) {
+    const Deck &e = ds.d[k];
+    const V3 r = p - e.c;
+    if (sycl::fabs(r.x * e.ux + r.z * e.uz) < e.hl + edge && sycl::fabs(r.z * e.ux - r.x * e.uz) < e.hw + edge && sycl::fabs(r.y) < 0.5f) return true;
+  }
+  return false;
+}
 // Distance to everything solid, including triangle-traced models (via their baked collision proxies).
 static inline float collideDist(V3 p, float t) {
   int m;
   float d = sceneSolid(p, t, m);  // orbs are pickups, not walls
   int idx;
-  return propsDistance(p, d, idx, kPropCollide);  // triangle-traced models collide through their bakes
+  d = propsDistance(p, d, idx, kPropCollide);  // triangle-traced models collide through their bakes
+  const Decks &ds = gWorld.get().decks;
+  return ds.n ? sycl::fmin(d, deckDist(ds, p)) : d;  // the jetties' decks
 }
 
 // Third-person camera: orbit a pivot above the player's head, and march the

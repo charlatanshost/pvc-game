@@ -30,9 +30,11 @@ static inline float npcGround(V3 p, float t) {
   }
   return q.y;
 }
-// Can an NPC stand at p? Not in water, not into a wall (a probe at waist height).
+// Can an NPC stand at p? Not in water, not into a wall (a probe at waist height). On a jetty's deck, yes
+// (nothing there to walk into; at its land end the probe would find the steep bank behind).
 static inline bool npcFree(V3 p, float t) {
   const WorldState &w = gWorld.get();
+  if (w.decks.n && onDeck(w.decks, p)) return true;
   if (w.open && terrainH(w.terrain, p.x, p.z) < w.terrain.water + 0.15f) return false;
   return collideDist(p + V3{0, 0.9f, 0}, t) > 0.3f;
 }
@@ -80,6 +82,31 @@ class WalkGrid {
         if (std::hypot(x0 + (i + 0.5f) * cell - p.x, z0 + (j + 0.5f) * cell - p.z) < r) h[size_t(j) * n + i] = kNone;
     stale_ = true;  // (labelled again when next asked: several blocks in a row cost one flood fill)
   }
+  // A deck to walk on (a jetty, game.hpp Deck): its cells become walkable at its top (or the ground's, where that's higher).
+  void deck(const Deck &e) {
+    if (!ok()) return;
+    const float r = e.hl + e.hw + 1.f;
+    const int i0 = std::max(int(std::floor((e.c.x - r - x0) / cell)), 0), i1 = std::min(int(std::floor((e.c.x + r - x0) / cell)), n - 1);
+    const int j0 = std::max(int(std::floor((e.c.z - r - z0) / cell)), 0), j1 = std::min(int(std::floor((e.c.z + r - z0) / cell)), n - 1);
+    for (int j = j0; j <= j1; ++j)
+      for (int i = i0; i <= i1; ++i) {
+        const float dx = x0 + (i + 0.5f) * cell - e.c.x, dz = z0 + (j + 0.5f) * cell - e.c.z;
+        if (std::fabs(dx * e.ux + dz * e.uz) > e.hl || std::fabs(dz * e.ux - dx * e.uz) > e.hw + 0.15f) continue;
+        const size_t k = size_t(j) * n + i;
+        undo_.push_back({k, h[k], clr[k], wet_.empty() ? uint8_t(0) : wet_[k]});
+        if (h[k] == kNone) { if (wet_.size() != h.size()) wet_.assign(h.size(), 0); wet_[k] = 1; }
+        h[k] = h[k] == kNone ? e.c.y : std::max(h[k], e.c.y);
+        clr[k] = std::max(clr[k], 0.8f);
+      }
+    decks_.push_back(e);
+    stale_ = true;
+  }
+  // Take the decks away again (a new game: no jetty yet).
+  void clearDecks() {
+    for (auto u = undo_.rbegin(); u != undo_.rend(); ++u) { h[u->k] = u->h; clr[u->k] = u->clr; if (!wet_.empty()) wet_[u->k] = u->wet; }
+    undo_.clear(); decks_.clear();
+    stale_ = true;
+  }
   int walkable() const { int c = 0; for (float v : h) c += v != kNone; return c; }
 
   // The walkable cell nearest (x, z) within r meters, -1: none (or outside the grid).
@@ -118,6 +145,17 @@ class WalkGrid {
   V3 at(int k) const { return {x0 + (k % n + 0.5f) * cell, h[size_t(k)], z0 + (k / n + 0.5f) * cell}; }
 
  private:
+  std::vector<uint8_t> wet_;  // cells walkable only on a deck (over the water): straight lines across them keep to it
+  std::vector<Deck> decks_;
+  struct Undo { size_t k; float h, clr; uint8_t wet; };
+  std::vector<Undo> undo_;  // the cells the decks changed, as they were
+  bool onADeck(float x, float z) const {
+    for (const Deck &e : decks_) {
+      const float dx = x - e.c.x, dz = z - e.c.z;
+      if (std::fabs(dx * e.ux + dz * e.uz) < e.hl && std::fabs(dz * e.ux - dx * e.uz) < e.hw + 0.1f) return true;
+    }
+    return false;
+  }
   long searches_ = 0;
   float ms_ = 0.f, maxMs_ = 0.f;
   int routeImpl(V3 a, V3 b, std::vector<V3> &out) {
@@ -247,8 +285,9 @@ class WalkGrid {
       const int i = int(std::floor((x - x0) / cell)), j = int(std::floor((z - z0) / cell));
       if (i < 0 || j < 0 || i >= n || j >= n) return false;
       const int k = j * n + i;
-      if (k == prev) continue;
+      if (k == prev && (wet_.empty() || !wet_[size_t(k)])) continue;
       if (h[size_t(k)] == kNone || clr[size_t(k)] < 0.4f) return false;
+      if (!wet_.empty() && wet_[size_t(k)] && !onADeck(x, z)) return false;  // (off the side of a jetty)
       if (prev >= 0 && std::fabs(h[size_t(k)] - h[size_t(prev)]) > 0.3f) return false;
       prev = k;
     }

@@ -61,6 +61,7 @@ SHOTS=(
   "71_walk|SAVE=tests/golden/walk_save.txt PVC_WALK=0"
   "72_signpost|PVC_GAME=0 PVC_STORYALL=1 PVC_CAM=-17.4,4.3,19.2,18,-7 PVC_TIME=16.5"
   "73_second_stories|PVC_GAME=0 PVC_STORYALL=2 PVC_CAM=-23.60,4.30,24.55,105.0,-9.5 PVC_TIME=16.5"
+  "74_jetty|PVC_GAME=0 PVC_STORYALL=2 PVC_ATWORK=1 PVC_CAM=-36.4,3.9,11.6,-125,-17 PVC_TIME=10"
 )
 
 for v in "${SHOTS[@]}"; do

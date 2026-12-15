@@ -510,7 +510,8 @@ int main(int argc, char **argv) {
   // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
   // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door,
   // the woodcutter's signpost; their second stories' jetty, beehive, well, bird table and carved bear.
-  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; bool second = false; };
+  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; bool second = false; bool decked = false; };
+  Decks decksUp{};  // the jetties' decks walked on (game.hpp; gWorld.decks): added as each jetty is built
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
   std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
@@ -519,7 +520,7 @@ int main(int argc, char **argv) {
   enum { kFishOff, kFishCast, kFishWait, kFishBite };
   int fishState = kFishOff, fishCasts = 0;
   float fishT = 0.f, fishWaitT = 0.f, fishYaw = 0.f, fishStrike = 0.f;  // (strike: the rod lifted, after a catch)
-  V3 fishAt{0, 0, 0}; bool fishIce = false;
+  V3 fishAt{0, 0, 0}; bool fishIce = false, fishJetty = false;
   bool fishCan = false; V3 fishSpot{0, 0, 0}; bool fishSpotIce = false;  // facing water now: where a cast would land
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
@@ -672,6 +673,16 @@ int main(int argc, char **argv) {
   CharacterBaker charBaker(q);
   // NPCs ("npc" lines; PVC_NPCS=0: none)
   std::unique_ptr<NpcCrowd> crowd;
+  auto jettyDeck = [](V3 p, float yaw) {  // a jetty's deck (scene.hpp shape 36: planks 0.356 m above the item, local +x out)
+    return Deck{{p.x, p.y + 0.356f, p.z}, std::cos(yaw), -std::sin(yaw), 2.3f, 0.52f, 0.f};
+  };
+  auto jettyEnd = [](const StoryThing &t) {  // where a fisher works on their jetty: by the mooring posts (the rope's on the other side)
+    return V3{t.p.x + std::cos(t.yaw) * 1.75f, t.p.y + 0.356f, t.p.z - std::sin(t.yaw) * 1.75f};
+  };
+  auto jettyWork = [&](const StoryThing &t) {  // a fisher's jetty built: they work at its end too
+    const V3 end = jettyEnd(t);
+    if (crowd) crowd->addWorkSpot(t.who, end, end + V3{std::cos(t.yaw), 0.f, -std::sin(t.yaw)} * 8.f);
+  };
   if (!(getenv("PVC_NPCS") && !atoi(getenv("PVC_NPCS")))) {
     std::vector<NpcGroup> groups;
     for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius});
@@ -679,7 +690,14 @@ int main(int argc, char **argv) {
       std::vector<NpcHome> homes;
       for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home});
       crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
-                                         terrain ? std::function<float(float, float)>([&](float x, float z) { return terrain->heightAt(x, z); }) : nullptr,
+                                         terrain ? std::function<float(float, float)>([&](float x, float z) {
+                                           float h = terrain->heightAt(x, z);
+                                           for (int k = 0; k < decksUp.n; ++k) {  // (on a jetty: its deck)
+                                             const Deck &e = decksUp.d[k]; const float dx = x - e.c.x, dz = z - e.c.z;
+                                             if (std::fabs(dx * e.ux + dz * e.uz) < e.hl + 0.15f && std::fabs(dz * e.ux - dx * e.uz) < e.hw + 0.15f) h = std::max(h, e.c.y);
+                                           }
+                                           return h;
+                                         }) : nullptr,
                                          terrainEntry ? terrainEntry->seed : 1u, homes);
       printf("NPCs: %d\n", crowd->count());
     }
@@ -860,12 +878,29 @@ int main(int argc, char **argv) {
     if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
       for (StoryThing &t : feastThings)
         if (std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
-    for (StoryThing &t : storyThings)  // the boat, scarecrow, bench, flowers...: once their story is done
-      if ((storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who))) && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
+    for (StoryThing &t : storyThings) {  // the boat, scarecrow, bench, flowers...: once their story is done
+      const bool built = storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who));
+      if (built && t.shape == 36 && !t.decked && decksUp.n < kMaxDecks) {  // a jetty: its deck is walked on, and the fisher works at its end
+        t.decked = true;
+        Deck &e = decksUp.d[decksUp.n++];
+        e = jettyDeck(t.p, t.yaw);
+        q.memcpy(gWorld, stage(&decksUp, sizeof decksUp), sizeof decksUp, offsetof(WorldState, decks));
+        if (crowd) { crowd->addDeck(e); jettyWork(t); }
+        if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("jetty deck at %.1f %.2f %.1f (along %.2f %.2f)\n", e.c.x, e.c.y, e.c.z, e.ux, e.uz);
+      } else if (!built && t.decked) {  // gone again (a new game): the decks left, and the fisher's spot there
+        t.decked = false;
+        decksUp.n = 0;
+        if (crowd) { crowd->clearDecks(); crowd->removeWorkSpot(t.who, jettyEnd(t)); }
+        for (const StoryThing &o : storyThings)
+          if (o.decked) { decksUp.d[decksUp.n++] = jettyDeck(o.p, o.yaw); if (crowd) crowd->addDeck(decksUp.d[decksUp.n - 1]); }
+        q.memcpy(gWorld, stage(&decksUp, sizeof decksUp), sizeof decksUp, offsetof(WorldState, decks));
+      }
+      if (built && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
         if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
         t.avoided = true;
         push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4, t.amt);
       }
+    }
     static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
     if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
     if (game && !forage.spots.empty()) {
@@ -1198,8 +1233,25 @@ int main(int argc, char **argv) {
           const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
           const StoryThing *boat = nullptr;
           for (const StoryThing &t : storyThings) if (t.who == i && t.shape == 23) boat = &t;
-          for (float sd : {1.8f, -1.8f, 2.6f, -2.6f, 3.4f, -3.4f, 4.2f, -4.2f}) {
-            const float ox = s0.x - uz * sd, oz = s0.z + ux * sd;
+          // where to try: beside the fisher's spot, out the way they face; then round the lake within 12 m of it, out
+          // the way the bank goes down (first a spot the fisher can walk onto it from, then any)
+          struct Try { float ox, oz, ux, uz; };
+          std::vector<Try> tries;
+          for (float sd : {1.8f, -1.8f, 2.6f, -2.6f, 3.4f, -3.4f, 4.2f, -4.2f}) tries.push_back({s0.x - uz * sd, s0.z + ux * sd, ux, uz});
+          for (float r = 3.f; r <= 12.f; r += 1.5f)
+            for (int a = 0; a < 32; ++a) {
+              const float an = 6.2831853f * (a + 0.5f * (int(r) & 1)) / 32.f, x = s0.x + r * std::cos(an), z = s0.z + r * std::sin(an);
+              if (H(x, z) < water + 0.3f || H(x, z) > water + 1.2f) continue;  // (on the bank, a little above the water)
+              float lo = 1e30f, la = 0.f;
+              for (int k = 0; k < 16; ++k) {
+                const float ka = 6.2831853f * k / 16.f, hw = H(x + 2.f * std::cos(ka), z + 2.f * std::sin(ka));
+                if (hw < lo) { lo = hw; la = ka; }
+              }
+              if (lo < water - 0.05f) tries.push_back({x, z, std::cos(la), std::sin(la)});
+            }
+          for (int pass = 0; pass < 2 && !done2; ++pass)
+          for (const Try &tr : tries) {
+            const float ox = tr.ox, oz = tr.oz, ux = tr.ux, uz = tr.uz;
             float t0 = -9.f;  // the land end: where the bank comes down to the deck's height
             for (float t = -1.f; t < 6.f && t0 < -5.f; t += 0.1f) if (H(ox + ux * t, oz + uz * t) < water + 0.3f) t0 = t;
             if (t0 < -0.9f) continue;
@@ -1211,8 +1263,10 @@ int main(int argc, char **argv) {
               const float bx = boat->p.x - x0, bz = boat->p.z - z0, along = std::clamp(bx * ux + bz * uz, 0.f, 4.4f);
               ok = ok && std::hypot(bx - ux * along, bz - uz * along) > 1.15f;  // (moored alongside is fine)
             }
-            if (!ok) continue;
-            addStory2({x0 + ux * 2.2f, water, z0 + uz * 2.2f}, -std::atan2(ux, -uz), 36, 0.f);
+            const V3 at{x0 + ux * 2.2f, water, z0 + uz * 2.2f};
+            const float yaw = std::atan2(-uz, ux);  // (its local +x out along u)
+            if (!ok || (pass == 0 && crowd && !crowd->deckJoins(jettyDeck(at, yaw), s0))) continue;
+            addStory2(at, yaw, 36, 0.f);
             break;
           }
         } else if (st == kStoryScarecrow) {  // a beehive on its stand beside the crop beds, its door to them
@@ -1368,7 +1422,10 @@ int main(int argc, char **argv) {
           ++farmers;
         }
         crowd->setJob(i, jobPose(jb, sn), kFarmerWinterHours[0], kFarmerWinterHours[1], &sp, &fc, n);
-      } else crowd->setJob(i, jobPose(jb, sn), kJobHours[jb][0], kJobHours[jb][1], jp.sp, jp.fc, jp.n);
+      } else {
+        crowd->setJob(i, jobPose(jb, sn), kJobHours[jb][0], kJobHours[jb][1], jp.sp, jp.fc, jp.n);
+        for (const StoryThing &t : storyThings) if (t.decked && t.who == i) jettyWork(t);  // (and their jetty's end)
+      }
     }
     if (turned) for (WorkThing &p : piles) p.amt = 0.f;
   };
@@ -1934,7 +1991,8 @@ int main(int argc, char **argv) {
           const float spd = std::hypot(gs.vel.x, gs.vel.z), dtF = dt;
           const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain && carry < 0 && nearPiece < 0;
           fishCan = false;
-          if (village.rod && free && fishState == kFishOff && gs.onGround && spd < 0.4f && terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f) {
+          const bool onJetty = onDeck(decksUp, me);  // (out on a jetty: deep water, big ones bite more often)
+          if (village.rod && free && fishState == kFishOff && gs.onGround && spd < 0.4f && (onJetty || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f)) {
             // water 1-5 m ahead where you look (wading at the edge is fine), a cast up to 3 m past the edge. A little
             // to one side (else the other, else straight): cast straight, the float hides behind you on screen
             const float water = terrain->waterLevel();
@@ -1963,7 +2021,7 @@ int main(int argc, char **argv) {
             say("NO ROOM IN THE BAG FOR MORE FISH", 2.f);
           } else if (fishState == kFishOff && press && fishCan) {
             talkPressed = false;
-            fishState = kFishCast; fishT = 0.f; fishAt = fishSpot; fishIce = fishSpotIce; ++fishCasts;
+            fishState = kFishCast; fishT = 0.f; fishAt = fishSpot; fishIce = fishSpotIce; fishJetty = onJetty; ++fishCasts;
             fishYaw = std::atan2(fishAt.x - me.x, fishAt.z - me.z);
             say(fishIce ? "YOU CUT A HOLE IN THE ICE AND DROP YOUR LINE" : "YOU CAST YOUR LINE", 2.f);
             if (talkLog || autoFish) printf("fish: cast %d at %.1f %.1f%s\n", fishCasts, fishAt.x, fishAt.z, fishIce ? " (ice)" : "");
@@ -1983,7 +2041,7 @@ int main(int argc, char **argv) {
             fishT += dtF;
             if (press) {
               talkPressed = false;
-              const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(kBigFishOdds) == 0u;
+              const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(fishJetty ? kBigFishOddsJetty : kBigFishOdds) == 0u;
               const int n = village.landFish(big);
               const std::string m = n == 0 ? "NO ROOM IN THE BAG FOR MORE FISH - YOU LET IT GO"
                                   : big ? "A BIG ONE! " + std::string(n == 2 ? "TWO FISH'S WORTH" : "ROOM IN THE BAG FOR ONE FISH OF IT")
@@ -2339,7 +2397,7 @@ int main(int argc, char **argv) {
           const GameState &gs = *gameHost;
           const float spd = std::hypot(gs.vel.x, gs.vel.z);
           const V3 me = gs.pos;
-          const bool ashore = !terrain || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.3f;
+          const bool ashore = !terrain || (terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.3f && !onDeck(decksUp, me));  // (out on a jetty too: no room beside you)
           if (spd > 0.5f) crowd->setPlayerHeading(V3{gs.vel.x / spd, 0.f, gs.vel.z / spd}, true, spd, ashore);
           else crowd->setPlayerHeading(V3{0, 0, 1}, false, 0.f, ashore);
           const bool inHome = homeIdx >= 0 && village.homeOwned() && std::fabs(dot(me - homeC, homeSide)) < homeW && std::fabs(dot(me - homeC, homeOut)) < homeD;

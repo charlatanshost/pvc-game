@@ -509,13 +509,16 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     b.work = pose; b.workFrom = from; b.workTo = to; b.nWork = std::min(std::max(n, 0), 4); b.workK = 0;
     for (int k = 0; k < b.nWork; ++k) { b.workSpot[k] = spots[k]; b.workFace[k] = faces[k]; }
-    if (b.nWork && getenv("PVC_ATWORK")) {  // test aid: start at work, already working (also with the clock paused)
-      setTarget(b, b.workSpot[0], false);
-      b.toWork = b.atWork = b.appear = true; b.wait = 25.f + 35.f * npcRand(b.rng);
-      cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.workFace[0], 1, b.walkSpeed, b.serial, {0, 0}};
-      CharacterAnim &an = npcs_[i].anim;
-      an.workKind = pose; an.workAmt = 1.f; an.workT = 1.f;  // (mid-swing: the tool shows well in test views)
-    }
+    if (b.nWork && getenv("PVC_ATWORK")) startAtWork(i, 0);
+  }
+  // (test aid, PVC_ATWORK) villager i at work spot k at once, already working (also with the clock paused)
+  void startAtWork(int i, int k) {
+    NpcBrain &b = brains_[i];
+    setTarget(b, b.workSpot[k], false);
+    b.workK = k; b.toWork = b.atWork = b.appear = true; b.wait = 25.f + 35.f * npcRand(b.rng);
+    cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.workFace[k], 1, b.walkSpeed, b.serial, {0, 0}};
+    CharacterAnim &an = npcs_[i].anim;
+    an.workKind = b.work; an.workAmt = 1.f; an.workT = 1.f;  // (mid-swing: the tool shows well in test views)
   }
   // The pose villager i is working in now (kWorkNone: not working, or turned to the player).
   int workPose(int i) const {
@@ -523,6 +526,40 @@ class NpcCrowd {
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
+  // A deck to walk on (a jetty): onto the walk grid (the collision world has it already, gWorld.decks).
+  // Would a villager standing at `from` get onto deck e (on a copy of the walk grid with it added)?
+  bool deckJoins(const Deck &e, V3 from) const {
+    if (!grid_.ok()) return true;
+    WalkGrid g = grid_; g.deck(e);
+    return g.reachable(from, e.c);
+  }
+  void clearDecks() { grid_.clearDecks(); }
+  // Villager i no longer works at `spot` (their jetty's gone: a new game).
+  void removeWorkSpot(int i, V3 spot) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[i];
+    for (int k = 0; k < b.nWork; ++k)
+      if (std::fabs(b.workSpot[k].x - spot.x) < 0.01f && std::fabs(b.workSpot[k].z - spot.z) < 0.01f && b.nWork > 1) {
+        for (int m = k; m + 1 < b.nWork; ++m) { b.workSpot[m] = b.workSpot[m + 1]; b.workFace[m] = b.workFace[m + 1]; }
+        --b.nWork; b.workK = 0;
+        if (b.toWork || b.atWork) { b.wait = 0.f; newTarget(b, false); }  // (on their way there, or at it: off somewhere else)
+        return;
+      }
+  }
+  void addDeck(const Deck &e) {
+    grid_.deck(e);
+    if (getenv("PVC_DECKDUMP")) { printf("walk grid round the deck:\n"); grid_.dump(e.c.x, e.c.z, 5.f, e.c.x, e.c.z); }  // (test aid)
+  }
+  // One more place for villager i to work (the end of their jetty), the next one they go to; the last one is
+  // replaced if all 4 are taken.
+  void addWorkSpot(int i, V3 spot, V3 face) {
+    if (i < 0 || i >= n_ || brains_[i].nWork <= 0) return;
+    NpcBrain &b = brains_[i];
+    const int k = std::min(b.nWork, 3);
+    b.workSpot[k] = spot; b.workFace[k] = face; b.nWork = k + 1;
+    if (!b.atWork) b.workK = k;  // (the next spell there: a new jetty is tried out at once)
+    if (getenv("PVC_ATWORK")) startAtWork(i, k);  // (test views: out on it already)
+  }
   // Somewhere not to wander into (the cooking fire, the woodpile): no target within r of p.
   void setAvoid(V3 p, float r) {
     avoid_.push_back({p.x, p.z, r});
