@@ -480,7 +480,8 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 // tighter for the furniture you make (they're small for the scale, and fill the view indoors).
 static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
-       : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f : kItemBoundU * scale;
+       : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
+       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -494,6 +495,125 @@ static inline float sdEllipsoid(V3 p, V3 r) {  // a bound-safe approximation (In
 static inline float sdTorusY(V3 p, float R, float r) {  // lying flat
   float a = sycl::sqrt(p.x * p.x + p.z * p.z) - R;
   return sycl::sqrt(a * a + p.y * p.y) - r;
+}
+// The animals (creatures.hpp; item shapes 42 deer, 43 fox, 44 rabbit), in meters, facing +z,
+// standing on y = 0. pose (Creature::pose): gait phase 0..1 + 2 x gait (0 stand, 1 walk, 2 run)
+// + 8 x head level (0 up .. 7 down, grazing). Parts: 0 coat, 1 white (belly, tail, chest),
+// 2 dark (nose, eyes, hooves; a fox's legs), 3 legs.
+static inline float creatureShape(int kind, V3 p, float pose, int &part) {
+  const float hl = sycl::floor(pose * 0.125f), r0 = pose - 8.f * hl;
+  const float gait = sycl::floor(r0 * 0.5f), ph = r0 - 2.f * gait, head = hl * (1.f / 7.f);
+  const float w = 6.2831853f * ph;
+  float d = 1e30f; part = 0;
+  auto add = [&](float di, int pi) { if (di < d) { d = di; part = pi; } };
+  // a leg from the hip, swung by a (radians, + forward; under 0.7: short series for sin and cos) and
+  // lifted, bent at the knee (+z: forward)
+  auto leg = [&](V3 hip, float L, float a, float lift, float knee, float ra, float rb) {
+    const float a2 = a * a, ca = 1.f - a2 * (0.5f - a2 * (1.f / 24.f)), sa = a * (1.f - a2 * (1.f / 6.f));
+    const V3 foot = hip + V3{0.f, -L * ca + lift, L * sa};
+    const V3 k = (hip + foot) * 0.5f + V3{0.f, 0.f, knee};
+    const float rm = 0.5f * (ra + rb);
+    return sycl::fmin(sdRoundCone(p, hip, k, ra, rm), sdRoundCone(p, k, foot, rm, rb));
+  };
+  // swing and lift for a gait phase offset (its sine and cosine: so, co): walk A, run (gallop) more
+  const float A = gait < 0.5f ? 0.f : gait < 1.5f ? 0.3f : 0.6f, lift = gait < 0.5f ? 0.f : gait < 1.5f ? 0.06f : 0.13f;
+  float cw; const float sw = sycl::sincos(w, &cw);
+  auto swing = [&](float so, float co) { return A * (sw * co + cw * so); };
+  auto raise = [&](float so, float co, float s) { return lift * s * sycl::fmax(cw * co - sw * so, 0.f); };
+  const bool run = gait > 1.5f;
+  // the offsets' sines and cosines: 0, 1/4, 1/2, 3/4 of a cycle; 0.08 and 0.58 (a gallop's second leg)
+  constexpr float s08 = 0.4817537f, c08 = 0.8763067f;
+  if (kind == 0) {  // deer: a deep chest, slim legs, the neck up or down to graze
+    const float far = sdBox(p - V3{0.f, 0.86f, 0.08f}, {0.32f, 0.86f, 1.05f});
+    if (far > 0.05f) return far;
+    const float bob = run ? 0.06f * sycl::sin(2.f * w) : 0.f;
+    const V3 b{0.f, bob, 0.f};
+    float body = sdRoundCone(p, V3{0.f, 0.94f, -0.34f} + b, V3{0.f, 0.97f, 0.26f} + b, 0.2f, 0.19f);
+    body = smin(body, sdEllipsoid(p - V3{0.f, 0.9f, 0.2f} - b, {0.17f, 0.25f, 0.2f}), 0.08f);   // the chest
+    body = smin(body, sdEllipsoid(p - V3{0.f, 0.92f, -0.32f} - b, {0.17f, 0.22f, 0.2f}), 0.08f);  // the haunches
+    // legs (only where they could come nearer than the body): walk LH 0, LF .25, RH .5, RF .75;
+    // gallop: fronts together, hinds half a cycle on
+    float lg = sdBox(p - V3{0.f, 0.4f + bob, 0.f}, {0.18f, 0.44f, 0.98f});
+    if (lg < body + 0.06f) {
+      const float sLF = run ? 0.f : 1.f, cLF = run ? 1.f : 0.f, sRF = run ? s08 : -1.f, cRF = run ? c08 : 0.f;
+      const float sLH = run ? 0.f : 0.f, cLH = run ? -1.f : 1.f, sRH = run ? -s08 : 0.f, cRH = run ? -c08 : -1.f;
+      lg = leg(V3{0.1f, 0.74f, 0.3f} + b, 0.72f, swing(sLF, cLF), raise(sLF, cLF, 1.f), -0.03f, 0.045f, 0.018f);
+      lg = sycl::fmin(lg, leg(V3{-0.1f, 0.74f, 0.3f} + b, 0.72f, swing(sRF, cRF), raise(sRF, cRF, 1.f), -0.03f, 0.045f, 0.018f));
+      lg = sycl::fmin(lg, leg(V3{0.1f, 0.76f, -0.32f} + b, 0.74f, swing(sLH, cLH), raise(sLH, cLH, 1.f), 0.07f, 0.06f, 0.018f));
+      lg = sycl::fmin(lg, leg(V3{-0.1f, 0.76f, -0.32f} + b, 0.74f, swing(sRH, cRH), raise(sRH, cRH, 1.f), 0.07f, 0.06f, 0.018f));
+    }
+    // the neck from the shoulders: forward and up, or down to the grass
+    const float na = 0.65f + 1.45f * head;
+    const V3 nb = V3{0.f, 1.0f, 0.3f} + b, nt = nb + V3{0.f, sycl::cos(na), sycl::sin(na)} * (0.4f + 0.12f * head);
+    body = smin(body, sdRoundCone(p, nb, nt, 0.12f, 0.075f), 0.07f);
+    const V3 m = norm(V3{0.f, -0.45f - 0.55f * head, 0.9f - 0.65f * head});  // where the muzzle points
+    const V3 tip = nt + m * 0.27f;
+    body = smin(body, sdRoundCone(p, nt, tip, 0.09f, 0.038f), 0.035f);
+    const V3 up = V3{0.f, m.z, -m.y};  // the head's up
+    const V3 ex{sycl::fabs(p.x), p.y, p.z};
+    body = sycl::fmin(body, sdEllipsoid(ex - (nt + up * 0.1f + V3{0.085f, 0.f, -0.04f}), {0.065f, 0.085f, 0.022f}));  // ears, a little out
+    // thighs into the body; colored by whichever is nearer (a pale belly and rump)
+    const int bodyPart = (p.y < 0.8f + bob && p.z > -0.25f && p.z < 0.2f) || (p.z < -0.48f && p.y > 0.78f + bob) ? 1 : 0;
+    const int legPart = p.y < 0.05f ? 2 : 3;
+    add(smin(body, lg, 0.06f), lg < body ? legPart : bodyPart);
+    add(sdEllipsoid(p - V3{0.f, 1.02f, -0.55f} - b, {0.045f, 0.07f, 0.04f}), 0);  // the tail
+    add(len(p - tip) - 0.026f, 2);                                                  // the nose
+    add(len(ex - (nt + m * 0.07f + up * 0.04f + V3{0.065f, 0.f, 0.f})) - 0.016f, 2);  // eyes
+    return d;
+  }
+  if (kind == 1) {  // fox: low and long, a bushy tail with a white tip
+    const float far = sdBox(p - V3{0.f, 0.32f, -0.12f}, {0.2f, 0.32f, 0.72f});
+    if (far > 0.05f) return far;
+    const float bob = run ? 0.03f * sycl::sin(2.f * w) : 0.f;
+    const V3 b{0.f, bob, 0.f};
+    // trot: diagonal pairs; run: a gallop as the deer's (only near the legs)
+    float lg = sdBox(p - V3{0.f, 0.16f + bob, 0.f}, {0.12f, 0.18f, 0.48f});
+    if (lg < 0.02f) {
+      const float sRF = run ? s08 : 0.f, cRF = run ? c08 : -1.f, sRH = run ? -s08 : 0.f, cRH = run ? -c08 : 1.f;
+      lg = leg(V3{0.07f, 0.3f, 0.2f} + b, 0.3f, swing(0.f, 1.f), raise(0.f, 1.f, 0.5f), -0.015f, 0.03f, 0.016f);
+      lg = sycl::fmin(lg, leg(V3{-0.07f, 0.3f, 0.2f} + b, 0.3f, swing(sRF, cRF), raise(sRF, cRF, 0.5f), -0.015f, 0.03f, 0.016f));
+      lg = sycl::fmin(lg, leg(V3{0.07f, 0.31f, -0.22f} + b, 0.31f, swing(0.f, -1.f), raise(0.f, -1.f, 0.5f), 0.03f, 0.04f, 0.016f));
+      lg = sycl::fmin(lg, leg(V3{-0.07f, 0.31f, -0.22f} + b, 0.31f, swing(sRH, cRH), raise(sRH, cRH, 0.5f), 0.03f, 0.04f, 0.016f));
+    }
+    add(lg, 2);
+    float body = sdRoundCone(p, V3{0.f, 0.35f, -0.24f} + b, V3{0.f, 0.37f, 0.18f} + b, 0.1f, 0.095f);
+    const V3 hc = V3{0.f, 0.46f - 0.2f * head, 0.32f + 0.06f * head} + b;  // the head; down: sniffing the ground
+    body = smin(body, sdRoundCone(p, V3{0.f, 0.38f, 0.2f} + b, hc, 0.08f, 0.065f), 0.04f);
+    const V3 m = norm(V3{0.f, -0.25f - 0.6f * head, 0.95f - 0.4f * head});
+    const V3 tip = hc + m * 0.16f;
+    body = smin(body, sdRoundCone(p, hc, tip, 0.065f, 0.02f), 0.02f);
+    const V3 ex{sycl::fabs(p.x), p.y, p.z};
+    body = sycl::fmin(body, sdRoundCone(ex, hc + V3{0.04f, 0.04f, -0.02f}, hc + V3{0.05f, 0.13f, -0.03f}, 0.028f, 0.004f));  // ears
+    const float chest = sdEllipsoid(p - V3{0.f, 0.32f, 0.22f} - b, {0.07f, 0.08f, 0.06f});
+    add(body, chest < 0.01f || p.y < 0.28f + bob ? 1 : 0);
+    // the tail: out behind, curving down, swinging a little as it trots
+    const float tw = run ? 0.f : 0.06f * sycl::sin(w);
+    const V3 t0 = V3{0.f, 0.36f, -0.3f} + b, t1 = V3{tw, 0.26f, -0.62f} + b;
+    add(sdRoundCone(p, t0, t1, 0.045f, 0.075f), p.z < -0.6f ? 1 : 0);
+    add(len(p - tip) - 0.016f, 2);
+    add(len(ex - (hc + m * 0.05f + V3{0.035f, 0.035f, 0.f})) - 0.012f, 2);
+    return d;
+  }
+  // rabbit: sitting (stand), hopping (walk, run): the body rises and stretches, the hind legs kick back
+  const float far = sdBox(p - V3{0.f, 0.3f, 0.f}, {0.12f, 0.3f, 0.26f});
+  if (far > 0.04f) return far;
+  const float hop = gait < 0.5f ? 0.f : sycl::sin(3.1415927f * ph), hh = (run ? 0.16f : 0.07f) * hop, st = (run ? 0.05f : 0.025f) * hop;
+  const V3 b{0.f, hh, 0.f};
+  const float hd = head;
+  float body = sdEllipsoid(p - V3{0.f, 0.12f, -0.02f} - b, {0.085f, 0.095f, 0.13f + st});
+  const V3 hc = V3{0.f, 0.21f - 0.08f * hd, 0.1f + 0.04f * hd + st} + b;
+  body = smin(body, len(p - hc) - 0.058f, 0.035f);
+  const V3 ex{sycl::fabs(p.x), p.y, p.z};
+  const float earBack = gait > 1.5f ? 0.09f : 0.f;  // running: flattened back
+  body = sycl::fmin(body, sdRoundCone(ex, hc + V3{0.02f, 0.03f, -0.02f}, hc + V3{0.03f, 0.15f - earBack, -0.04f - earBack}, 0.018f, 0.012f));
+  // feet: hind feet flat under the body, kicked back mid-hop; small front paws
+  const float kick = 0.08f * hop;
+  body = sycl::fmin(body, sdEllipsoid(ex - (V3{0.05f, 0.025f + 0.5f * hh, -0.06f - kick}), {0.025f, 0.025f, 0.07f}));
+  body = sycl::fmin(body, sdEllipsoid(ex - (V3{0.03f, 0.03f + 0.3f * hh, 0.08f + 0.5f * st}), {0.018f, 0.03f, 0.02f}));
+  add(body, 0);
+  add(len(p - V3{0.f, 0.13f, -0.16f - st} - b) - 0.035f, 1);  // the tail
+  add(len(ex - (hc + V3{0.035f, 0.015f, 0.03f})) - 0.011f, 2);  // eyes
+  return d;
 }
 static inline float itemShape(int kind, V3 q, float amt, int &part) {
   float d = 1e30f; part = 0;
@@ -1121,6 +1241,10 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
                      sycl::fmax(sdBox(p - V3{0.17f, 0.47f, 0.27f}, {0.04f, 0.05f, 0.012f}), sycl::fabs(p.y - 0.47f) - (p.x - 0.13f) * 1.2f)) * u, 3);
       break;
     }
+    case 42: case 43: case 44: {  // the animals (creatureShape), in meters at kFurnScale
+      d = creatureShape(kind - 42, q * kFurnScale, amt, part) * (1.f / kFurnScale);
+      break;
+    }
     case 41: { // deadwood: a fallen branch on the ground along local x, two side twigs, its broken end pale (forage, kPlantScale)
       const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
       const float far = sdBox(p - V3{0.f, 0.08f, 0.f}, {0.6f, 0.14f, 0.34f});
@@ -1208,6 +1332,16 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind >= 42 && it.kind <= 44) {  // the animals: coats by season (a deer greyer in winter)
+    const float snow = gWorld.get().sky.snow;
+    const int k = it.kind - 42;
+    if (part == 2) return {0.04f, 0.035f, 0.03f};
+    if (part == 1) return {0.82f, 0.78f, 0.7f};
+    auto mix = [&](V3 a, V3 b) { return a + (b - a) * snow; };
+    if (k == 0) return part == 3 ? mix(V3{0.3f, 0.2f, 0.12f}, V3{0.27f, 0.23f, 0.2f}) : mix(V3{0.44f, 0.27f, 0.14f}, V3{0.33f, 0.28f, 0.23f});
+    if (k == 1) return {0.72f, 0.3f, 0.07f};
+    return mix(V3{0.42f, 0.35f, 0.27f}, V3{0.5f, 0.46f, 0.42f});
   }
   if (it.kind == 41) {  // deadwood: grey-brown bark in rough bands, the broken end pale
     if (part == 1) return {0.6f, 0.5f, 0.35f};

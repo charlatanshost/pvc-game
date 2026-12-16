@@ -144,6 +144,19 @@ material before `shade` was measured and made the frame slower (see Lessons).
 
 ## Lessons
 
+**Animals: what they cost** (2026-12-15, 1080p, path tracer). Deer, foxes and rabbits (creatures.hpp) are simulated on the host and drawn as items, so they cost nothing where none is in view.
+
+| View | Animals off (`PVC_CREATURES=0`) | On |
+|---|---|---|
+| Game | 12.64 ms | 12.66 ms |
+| Green | 11.05 ms | 11.05 ms |
+| Herd close-up (4 deer filling the screen, `PVC_CAM=31,12.9,-54.5,170,-8`) | 9.27 ms | 10.38 ms |
+
+- The worst case is the item stage (`itemRays`/`shadowItem`) at 1.13 ms, a deer being 15-20 SDF pieces (body, chest, haunch, neck, head, ears, four two-piece legs, tail) where the other items have a handful.
+- Two attempts at the close-up gave the same time and identical images: skipping the legs when the point is further from their box than from the body, and one `sincos` per animal instead of one per leg (each leg's offset uses constant sines). The item kernels are short of work, not math: a few hundred pixels per deer, one item list for all. Accepted as the worst case; a cheaper far stand-in (one ellipsoid beyond 40 m) would only matter with dozens in view.
+- Behaviour is tested without the GPU: `tests/creatures_test.sh` builds a made-up island (a house, clumps of trees, a wall) and checks placement, determinism, 10 minutes of grazing within range, watch-then-flee, the running player's longer reach, herds fleeing together, never crossing the wall, rabbits zigzagging, hours, and appearing only out of sight.
+- Placing them purely by habitat put most of them kilometers from the village where nobody sees them; sorting candidate spots by distance to the houses plus a random amount (deer 700 m, rabbits 250 m, foxes 900 m) keeps most within a walk.
+
 **Distant camera rays: what they cost, and object normals** (2026-12-15, 1080p, path tracer, probes and far shadows on).
 - Upper bound: camera rays capped at 300 m (`PVC_PRIMARY_RANGE=300`) save 1.1-1.3 ms (game 12.88 → 11.59, green 11.34 → 10.23, sunrise 11.25 → 10.02). Removing trees and rocks beyond 300 m from the village instead (an experiment build) saves most of that: 0.54, 0.79 and 1.08 ms. The distant terrain itself is cheap.
 - **Not the step count.** With and without the distant objects, primary rays take 37.6 vs 38.3 steps (`PVC_STEPSTATS`), and object bounds limit only 1-4% of steps. Skipping just the cell's own object after the clearance read saves as much as removing them, so the clearance map isn't the cost; replacing distant crowns with spheres saves only 0.08 ms, so the baked crown lookups aren't either. The cost is in being hit: each tree hit's normal took 6 full `scene()` calls (terrain, water, orbs, props, character), and shadow rays then start in foliage.

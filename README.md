@@ -73,6 +73,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/78_villager_book.png"><img src="screenshots/thumbs/78_villager_book.jpg" alt="The villager book open over the village green: three errands, a list of villagers with friendship bars, and one villager's details"></a><br><sub><b>The villager book:</b> your errands (up to three at once) and everyone you've met; choose one to follow on the compass.</sub></td>
 <td><a href="screenshots/life_sim/79_deadwood.png"><img src="screenshots/thumbs/79_deadwood.jpg" alt="The player splitting a fallen branch by an oak with an axe, a progress bar reading SPLITTING DEADWOOD"></a><br><sub><b>Your own axe:</b> lend the woodcutter a hand once and the axe is yours; split the fallen branches in the woods for firewood.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/80_deer_herd.png"><img src="screenshots/thumbs/80_deer_herd.jpg" alt="Three deer grazing on a grassy ridge at noon, casting shadows on the slope"></a><br><sub><b>Animals:</b> deer herds, foxes and rabbits live around the island; they lift their heads to watch you, and bolt if you come too close or run at them.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

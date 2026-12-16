@@ -33,6 +33,7 @@ VIEWS=(
   "rain|PVC_GAME=0 PVC_CLOUDS=0.97"
   "trees_shafts|PVC_GAME=0 PVC_CAM=12,7,2,60,-3 PVC_TIME=8"
   "villagers|PVC_GAME=0 PVC_CAM=-15,5.2,17,-30,-4"
+  "animals|PVC_GAME=0 PVC_CAM=31,12.9,-54.5,170,-8 PVC_TIME=9"
   "game_hud|PVC_TIME=9.5"
   "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"

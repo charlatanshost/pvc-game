@@ -789,6 +789,37 @@ class Terrain {
     return true;
   }
 
+  // Room to walk at (x, z) for a body of radius r: clear of trunks, rocks and bushes
+  // (under the crowns is fine). For the animals (creatures.hpp).
+  bool trunkClear(float x, float z, float r) const {
+    const int ci = int(std::floor((x - x0_) / ocell_)), cj = int(std::floor((z - z0_) / ocell_));
+    for (int b = -1; b <= 1; ++b)
+      for (int a = -1; a <= 1; ++a) {
+        const int i = ci + a, j = cj + b;
+        if (i < 0 || j < 0 || i >= on_ || j >= on_) continue;
+        const TerrainCell &c = hostCells[size_t(j) * on_ + i];
+        if (c.type == kObjNone) continue;
+        const float body = c.type == kObjPine ? 0.25f * c.size : c.type == kObjOak ? 0.45f * c.size : c.type == kObjBirch ? 0.42f * c.size
+                         : objectReach(c.type, c.size);
+        const float dx = x - c.x, dz = z - c.z, reach = body + r;
+        if (dx * dx + dz * dz < reach * reach) return false;
+      }
+    return true;
+  }
+  // How many trees (pines, oaks, birches) stand within R of (x, z).
+  int treesNear(float x, float z, float R) const {
+    const int ci = int(std::floor((x - x0_) / ocell_)), cj = int(std::floor((z - z0_) / ocell_)), k = int(std::ceil(R / ocell_));
+    int n = 0;
+    for (int j = std::max(cj - k, 0); j <= std::min(cj + k, on_ - 1); ++j)
+      for (int i = std::max(ci - k, 0); i <= std::min(ci + k, on_ - 1); ++i) {
+        const TerrainCell &c = hostCells[size_t(j) * on_ + i];
+        if (c.type != kObjPine && c.type != kObjOak && c.type != kObjBirch) continue;
+        const float dx = x - c.x, dz = z - c.z;
+        n += dx * dx + dz * dz < R * R;
+      }
+    return n;
+  }
+
  private:
   sycl::queue &q_;
   float *h_, *raw1_, *max1_, *raw2_, *max2_, *rawS_, *slope1_, *rawS2_, *slope2_, *slope4_, *slope0_, *rawS0_;

@@ -154,7 +154,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_STEPS` | `320` | open world: max march steps for camera rays (experiments) |
 | `PVC_NOLIGHTS` | off | `1`: no light sampling for orbs and lamps (A/B tests); lamps aren't drawn |
 | `PVC_CAM` | off | `x,y,z,yaw,pitch` (degrees): start pose of the free camera with `PVC_GAME=0`, for repeatable test views |
-| `PVC_ITEM` | off | `kind,x,z`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing; 23-26: boat, scarecrow, bench, flower bed) |
+| `PVC_ITEM` | off | `kind,x,z[,yaw[,amt]]`, several separated by `;`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing; 23-26: boat, scarecrow, bench, flower bed; 42-44: deer, fox, rabbit, with `amt` their pose: gait phase 0-1 + 2×gait (0 stand, 1 walk, 2 run) + 8×head height 0-7) |
+| `PVC_CREATURES` | `1` | `0`: no animals (deer, foxes, rabbits) in the open world |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
@@ -556,10 +557,11 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ## Tests
 
 ```bash
-tests/golden.sh            # render 35 fixed views and compare with tests/golden/ (about a minute)
+tests/golden.sh            # render 49 fixed views and compare with tests/golden/ (about a minute)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 tests/footprints_test.sh   # footprints in the snow, no GPU (under a second)
+tests/creatures_test.sh    # the animals' placement and behaviour on a made-up island, no GPU (under a second)
 ```
 
 Every test render is deterministic, so on this machine the images match exactly. See

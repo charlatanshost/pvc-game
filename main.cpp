@@ -31,6 +31,7 @@ using namespace sycl;
 #include "npc.hpp"
 #include "errand.hpp"
 #include "forage.hpp"
+#include "creatures.hpp"
 #include "footprints.hpp"
 #include "llm.hpp"
 #include "world.hpp"
@@ -801,6 +802,7 @@ int main(int argc, char **argv) {
   std::string toast; float toastT = 0.f;  // short message under the compass
   auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
   Forage forage;  // things growing wild to pick (built below)
+  Creatures creatures; CreatureWorld creatureWorld;  // the animals (creatures.hpp; built below, drawn as items)
   // the village's view of the world, for errands and memories
   auto villageCtx = [&]() {
     VillageCtx c;
@@ -859,7 +861,7 @@ int main(int argc, char **argv) {
     ItemsState is{};
     V3 vf{0, 0, 1};
     if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
-    // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see, -5 your fishing float
+    // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see, -5 your fishing float, -6 an animal
     auto scaleOf = [](int spot) { return spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -5 ? kItemScale : spot <= -3 ? kFurnScale : kItemScale; };
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot, float amt = 0.f) {
       if (is.n >= kMaxItems) return;
@@ -992,8 +994,21 @@ int main(int argc, char **argv) {
       for (size_t k = 0; k < near.size() && k < 3; ++k)
         for (const Furniture &f : houseFurn[size_t(near[k].second)].f) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3);
     }
-    static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z (any mode; kind: an itemShape)
-    if (test && terrain && sscanf(test, "%d,%f,%f", &kind, &x, &z) == 3) push(x, terrain->heightAt(x, z) - 0.01f, z, 0.f, kind, -1);
+    static const char *test = getenv("PVC_ITEM");  // test aid: kind,x,z[,yaw degrees[,amt]], more after ';' (any mode; kind: an itemShape)
+    for (const char *tp = test; tp && terrain; tp = strchr(tp, ';') ? strchr(tp, ';') + 1 : nullptr) {
+      float ty = 0.f, ta = 0.f;
+      const int got = sscanf(tp, "%d,%f,%f,%f,%f", &kind, &x, &z, &ty, &ta);
+      if (got >= 3) push(x, terrain->heightAt(x, z) - (kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds ? 0.02f : 0.01f), z, ty * 0.0174533f, kind,
+                         kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds ? -6 : -1, ta);
+    }
+    if (!creatures.all.empty()) {  // the animals near you (before the plants: these come and go)
+      static std::vector<int> nearC;
+      creatures.nearest(at.x, at.z, 120.f, 16, nearC);
+      for (int k : nearC) {
+        const Creature &c = creatures.all[size_t(k)];
+        push(c.x, c.y - 0.02f, c.z, c.yaw, kCreatureShape0 + c.kind, -6, c.pose());
+      }
+    }
     if (game && !forage.spots.empty()) {
       static std::vector<int> near;
       forage.nearest(at.x, at.z, 40.f, day, view ? 4 * kMaxItems : kMaxItems - is.n, near);  // (the nearest in view, after culling)
@@ -1466,6 +1481,38 @@ int main(int argc, char **argv) {
            forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries), forage.count(kItemFirewood),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
   }
+  // the animals (creatures.hpp): homes from the land, the same on every run
+  if (terrain && !(getenv("PVC_CREATURES") && !atoi(getenv("PVC_CREATURES")))) {  // PVC_CREATURES=0: none
+    auto tc = std::chrono::steady_clock::now();
+    CreatureWorld &cw = creatureWorld;
+    cw.x0 = terrain->originX(); cw.z0 = terrain->originZ(); cw.size = terrain->extent(); cw.water = terrain->waterLevel();
+    cw.height = [&](float x, float z) { return terrain->heightAt(x, z); };
+    cw.trees = [&](float x, float z, float r) { return terrain->treesNear(x, z, r); };
+    cw.houseDist = [&](float x, float z) {
+      float d = 1e9f;
+      for (const HousePlaced &h : world.houses) d = std::min(d, std::hypot(x - h.center.x, z - h.center.z));
+      return d;
+    };
+    cw.walkable = [&](float x, float z, float r) {
+      if (terrain->heightAt(x, z) < terrain->waterLevel() + 0.15f || !terrain->trunkClear(x, z, r) || nearFireAt(x, z, 3.f)) return false;
+      for (const HousePlaced &h : world.houses) {
+        const float dx = x - h.center.x, dz = z - h.center.z, e = std::hypot(h.info.w, h.info.d) * 0.5f + 0.8f + r;
+        if (dx * dx + dz * dz < e * e) return false;
+      }
+      for (int i = 0; i < world.state.nProps; ++i) {
+        const PropInstance &pr = world.state.props[i];
+        const float dx = x - pr.pos.x, dz = z - pr.pos.z, e = pr.radius + r + 0.3f;
+        if (dx * dx + dz * dz < e * e) return false;
+      }
+      return true;
+    };
+    creatures.build(terrainEntry ? terrainEntry->seed : 1u, cw);
+    printf("Animals: %d deer, %d foxes, %d rabbits in %.0f ms\n", creatures.count(kDeer), creatures.count(kFox), creatures.count(kRabbit),
+           std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tc).count());
+    if (getenv("PVC_LIST_OBJ"))
+      for (const Creature &c : creatures.all)
+        printf("animal %s at %.1f %.1f %.1f (%.0f m)\n", c.kind == kDeer ? "deer" : c.kind == kFox ? "fox" : "rabbit", c.x, c.y, c.z, std::hypot(c.x, c.z));
+  }
   if (getenv("PVC_LIST_OBJ") && !forage.spots.empty()) {  // test aid: the plants nearest the start
     std::vector<int> near;
     forage.nearest(0.f, 0.f, 120.f, 0, 20, near);
@@ -1924,6 +1971,14 @@ int main(int argc, char **argv) {
     if (keys['c']) cam.pos.y -= sp;
     }
 
+    if (!creatures.all.empty()) {  // the animals: they watch you (the camera, without the game), and run if you come close
+      const V3 me = game ? gameHost->pos : cam.pos;
+      static V3 last = me;
+      const float mdt = animPaused ? 0.f : dt;
+      const float sp = mdt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / mdt : 0.f;
+      last = me;
+      creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
+    }
     // NPCs: move on the GPU, then pose and bake the ones worth drawing
     static const bool matSort = getenv("PVC_MATSORT") && atoi(getenv("PVC_MATSORT"));  // experiment, see FINDINGS
     if (wf) wf->matSort = matSort;
