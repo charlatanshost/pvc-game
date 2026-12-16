@@ -346,8 +346,8 @@ one to pick it into your bag; it grows back after three days. Villagers ask you 
 gather some (the compass points to the nearest), love them as gifts, and herbs cure the
 ill.
 
-**Deadwood and the axe.** Fallen branches lie here and there in the woods, about one by
-every seventh tree. The first time you lend the woodcutter a hand, they let you keep the axe
+**Deadwood and the axe.** Fallen branches lie by about one tree in three, and driftwood
+lies along the shores of the sea and the lakes. The first time you lend the woodcutter a hand, they let you keep the axe
 you used (or they give you their old one once you're FRIENDLY). Then E
 beside a fallen branch splits it: you stand by it and chop for six seconds (a bar shows how
 far along; a move key stops), and a bundle of firewood goes in your bag. The branch is gone

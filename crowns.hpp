@@ -42,16 +42,33 @@ static inline float crownCell(int t, V3 p, int &ix, int &iy, int &iz, float &fx,
   return 0.f;
 }
 // Distance (tree sizes) to crown variant v of type t at p (tree sizes, the tree's frame).
+// Outside the box: the distance to it plus the margin is a bound, but on the box's faces that's
+// only 0.11 tree sizes, below the hit tolerance of distant rays (up to 0.3 m), which then
+// stopped on the faces: specks outlining the box round far trees, plainest against a bright
+// sunrise. So outside it's also the grid at the nearest point on the box less the way there
+// (the distance is 1-Lipschitz): the crown's real clearance there, and the larger is used.
 static inline float crownDist(const sycl::half *g, int t, int v, V3 p) {
-  int ix, iy, iz; float fx, fy, fz;
-  const float out = crownCell(t, p, ix, iy, iz, fx, fy, fz);
-  if (out > 0.f) return out + 0.9f * kCrownMargin;  // (the crown is at least kCrownMargin inside the box)
+  int ix = 0, iy = 0, iz = 0; float fx = 0.f, fy = 0.f, fz = 0.f;
+  // How far out along each axis: fmax(lo - p, p - hi, 0) is exactly 0 inside. (Not p - clamp(p):
+  // p is computed (crownPoint's multiply) and under -ffast-math the compiler fused that
+  // subtraction into an FMA, leaving a residual of about 1e-8 inside the box, so every point
+  // counted as outside and the crowns vanished.)
+  const float ax = sycl::fmax(sycl::fmax(kCrownLo[t][0] - p.x, p.x - kCrownHi[t][0]), 0.f);
+  const float ay = sycl::fmax(sycl::fmax(kCrownLo[t][1] - p.y, p.y - kCrownHi[t][1]), 0.f);
+  const float az = sycl::fmax(sycl::fmax(kCrownLo[t][2] - p.z, p.z - kCrownHi[t][2]), 0.f);
+  const float o2 = ax * ax + ay * ay + az * az;
+  if (o2 > 0.16f) return sycl::sqrt(o2) + 0.9f * kCrownMargin;  // (over 0.4 out: the plain bound clears the tolerance)
+  const V3 pc{sycl::clamp(p.x, kCrownLo[t][0], kCrownHi[t][0]), sycl::clamp(p.y, kCrownLo[t][1], kCrownHi[t][1]), sycl::clamp(p.z, kCrownLo[t][2], kCrownHi[t][2])};
+  crownCell(t, pc, ix, iy, iz, fx, fy, fz);
   const int nx = kCrownN[t][0], ny = kCrownN[t][1];
   const sycl::half *b = g + crownOffset(t, v) + (size_t(iz) * ny + iy) * nx + ix;
   const size_t sy = size_t(nx), sz = size_t(nx) * ny;
   const float c00 = tmix(float(b[0]), float(b[1]), fx), c10 = tmix(float(b[sy]), float(b[sy + 1]), fx);
   const float c01 = tmix(float(b[sz]), float(b[sz + 1]), fx), c11 = tmix(float(b[sz + sy]), float(b[sz + sy + 1]), fx);
-  return kCrownLip * tmix(tmix(c00, c10, fy), tmix(c01, c11, fy), fz);
+  const float in = kCrownLip * tmix(tmix(c00, c10, fy), tmix(c01, c11, fy), fz);
+  if (!(o2 > 0.f)) return in;
+  const float out = sycl::sqrt(o2);
+  return sycl::fmax(out + 0.9f * kCrownMargin, in - out);  // (the crown is at least kCrownMargin inside the box)
 }
 // Shade at p: x = 0 (crevice) .. 1 (outer tip), y = the clump's tint 0..1.
 static inline sycl::float2 crownShade(const sycl::half2 *g, int t, int v, V3 p) {

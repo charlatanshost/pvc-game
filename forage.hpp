@@ -4,7 +4,7 @@
 //   berries      beside bushes
 //   herbs        on hillsides and high ground
 //   wildflowers  in low, flat meadows
-//   deadwood     fallen branches near trees (kItemFirewood): split with the woodcutter's axe, not picked
+//   deadwood     fallen branches near trees, driftwood on the shores (kItemFirewood): split with the woodcutter's axe, not picked
 // Walk over one to pick it (main.cpp); it grows back after kRegrowDays, in its season (deadwood:
 // kRegrowWood, any season). The nearest
 // ones are drawn as items (scene.hpp ItemsState, own ray kernels): they are not in
@@ -79,17 +79,27 @@ class Forage {
         if (kind < 0 || (w.clear && !w.clear(x, z))) continue;
         add(x, z, kind, h);
       }
-    // deadwood (last, so older saves' picked plants keep their numbers): a fallen branch lying a little way out from about one tree in seven, on gentle ground
+    // deadwood (last, so older saves' picked plants keep their numbers): a fallen branch lying a little way out from about one tree in three, on gentle ground
     for (size_t k = 0; k < w.objs.size(); ++k) {
       const ForageWorld::Obj &o = w.objs[k];
       if (!(o.type == 1 || o.type == 2 || o.type == 4)) continue;
       const uint32_t h = hash(seed * 0x2545F491u ^ uint32_t(k) * 0x9E3779B1u);
-      if (unit(h) > 0.14f) continue;
+      if (unit(h) > 0.33f) continue;
       const float a = 6.2832f * unit(hash(h + 3u)), r = (0.9f + 0.6f * unit(hash(h + 5u))) * o.size + 1.f;
       const float x = o.x + r * std::cos(a), z = o.z + r * std::sin(a);
       if (slope(x, z) > 0.35f) continue;  // (like mushrooms: by a tree, so not the open-ground check)
       add(x, z, kItemFirewood, h);
     }
+    // driftwood: branches washed up along the shores (a 12 m grid, the cells just above the water)
+    for (int j = 0; j < n; ++j)
+      for (int i = 0; i < n; ++i) {
+        const uint32_t h = hash(seed * 0x61C88647u ^ uint32_t(j * n + i) * 0x3C6EF372u);
+        if (unit(h) > 0.3f) continue;
+        const float x = w.x0 + (i + unit(hash(h + 11u))) * cell, z = w.z0 + (j + unit(hash(h + 13u))) * cell;
+        const float alt = w.height(x, z) - w.water;
+        if (alt < 0.5f || alt > 1.6f || slope(x, z) > 0.3f || (w.clear && !w.clear(x, z))) continue;
+        add(x, z, kItemFirewood, h);
+      }
     picked.assign(spots.size(), -1);
     // a grid of cells for nearby lookups
     gx0_ = w.x0; gz0_ = w.z0; gn_ = std::max(1, int(w.size / kGrid) + 1);
