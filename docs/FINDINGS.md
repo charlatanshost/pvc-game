@@ -144,6 +144,23 @@ material before `shade` was measured and made the frame slower (see Lessons).
 
 ## Lessons
 
+**Only the lights near the camera, and lit** (2026-12-16, 1080p, path tracer). `scatter` loops over a per-frame list of light indices (`WorldState::near`, main.cpp `lightMask`) instead of every light from `lamp0`: lights more than 230 m from the camera, lamps and fires by day and dark lanterns are left out. Against the last commit (both measured the same hour; the machine read 0.3 ms slower than when Willowmere's numbers below were taken):
+
+| View | Every light | Near and lit |
+|---|---|---|
+| Game | 13.05 ms | 12.55 ms |
+| Green | 11.36 ms | 10.97 ms |
+| House | 8.33 ms | 7.96 ms |
+| Night | 11.68 ms | 11.39 ms |
+| Woods | 10.12 ms | 9.92 ms |
+| Sunrise | 11.04 ms | 10.73 ms |
+
+- A bit per light (skip the light if its bit is off) saved only 0.07 ms: the test costs every remaining light too, and the woods got 0.05 ms slower in `shade`. A list of indices does the test once per frame on the host.
+- Leaving out Willowmere's 12 lights from Oakhollow gave 0.1-0.13 ms. Most of the rest came from the day: lamps and fires by day, and dark lanterns inside houses, cost a loop step each just for `lightAt` to say no. The night view gains least, since its lights are lit.
+- The golden images all pass (noise only): a light 230 m off lights nothing in view but its own bulb, which `lampsHit` still draws.
+
+**Villagers walking between villages** (2026-12-16). Game time runs 30 s real to the hour, so a villager walking the 507 m road at a stroll takes most of a game hour, and every visible metre of it counts. With a 3-hour visit, they spent the whole of it on the road. They now jump to the next road point every half second wherever nobody can see: more than 140 m from the camera, or more than 25 m and outside a cone round the view direction. Watched from Oakhollow's green, a visitor walks the last 80 m or so of the road. A villager who is late home is put back on their own green, but only if they're out of sight, more than 40 m from the camera and more than 60 m from their house, so nobody vanishes in front of you.
+
 **A second village: what it costs** (2026-12-16, 1080p, path tracer). Willowmere (6 villagers, 4 houses, 2 lamps, a fire) against the same build with the previous scene file:
 
 | View | Before | With Willowmere |

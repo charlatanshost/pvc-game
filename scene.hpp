@@ -119,6 +119,8 @@ struct WorldState {
   PointLight lights[kMaxLights];   // lamps first: lights[0, nLamps)
   int nLights, nLamps;
   int lamp0, homeLight;             // lights before lamp0 are skipped (lantern night's, while it isn't on); your home's lantern (-1: none)
+  int nNear;                        // the lights near enough the camera to light what's seen: lights[near[0, nNear)]
+  uint8_t near[kMaxLights];         // (ascending; set per frame by main.cpp lightMask; lamp0 still applies)
   // your home's inside, as a box (light picking: its walls hide the lights on the other side)
   V3 homeC; float homeHW;          // floor center; half width along homeSide
   V3 homeSide; float homeHD;       // half depth along homeOut
@@ -2640,14 +2642,16 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
   // as close as the one inside) wasted many samples, black specks the denoiser couldn't hide on
   // a moving character. Inside, only the home's lantern is picked (the lamps' light through the
   // windows is lost, which is very little); outside, the home's lantern is picked less often.
-  int k0 = w.lamp0, k1 = w.nLights;
+  int k0 = w.lamp0, nk = w.nNear;
   bool inHome = false;
   if (w.homeLight >= 0) {
     const V3 hp = p - w.homeC;
     inHome = hp.y > -0.3f && hp.y < w.homeH && sycl::fabs(dot(hp, w.homeSide)) < w.homeHW && sycl::fabs(dot(hp, w.homeOut)) < w.homeHD;
-    if (inHome) { k0 = w.homeLight; k1 = k0 + 1; }
+    if (inHome) { k0 = w.homeLight; nk = 1; }
   }
-  for (int k = k0; k < k1; ++k) {
+  for (int j = 0; j < nk; ++j) {
+    const int k = inHome ? k0 : int(w.near[j]);
+    if (k < k0) continue;  // (lantern night's and the villagers' while they're out)
     V3 c, e; float rad;
     if (!lightAt(w, k, t, c, rad, e)) continue;
     V3 dc = c - p;

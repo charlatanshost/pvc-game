@@ -168,6 +168,12 @@ struct NpcBrain {
   int blockedN = 0;                     // times blocked since last arriving anywhere
   int detours = 0;                      // detours tried on the way to this target
   int group = 0;                        // their village (the npc line they came from): its walk grid, gatherings, friends
+  // a day out in another village (setTrip): across their green to the road, along it, a few hours
+  // on the other green, and back. trip: 0 none, 1 to the road, 2 on the road there, 3 there,
+  // 4 to the road home, 5 on the road home, 6 across their own green
+  int trip = 0, tripTo = -1; float tripFrom = 0.f, tripUntil = 0.f;
+  int at = 0;                           // the village whose walk grid they're on (-1: the road between)
+  bool onRoad = false; std::vector<V3> road; int roadK = 0; float hopT = 0.f;
 };
 
 // A group from an "npc" line.
@@ -199,7 +205,7 @@ class NpcCrowd {
         float a = 6.2831853f * rnd(), d = g.radius * std::sqrt(rnd()) * 0.8f;
         s.pos = g.home + V3{std::cos(a) * d, 0, std::sin(a) * d};
         s.pos.y = groundAt(s.pos.x, s.pos.z, g.home.y);
-        b.home = g.home; b.home.y = s.pos.y; b.radius = g.radius; b.group = gi;
+        b.home = g.home; b.home.y = s.pos.y; b.radius = g.radius; b.group = b.at = gi;
         s.target = b.target = s.pos; b.wait = 4.f * rnd();
         s.yaw = 6.2831853f * rnd();
         s.serial = b.serial = 0; s.targetOk = 1;
@@ -294,7 +300,7 @@ class NpcCrowd {
     if (!n_) return;
     if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
     dt = std::fmin(dt, 0.05f);
-    clock_ += dt;
+    clock_ += dt; hour_ = hour;
     if (dt > 0.f)
       for (int i = 0; i < n_; ++i) think(i, dt, player, cam, hour, i == talking);
     std::copy(cmdHost_, cmdHost_ + n_, cmdStage_);  // (the copy runs later: cmdHost_ may change meanwhile)
@@ -622,6 +628,70 @@ class NpcCrowd {
   // A gathering (lantern night, main.cpp): while on, everyone up stays out till `until` (the
   // early sleepers come out again) and mills about 3.5-6 m round their village's c, facing it
   // (c[g]: village g's fire; villages without one don't gather).
+  // The roads between villages: the scene's footpaths as a graph (points that meet, or a path's end on
+  // another path, join), and the shortest way along them from the node nearest each green to each
+  // other green's (roads_[a][b], empty: no way). Villagers walk them straight, node to node.
+  void setRoads(const std::vector<std::vector<V3>> &paths) {
+    const int G = int(groups_.size());
+    roads_.assign(size_t(G), std::vector<std::vector<V3>>(size_t(G)));
+    std::vector<V3> node; std::vector<std::vector<std::pair<int, float>>> adj;
+    auto add = [&](V3 p) { for (size_t k = 0; k < node.size(); ++k) if (std::hypot(node[k].x - p.x, node[k].z - p.z) < 2.f) return int(k);
+                           node.push_back(p); adj.emplace_back(); return int(node.size()) - 1; };
+    auto link = [&](int a, int b) { if (a == b) return; const float d = std::hypot(node[size_t(a)].x - node[size_t(b)].x, node[size_t(a)].z - node[size_t(b)].z);
+                                    adj[size_t(a)].push_back({b, d}); adj[size_t(b)].push_back({a, d}); };
+    std::vector<std::vector<int>> ids;
+    for (const auto &pl : paths) { std::vector<int> v; for (const V3 &p : pl) v.push_back(add(p)); for (size_t k = 1; k < v.size(); ++k) link(v[k - 1], v[k]); ids.push_back(v); }
+    for (size_t a = 0; a < paths.size(); ++a)  // a path's ends on another path's legs
+      for (int e : {ids[a].front(), ids[a].back()})
+        for (size_t b = 0; b < paths.size(); ++b) {
+          if (a == b) continue;
+          for (size_t k = 0; k + 1 < ids[b].size(); ++k) {
+            const V3 p = node[size_t(e)], u = node[size_t(ids[b][k])], v = node[size_t(ids[b][k + 1])];
+            const float ux = v.x - u.x, uz = v.z - u.z, l2 = std::max(ux * ux + uz * uz, 1e-6f);
+            const float t = std::clamp(((p.x - u.x) * ux + (p.z - u.z) * uz) / l2, 0.f, 1.f);
+            if (std::hypot(p.x - u.x - ux * t, p.z - u.z - uz * t) < 2.f) { link(e, ids[b][k]); link(e, ids[b][k + 1]); }
+          }
+        }
+    std::vector<int> start(size_t(G), -1);  // the node nearest each green (within 40 m)
+    for (int g = 0; g < G; ++g) {
+      float bd = 40.f;
+      for (size_t k = 0; k < node.size(); ++k) { const float d = std::hypot(node[k].x - groups_[size_t(g)].home.x, node[k].z - groups_[size_t(g)].home.z); if (d < bd) { bd = d; start[size_t(g)] = int(k); } }
+    }
+    for (int a = 0; a < G; ++a) {
+      if (start[size_t(a)] < 0) continue;
+      std::vector<float> dist(node.size(), 1e30f); std::vector<int> prev(node.size(), -1);
+      std::vector<char> done(node.size(), 0);
+      dist[size_t(start[size_t(a)])] = 0.f;
+      for (;;) {  // (a few dozen nodes: no heap needed)
+        int u = -1; for (size_t k = 0; k < node.size(); ++k) if (!done[k] && dist[k] < 1e29f && (u < 0 || dist[k] < dist[size_t(u)])) u = int(k);
+        if (u < 0) break;
+        done[size_t(u)] = 1;
+        for (auto [v, w] : adj[size_t(u)]) if (dist[size_t(u)] + w < dist[size_t(v)]) { dist[size_t(v)] = dist[size_t(u)] + w; prev[size_t(v)] = u; }
+      }
+      for (int b = 0; b < G; ++b) {
+        if (b == a || start[size_t(b)] < 0 || dist[size_t(start[size_t(b)])] > 1e29f) continue;
+        std::vector<V3> r;
+        for (int k = start[size_t(b)]; k >= 0; k = prev[size_t(k)]) r.push_back(node[size_t(k)]);
+        std::reverse(r.begin(), r.end());
+        for (V3 &p : r) p.y = groundAt(p.x, p.z, 0.f);
+        roads_[size_t(a)][size_t(b)] = r;
+        printf("Road %d -> %d: %zu nodes, %.0f m\n", a, b, r.size(), dist[size_t(start[size_t(b)])]);
+      }
+    }
+  }
+  // Villager i spends hours from..until today in village `to` (-1: no trip); taken up when they're out and free.
+  void setTrip(int i, int to, float from, float until) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    if (b.trip) return;  // (already on one)
+    b.tripTo = to >= 0 && to != b.group && to < int(groups_.size()) ? to : -1; b.tripFrom = from; b.tripUntil = until;
+  }
+  // The camera's horizontal forward direction (travellers hop along the road where it isn't looking).
+  void setView(V3 fwd) { fwd.y = 0.f; camFwd_ = len(fwd) > 1e-4f ? norm(fwd) : V3{0, 0, 1}; }
+  bool hasRoad(int a, int b) const { return size_t(a) < roads_.size() && size_t(b) < roads_.size() && !roads_[size_t(a)][size_t(b)].empty(); }
+  // Where villager i is today: their village, or the one they're visiting (on the road there: that one; home: theirs)
+  int awayIn(int i) const { const NpcBrain &b = brains_[size_t(i)]; return b.trip >= 1 && b.trip <= 3 ? b.tripTo : -1; }
+  int tripLeg(int i) const { return brains_[size_t(i)].trip; }
   void setGather(bool on, const std::vector<V3> &c, float until) {
     gatherOn_ = on; gatherUntil_ = until;
     gatherC_.assign(walk_.size(), V3{0, -1e9f, 0});
@@ -668,8 +738,14 @@ class NpcCrowd {
   }
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
+    if (b.onRoad && !b.road.empty()) {  // on the road: on along it from the next node (after a way round)
+      b.finalTarget = b.road.back(); b.path = b.road; b.pathK = std::min(b.roadK, int(b.road.size()) - 1);
+      b.target = b.path[size_t(b.pathK)]; b.viaLeg = b.pathK + 1 < int(b.path.size()); b.noRoute = false;
+      ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
+      return;
+    }
     b.finalTarget = b.target = p; b.viaLeg = b.noRoute = false; b.pathK = 0;
-    const int r = walk_.empty() ? -1 : walk_[size_t(b.group)].route(host_[&b - brains_.data()].pos, p, b.path);
+    const int r = walk_.empty() || b.at < 0 ? -1 : walk_[size_t(b.at)].route(host_[&b - brains_.data()].pos, p, b.path);
     if (r == 0) b.noRoute = true;
     if (r == 1 && b.path.size() > 1) { b.target = b.path[0]; b.viaLeg = true; }
     if (r != 1) b.path.clear();
@@ -696,7 +772,7 @@ class NpcCrowd {
     --b.nWork; b.workK = 0;
   }
   // Is i's friend out (not indoors, not going home), to be visited?
-  bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && brains_[b.visit].phase == kNpcOut; }
+  bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && !b.trip && !brains_[b.visit].trip && brains_[b.visit].phase == kNpcOut; }
   void newTarget(NpcBrain &b, bool evening) {
     // (in and out of a house: straight along the doorway, from the porch in front of it)
     if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door, b.phase == kNpcGoingHome); return; }
@@ -709,6 +785,7 @@ class NpcCrowd {
       setTarget(b, c);
       return;
     }
+    if (b.phase == kNpcOut && tripTarget(b)) return;  // a day out: the next leg
     if (b.calling && b.phase == kNpcOut) {  // on the player's porch: a spot near it
       float a = 6.2831853f * npcRand(b.rng), r = 1.2f * std::sqrt(npcRand(b.rng));
       V3 c = b.callAt + V3{std::cos(a) * r, 0, std::sin(a) * r};
@@ -744,17 +821,72 @@ class NpcCrowd {
       return;
     }
     const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
+    const V3 green = b.trip == 3 ? groups_[size_t(b.tripTo)].home : b.home;  // (away for the day: round the other green)
     V3 c;
     for (int t = 0; t < 6; ++t) {  // (not into the fire)
       float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
-      c = b.home + V3{std::cos(a) * r, 0, std::sin(a) * r};
+      c = green + V3{std::cos(a) * r, 0, std::sin(a) * r};
       bool clear = true;
       for (const V3 &a : avoid_) clear = clear && std::hypot(c.x - a.x, c.z - a.y) > a.z;
       if (clear) break;
     }
-    c.y = groundAt(c.x, c.z, b.home.y);
+    c.y = groundAt(c.x, c.z, green.y);
     setTarget(b, c);
   }
+  // ---- a day out (setTrip) ----
+  // Out of the camera's sight: beyond drawing, or more than 25 m off and outside a cone wider than the view.
+  bool unseen(V3 p, V3 cam) const {
+    V3 d = p - cam; d.y = 0.f;
+    const float l = len(d);
+    return l > kDrawDist + 20.f || (l > 25.f && dot(d, camFwd_) < 0.45f * l);
+  }
+  bool tripDue(const NpcBrain &b, float hour) const {
+    return b.trip == 0 && b.tripTo >= 0 && hour >= b.tripFrom && hour < b.tripUntil - 1.f && b.phase == kNpcOut && !b.ailing && !b.calling &&
+           !b.guest && !b.companion && b.visit < 0 && size_t(b.group) < roads_.size() && !roads_[size_t(b.group)][size_t(b.tripTo)].empty();
+  }
+  void startRoad(NpcBrain &b, const std::vector<V3> &road) {
+    b.road = road; b.roadK = 0; b.onRoad = true; b.at = -1; b.hopT = 0.f;
+    routeTo(b, road.back());
+    b.toWork = b.atWork = b.gatherSpot = false; b.detours = 0;
+  }
+  // The trip's next leg, if one is due or under way (false: an ordinary target).
+  bool tripTarget(NpcBrain &b) {
+    const float hour = hour_;
+    if (b.trip == 0 && tripDue(b, hour)) {  // off: across the green to the road
+      b.trip = 1; b.at = b.group; b.wait = 0.f;
+      setTarget(b, roads_[size_t(b.group)][size_t(b.tripTo)].front());
+      return true;
+    }
+    if (b.trip == 3 && hour >= b.tripUntil) {  // time to go home: to the road's end on this green
+      b.trip = 4;
+      setTarget(b, roads_[size_t(b.tripTo)][size_t(b.group)].front());
+      return true;
+    }
+    if (b.trip == 1 || b.trip == 2 || b.trip == 4 || b.trip == 5 || b.trip == 6) {  // (on the way: carry on to the same place)
+      if (b.onRoad) routeTo(b, b.road.back());
+      else setTarget(b, b.finalTarget);
+      return true;
+    }
+    return false;
+  }
+  // Arrived at the end of a leg: the next one (false: not on a trip).
+  bool tripArrived(NpcBrain &b) {
+    switch (b.trip) {
+      case 1: startRoad(b, roads_[size_t(b.group)][size_t(b.tripTo)]); b.trip = 2; return true;
+      case 2: {  // into the other village: a spot on its green
+        b.onRoad = false; b.at = b.tripTo; b.trip = 3;
+        b.tripUntil = std::max(b.tripUntil, hour_ + 1.5f);  // (a good while there, however long the way took)
+        const V3 g = groups_[size_t(b.tripTo)].home;
+        setTarget(b, V3{g.x + 2.f * (npcRand(b.rng) - 0.5f), groundAt(g.x, g.z, g.y), g.z + 2.f * (npcRand(b.rng) - 0.5f)});
+        return true;
+      }
+      case 4: startRoad(b, roads_[size_t(b.tripTo)][size_t(b.group)]); b.trip = 5; return true;
+      case 5: b.onRoad = false; b.at = b.group; b.trip = 6; setTarget(b, b.home); return true;
+      case 6: endTrip(b); b.wait = 1.f + 2.f * npcRand(b.rng); return false;  // home again: an ordinary day
+      default: return false;
+    }
+  }
+  void endTrip(NpcBrain &b) { b.trip = 0; b.tripTo = -1; b.onRoad = false; b.road.clear(); b.at = b.group; }
 
   // Villager i's seat at home (nullptr: none: no house, or more residents than seats).
   const HomeSeat *homeSeat(int i) const {
@@ -916,7 +1048,7 @@ class NpcCrowd {
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     b.talking = talking;
     {
-      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling;
+      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour);
       if (w && !b.workNow && b.phase == kNpcOut && !b.toWork) b.wait = std::fmin(b.wait, 0.5f);  // time for work: off at once
       b.workNow = w;
       if (b.toWork && !w && b.phase == kNpcOut) newTarget(b, evening);  // work's over before they got there
@@ -946,7 +1078,17 @@ class NpcCrowd {
       c.target = b.target; c.serial = b.serial;
       return;
     }
-    if (night && b.phase == kNpcOut) { b.phase = kNpcGoingHome; setTarget(b, b.door); b.wait = std::fmin(b.wait, 0.5f); }
+    if (b.trip && b.phase == kNpcOut) {
+      // away after dark (or very late): home at once, if nobody's watching them or their green
+      if ((night || hour >= b.tripUntil + 2.f) && unseen(s.pos, cam) && len(cam - s.pos) > 40.f && len(cam - b.home) > 60.f) {
+        endTrip(b); setTarget(b, V3{b.home.x, groundAt(b.home.x, b.home.z, b.home.y), b.home.z}, false); b.appear = true; b.wait = 0.f;
+      } else if (b.trip == 3 && night) b.wait = std::fmin(b.wait, 0.5f);  // (seen: they set off home now)
+      // on the road out of sight (beyond drawing, and so is the next node): on to the next node at once
+      if (b.onRoad && (b.hopT += dt) > 0.5f && unseen(s.pos, cam) && unseen(b.target, cam)) {
+        b.hopT = 0.f; b.appear = true; b.wait = 0.f;
+      }
+    }
+    if (night && b.phase == kNpcOut && !b.trip) { b.phase = kNpcGoingHome; setTarget(b, b.door); b.wait = std::fmin(b.wait, 0.5f); }
     if (!night && b.phase == kNpcGoingHome) { b.phase = kNpcOut; b.wait = 0.5f; }
     // the GPU found the target unreachable: another one (or another door)
     if (checked && !s.targetOk && b.viaLeg && !b.noRoute && detour(b, s)) {
@@ -1000,11 +1142,17 @@ class NpcCrowd {
       if (checked && len(d) < 0.7f && b.viaLeg) {  // at a waypoint: on to the next (without stopping)
         if (b.pathK + 1 < int(b.path.size())) {
           b.target = b.path[size_t(++b.pathK)]; b.viaLeg = b.pathK + 1 < int(b.path.size());
+          if (b.onRoad) b.roadK = b.pathK;
           ++b.serial; b.progBest = 1e30f; b.progT = 0.f;
         } else routeTo(b, b.finalTarget);  // past a way round: the way on from here
         c.mode = kNpcWalk;
       } else if (checked && len(d) < 0.4f) {
         b.fails = b.blockedN = 0;
+        if (b.trip && b.phase == kNpcOut && tripArrived(b)) {  // the end of a leg of a day out: the next
+          c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
+          if (b.appear) { c.mode = kNpcAppear; b.appear = false; }
+          return;
+        }
         if (b.phase == kNpcGoingHome && b.house >= 0) {          // on the porch: in through the doorway
           b.phase = kNpcEntering; setTarget(b, b.inside, false); c.mode = kNpcWalk; c.target = b.target; c.serial = b.serial;
           return;
@@ -1081,11 +1229,13 @@ class NpcCrowd {
   int drawn_ = 0;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
-  bool gathers(const NpcBrain &b) const { return gatherOn_ && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
+  bool gathers(const NpcBrain &b) const { return gatherOn_ && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
   V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;
   std::vector<WalkGrid> walk_;  // one per village (group)
+  std::vector<std::vector<std::vector<V3>>> roads_;  // roads_[from][to]: footpath nodes from one green to the other
+  float hour_ = 12.f; V3 camFwd_{0, 0, 1};
   std::vector<NpcGroup> groups_;
   std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
   int helper_ = -1;  // setHelper

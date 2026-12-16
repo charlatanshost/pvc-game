@@ -794,6 +794,18 @@ int main() {
     printf("two villages: %d presents for neighbours, %d for the other village, %d friends calling\n", same, across, visits);
     CHECK(across > 0 && same > 2 * across && visits > 0);
   }
+  {  // a day out: met in the other village, they say where they're from and where they are
+    TalkInfo t{}; t.name = "Nora"; t.age = 40; t.trait = "kind"; t.job = "keeper of the green"; t.hour = 11.f;
+    t.away = "Oakhollow"; t.own = "Willowmere";
+    t.line = 0; std::string g = npcSay(t);
+    printf("  day out: %s\n", g.c_str());
+    CHECK(g.find("Willowmere") != std::string::npos && g.find("Oakhollow") != std::string::npos && npcCheck(t, g));
+    int named = 0;
+    for (int l = 3; l < 40; l += 3) { t.line = l; const std::string s = npcSay(t); named += s.find("Oakhollow") != std::string::npos || s.find("Willowmere") != std::string::npos; CHECK(npcCheck(t, s)); }
+    CHECK(named >= 10);
+    TalkInfo h = t; h.away = h.own = nullptr; h.village = "Willowmere"; h.from = "Oakhollow"; h.line = 0;  // at home: a visitor's welcome
+    CHECK(npcSay(h).find("Welcome to Willowmere") != std::string::npos);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

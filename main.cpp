@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 using namespace sycl;
 
@@ -334,7 +335,42 @@ int main(int argc, char **argv) {
     ws.lamp0 = lampFirst;  // (both off)
     if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0, ws.homeLight = -1;  // A/B: no light sampling
     printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
+    static_assert(kMaxLights <= 256, "WorldState::near holds uint8 indices");
+    ws.nNear = ws.nLights;  // (all until the camera's known: lightMask)
+    for (int k = 0; k < ws.nLights; ++k) ws.near[k] = uint8_t(k);
   }
+  // lights far from the camera are skipped by every ray: none reaches more than ~30 m (lum*rad^2/d^2 over
+  // kLightCutoff), so one more than kLightFar from the camera can only light what's kLightFar - 30 m away,
+  // a few pixels at most. Each light costs every ray ~0.01 ms at 1080p, so a second village's dozen lamps
+  // only cost while you're near it. Moving ones (orbs, the villagers' lanterns and yours) are always on.
+  constexpr float kLightFar = 230.f;
+  std::vector<V3> lightAnchor(world.state.nLights);
+  std::vector<char> lightAlways(world.state.nLights, 0);
+  for (int k = 0; k < world.state.nLights; ++k) {
+    const PointLight &L = world.state.lights[k];
+    lightAnchor[k] = L.pos;
+    lightAlways[k] = L.orb >= 0 || L.orb == -2 || k == handLight || (npcLight0 >= 0 && k >= npcLight0 && k < npcLight0 + kNpcLanterns);
+  }
+  const bool lightCullOn = openWorld && !(getenv("PVC_LIGHTCULL") && !atoi(getenv("PVC_LIGHTCULL")));
+  // Dark ones are left out too: the lamps and fires by day (lamps == sky.lamps, 0 by day) and the
+  // lanterns that are out (emit 0): lightAt() would only turn them down, after a loop step each.
+  auto lightMask = [&](V3 camPos, float lamps) {
+    if (!lightCullOn) return;
+    WorldState &ws = world.state;
+    uint8_t near[kMaxLights]; int n = 0;
+    for (int k = 0; k < ws.nLights; ++k) {
+      const PointLight &L = ws.lights[k];
+      if ((L.orb == -1 || L.orb == -4) && !(lamps > 0.f)) continue;
+      if (L.orb == -3 && !(L.emit.x + L.emit.y + L.emit.z > 0.f)) continue;
+      if (lightAlways[k] || len(lightAnchor[k] - camPos) < kLightFar) near[n++] = uint8_t(k);
+    }
+    if (n != ws.nNear || memcmp(near, ws.near, size_t(n))) {
+      ws.nNear = n; memcpy(ws.near, near, size_t(n));
+      static_assert(offsetof(WorldState, near) == offsetof(WorldState, nNear) + sizeof(int), "nNear, near adjacent");
+      const size_t bytes = sizeof(int) + size_t(n);
+      q.memcpy(gWorld, stage(&ws.nNear, bytes), bytes, offsetof(WorldState, nNear));
+    }
+  };
   // lamp0: lantern night's lanterns and the villagers' are skipped by every ray while they're out
   auto setLamp0 = [&]() {
     const int lamp0 = festLit ? festLight0 : npcLit ? npcLight0 : lampFirst;
@@ -777,6 +813,13 @@ int main(int argc, char **argv) {
         if (getenv("PVC_LIST_OBJ")) printf("house %d seats at %.2f %.2f and %.2f %.2f\n", hf.h, hf.seat[0].seat.x, hf.seat[0].seat.z, hf.seat[1].seat.x, hf.seat[1].seat.z);
       }
       if (getenv("PVC_ATHOME")) crowd->startAtHome();  // test aid: everyone at home at their table
+      if (terrain) {  // the roads between the villages: the footpaths
+        std::vector<std::vector<V3>> paths;
+        for (auto &e : entries) if (e.path) paths.push_back(e.points);
+        crowd->setRoads(paths);
+      }
+      int ti, tg; float tf = 0.f, tu = 24.f;  // PVC_TRIP=i,village[,from,until]: villager i spends those hours there (test aid)
+      if (getenv("PVC_TRIP") && sscanf(getenv("PVC_TRIP"), "%d,%d,%f,%f", &ti, &tg, &tf, &tu) >= 2) crowd->setTrip(ti, tg, tf, tu);
     }
   }
 #ifdef PVC_HAVE_LLM
@@ -2486,8 +2529,11 @@ int main(int argc, char **argv) {
           ti.atWork = crowd->atWork(talkNpc) ? jobDoing(village.job(talkNpc), seasonOf(day)) : nullptr;
           static std::vector<std::string> villageNames;  // (title case: "Willowmere")
           if (villageNames.empty()) for (int g = 0; g < crowd->groups(); ++g) villageNames.push_back(titleCase(crowd->group(g).name));
-          if (crowd->groupOf(talkNpc) > 0 && !villageNames[size_t(crowd->groupOf(talkNpc))].empty() && !villageNames[0].empty()) {
-            ti.village = villageNames[size_t(crowd->groupOf(talkNpc))].c_str(); ti.from = villageNames[0].c_str();  // (a visitor there)
+          const int away = crowd->awayIn(talkNpc), own = crowd->groupOf(talkNpc);
+          if (away >= 0 && !villageNames[size_t(away)].empty() && !villageNames[size_t(own)].empty()) {  // on a day out
+            ti.away = villageNames[size_t(away)].c_str(); ti.own = villageNames[size_t(own)].c_str();
+          } else if (own > 0 && !villageNames[size_t(own)].empty() && !villageNames[0].empty()) {
+            ti.village = villageNames[size_t(own)].c_str(); ti.from = villageNames[0].c_str();  // (you're the visitor there)
           }
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
@@ -2521,8 +2567,10 @@ int main(int argc, char **argv) {
             V3 op{orbOrigin.x + orbSpacing * oi, 0.f, orbOrigin.z + orbSpacing * oj};
             if (ti.orbDist < 0.f || flat(op) < ti.orbDist) { ti.orbDist = flat(op); ti.orbBearing = bearing(op); orbK = k; }
           }
+          const std::string &ownName = crowd->group(crowd->groupOf(talkNpc)).name;  // (not their own village: they'd hardly send you there)
           for (size_t k = 0; k < pois.size(); ++k)
-            if (!(discovered >> k & 1u) && (!ti.poiName || flat(pois[k].p) < ti.poiDist)) {
+            if (!(discovered >> k & 1u) && (!ti.poiName || flat(pois[k].p) < ti.poiDist) &&
+                !(ownName.size() && strcasecmp(pois[k].name.c_str(), ownName.c_str()) == 0)) {
               ti.poiName = pois[k].name.c_str(); ti.poiDist = flat(pois[k].p); ti.poiBearing = bearing(pois[k].p); poiK = int(k);
             }
           // they'll remember what they pointed you to
@@ -2601,6 +2649,28 @@ int main(int argc, char **argv) {
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
         for (int i = 0; i < crowd->count(); ++i) crowd->setNeeds(i, village.ailing(i), meet && i == ma ? mb : -1);
+        static int tripDay = -1;  // a day out: most days someone from each village spends a few hours in the other
+        if (tripDay != day && !getenv("PVC_TRIP")) {
+          tripDay = day;
+          const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
+          for (int i = 0; i < crowd->count(); ++i) crowd->setTrip(i, -1, 0.f, 0.f);  // (yesterday's plans are off)
+          const int vis = homeIdx >= 0 ? village.visiting(day) : -1;
+          for (int g = 0; g < crowd->groups(); ++g) {
+            const uint32_t h = talkHash(seed * 0x2545F491u + uint32_t(day) * 7919u + uint32_t(g) * 104729u);
+            if ((h & 0xffu) >= 154u) continue;  // (60% of days)
+            int to = -1;
+            for (int k = 1; k < crowd->groups() && to < 0; ++k) { const int o = (g + k) % crowd->groups(); if (crowd->hasRoad(g, o)) to = o; }
+            if (to < 0) continue;
+            std::vector<int> cand;
+            for (int i = 0; i < crowd->count(); ++i)
+              if (crowd->groupOf(i) == g && !village.ailing(i) && i != vis && !(meet && (i == ma || i == mb)) && i != walkWho && i != lendWho) cand.push_back(i);
+            if (cand.empty()) continue;
+            const int who = cand[(h >> 8) % uint32_t(cand.size())];
+            const float from = 9.f + 2.5f * float((h >> 16) & 255u) / 255.f, until = from + 3.f + 1.5f * float((h >> 24) & 255u) / 255.f;
+            crowd->setTrip(who, to, from, until);
+            if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) printf("trip: %s to village %d, %.1f to %.1f\n", crowd->name(who), to, from, until);
+          }
+        }
         // a friend calling on you at home: to your porch in the afternoon, until they've said hello
         const int vis = homeIdx >= 0 ? village.visiting(day) : -1;
         const bool callNow = vis >= 0 && hour >= 13.5f && hour < 17.5f;
@@ -2843,6 +2913,7 @@ int main(int argc, char **argv) {
           if (homeLight >= 0) {  // the lantern inside: lit while it's yours
             PointLight L = world.state.lights[homeLight];
             L.radius = owned ? 0.06f : 0.f; L.emit = owned ? V3{1.f, 0.66f, 0.36f} * 110.f : V3{0, 0, 0};
+            world.state.lights[homeLight] = L;  // (lightMask reads it)
             q.memcpy(gWorld, stage(&L, sizeof L), sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
             world.state.homeLight = owned ? homeLight : -1;
             q.memcpy(gWorld, stage(&world.state.homeLight, sizeof(int)), sizeof(int), offsetof(WorldState, homeLight));
@@ -2859,6 +2930,7 @@ int main(int argc, char **argv) {
       }
       { const auto w0 = std::chrono::steady_clock::now();
         crowd->setHelper(lendWho);
+        crowd->setView(V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)});  // (camera convention: forward (sin yaw, cos yaw))
         crowd->tick(ndt, game ? gameHost->pos : cam.pos, cam.pos, tAnim, hour, talkNpc == lendWho && lendWho >= 0 ? -1 : talkNpc);  // (helping: they work on while you talk)
         hostWaitNpc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); }
       static const bool npcLog = getenv("PVC_NPCLOG") != nullptr;  // each villager's routine, every 2 s of game time
@@ -3057,6 +3129,7 @@ int main(int argc, char **argv) {
 
     if (!(cam == lastCam)) resetAccum = true;
     lastCam = cam;
+    lightMask(cam.pos, lampsNow);
     if (resetAccum) accumFrames = 0;
 
     // Blend weight: true running average while static; with animation on, keep a

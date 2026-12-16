@@ -37,7 +37,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
 - **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
-- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m.
+- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m. Most days someone from each village walks it to spend a few hours at the other's green from mid-morning (they'll tell you where they're from).
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls
@@ -163,6 +163,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n (test views) |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
+| `PVC_TRIP` | off | `i,village[,from,until]`: villager i spends the day in village (index, in `npc` line order) from hour `from` (default 0) to `until` (24); no other trips are planned (test aid) |
+| `PVC_LIGHTCULL` | `1` | open world: `0` samples every light every frame, instead of only those within 230 m of the camera and lit (A/B tests) |
 | `PVC_ATHOME` | off | `1`: every villager with a house starts seated at their table, their lantern lit (test views of an evening at home) |
 | `PVC_DECKDUMP` | off | `1`: print the walk grid round each jetty's deck when it's added (`.` reachable from the deck) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
