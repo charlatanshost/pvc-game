@@ -95,6 +95,7 @@ struct NpcMemory {
   int festDay = -1;     // the last day they talked about lantern night (not saved)
   int feastDay = -1;    // ... and the harvest feast (not saved)
   int winterDay = -1;   // ... and midwinter night (not saved)
+  int tradeDay = -1;    // the last day you swapped something at their market stall (not saved)
   int story = 0;        // chapters of their stories done (kStoryChapters: the first, its result in the world; twice that: the second too)
   int storyDay = -1;    // the day the last one was done (the next waits for the next day)
 };
@@ -257,6 +258,32 @@ static inline int feastPhase(int day, float hour) {
   if (isFeastDay(day)) return hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0;
   return isFeastDay(day + 1) ? 1 : 0;
 }
+// Market day: every kMarketEvery days (days 5, 12, 19, 26), in the morning. The villages take turns
+// to hold it (marketHost; the first, day 5, away from home). The workers of every village set out a
+// stall on its green (main.cpp, scene.hpp shape 45), the far village's walking over for it with a
+// few of their neighbours, and swap their goods for what you bring (Village::swap).
+constexpr int kMarketEvery = 7, kMarketDayOf = 5, kStallStock = 4;
+constexpr float kMarketFrom = 9.f, kMarketTo = 13.f, kStallFrom = 8.f;  // (from kStallFrom: setting out)
+static inline bool isMarketDay(int day) { return day % kMarketEvery == kMarketDayOf; }
+// 0: not soon, 1: tomorrow, 2: today (not yet), 3: now
+static inline int marketPhase(int day, float hour) {
+  if (isMarketDay(day)) return hour >= kMarketFrom && hour < kMarketTo ? 3 : hour < kMarketFrom ? 2 : 0;
+  return isMarketDay(day + 1) ? 1 : 0;
+}
+static inline int marketHost(int day, int villages) { return villages < 2 ? 0 : (day / kMarketEvery + 1) % villages; }
+// What a worker sells: good k (0, 1; -1: none), by the season. The farmer's eggs (apples in autumn),
+// the woodcutter's spoons, the keeper's bread and honey (jam in summer and autumn).
+static inline int stallGood(int job, int season, int k) {
+  switch (job) {
+    case kJobFisher: return k == 0 ? kItemFish : -1;
+    case kJobFarmer: return k == 0 ? kItemVegetables : season == kAutumn ? 5 : 2;
+    case kJobWoodcutter: return k == 0 ? kItemFirewood : kItemCraft + 3;
+    case kJobKeeper: return k == 0 ? 3 : season == kSummer || season == kAutumn ? 6 : 0;
+    default: return -1;
+  }
+}
+// How the stall shows them (scene.hpp shape 45's goods): 1 fish, 2 vegetables, 3 firewood, 4 baking.
+static inline int stallLook(int job) { return job == kJobFisher ? 1 : job == kJobFarmer ? 2 : job == kJobWoodcutter ? 3 : job == kJobKeeper ? 4 : 0; }
 // Your garden (main.cpp places the beds beside your house; they're yours with it). Each
 // season has its crop (winter: none). Plant with E, water once a day (rain does it for you);
 // ripe after kGardenGrow watered days, harvested for kGardenYield. A crop still growing when
@@ -1523,6 +1550,39 @@ struct Village {
     m.giftDay = c.day;
     return true;
   }
+
+  // ---- the market (isMarketDay) -----------------------------------------------------------
+  // What's left at villager i's stall today: good k (stallGood). Fresh stock each market day.
+  int stallLeft(int day, int i, int k) {
+    if (stockDay != day) { stockDay = day; stock.assign(mem.size() * 2, kStallStock); }
+    return size_t(2 * i + k) < stock.size() ? stock[size_t(2 * i + k)] : 0;
+  }
+  // You swap one `item` from the bag for villager i's good k: 0 swapped (got: how many, 2 for
+  // something they like, a dish, something grown or made; 1 else), 1 not in the bag, 2 it's what
+  // they sell, 3 they don't want it, 4 sold out, 5 no room in the bag. r: what they say.
+  int swap(const VillageCtx &c, int i, int k, int item, int &got, std::string &r) {
+    got = 0;
+    const int good = stallGood(job(i), seasonOf(c.day), k);
+    char w[220];
+    if (good < 0 || size_t(i) >= mem.size()) return 1;
+    const char *gw = kErrandItems[good][1], *what = item >= 0 && item < kItemKinds ? kErrandItems[item][0] : "";
+    if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0) return 1;
+    if (stallLeft(c.day, i, k) <= 0) { snprintf(w, sizeof w, "Sorry, that's the last of the %s gone. Come early next time!", gw); r = w; return 4; }
+    if (item == good || item == stallGood(job(i), seasonOf(c.day), 1 - k)) { snprintf(w, sizeof w, "I've plenty of %s here! Bring me something else.", kErrandItems[item][1]); r = w; return 2; }
+    if (item == dislikes(c, i)) { snprintf(w, sizeof w, "A %s? Oh, I've no use for one of those, sorry.", what); r = w; return 3; }
+    const bool liked = item == likes(c, i) || isDish(item) || isGrown(item) || isCraft(item);
+    got = std::min(liked ? 2 : 1, kBagMax - bag[size_t(good)]);
+    if (got <= 0) { r = "Your bag's too full for any more of those!"; return 5; }
+    --bag[size_t(item)]; bag[size_t(good)] += got; stock[size_t(2 * i + k)] -= 1;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.tradeDay != c.day) { m.tradeDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk); }
+    if (item == likes(c, i)) { m.likeKnown = 1; snprintf(w, sizeof w, "A %s! My favorite. Here, take two %s for it - fair's fair.", what, gw); }
+    else if (liked) snprintf(w, sizeof w, "Ooh, a %s - that's worth two of mine. There you are!", what);
+    else snprintf(w, sizeof w, "A %s for some %s? Done. Pleasure doing business!", what, gw);
+    r = w;
+    return 0;
+  }
+  int stockDay = -1; std::vector<int> stock;  // what's left at each stall (2 per villager), today's (not saved)
 
   // ---- stories (kStory) -----------------------------------------------------------------
   // Villager i's story (kStory*), -1: none (anyone without a job under kRetireAge).

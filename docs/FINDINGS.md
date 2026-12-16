@@ -144,20 +144,25 @@ material before `shade` was measured and made the frame slower (see Lessons).
 
 ## Lessons
 
-**Only the lights near the camera, and lit** (2026-12-16, 1080p, path tracer). `scatter` loops over a per-frame list of light indices (`WorldState::near`, main.cpp `lightMask`) instead of every light from `lamp0`: lights more than 230 m from the camera, lamps and fires by day and dark lanterns are left out. Against the last commit (both measured the same hour; the machine read 0.3 ms slower than when Willowmere's numbers below were taken):
+**Only the lights near the camera, and lit** (2026-12-16, 1080p, path tracer). `scatter` loops over a per-frame list of light indices (`WorldState::near`, main.cpp `lightMask`) instead of every light from `lamp0`: lights more than 230 m from the camera, lamps and fires by day and dark lanterns are left out. Against the commit before it (Willowmere), built the same way and measured in the same session:
 
 | View | Every light | Near and lit |
 |---|---|---|
-| Game | 13.05 ms | 12.55 ms |
-| Green | 11.36 ms | 10.97 ms |
-| House | 8.33 ms | 7.96 ms |
-| Night | 11.68 ms | 11.39 ms |
-| Woods | 10.12 ms | 9.92 ms |
-| Sunrise | 11.04 ms | 10.73 ms |
+| Game | 12.78 ms | 12.53 ms |
+| Green | 11.16 ms | 10.98 ms |
+| House | 8.17 ms | 7.96 ms |
+| Night | 11.46 ms | 11.38 ms |
+| Woods | 10.15 ms | 9.92 ms |
+| Sunrise | 10.90 ms | 10.73 ms |
 
 - A bit per light (skip the light if its bit is off) saved only 0.07 ms: the test costs every remaining light too, and the woods got 0.05 ms slower in `shade`. A list of indices does the test once per frame on the host.
-- Leaving out Willowmere's 12 lights from Oakhollow gave 0.1-0.13 ms. Most of the rest came from the day: lamps and fires by day, and dark lanterns inside houses, cost a loop step each just for `lightAt` to say no. The night view gains least, since its lights are lit.
+- Leaving out Willowmere's 12 lights from Oakhollow gave about 0.1 ms. The rest came from the day: lamps and fires by day, and dark lanterns inside houses, cost a loop step each just for `lightAt` to say no. The night view gains least, since its lights are lit.
 - The golden images all pass (noise only): a light 230 m off lights nothing in view but its own bulb, which `lampsHit` still draws.
+- **Comparing against an old commit: build it with Embree.** A `git worktree` checkout has no `third_party/embree` (it isn't tracked), so `build.sh` quietly builds without it, and the mesh BVH it builds instead is slower (`meshHit` 0.08 ms against 0.04, and 0.2-0.3 ms more per frame in all). The first measurement of this change was made that way and reported 0.2-0.5 ms (also in its commit message); the table above is the fair one. Symlink `third_party/embree` into the worktree before building.
+
+**Market day: what it costs, and walking to it** (2026-12-16, 1080p, path tracer). Same session, same build method: no difference in the six views on an ordinary day (game 12.53 against 12.53 ms, the others within 0.05 ms), with the stall shape added to the item kernel. Stalls are items, so they cost nothing out of view.
+- On the first market-day run, Oakhollow's stall-keepers left at 7:45 and walked the whole road in view of the player at Oakhollow at a stroll: the fisher reached Willowmere at 14:30, after the market. Hops only help where nobody's looking, and from a green the road is in view for 100 m or more. Walking faster the farther from the camera (up to 4x from 90 m off, where a figure is a few pixels tall) got them all there between 8:30 and 10:55, and home by 16:00.
+- Stalls are kept out of with `setAvoid`, so the villagers' random wandering takes different turns: the golden views with villagers about (cook, firelight, feast, midwinter) changed only in where a few of them stand.
 
 **Villagers walking between villages** (2026-12-16). Game time runs 30 s real to the hour, so a villager walking the 507 m road at a stroll takes most of a game hour, and every visible metre of it counts. With a 3-hour visit, they spent the whole of it on the road. They now jump to the next road point every half second wherever nobody can see: more than 140 m from the camera, or more than 25 m and outside a cone round the view direction. Watched from Oakhollow's green, a visitor walks the last 80 m or so of the road. A villager who is late home is put back on their own green, but only if they're out of sight, more than 40 m from the camera and more than 60 m from their house, so nobody vanishes in front of you.
 

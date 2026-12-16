@@ -1,0 +1,13 @@
+# test fixture for tests/golden.sh (market_swap view; PVC_MARKET=1 PVC_DAY=12): at the counter of Felix's fish stall on Oakhollow's green, eggs, herbs and soup in the bag
+pos -11.8 6.0 27.1
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 1.35 -0.15
+discovered 0
+bag 0 0 2 0 0 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0

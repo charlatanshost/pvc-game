@@ -483,7 +483,7 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
-       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -969,6 +969,41 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdEllipsoid(p - V3{0.66f, 0.8f, -0.22f}, {0.08f, 0.06f, 0.08f}) * u, 3);
       break;
     }
+    case 45: { // market stall: a counter, a striped awning on four posts (higher at the back), the goods on the counter.
+      // amt: the goods (1 fish, 2 vegetables, 3 firewood, 4 baking, 0 none) + 8 x the awning's color. Front: +z.
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.1f, 0.06f}, {1.05f, 1.12f, 0.64f});
+      if (far > 0.05f) { d = far * u; break; }
+      const int goods = int(amt) % 8;
+      add((sdBox(p - V3{0.f, 0.84f, 0.f}, {0.92f, 0.025f, 0.38f}) - 0.005f) * u, 0);  // the counter
+      add(sdBox(p - V3{0.f, 0.46f, 0.36f}, {0.9f, 0.35f, 0.012f}) * u, 0);             // its front boards
+      for (int k = -1; k <= 1; k += 2) {                                               // posts
+        add(sdBox(p - V3{0.88f * k, 1.04f, 0.4f}, {0.03f, 1.04f, 0.03f}) * u, 0);
+        add(sdBox(p - V3{0.88f * k, 1.13f, -0.4f}, {0.03f, 1.13f, 0.03f}) * u, 0);
+      }
+      {  // the awning: a sheet from 2.26 m at the back down to 1.98 m past the front, and a flap hanging off its front
+        constexpr float ca = 0.9645f, sa = 0.2640f;  // (its slope: 0.28 m over 1.02 m)
+        const V3 a = p - V3{0.f, 2.12f, 0.11f};
+        add(sdBox(V3{a.x, a.y * ca + a.z * sa, a.z * ca - a.y * sa}, {1.02f, 0.012f, 0.54f}) * u, 1);
+        add(sdBox(p - V3{0.f, 1.9f, 0.63f}, {1.02f, 0.085f, 0.008f}) * u, 1);
+      }
+      if (goods == 1) {         // fish laid in a row
+        for (int k = 0; k < 5; ++k)
+          add(sdEllipsoid(p - V3{-0.6f + 0.3f * k, 0.895f, (k & 1) ? 0.1f : -0.08f}, {0.13f, 0.03f, 0.045f}) * u, 2);
+      } else if (goods == 2) {  // cabbages and carrots
+        for (int k = 0; k < 3; ++k) add((len(p - V3{-0.66f + 0.22f * k, 0.96f, (k & 1) ? 0.12f : -0.06f}) - 0.1f) * u, 2);
+        for (int k = 0; k < 4; ++k) add(sdEllipsoid(p - V3{0.25f + 0.1f * k, 0.9f, 0.02f * (k & 1)}, {0.03f, 0.03f, 0.1f}) * u, 3);
+      } else if (goods == 3) {  // split logs, two rows deep
+        for (int k = 0; k < 7; ++k) {
+          const float x = -0.36f + 0.12f * float(k % 4) + (k >= 4 ? 0.06f : 0.f), y = k >= 4 ? 1.02f : 0.92f;
+          add(sdRoundCone(p, V3{x, y, -0.24f}, V3{x, y, 0.24f}, 0.056f, 0.056f) * u, 2);
+        }
+      } else if (goods == 4) {  // loaves and jars
+        for (int k = 0; k < 3; ++k) add(sdEllipsoid(p - V3{-0.62f + 0.26f * k, 0.92f, (k & 1) ? 0.1f : -0.05f}, {0.13f, 0.06f, 0.075f}) * u, 2);
+        for (int k = 0; k < 3; ++k) add((sdCyl(p - V3{0.25f + 0.17f * k, 0.f, 0.04f}, 0.055f, 0.865f, 1.f) - 0.005f) * u, 3);
+      }
+      break;
+    }
     case 28: { // garden bed: a plank border round a soil mound, a crop in a grid (amt: kGardenAmt)
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
       const float far = sdBox(p - V3{0.f, 0.4f, 0.f}, {0.66f, 0.42f, 0.46f});
@@ -1344,6 +1379,18 @@ static inline V3 itemAlbedo(V3 p, int which) {
     if (k == 0) return part == 3 ? mix(V3{0.3f, 0.2f, 0.12f}, V3{0.27f, 0.23f, 0.2f}) : mix(V3{0.44f, 0.27f, 0.14f}, V3{0.33f, 0.28f, 0.23f});
     if (k == 1) return {0.72f, 0.3f, 0.07f};
     return mix(V3{0.42f, 0.35f, 0.27f}, V3{0.5f, 0.46f, 0.42f});
+  }
+  if (it.kind == 45) {  // a market stall: wood, the awning's stripes (cream and its color), the goods
+    const V3 m = lq * kFurnScale;
+    const int goods = int(it.amt) % 8, col = int(it.amt) / 8 % 4;
+    if (part == 0) return {0.46f, 0.32f, 0.19f};
+    if (part == 1) {
+      const V3 c[4] = {{0.66f, 0.13f, 0.11f}, {0.15f, 0.3f, 0.56f}, {0.2f, 0.42f, 0.2f}, {0.85f, 0.6f, 0.14f}};
+      return int(sycl::floor(m.x / 0.2f + 10.f)) % 2 ? c[col] : V3{0.88f, 0.85f, 0.76f};
+    }
+    if (part == 2) return goods == 1 ? V3{0.6f, 0.64f, 0.66f} : goods == 2 ? V3{0.24f, 0.5f, 0.15f}
+                        : goods == 3 ? (sycl::fabs(m.z) > 0.23f ? V3{0.72f, 0.56f, 0.34f} : V3{0.3f, 0.21f, 0.13f}) : V3{0.72f, 0.45f, 0.18f};
+    return goods == 2 ? V3{0.9f, 0.42f, 0.06f} : V3{0.8f, 0.48f, 0.1f};  // carrots; jars of honey
   }
   if (it.kind == 41) {  // deadwood: grey-brown bark in rough bands, the broken end pale
     if (part == 1) return {0.6f, 0.5f, 0.35f};

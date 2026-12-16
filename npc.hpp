@@ -174,6 +174,10 @@ struct NpcBrain {
   int trip = 0, tripTo = -1; float tripFrom = 0.f, tripUntil = 0.f;
   int at = 0;                           // the village whose walk grid they're on (-1: the road between)
   bool onRoad = false; std::vector<V3> road; int roadK = 0; float hopT = 0.f;
+  // a market stall (setStall): from..to they stand behind it in village stallAt, facing stallFace
+  int stallAt = -1; V3 stallSpot{}, stallFace{}; float stallFrom = 0.f, stallTo = 0.f;
+  bool toStall = false, atStall = false;
+  bool browse = false; V3 browseAt{};  // looking over a stall at the market (setMarket), facing browseAt
 };
 
 // A group from an "npc" line.
@@ -686,6 +690,29 @@ class NpcCrowd {
     if (b.trip) return;  // (already on one)
     b.tripTo = to >= 0 && to != b.group && to < int(groups_.size()) ? to : -1; b.tripFrom = from; b.tripUntil = until;
   }
+  // Villager i keeps a market stall in village `at` (-1: none) from..to: standing at spot, facing face.
+  void setStall(int i, int at, V3 spot, V3 face, float from, float to) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    b.stallAt = at; b.stallSpot = spot; b.stallFace = face; b.stallFrom = from; b.stallTo = to;
+    if (at < 0) b.toStall = b.atStall = false;
+  }
+  // (test aid, PVC_MARKET) villager i at their stall at once (from another village: there for the day)
+  void startAtStall(int i) {
+    NpcBrain &b = brains_[size_t(i)];
+    if (b.stallAt < 0) return;
+    if (b.stallAt != b.group) { b.trip = 3; b.tripTo = b.stallAt; b.at = b.stallAt; b.onRoad = false; b.tripUntil = b.stallTo + 0.3f; }
+    b.phase = kNpcOut;
+    setTarget(b, b.stallSpot, false);
+    b.toStall = b.atStall = b.appear = true; b.wait = 30.f + 30.f * npcRand(b.rng);
+    cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.stallFace, 1, b.walkSpeed, b.serial, {0, 0}};
+  }
+  bool atStall(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].atStall; }
+  // The market in village `at` (-1: none) from..to: those out on its green look over the stalls,
+  // standing at a front (fronts[k]) facing its stall (stalls[k]).
+  void setMarket(int at, const std::vector<V3> &fronts, const std::vector<V3> &stalls, float from, float to) {
+    marketAt_ = at; marketFronts_ = fronts; marketStalls_ = stalls; marketFrom_ = from; marketTo_ = to;
+  }
   // The camera's horizontal forward direction (travellers hop along the road where it isn't looking).
   void setView(V3 fwd) { fwd.y = 0.f; camFwd_ = len(fwd) > 1e-4f ? norm(fwd) : V3{0, 0, 1}; }
   bool hasRoad(int a, int b) const { return size_t(a) < roads_.size() && size_t(b) < roads_.size() && !roads_[size_t(a)][size_t(b)].empty(); }
@@ -734,7 +761,7 @@ class NpcCrowd {
   void setTarget(NpcBrain &b, V3 p, bool route = true) {
     if (route) routeTo(b, p);
     else { b.target = b.finalTarget = p; b.viaLeg = b.noRoute = false; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f; }
-    b.toWork = b.atWork = b.gatherSpot = false; b.detours = 0;
+    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = false; b.detours = 0;
   }
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
@@ -786,6 +813,11 @@ class NpcCrowd {
       return;
     }
     if (b.phase == kNpcOut && tripTarget(b)) return;  // a day out: the next leg
+    if (stallNow(b)) {  // market day: behind their stall
+      setTarget(b, b.stallSpot);
+      b.toStall = true;
+      return;
+    }
     if (b.calling && b.phase == kNpcOut) {  // on the player's porch: a spot near it
       float a = 6.2831853f * npcRand(b.rng), r = 1.2f * std::sqrt(npcRand(b.rng));
       V3 c = b.callAt + V3{std::cos(a) * r, 0, std::sin(a) * r};
@@ -822,6 +854,16 @@ class NpcCrowd {
     }
     const float rad = b.radius * (evening ? 0.35f : 1.f);  // evenings: together near the middle, under the lamps
     const V3 green = b.trip == 3 ? groups_[size_t(b.tripTo)].home : b.home;  // (away for the day: round the other green)
+    const int here = b.trip == 3 ? b.tripTo : b.group;
+    if (here == marketAt_ && !evening && hour_ >= marketFrom_ && hour_ < marketTo_ && !marketFronts_.empty() && !b.ailing && npcRand(b.rng) < 0.7f) {
+      const size_t k = size_t(npcRand(b.rng) * float(marketFronts_.size())) % marketFronts_.size();  // the market: at a stall
+      const float a = 6.2831853f * npcRand(b.rng), r = 0.5f * npcRand(b.rng);
+      V3 c = marketFronts_[k] + V3{std::cos(a) * r, 0.f, std::sin(a) * r};
+      c.y = groundAt(c.x, c.z, green.y);
+      setTarget(b, c);
+      b.browse = true; b.browseAt = marketStalls_[k];
+      return;
+    }
     V3 c;
     for (int t = 0; t < 6; ++t) {  // (not into the fire)
       float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
@@ -1048,10 +1090,19 @@ class NpcCrowd {
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     b.talking = talking;
     {
-      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour);
+      const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour) &&
+                     !(b.stallAt >= 0 && hour < b.stallTo);  // (market day: the stall, not the work)
       if (w && !b.workNow && b.phase == kNpcOut && !b.toWork) b.wait = std::fmin(b.wait, 0.5f);  // time for work: off at once
       b.workNow = w;
       if (b.toWork && !w && b.phase == kNpcOut) newTarget(b, evening);  // work's over before they got there
+    }
+    {
+      const bool sn = stallNow(b);
+      if (sn && !b.toStall && !b.atStall && b.phase == kNpcOut && !b.greet) b.wait = std::fmin(b.wait, 0.5f);  // to the stall
+      if (!sn && (b.toStall || b.atStall) && b.phase == kNpcOut) {  // the market's over: off
+        if (b.toStall && !b.atStall) newTarget(b, evening);
+        else b.wait = std::fmin(b.wait, 1.f);
+      }
     }
     if (gathers(b) && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
@@ -1083,8 +1134,11 @@ class NpcCrowd {
       if ((night || hour >= b.tripUntil + 2.f) && unseen(s.pos, cam) && len(cam - s.pos) > 40.f && len(cam - b.home) > 60.f) {
         endTrip(b); setTarget(b, V3{b.home.x, groundAt(b.home.x, b.home.z, b.home.y), b.home.z}, false); b.appear = true; b.wait = 0.f;
       } else if (b.trip == 3 && night) b.wait = std::fmin(b.wait, 0.5f);  // (seen: they set off home now)
-      // on the road out of sight (beyond drawing, and so is the next node): on to the next node at once
-      if (b.onRoad && (b.hopT += dt) > 0.5f && unseen(s.pos, cam) && unseen(b.target, cam)) {
+      // on the way out of sight (and so is the next node or waypoint): on to it at once
+      const bool going = b.onRoad || b.trip == 1 || b.trip == 4 || b.trip == 6;
+      // seen but far off: brisker the farther (1x within 30 m, 4x from 90 m), so a walk watched end to end takes hours, not most of the day
+      if (going) c.walkSpeed *= std::clamp(1.f + (len(cam - s.pos) - 30.f) / 20.f, 1.f, 4.f);
+      if (going && (b.hopT += dt) > 0.5f && unseen(s.pos, cam) && unseen(b.target, cam)) {
         b.hopT = 0.f; b.appear = true; b.wait = 0.f;
       }
     }
@@ -1127,6 +1181,8 @@ class NpcCrowd {
     if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
     if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
     if (!c.faceOn && gathers(b) && b.gatherSpot && b.wait > 0.f) { c.face = gatherC_[size_t(b.group)]; c.faceOn = 1; }  // in the ring, facing in
+    if (!c.faceOn && b.atStall && b.wait > 0.f) { c.face = b.stallFace; c.faceOn = 1; }  // behind the stall, facing out
+    if (!c.faceOn && b.browse && b.wait > 0.f) { c.face = b.browseAt; c.faceOn = 1; }  // looking over a stall
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) {
@@ -1171,7 +1227,10 @@ class NpcCrowd {
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
         } else if (b.toWork) {                                      // at work: a good long while at this spot
           b.atWork = true; b.wait = 25.f + 35.f * npcRand(b.rng);
-        } else if (b.gatherSpot && gathers(b)) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
+        } else if (b.toStall) {                                     // at the stall: a good long while
+          b.atStall = true; b.wait = 30.f + 30.f * npcRand(b.rng);
+        } else if (b.browse) b.wait = 5.f + 9.f * npcRand(b.rng);  // looking over the goods
+        else if (b.gatherSpot && gathers(b)) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
         else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
@@ -1236,6 +1295,11 @@ class NpcCrowd {
   std::vector<WalkGrid> walk_;  // one per village (group)
   std::vector<std::vector<std::vector<V3>>> roads_;  // roads_[from][to]: footpath nodes from one green to the other
   float hour_ = 12.f; V3 camFwd_{0, 0, 1};
+  int marketAt_ = -1; std::vector<V3> marketFronts_, marketStalls_; float marketFrom_ = 0.f, marketTo_ = 0.f;
+  bool stallNow(const NpcBrain &b) const {  // at their stall's village, in its hours, free
+    return b.stallAt >= 0 && hour_ >= b.stallFrom && hour_ < b.stallTo && b.phase == kNpcOut && !b.ailing && !b.calling && !b.guest &&
+           !b.companion && b.at == b.stallAt && (b.trip == 0 || b.trip == 3);
+  }
   std::vector<NpcGroup> groups_;
   std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
   int helper_ = -1;  // setHelper

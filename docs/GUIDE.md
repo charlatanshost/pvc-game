@@ -37,7 +37,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
 - **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
-- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m. Most days someone from each village walks it to spend a few hours at the other's green from mid-morning (they'll tell you where they're from).
+- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m. Most days someone from each village walks it to spend a few hours at the other's green from mid-morning (they'll tell you where they're from). Every seventh morning is market day, at each village in turn.
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls
@@ -132,7 +132,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
 | `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
-| `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-6) after the first line (test aid) |
+| `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
+| `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -174,6 +175,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
+| `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
 | `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
 | `PVC_SIT` | off | `1`: with a guest (`PVC_GUEST=1`), you're sitting on the free chair nearest theirs (test views) |
@@ -538,6 +540,17 @@ Autumn's last day is the harvest feast. Villagers invite you the day before and 
 morning; at noon two tables of bread, pies, apples and pumpkins are set beside the fire and
 the village gathers there till four. Bring a dish you cooked: the first villager you greet
 takes it for the table, and everyone likes you a little more.
+
+Every seventh day (days 5, 12, 19, 26 and so on) is market day, from 9 to 1, and the
+villages take turns to hold it (the first, day 5, at Willowmere). On the host's green each
+village's fisher, farmer, woodcutter and keeper of the green stand behind a stall with a
+striped awning: fish; vegetables with eggs (apples in autumn); firewood and carved spoons;
+bread with honey (jam in summer and autumn). The far village's stall-keepers walk over early
+with two of their neighbours, and everyone else looks round the stalls. Talk to a stall-keeper
+and choose 6 or 7 to swap something from your bag for their goods: one for one, or two for
+the thing they like best, or for something you cooked, grew or made. They won't take what
+they sell themselves, or the thing they dislike. Each stall has four of each good; when they're
+gone, they're gone till next market.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,

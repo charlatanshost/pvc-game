@@ -90,6 +90,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 79_deadwood.png | splitting deadwood with the woodcutter's old axe (`PVC_AXE=1 PVC_AUTOCHOP=1`, from `tests/golden/chop_save.txt`): a fallen branch by an oak, the progress bar |
 | 80_deer_herd.png | a deer herd and a rabbit on the lake shore by the path to Willowmere at noon (animals are on by default; `PVC_CREATURES=0` turns them off) |
 | 81_willowmere.png | Willowmere, the second village up the lake shore: four houses round its green, six villagers, the path in from the home village |
+| 82_market.png | Market day on Oakhollow's green: eight stalls with striped awnings, both villages' workers behind them, shoppers browsing |
+| 83_market_swap.png | At the fisher's stall: what to swap for fish, from the bag |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

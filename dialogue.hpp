@@ -45,6 +45,8 @@ struct TalkInfo {
   const char *from = nullptr;                      // and the traveller's (the home village's name)
   const char *away = nullptr;                      // the village they're spending the day in (nullptr: at home)
   const char *own = nullptr;                       // their own village's name (with away)
+  const char *stall = nullptr;                     // at their market stall: what they sell ("fish", "bread and honey")
+  const char *market = nullptr;                    // market day here this morning: where (the village's name)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -84,8 +86,14 @@ static inline std::string npcSay(const TalkInfo &t) {
   const uint32_t pick = talkHash(uint32_t(t.line) * 977u + uint32_t(t.name[0]) * 131u + uint32_t(t.age));
   auto one = [&](std::initializer_list<const char *> l) { return *(l.begin() + pick % l.size()); };
   if (kind == kTalkGreet) {
+    if (t.stall && t.met) { snprintf(b, sizeof b, one({"Hello again! Anything to swap for my %s?", "Back for some %s? Let's see what you've brought."}), t.stall); return b; }
     if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
     const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
+    if (t.stall) {  // at the market
+      snprintf(b, sizeof b, "%s I'm %s%s%s%s. Fresh %s today - bring me something to swap!", g, t.name, t.own ? " from " : "", t.own ? t.own : "",
+               t.own ? "" : t.job ? (std::string(", the ") + t.job).c_str() : "", t.stall);
+      return b;
+    }
     if (t.away && t.own) {  // met on a day out
       snprintf(b, sizeof b, "%s I'm %s%s%s, from %s. Just over in %s for the day.", g, t.name, t.job ? ", the " : "", t.job ? t.job : "", t.own, t.away);
       return b;
@@ -114,6 +122,20 @@ static inline std::string npcSay(const TalkInfo &t) {
     return b;
   }
   if (t.goingHome) return one({"It's getting late. I'm off to bed.", "Time I was home. Goodnight!"});
+  if (t.stall) {  // at the market stall
+    switch ((pick >> 4) % 3u) {
+      case 0: return "Busy morning! Everyone's out for the market.";
+      case 1: snprintf(b, sizeof b, "The %s go quickest - people come early for them.", t.stall); return b;
+      default: return "Something you made yourself, or cooked? I'll give you two for that.";
+    }
+  }
+  if (t.market && t.hour < 13.f && (pick & 2u)) {  // market day
+    switch ((pick >> 4) % 3u) {
+      case 0: snprintf(b, sizeof b, "It's market day in %s! The stalls are out on the green till one.", t.market); return b;
+      case 1: return "Have you looked round the stalls? Bring something to swap.";
+      default: return "I love market mornings. Everyone's news, and fresh bread.";
+    }
+  }
   if (t.away && t.own) {  // a day out
     switch ((pick >> 4) % 3u) {
       case 0: snprintf(b, sizeof b, "It makes a change, a day in %s. I'll walk back to %s before dark.", t.away, t.own); break;
@@ -191,6 +213,10 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   }
   if (t.away && t.own)
     who += std::string("You live in ") + t.own + " and are spending the day in " + t.away + ", a walk along the lake shore.\n";
+  if (t.stall)
+    who += std::string("It is market day: you are at your stall selling ") + t.stall + "; the traveller can swap things from their bag for them.\n";
+  else if (t.market && t.hour < 13.f)
+    who += std::string("It is market day in ") + t.market + ": stalls are out on the green this morning.\n";
   else if (t.village && t.from)
     who += std::string("You live in ") + t.village + ", a small hamlet by a lake, up the shore from " + t.from + ", where the traveller comes from.\n";
   std::string task;

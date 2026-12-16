@@ -806,6 +806,41 @@ int main() {
     TalkInfo h = t; h.away = h.own = nullptr; h.village = "Willowmere"; h.from = "Oakhollow"; h.line = 0;  // at home: a visitor's welcome
     CHECK(npcSay(h).find("Welcome to Willowmere") != std::string::npos);
   }
+  {  // market day: every 7 days, the villages take turns; swapping at a stall
+    CHECK(isMarketDay(5) && isMarketDay(12) && !isMarketDay(6) && !isFestivalDay(5) && !isFeastDay(12) && !isMidwinter(26));
+    for (int d = 0; d < 4 * kYearDays; ++d) if (isMarketDay(d)) CHECK(!isFeastDay(d) && !isMidwinter(d));
+    CHECK(marketHost(5, 2) == 1 && marketHost(12, 2) == 0 && marketHost(19, 2) == 1 && marketHost(5, 1) == 0);
+    CHECK(marketPhase(5, 8.f) == 2 && marketPhase(5, 10.f) == 3 && marketPhase(5, 14.f) == 0 && marketPhase(4, 10.f) == 1);
+    VillageCtx mc = c; mc.day = 5; mc.seed = 11;
+    Village v; v.resize(4); v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+    for (int i = 0; i < 4; ++i) for (int k = 0; k < 2; ++k) { const int g = stallGood(v.jobs[size_t(i)], seasonOf(5), k); CHECK(k == 0 ? g >= 0 : (g >= 0) == (i != 0)); }
+    int got = 0; std::string r;
+    CHECK(v.swap(mc, 0, 0, 2, got, r) == 1);  // nothing in the bag
+    v.bag[kItemFish] = 1; CHECK(v.swap(mc, 0, 0, kItemFish, got, r) == 2 && v.bag[kItemFish] == 1);  // their own goods
+    const int dis = Village::dislikes(mc, 0); v.bag[size_t(dis)] = 1;
+    CHECK(v.swap(mc, 0, 0, dis, got, r) == 3 && v.bag[size_t(dis)] == 1);
+    int plain = -1;
+    for (int it : {2, 3, 4, 5, 6, 7, 8, 9, 10, 11}) if (it != dis && it != Village::likes(mc, 0)) { plain = it; break; }
+    v.bag[size_t(plain)] = 9;
+    CHECK(v.swap(mc, 0, 0, plain, got, r) == 0 && got == 1 && v.bag[kItemFish] == 2 && v.bag[size_t(plain)] == 8);
+    printf("  market: %s\n", r.c_str());
+    v.bag[kItemDish] = 1; CHECK(v.swap(mc, 0, 0, kItemDish, got, r) == 0 && got == 2 && v.bag[kItemFish] == 4);  // a dish: two
+    CHECK(v.mem[0].friendship == kFriendTalk);  // (once a day)
+    CHECK(v.swap(mc, 0, 0, plain, got, r) == 0 && v.stallLeft(5, 0, 0) == kStallStock - 3);
+    CHECK(v.swap(mc, 0, 0, plain, got, r) == 0 && v.stallLeft(5, 0, 0) == 0);
+    CHECK(v.swap(mc, 0, 0, plain, got, r) == 4);  // sold out
+    VillageCtx nc = mc; nc.day = 12; CHECK(v.stallLeft(12, 0, 0) == kStallStock);  // fresh the next market
+    v.bag[kItemFish] = kBagMax; CHECK(v.swap(nc, 0, 0, plain, got, r) == 5);  // no room
+    TalkInfo t{}; t.name = "Felix"; t.age = 40; t.trait = "kind"; t.job = "fisher"; t.hour = 10.f; t.stall = "fish"; t.line = 0;
+    const std::string g = npcSay(t);
+    printf("  stall: %s\n", g.c_str());
+    CHECK(g.find("fish") != std::string::npos && g.find("swap") != std::string::npos && npcCheck(t, g));
+    for (int l = 3; l < 30; l += 3) { t.line = l; CHECK(npcCheck(t, npcSay(t))); }
+    TalkInfo o{}; o.name = "Ida"; o.age = 30; o.trait = "kind"; o.hour = 10.f; o.market = "Willowmere";
+    int said = 0;
+    for (int l = 3; l < 60; l += 3) { o.line = l; said += npcSay(o).find("market") != std::string::npos || npcSay(o).find("stalls") != std::string::npos; }
+    CHECK(said >= 3);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

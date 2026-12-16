@@ -589,6 +589,7 @@ int main(int argc, char **argv) {
   Decks decksUp{};  // the jetties' decks walked on (game.hpp; gWorld.decks): added as each jetty is built
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
+  std::vector<std::vector<StoryThing>> stallThings;  // market stalls round each village's green (scene.hpp shape 45; who: today's keeper, amt: the goods' look)
   std::vector<StoryThing> gardenBeds;   // your garden (errand.hpp GardenBed; scene.hpp shape 28), in front of your house
   int nearBed = -1;                     // the garden bed in reach (-1: none)
   // fishing (errand.hpp kCastTime...): off, casting, waiting for a bite, a bite (E now!); where the float is
@@ -735,6 +736,7 @@ int main(int argc, char **argv) {
   std::unique_ptr<DialogueLLM> llm;
   TalkInfo talkInfo{};
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
+  int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   // the villager book (J): your errands (E on one: it's the one you're on, the compass follows it) and
   // the villagers you've met (E: follow them on the compass, `trackNpc`). W/S or the arrows choose.
   bool bookOpen = getenv("PVC_BOOK") && atoi(getenv("PVC_BOOK")), bookPick = false;
@@ -1025,6 +1027,15 @@ int main(int argc, char **argv) {
     if (feastAll || (isFeastDay(day) && hour >= 9.f && hour < 20.f))  // the feast tables: set out in the morning, cleared in the evening
       for (StoryThing &t : feastThings)
         if (std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4);
+    for (size_t g = 0; g < stallThings.size(); ++g)  // market day: the stalls set out, the goods on them while there's some left
+      for (size_t k = 0; k < stallThings[g].size(); ++k) {
+        const StoryThing &t = stallThings[g][k];
+        if (t.who < 0 || hour < kStallFrom - 0.5f || hour >= kMarketTo + 1.f || std::hypot(at.x - t.p.x, at.z - t.p.z) > 90.f) continue;
+        const bool there = crowd && std::hypot(crowd->body(t.who).pos.x - t.p.x, crowd->body(t.who).pos.z - t.p.z) < 3.f;
+        const bool goods = hour < kMarketTo && (there || hour >= kMarketFrom + 0.5f) &&
+                           (village.stallLeft(day, t.who, 0) > 0 || (stallGood(village.job(t.who), seasonOf(day), 1) >= 0 && village.stallLeft(day, t.who, 1) > 0));
+        push(t.p.x, t.p.y, t.p.z, t.yaw, 45, -4, (goods ? t.amt : 0.f) + 8.f * float(k % 4));
+      }
     for (StoryThing &t : storyThings) {  // the boat, scarecrow, bench, flowers...: once their story is done
       const bool built = storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who));
       if (built && t.shape == 36 && !t.decked && decksUp.n < kMaxDecks) {  // a jetty: its deck is walked on, and the fisher works at its end
@@ -1546,6 +1557,30 @@ int main(int argc, char **argv) {
           taken.push_back(gardenBeds.back().p);
         }
       if (getenv("PVC_LIST_OBJ")) for (const StoryThing &t : gardenBeds) printf("garden bed at %.2f %.2f\n", t.p.x, t.p.z);
+    }
+    // market stalls (errand.hpp isMarketDay): a ring 7-12 m round each green, clear of the fire, the paths and
+    // the rest, fronts to the middle; the seller's spot behind and the shoppers' in front walkable
+    stallThings.assign(size_t(crowd->groups()), {});
+    for (int g = 0; g < crowd->groups(); ++g) {
+      const V3 c = crowd->group(g).home;
+      std::vector<StoryThing> &v = stallThings[size_t(g)];
+      for (float r = 7.f; r < 12.5f && v.size() < 8; r += 1.f)
+        for (int a = 0; a < 20 && v.size() < 8; ++a) {
+          const float an = 6.2831853f * (float(a) + 0.5f * (r - 7.f)) / 20.f, x = c.x + r * std::cos(an), z = c.z + r * std::sin(an);
+          if (!terrain->clearSpot(x, z, 1.3f, 0.2f) || !propsClear(x, z, 1.5f) || !clearOf(x, z, 1.2f) || !apart(x, z, 2.8f) || !offPath(x, z, 1.5f) ||
+              nearFireAt(x, z, 4.5f) || !pathOk(c, x, z))
+            continue;
+          const float yaw = std::atan2(c.x - x, c.z - z), fx = std::sin(yaw), fz = std::cos(yaw);
+          if (!pathOk(c, x - 1.f * fx, z - 1.f * fz) || !pathOk(c, x + 1.25f * fx, z + 1.25f * fz)) continue;
+          v.push_back({{x, H(x, z) - 0.02f, z}, yaw, 45, -1, 0.85f, false});
+          taken.push_back(v.back().p);
+          crowd->setAvoid(v.back().p, 0.85f);
+        }
+      if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) {
+        printf("market stalls in village %d: %zu", g, v.size());
+        for (const StoryThing &t : v) printf("  (%.1f %.1f yaw %.0f)", t.p.x, t.p.z, t.yaw * 57.2958f);
+        printf("\n");
+      }
     }
     workDay = day;
     if (!workThings.empty()) uploadItems(cam.pos, &cam);  // (the game uploads them every frame; without it, now)
@@ -2098,6 +2133,8 @@ int main(int argc, char **argv) {
         if (autoTalk && autoGive > 0 && talkFrames == 70) { giftMode = true; giveKey = autoGive - 1; }
         static const int autoAsk = getenv("PVC_AUTOASK") ? atoi(getenv("PVC_AUTOASK")) : 0;  // test: choose n (1-5) after the first line
         if (autoTalk && autoAsk > 0 && talkFrames == 70) giveKey = autoAsk - 1;
+        static const int autoSwap = getenv("PVC_AUTOSWAP") ? atoi(getenv("PVC_AUTOSWAP")) : 0;  // test: then swap bag slot n (1-9)
+        if (autoTalk && autoSwap > 0 && talkFrames == 100) giveKey = autoSwap - 1;
         if (bookOpen) {  // the book takes E (follow), W/S (choose) and the number keys while it's open
           const std::vector<BookRow> rows = bookRows();
           bookSel = rows.empty() ? 0 : std::min(std::max(bookSel + bookMove, 0), int(rows.size()) - 1);
@@ -2449,13 +2486,35 @@ int main(int argc, char **argv) {
         // 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give), 5 goodbye.
         int ask = -1;  // 0 E, 1 need, 2 news, 3 like
         if (talkPressed && giftMode) { giftMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (talkPressed && swapK >= 0) { swapK = -1; talkPressed = false; talkT = std::max(talkT, kTalkHold); }
+        if (talkNpc < 0 || !crowd->atStall(talkNpc)) swapK = -1;
+        if (swapK >= 0 && giveKey >= 0 && !talkReq) {  // at a market stall: swap that bag slot for their good
+          const int item = village.bagSlot(giveKey), w = talkNpc;
+          giveKey = -1;
+          if (item >= 0) {
+            int got = 0; std::string r;
+            const int good = stallGood(village.job(w), seasonOf(day), swapK);
+            const int res = village.swap(villageCtx(), w, swapK, item, got, r);
+            talkText = r; talkT = kTalkHold;
+            if (res == 0) {
+              std::string m = std::string("SWAPPED A ") + kErrandItems[item][0] + " FOR " + (got > 1 ? std::string("TWO ") + kErrandItems[good][1] : std::string("A ") + kErrandItems[good][0]);
+              for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+              say(m, 3.5f);
+              swapK = -1;
+            }
+            if (talkLog) printf("talk %s (swap %s for %s: %d, got %d): %s\n", crowd->name(w), kErrandItems[item][0], kErrandItems[good][0], res, got, r.c_str());
+          }
+        }
         if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
-        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && giveKey >= 0) {
+        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && giveKey >= 0) {
           const int ch = giveKey + 1;
           giveKey = -1;
           if (ch <= 3) ask = ch;
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
+          else if ((ch == 6 || ch == 7) && crowd->atStall(talkNpc)) {  // at the market: swap for their goods
+            if (stallGood(village.job(talkNpc), seasonOf(day), ch - 6) >= 0 && village.bagSlot(0) >= 0) { swapK = ch - 6; talkT = std::max(talkT, kTalkHold); }
+          }
           else if (ch == 6 && crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // lend a hand
             const int w = talkNpc;
             std::string r;
@@ -2534,6 +2593,17 @@ int main(int argc, char **argv) {
             ti.away = villageNames[size_t(away)].c_str(); ti.own = villageNames[size_t(own)].c_str();
           } else if (own > 0 && !villageNames[size_t(own)].empty() && !villageNames[0].empty()) {
             ti.village = villageNames[size_t(own)].c_str(); ti.from = villageNames[0].c_str();  // (you're the visitor there)
+          }
+          static std::string stallWords;  // at a market stall: what they sell ("bread and honey")
+          if (crowd->atStall(talkNpc)) {
+            const int g0 = stallGood(village.job(talkNpc), seasonOf(day), 0), g1 = stallGood(village.job(talkNpc), seasonOf(day), 1);
+            stallWords = g0 < 0 ? "" : std::string(kErrandItems[g0][1]) + (g1 >= 0 ? std::string(" and ") + kErrandItems[g1][1] : std::string());
+            if (g1 == kItemCraft + 3) stallWords = std::string(kErrandItems[g0][1]) + " and spoons";
+            if (!stallWords.empty()) ti.stall = stallWords.c_str();
+          }
+          if ((isMarketDay(day) || getenv("PVC_MARKET")) && hour < kMarketTo) {
+            const int host = marketHost(day, crowd->groups());
+            if (!villageNames[size_t(host)].empty()) ti.market = villageNames[size_t(host)].c_str();
           }
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
@@ -2645,12 +2715,66 @@ int main(int argc, char **argv) {
         }
       }
       talkPressed = pickPressed = false; giveKey = -1;
+      // market day (errand.hpp isMarketDay): who keeps which stall, who walks over to look round; once a day
+      static const bool marketAll = getenv("PVC_MARKET") && atoi(getenv("PVC_MARKET"));  // test aid: market today, every stall kept already
+      if (!stallThings.empty() && (game || marketAll)) {
+        static int marketPlanned = -1;
+        if (marketPlanned != day) {
+          marketPlanned = day;
+          const int nv = crowd->groups(), host = marketHost(day, nv);
+          for (std::vector<StoryThing> &v : stallThings) for (StoryThing &t : v) t.who = -1;
+          for (int i = 0; i < crowd->count(); ++i) crowd->setStall(i, -1, V3{}, V3{}, 0.f, 0.f);
+          crowd->setMarket(-1, {}, {}, 0.f, 0.f);
+          std::vector<StoryThing> &v = stallThings[size_t(host)];
+          if ((isMarketDay(day) || marketAll) && !v.empty()) {
+            const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
+            if (!getenv("PVC_TRIP")) for (int i = 0; i < crowd->count(); ++i) crowd->setTrip(i, -1, 0.f, 0.f);  // (the market's the day out)
+            std::vector<V3> fronts, centers;
+            size_t k = 0;
+            for (int o = 0; o < nv; ++o) {  // the host village's stalls first, then those walking over
+              const int g = (host + o) % nv;
+              if (g != host && !crowd->hasRoad(g, host)) continue;
+              std::vector<int> sellers;
+              for (int jb : {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper}) {
+                if (k >= v.size()) break;
+                int who = -1;
+                for (int i = 0; i < crowd->count() && who < 0; ++i)
+                  if (crowd->groupOf(i) == g && village.job(i) == jb && !village.ailing(i)) who = i;
+                if (who < 0) continue;
+                StoryThing &t = v[k++];
+                t.who = who; t.amt = float(stallLook(jb));
+                const V3 f{std::sin(t.yaw), 0.f, std::cos(t.yaw)};
+                V3 spot = t.p - f * 1.f; spot.y = terrain->heightAt(spot.x, spot.z);
+                crowd->setStall(who, host, spot, t.p + f * 4.f, kStallFrom, kMarketTo);
+                if (g != host) crowd->setTrip(who, host, 6.f, kMarketTo + 0.3f);
+                V3 fr = t.p + f * 1.25f; fr.y = terrain->heightAt(fr.x, fr.z);
+                fronts.push_back(fr); centers.push_back(t.p);
+                sellers.push_back(who);
+                if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) printf("market: %s (%s) keeps stall %zu in village %d\n", crowd->name(who), kJobName[jb], k - 1, host);
+              }
+              if (g == host) continue;
+              std::vector<int> cand;  // and two more come along to look round
+              for (int i = 0; i < crowd->count(); ++i)
+                if (crowd->groupOf(i) == g && !village.ailing(i) && std::find(sellers.begin(), sellers.end(), i) == sellers.end() && i != walkWho && i != lendWho) cand.push_back(i);
+              const uint32_t h = talkHash(seed * 0x9E3779B9u + uint32_t(day) * 7919u + uint32_t(g) * 104729u);
+              for (int n = 0; n < 2 && !cand.empty(); ++n) {
+                const size_t c = (h >> (8 * n)) % cand.size();
+                crowd->setTrip(cand[c], host, 7.f + 0.5f * float(n), kMarketTo);
+                if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) printf("market: %s walks over to look round\n", crowd->name(cand[c]));
+                cand.erase(cand.begin() + long(c));
+              }
+            }
+            crowd->setMarket(host, fronts, centers, kMarketFrom, kMarketTo);
+            if (marketAll) for (const StoryThing &t : v) if (t.who >= 0) crowd->startAtStall(t.who);
+          }
+        }
+      }
       if (game) {  // needs change the routine: the ill keep to their door, friends visit
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
         for (int i = 0; i < crowd->count(); ++i) crowd->setNeeds(i, village.ailing(i), meet && i == ma ? mb : -1);
         static int tripDay = -1;  // a day out: most days someone from each village spends a few hours in the other
-        if (tripDay != day && !getenv("PVC_TRIP")) {
+        if (tripDay != day && !getenv("PVC_TRIP") && !isMarketDay(day) && !marketAll) {  // (market day: planned above)
           tripDay = day;
           const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
           for (int i = 0; i < crowd->count(); ++i) crowd->setTrip(i, -1, 0.f, 0.f);  // (yesterday's plans are off)
@@ -3631,10 +3755,16 @@ int main(int argc, char **argv) {
               cur += (cur.empty() ? "" : " ") + word; word.clear();
             }
             if (!cur.empty()) lines.push_back(cur);
-            if (!talkReq && giftMode) {  // what to give: the bag, 1-9
+            if (!talkReq && (giftMode || swapK >= 0)) {  // what to give (or swap): the bag, 1-9
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
-              lines.push_back("GIVE WHAT?  E: BACK"); cols.push_back(0xffd040);
+              std::string head = "GIVE WHAT?  E: BACK";
+              if (swapK >= 0) {
+                const int good = stallGood(village.job(talkNpc), seasonOf(day), swapK);
+                head = std::string("SWAP WHAT FOR ") + (good >= 0 ? kErrandItems[good][1] : "") + "?  E: BACK";
+                for (char &ch : head) ch = char(std::toupper((unsigned char)ch));
+              }
+              lines.push_back(head); cols.push_back(0xffd040);
               for (int k = 0; k < 9; ++k) {
                 const int it = village.bagSlot(k);
                 if (it < 0) break;
@@ -3649,7 +3779,16 @@ int main(int argc, char **argv) {
               const bool canGive = village.bagSlot(0) >= 0;
               const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
-              if (crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // at work: lend a hand
+              if (crowd->atStall(talkNpc)) {  // at the market: what they sell, and how many are left
+                for (int k = 0; k < 2; ++k) {
+                  const int good = stallGood(village.job(talkNpc), seasonOf(day), k);
+                  if (good < 0) continue;
+                  const int left = village.stallLeft(day, talkNpc, k);
+                  std::string l = std::to_string(6 + k) + "  SWAP FOR " + kErrandItems[good][1] + (left > 0 ? " - " + std::to_string(left) + " LEFT" : std::string(" - ALL GONE"));
+                  for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+                  lines.push_back(l); cols.push_back(left > 0 && canGive ? 0xc8ffe0 : 0x8a8a8a);
+                }
+              } else if (crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // at work: lend a hand
                 const bool lent = size_t(talkNpc) < village.mem.size() && village.mem[size_t(talkNpc)].lentDay == day;
                 lines.push_back("6  LEND A HAND"); cols.push_back(lent ? 0x8a8a8a : 0xc8ffe0);
               } else if (village.level(talkNpc) >= 3) {  // a close friend: a walk together

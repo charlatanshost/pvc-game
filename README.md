@@ -76,6 +76,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/80_deer_herd.png"><img src="screenshots/thumbs/80_deer_herd.jpg" alt="Deer grazing on a sandy lake shore at noon, a rabbit in the grass, mountains beyond"></a><br><sub><b>Animals:</b> deer herds, foxes and rabbits live around the island; they lift their heads to watch you, and bolt if you come too close or run at them.</sub></td>
 <td><a href="screenshots/life_sim/81_willowmere.png"><img src="screenshots/thumbs/81_willowmere.jpg" alt="A hamlet of four houses on a lakeside meadow, a dirt path leading to its green, villagers about"></a><br><sub><b>Willowmere:</b> a second village up the lake shore, with its own villagers, work, green and fire. Follow the path from the end of the lamps.</sub></td>
+<td><a href="screenshots/life_sim/82_market.png"><img src="screenshots/thumbs/82_market.jpg" alt="Market stalls with striped awnings in a ring on a village green, villagers behind the counters and browsing"></a><br><sub><b>Market day:</b> every seventh morning the villages take turns to hold a market; the fishers, farmers, woodcutters and keepers of both set out stalls.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/83_market_swap.png"><img src="screenshots/thumbs/83_market_swap.jpg" alt="The player at a fish stall, the fisher behind the counter, a menu asking what to swap for fish"></a><br><sub><b>Swapping at a stall:</b> trade something from your bag for their goods, two for something they like, or that you cooked, grew or made.</sub></td>
 </tr>
 </table>
 
