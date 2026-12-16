@@ -27,6 +27,7 @@
 #include "atmosphere.hpp"
 #include "embree_backend.hpp"
 #include "denoise.hpp"
+#include "probes.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -67,6 +68,16 @@ class WavefrontPT {
   int npcs = 0;  // NPCs drawn this frame (0 and no player: their passes are skipped)
   bool player = false;  // the player is drawn by those passes (WorldState::playerPass), not scene()
   bool item = false;  // an errand item lies in the world (false: its passes are skipped)
+  // Light probes (probes.hpp, experiment): from bounce giFrom on, a diffuse bounce stops and takes
+  // the probes' light instead of tracing on (-1: off). enableProbes sets them up.
+  int giFrom = -1;
+  void enableProbes(int from) {
+    giFrom = from;
+    probes_ = std::make_unique<ProbeGrid>(q_);
+    probeWf_ = std::make_unique<WavefrontPT>(q_, probes_->maxRays(), 1);
+    probeWf_->probePass_ = true;
+  }
+  WavefrontPT *probeTracer() const { return probeWf_.get(); }
   WavefrontPT(sycl::queue &q, int w, int h) : q_(q), w_(w), h_(h), n_(size_t(w) * h) {
     profile_ = q_.has_property<sycl::property::queue::enable_profiling>();
     for (int k = 0; k < 2; ++k) {
@@ -122,6 +133,15 @@ class WavefrontPT {
     rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride * spp));
     if (gb.fog) rec(2, q_.memset(gb.fog, 0, sizeof(V3) * n_));
     if (atmosphere) bakeSunShadow(t);
+    if (probes_) {  // update a slice of the light probes (they use this frame's sun shadow map)
+      WavefrontPT &pw = *probeWf_;
+      pw.limits = limits; pw.useEmbree = useEmbree;
+#ifdef PVC_HAVE_EMBREE
+      pw.rt_ = rt_;
+#endif
+      pw.traceProbes(*probes_, cam.pos, t, mesh, pcg(seed ^ 0x51ed27u));
+      gi_ = probes_->view();
+    }
     for (int s = 0; s < spp; ++s) {
       generate(cam, pcg(seed ^ (0x9E3779B9u * uint32_t(s + 1))), rayCnt(s, 0), s == 0 ? jitter : sycl::float2{-1.f, -1.f});
       for (int b = 0; b < kMaxBounces; ++b) {
@@ -164,20 +184,84 @@ class WavefrontPT {
   // Per-stage GPU timing (only when the queue has profiling enabled).
   void printStageTimes(int frames) {
     if (!profile_ || evs_.empty()) return;
-    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort", "item", "far"};
-    double ms[16] = {};
+    static const char *names[] = {"clear", "generate", "counters", "meshHit", "sdfHit", "shade", "shadowMesh", "shadowSdf", "fog", "sunShadow", "chars", "npcHit", "shadowNpc", "matSort", "item", "far", "probeGrid", "probeBlend"};
+    double ms[18] = {};
     for (auto &[st, e] : evs_)
       ms[st] += (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
                  e.get_profiling_info<sycl::info::event_profiling::command_start>()) * 1e-6;
-    printf("  stages per frame:");
-    for (int k = 0; k < 16; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
+    printf(probePass_ ? "  probe stages per frame:" : "  stages per frame:");
+    for (int k = 0; k < 18; ++k) if (ms[k] > 0) printf(" %s %.2f |", names[k], ms[k] / frames);
     printf("\n");
     evs_.clear();
+    if (probeWf_) probeWf_->printStageTimes(frames);
   }
 
  private:
   bool profile_ = false;
   std::vector<std::pair<int, sycl::event>> evs_;
+  bool probePass_ = false;  // this instance traces the probes' rays (shade: every path ends at its first hit)
+  std::unique_ptr<ProbeGrid> probes_;
+  std::unique_ptr<WavefrontPT> probeWf_;
+  ProbeView gi_{};
+
+  // The probes' rays: from this frame's batch of probes (ProbeGrid::update), kProbeRays each in a
+  // spherical Fibonacci set turned at random every frame, through the same kernels as bounce rays
+  // (their limits, the sun shadow map, no camera-only effects); shade ends each at its hit with
+  // direct light plus the probes' light there. ProbeGrid::blend folds them in.
+  void traceProbes(ProbeGrid &grid, V3 cam, float t, const MeshView &mesh, uint32_t seed) {
+#ifdef PVC_HAVE_EMBREE
+    const bool useRT = useEmbree && rt_.valid;
+    const bool hasMesh = useRT || mesh.valid;
+#else
+    const bool hasMesh = mesh.valid;
+#endif
+    rec(16, grid.update(cam, t));
+    gi_ = grid.view();
+    rec(0, q_.memset(radiance, 0, sizeof(V3) * n_));
+    rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride));
+    // a random rotation for this frame's ray set
+    Rng r{seed};
+    const float a = 6.2831853f * r.next(), z = 2.f * r.next() - 1.f, ph = 6.2831853f * r.next();
+    const V3 ax{std::sqrt(std::max(1.f - z * z, 0.f)) * std::cos(ph), z, std::sqrt(std::max(1.f - z * z, 0.f)) * std::sin(ph)};
+    const float ca = std::cos(a), sa = std::sin(a);
+    auto rot = [&](V3 v) { return v * ca + cross(ax, v) * sa + ax * (dot(ax, v) * (1.f - ca)); };  // Rodrigues
+    const V3 R0 = rot(V3{1, 0, 0}), R1 = rot(V3{0, 1, 0}), R2 = rot(V3{0, 0, 1});
+    {
+      V3 *o = rayO_[0], *d = rayD_[0], *thr = thr_; int *pid = rayPid_[0], *spec = spec_; uint32_t *rng = rng_;
+      int *cnt = rayCnt(0, 1); const int *list = grid.list(), *ctl = grid.ctl(); const sycl::int4 *key = grid.keys();
+      const ProbeView v = grid.view(); size_t n = n_;
+      rec(1, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
+        const size_t i = it.get_global_id(0);
+        const int np = ctl[0], batch = ctl[2];
+        if (i == 0) *cnt = batch * kProbeRays;
+        if (i >= n || int(i) >= batch * kProbeRays) return;
+        const int j = int(i) / kProbeRays, k = int(i) % kProbeRays;
+        const int s = list[(ctl[1] + j) % np];
+        const float fz = 1.f - (2.f * k + 1.f) / kProbeRays, fr = sycl::sqrt(sycl::fmax(1.f - fz * fz, 0.f)), fp = 2.3999632f * k;
+        const V3 u{fr * sycl::cos(fp), fz, fr * sycl::sin(fp)};
+        o[i] = ProbeGrid::probePos(v, key, s);
+        d[i] = R0 * u.x + R1 * u.y + R2 * u.z;
+        pid[i] = int(i);
+        thr[i] = V3{1, 1, 1};
+        spec[i] = 0;  // not a camera ray: sampled lights and the sun disk come by shadow rays
+        rng[i] = pcg(uint32_t(i) ^ seed);
+      }));
+    }
+    const int *cnt = rayCnt(0, 1);
+#ifdef PVC_HAVE_EMBREE
+    if (useRT) meshHitRT(0, cnt, rt_); else
+#endif
+    if (mesh.valid) meshHit(0, cnt, mesh);
+    sdfHit(0, cnt, t, 1, hasMesh);
+    if (PVC_FAR) farField(0, cnt);
+    shade(0, 1, 1, cnt, rayCnt(0, 2), shCnt(0, 1), t, mesh, GBufferView{});
+#ifdef PVC_HAVE_EMBREE
+    if (useRT) shadowMeshRT(shCnt(0, 1), rt_); else
+#endif
+    if (mesh.valid) shadowMesh(shCnt(0, 1), mesh);
+    shadowSdf(shCnt(0, 1), t);
+    rec(17, grid.blend(radiance, hitT_, hitMat_, rayD_[0]));
+  }
   sycl::event rec(int stage, sycl::event e) { if (profile_) evs_.push_back({stage, e}); return e; }
 
   static constexpr int WG = 256;
@@ -509,6 +593,9 @@ class WavefrontPT {
     const bool hazeDone = atmosphere;  // the fog pass already applied the haze
     const float off = limits.offset;
     const int *perm = matSort ? perm_ : nullptr;
+    const bool probePass = probePass_;
+    const int giStart = probePass ? 0 : probes_ ? giFrom : -1;
+    const ProbeView gi = gi_;
     rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) PVC_SHADE_ATTR {
       size_t i = it.get_global_id(0);
       bool active = i < n && int(i) < *cnt;
@@ -581,7 +668,23 @@ class WavefrontPT {
               if (!(vis > 0.f)) wantShadow = false;
             }
             specA[pid] = scat.specular ? 1 : 0;
+            // light probes: a diffuse bounce (any, for the probes' own rays) takes their light and ends here
+            if (giStart >= 0 && alive && bounce >= giStart && (probePass || !scat.specular)) {
+              V3 E{0, 0, 0};
+#ifdef PVC_GI_DEBUG
+              const int lvl = probeIrradiance(gi, p, nn, E, bounce == 0 && !probePass && pid == PVC_GI_DEBUG);
+#else
+              const int lvl = probeIrradiance(gi, p, nn, E);
+#endif
+              const bool got = lvl >= 0;
+              if (got) add(mul(thr, E) * 0.31830989f);
+              if (got || probePass) alive = false;  // (outside the probes: trace on)
+#ifdef PVC_GI_DEBUG
+              if (bounce == 0 && !probePass) add(lvl < 0 ? V3{4.f, 0.f, 0.f} : lvl == 1 ? V3{0.f, 1.f, 0.f} : lvl == 2 ? V3{0.f, 0.f, 1.f} : V3{0, 0, 0});
+#endif
+            }
           }
+          if (probePass) alive = false;
           if (alive && bounce >= 1) {
             float pr = sycl::fmin(sycl::fmax(thr.x, sycl::fmax(thr.y, thr.z)), 0.95f);
             if (r.next() > pr) alive = false;

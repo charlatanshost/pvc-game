@@ -40,6 +40,7 @@ Three in-order SYCL queues on the PVC:
 | `vecmath.hpp` | `V3` float3 math, shared by host and device |
 | `scene.hpp` | The SDF world: `scene()` / `sceneSolid()`, materials, sky/sun, camera rays, `WorldState` (device global), orbs, character SDF evaluation, the legacy megakernel tracer |
 | `wavefront.hpp` | `WavefrontPT`: the main path tracer (one small kernel per stage, compacted ray queues) |
+| `probes.hpp` | Light probes (experiment, `PVC_GI`): `ProbeGrid`, three camera-centred lattices (1, 4, 16 m) of L1 SH irradiance plus depth in 16 directions; `probeIrradiance` for shade; the probes' rays run through `WavefrontPT::traceProbes` on a second, small `WavefrontPT` |
 | `denoise.hpp` | `Denoiser`: SVGF-style temporal + a-trous filter, G-buffer |
 | `upscale.hpp` | `Upscaler`: temporal upscaling (TAAU) from the internal to the window resolution, plus sharpening |
 | `post.hpp` | `PostFX`: bloom mip chain, GPU auto exposure; `gradeColor()` |

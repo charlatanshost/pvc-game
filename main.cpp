@@ -414,6 +414,8 @@ int main(int argc, char **argv) {
     post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
     wf->limits = marchLimits;
+    // experiment: light probes (probes.hpp). probe1: from the first bounce's hit on; probe0: from the camera's hit
+    if (const char *g = getenv("PVC_GI"); g && !strncmp(g, "probe", 5)) wf->enableProbes(g[5] == '0' ? 0 : 1);
     printf("Render resolution %dx%d -> window %dx%d%s\n", RW, RH, W, H, upscaleOn ? " (temporal upscaling)" : "");
   };
   buildRenderTargets();
