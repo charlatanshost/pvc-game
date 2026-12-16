@@ -100,6 +100,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/95_face_detail.png"><img src="screenshots/thumbs/95_face_detail.jpg" alt="Close-up of a red-haired character in the customizer, with green irises, pupils, lash lines and strands in the hair"></a><br><sub><b>Painted detail:</b> irises, pupils and lash lines, hair in locks and strands, and on clothes hems, seams, buttons and pockets, painted at the exact surface.</sub></td>
+<td><a href="screenshots/life_sim/96_outfits.png"><img src="screenshots/thumbs/96_outfits.jpg" alt="Five people side by side: a green jacket over a white shirt, a blue button-up shirt, a blue dress with a straw hat, a red hoodie with shorts, a white tee with jeans"></a><br><sub><b>Clothes with shape:</b> hems, cuffs and collars, trousers that hang straight, and new garments: a jacket, a dress and a straw hat.</sub></td>
 </tr>
 </table>
 

@@ -1,0 +1,12 @@
+# outfit for screenshots/render.sh 96_outfits
+sex 0.9
+age 27
+hair 2
+top 0
+bottom 3
+hat 3
+skin 0.93 0.76 0.65
+shirt 0.25 0.4 0.6
+shoecolor 0.5 0.35 0.2
+haircolor 0.45 0.16 0.06
+accent 0.6 0.2 0.2

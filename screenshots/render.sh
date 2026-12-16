@@ -117,3 +117,21 @@ for e in range(8):
     W.paste(Image.open(sys.argv[1] + '/e%d.ppm' % e).crop((1120, 250, 1700, 830)).resize((480, 480), Image.LANCZOS), ((e % 4) * 480, (e // 4) * 480))
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/88_expressions.png" && echo "wrote $OUT/88_expressions.png"
 fi
+
+# 96_outfits: five people dressed from screenshots/outfits/ (a jacket over a shirt, a button-up shirt,
+# a dress with a straw hat, a hoodie and shorts, a tee and trousers) in the customizer, side by side
+if [ -z "$FILTER" ] || [[ 96_outfits == *"$FILTER"* ]]; then
+  for o in jacket shirt dress hoodie tee; do
+    rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/o_$o.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_CHARACTER=screenshots/outfits/$o.txt PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+      || { echo "FAIL 96_outfits (log below)"; tail -5 "$TMP/log"; break; }
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 768))
+for i, o in enumerate(['jacket', 'shirt', 'dress', 'hoodie', 'tee']):
+    W.paste(Image.open(sys.argv[1] + '/o_%s.ppm' % o).crop((1080, 150, 1480, 950)).resize((384, 768), Image.LANCZOS), (i * 384, 0))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/96_outfits.png" && echo "wrote $OUT/96_outfits.png"
+fi

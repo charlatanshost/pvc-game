@@ -61,10 +61,10 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
   };
   static const char *kHairNames[kNumHair] = {"NONE", "SHORT", "LONG", "BUN", "PONY", "AFRO", "MOHAWK", "BUZZ"};
   static const char *kFaceNames[kNumFace] = {"NONE", "STACHE", "BEARD", "GOATEE"};
-  static const char *kHatNames[kNumHat] = {"NONE", "BEANIE", "CAP"};
+  static const char *kHatNames[kNumHat] = {"NONE", "BEANIE", "CAP", "STRAW"};
   static const char *kGlassNames[kNumGlasses] = {"NONE", "ROUND", "SHADES"};
-  static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE"};
-  static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT"};
+  static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE", "JACKET"};
+  static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT", "DRESS"};
   static const char *kShoeNames[kNumShoe] = {"SNEAKER", "BOOTS", "BARE"};
   static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "HAIR", "CLOTHES"};
 

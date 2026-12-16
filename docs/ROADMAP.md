@@ -128,6 +128,7 @@ More character detail comes later.
 6. **Character detail, more**
    - Realistic SDF characters: done (2026-12-07). Real proportions, sculpted face (ellipsoids, sockets, lids), sex and age sliders, natural skin/hair/eye colors, everyday outfits.
    - Polished: painted brows, cleaner glasses, a tapered hairline, an A-line skirt.
+   - Detail (2026-12-16): painted irises, lashes, hair strands and cloth (hems, seams, buttons, pockets) on exact hits; garment shapes (hems, cuffs, collars, a jacket, a dress, a straw hat) and fuller hair. Next: the wardrobe (clothes found, made and dyed, changed at home, villagers noticing).
    - More shape controls: done (2026-12-07). 9 body sliders (muscle, chest, waist, thighs, torso length, neck thickness and length, hands, feet) and 9 face sliders (eye tilt, lids, brow arch, forehead, cheekbones, nose bridge, width and tip, lips), saved by name and varied by `randomCharacter`. No frame cost.
    - Still to do: less mannequin-like faces (skin detail, eyes), smoother glasses arms.
    - Finer hands, more clothing, accessories, expressions.

@@ -324,7 +324,14 @@ The character is a list of up to 160 primitives (about 110 in use) in character 
   - eyes: iris, pupil and sclera on the eyeball, from `CharacterSDF::eyeX/eyeY/eyeR`; lash lines and creases from the lid planes `lidUp/lidLo/eyeTilt`;
   - lips and hair (locks and strands, periodic around the head);
   - cloth weave, hems from the nearest cone's color split or clip plane (`characterNear` returns that primitive), and seams;
-  - a button placket or a hoodie pocket on the torso with the bow undone (`bowSin/bowCos1/bowY/bowZ`, `waistY/waistW`, `style`).
+  - a button placket, a hoodie pocket or a jacket's open front (the accent color, a V down to `chestY` - 7 cm) on the torso with the bow undone (`bowSin/bowCos1/bowY/bowZ`, `waistY/waistW`, `shoulderY/chestY`, `style`). The straw hat's band is painted too.
+- Garment shapes (`buildCharacter`, after the torso and before the arms): `surf` marches the shapes built so far to place clothes on the body.
+  - The top's hem: a binary search down the front for where the trousers' color begins, then a flat-bottomed ellipsoid lip around the body there. A jacket's is deeper, down over the hips.
+  - Collars: a torus round the neck, with points for a shirt or lapels down to a V for a jacket. A hoodie gets a pocket bulge.
+  - Elsewhere, clipped short cones make the sleeve, shorts and cuff hems. Trousers get a straight leg standing off the shin, with a flat hem over the shoe.
+  - A dress is the skirt, longer and flared, with `kPartPants` colored like the shirt (`partColors`).
+  - Hair gets crown volume (shifted back, so it thins out at the hairline), lift at the front for short hair, a fringe and fuller locks for long hair, and a high round afro. None of it is used under a hat, which presses the hair flat.
+  - The worst-case outfit uses 115 of the 160 primitives.
 - Details much thinner than a voxel (under about 7 mm) break up in the grid, so glasses frames and brims are chunky on purpose.
 
 The bake is enqueued on `q`, so it is ordered with rendering.

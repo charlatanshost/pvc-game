@@ -65,7 +65,7 @@ struct CharacterSDF {
   float eyeX, eyeY, eyeR, lidUp;
   float lidLo, eyeTilt, bowSin, bowCos1;
   float bowY, bowZ, waistY, waistW;
-  int style, _p3[3];
+  int style; float shoulderY, chestY, _p3;  // (style: top | bottom << 4 | hat << 8)
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -556,7 +556,7 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
       c = c * (1.f - 0.28f * sycl::smoothstep(0.0028f, 0.0006f, sycl::fabs(q.z - pc.a.z)));
     const int top = ch.style & 15;  // (TopStyle, character.hpp: 1 long sleeves, 3 hoodie)
     const bool body = pc.type == kPrimEllipsoid || pc.type == kPrimSphere;
-    if (part == kPartShirt && body && t.z > 0.f) {
+    if (part == kPartShirt && (body || top == 4) && t.z > 0.f) {
       if (top == 1 && t.y > ch.waistY - 0.12f) {  // a button placket down the front
         float ax = sycl::fabs(t.x);
         c = c * (1.f - 0.3f * sycl::smoothstep(0.0028f, 0.0006f, sycl::fabs(ax - 0.017f)));
@@ -571,6 +571,13 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
           button = button * (1.f - 0.6f * sycl::smoothstep(0.0011f, 0.0006f, holes));
           c = mixv(c, button, sycl::smoothstep(0.0075f, 0.0062f, bd));
         }
+      } else if (top == 4 && pc.type != kPrimRoundCone && pc.type != kPrimCyl) {  // a jacket, open down the front over a shirt (accent color)
+        // (the opening: a V from the collar down to where the lapels meet, then straight down)
+        const float yc = ch.chestY - 0.07f, y0 = ch.shoulderY;
+        const float hw = t.y < yc ? 0.024f : 0.024f + (0.062f - 0.024f) * sycl::fmin((t.y - yc) / (y0 - yc), 1.f);
+        const float ax = sycl::fabs(t.x);
+        if (ax < hw) c = ch.colors[kPartAccent] * (0.95f + 0.05f * wv) * (1.f - 0.4f * sycl::smoothstep(hw - 0.008f, hw, ax));  // (shadow under the edge)
+        else c = c * (1.f - 0.25f * sycl::smoothstep(hw + 0.003f, hw, ax));
       } else if (top == 3) {  // a pouch pocket: a top edge and slanted openings at the sides
         const float y0 = ch.waistY - 0.085f, y1 = ch.waistY + 0.045f, pb = 0.85f * ch.waistW, pt = 0.5f * ch.waistW;
         float ax = sycl::fabs(t.x);

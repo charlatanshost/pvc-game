@@ -20,11 +20,11 @@
 
 // Style choices (the customizer's buttons). Hair styles 0-3 keep their old numbers.
 enum HairStyle { kHairNone, kHairShort, kHairLong, kHairBun, kHairPony, kHairAfro, kHairMohawk, kHairBuzz, kNumHair };
-enum TopStyle { kTopTee, kTopLong, kTopTank, kTopHoodie, kNumTop };
-enum BottomStyle { kBottomPants, kBottomShorts, kBottomSkirt, kNumBottom };
+enum TopStyle { kTopTee, kTopLong, kTopTank, kTopHoodie, kTopJacket, kNumTop };
+enum BottomStyle { kBottomPants, kBottomShorts, kBottomSkirt, kBottomDress, kNumBottom };  // (a dress: a long skirt in the top's color)
 enum ShoeStyle { kShoeSneaker, kShoeBoot, kShoeBare, kNumShoe };
 enum FacialHair { kFaceNone, kFaceMustache, kFaceBeard, kFaceGoatee, kNumFace };
-enum HatStyle { kHatNone, kHatBeanie, kHatCap, kNumHat };
+enum HatStyle { kHatNone, kHatBeanie, kHatCap, kHatStraw, kNumHat };
 enum GlassesStyle { kGlassesNone, kGlassesRound, kGlassesShades, kNumGlasses };
 
 struct CharacterParams {
@@ -96,6 +96,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   out[kPartMetal] = {0.42f, 0.42f, 0.43f};
   out[kPartStraw] = {0.62f, 0.5f, 0.27f};
   out[kPartLeaf] = {0.2f, 0.42f, 0.1f};
+  if (cp.bottom == kBottomDress) out[kPartPants] = out[kPartShirt];  // (one garment)
   // hair greys with age (from about 40, mostly grey by 70)
   float grey = std::fmin(std::fmax((cp.age - 38.f) / 32.f, 0.f), 1.f);
   grey = grey * grey * (3.f - 2.f * grey);
@@ -262,6 +263,10 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   c.noseWidth = clampf(gauss(1.f + 0.2f * (t - 0.4f), 0.1f), 0.8f, 1.35f);
   c.noseTip = clampf(gauss(female ? 0.15f : -0.05f, 0.3f), -0.8f, 0.8f);
   c.lips = clampf(gauss(1.f + 0.12f * f01(c.sex) + 0.25f * (t - 0.4f), 0.15f), 0.65f, 1.6f);
+  // garments added later (drawn last too)
+  if (u(0.f, 1.f) < (female ? 0.1f : 0.16f) && c.top != kTopTank) c.top = kTopJacket;
+  if (u(0.f, 1.f) < 0.45f && c.bottom == kBottomSkirt) c.bottom = kBottomDress;
+  if (u(0.f, 1.f) < 0.04f + 0.12f * old && c.hat == kHatNone) c.hat = kHatStraw;
   return c;
 }
 
@@ -273,7 +278,7 @@ struct CharPose {
   float browLift = 0.f, browKnit = 0.f, headPitch = 0.f;  // the expression: brows up, inner ends down (head units); the head tipped forward (radians)
   // painted detail (characterColor): the eyes and their lids (head units), the torso's bow and levels, garment styles
   float eyeX = 0.f, eyeY = 0.f, eyeR = 0.f, lidUp = 0.f, lidLo = 0.f, eyeTilt = 0.f;
-  float bow = 0.f, bowY = 0.f, bowZ = 0.f, waistY = 0.f, waistW = 0.f; int style = 0;
+  float bow = 0.f, bowY = 0.f, bowZ = 0.f, waistY = 0.f, waistW = 0.f, shoulderY = 0.f, chestY = 0.f; int style = 0;
 };
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
@@ -329,7 +334,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   else saSit = std::acos(std::fmax(drop / shin, 0.f));
   const float hipY = mixf(thigh + shin + ankleH - 0.02f * s + bob, hipSit, st);
   const float hp = cp.hips * (1.f + 0.1f * f);
-  const int thighPart = cp.bottom == kBottomPants ? kPartPants : cp.bottom == kBottomSkirt ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
+  const bool skirted = cp.bottom == kBottomSkirt || cp.bottom == kBottomDress;
+  const int thighPart = cp.bottom == kBottomPants ? kPartPants : skirted ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
   const int shinPart = cp.bottom == kBottomPants ? kPartPants : kPartSkin;
   const float legR = mixf(1.f, 0.95f, f) * std::sqrt(w) * (1.f + 0.16f * mus);
   const float thR = cp.thighs, fl = cp.feet;  // thigh thickness, foot length
@@ -349,13 +355,21 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     V3 fwd{0, -std::sin(sa) * 0.3f, std::cos(sa)};                  // foot points forward, follows the shin a little
     V3 heel = ank + V3{0, -0.035f * s, -0.04f * s * fl}, toe = ank + V3{0, -0.058f * s, 0} + fwd * ((0.17f - 0.015f * f) * fl * s);
     float tr0 = 0.082f * legR * thR * s, tr1 = 0.05f * legR * (0.5f + 0.5f * thR) * s;
-    if (thighPart >> kPartSplit) cone2(kPartPants, kPartSkin, 0.4f, hip, tr0, kn, tr1, 0.04f);
-    else if (cp.bottom == kBottomSkirt) cone2(kPartPants, kPartSkin, 0.6f, hip, tr0, kn, tr1, 0.04f);  // (skirt-colored where it bulges out at the hips)
+    if (thighPart >> kPartSplit) {  // shorts: the leg ends in a turned-up hem
+      cone2(kPartPants, kPartSkin, 0.4f, hip, tr0, kn, tr1, 0.04f);
+      const V3 u = norm(kn - hip), e = hip + (kn - hip) * 0.4f;
+      const float r = tr0 + (tr1 - tr0) * 0.4f + 0.006f * s;
+      clip(cone(kPartPants, e - u * (0.03f * s), r, e, r, 0.004f), u * -1.f, e);
+    } else if (skirted) cone2(kPartPants, kPartSkin, 0.6f, hip, tr0, kn, tr1, 0.04f);  // (skirt-colored where it bulges out at the hips)
     else cone(thighPart, hip, tr0, kn, tr1, 0.04f);
     ball(shinPart, kn + V3{0, 0, 0.018f * s}, 0.042f * legR * s, 0.025f);                                   // knee
     cone(shinPart, kn, 0.046f * legR * s, ank, 0.03f * s, 0.025f);                                       // shin
     cone(shinPart, kn + shinDir * (0.07f * s) + back * (0.02f * s), 0.05f * legR * s,
          kn + shinDir * (0.26f * s) + back * (0.008f * s), 0.034f * legR * s, 0.03f);                     // calf
+    if (cp.bottom == kBottomPants) {  // trousers: a straight leg standing off the shin, a flat hem over the shoe
+      const V3 end = ank - shinDir * (0.025f * s);
+      clip(cone(kPartPants, kn + shinDir * (0.04f * s), 0.05f * legR * s, end, 0.046f * legR * s, 0.02f), shinDir * -1.f, end);
+    }
     if (cp.shoes == kShoeBare) {
       cone(kPartSkin, heel + V3{0, 0.012f * s, 0}, 0.034f * s, toe + V3{0, 0.006f * s, 0}, 0.028f * s, 0.02f);
     } else {
@@ -388,16 +402,18 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   if (cp.belly > 0.01f)
     ball(kPartShirt, V3{0, waistY - 0.03f * s, 0.035f * s + 0.05f * cp.belly * s}, (0.07f + 0.07f * cp.belly) * w * s, 0.1f);
   int skirtAt = -1;
-  if (cp.bottom == kBottomSkirt) {  // (sitting: over the lap, toward the knees)
+  if (skirted) {  // (sitting: over the lap, toward the knees; a dress reaches down the calves)
     skirtAt = n;
-    const V3 top{0, waistY - 0.05f * s, 0}, hem = V3{0, kneeY + 0.06f * s, 0.01f * s} + (V3{0, hipY - 0.01f * s, 0.3f * L * s} - V3{0, kneeY + 0.06f * s, 0.01f * s}) * st;
+    const bool dress = cp.bottom == kBottomDress;
+    const float hemY = dress ? kneeY - 0.17f * s : kneeY + 0.06f * s, flare = dress ? 0.24f : 0.19f;
+    const V3 top{0, waistY - 0.05f * s, 0}, hem = V3{0, hemY, 0.01f * s} + (V3{0, hipY - 0.01f * s, (dress ? 0.42f : 0.3f) * L * s} - V3{0, hemY, 0.01f * s}) * st;
     const V3 up = st > 0.f ? norm(top - hem) : V3{0, 1, 0};
-    clip(cone2(kPartShirt, kPartPants, 0.f, top, 0.13f * w * hp * s, hem, 0.19f * w * hp * s, 0.03f), up, hem + up * (0.01f * s));  // flat hem; (its rounded top shows the shirt: clean waistline)
+    clip(cone2(kPartShirt, kPartPants, 0.f, top, 0.13f * w * hp * s, hem, flare * w * hp * s, 0.03f), up, hem + up * (0.01f * s));  // flat hem; (its rounded top shows the shirt: clean waistline)
   }
   // shoulders: deltoids at the joints and the trapezius slope up to the neck
   const int shoulderPart = cp.top == kTopTank ? kPartSkin : kPartShirt;
   for (int side = -1; side <= 1; side += 2) {
-    ball(shoulderPart, V3{side * shX, shoulderY - 0.022f * s, -0.005f * s}, (0.048f - 0.007f * f) * std::sqrt(w) * (1.f + 0.3f * mus) * s, 0.04f);
+    ball(shoulderPart, V3{side * shX * 0.97f, shoulderY - 0.032f * s, -0.005f * s}, (0.044f - 0.007f * f) * std::sqrt(w) * (1.f + 0.3f * mus) * s, 0.05f);  // (smaller and lower: it read as a shoulder pad)
     cone(kPartShirt, V3{side * 0.045f * s, shoulderY + 0.045f * s, -0.02f * s}, 0.042f * (1.f + 0.25f * mus) * s,
          V3{side * shX * 0.82f, shoulderY + 0.005f * s, -0.01f * s}, 0.04f * std::sqrt(w) * (1.f + 0.25f * mus) * s, 0.05f);
   }
@@ -408,6 +424,54 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       cone(kPartAccent, V3{side * 0.03f * s, shoulderY + 0.01f * s, 0.075f * w * s}, 0.005f * s,
            V3{side * 0.033f * s, shoulderY - 0.13f * s, 0.1f * w * s}, 0.005f * s, 0.004f);
   }  // (otherwise the neckline is simply where the skin of the neck meets the shirt)
+
+  // garment shapes over the body, placed on the surface built so far (marched): the top's hem
+  // standing off the trousers, a jacket's skirts and lapels, a shirt collar, a hoodie's pocket
+  auto surf = [&](V3 from, V3 dir) {  // from outside, along dir: distance to the surface
+    float t = 0.f; int part;
+    for (int i = 0; i < 48; ++i) {
+      float d = characterAnalytic(out.prims, n, from + dir * t, part);
+      if (d < 0.0015f) break;  // (placing clothes: 1.5 mm will do, and this runs for every villager every frame)
+      t += d;
+    }
+    return t;
+  };
+  const bool jacket = cp.top == kTopJacket;
+  auto frontZ = [&](float x, float y) { return 0.3f * s - surf(V3{x, y, 0.3f * s}, V3{0, 0, -1}); };
+  if (cp.top != kTopTank && cp.bottom != kBottomDress) {
+    // the top's hem: down the front to where the trousers (or skirt) begin, then a lip round the body there
+    float hemY = hipY - 0.03f * s;  // (a jacket comes down over the hips)
+    if (!jacket) {  // (binary search: this runs for every villager every frame)
+      float lo = hipY - 0.05f * s, hi = waistY;
+      for (int i = 0; i < 5; ++i) {
+        const float y = 0.5f * (lo + hi); int part;
+        characterAnalytic(out.prims, n, V3{0, y, frontZ(0, y)}, part);
+        (part == kPartShirt ? hi : lo) = y;
+      }
+      hemY = hi;
+    }
+    const float zf = frontZ(0, hemY + 0.02f * s), zb = -0.3f * s + surf(V3{0, hemY + 0.02f * s, -0.3f * s}, V3{0, 0, 1});
+    const float zc = 0.5f * (zf + zb), xr = 0.35f * s - surf(V3{0.35f * s, hemY + 0.02f * s, zc}, V3{-1, 0, 0});
+    const float lip = (jacket ? 0.011f : 0.006f) * s, hy = jacket ? 0.09f * s : 0.02f * s;
+    clip(ell(kPartShirt, V3{0, hemY + hy - 0.004f * s, zc}, V3{xr + lip, hy, 0.5f * (zf - zb) + lip}, jacket ? 0.02f : 0.006f), V3{0, 1, 0}, V3{0, hemY, 0});
+  }
+  const float nr = (0.057f - 0.009f * f) * std::sqrt(w) * cp.neck * (1.f + 0.15f * mus) * s;  // (the neck's radius at its base)
+  if (cp.top == kTopLong || jacket) {  // a collar round the neck; points (a shirt) or lapels down to a V (a jacket)
+    add(kPrimTorus, kPartShirt, V3{0, shoulderY + 0.03f * s, -0.008f * s}, nr + 0.004f * s, norm(V3{0, 1.f, 0.35f}), 0.01f * s, 0.006f);
+    for (int side = -1; side <= 1; side += 2) {
+      if (jacket) {
+        const float y0 = shoulderY + 0.0f * s, y1 = chestY - 0.07f * s, x0 = side * (nr + 0.012f * s), x1 = side * 0.031f * s;
+        cone(kPartShirt, V3{x0, y0, frontZ(x0, y0) + 0.002f * s}, 0.011f * s, V3{x1, y1, frontZ(x1, y1) + 0.002f * s}, 0.007f * s, 0.006f);
+      } else {
+        const float y0 = shoulderY + 0.01f * s, y1 = shoulderY - 0.04f * s, x0 = side * 0.03f * s, x1 = side * 0.05f * s;
+        cone(kPartShirt, V3{x0, y0, frontZ(x0, y0) + 0.002f * s}, 0.01f * s, V3{x1, y1, frontZ(x1, y1) + 0.002f * s}, 0.005f * s, 0.005f);
+      }
+    }
+  }
+  if (cp.top == kTopHoodie) {  // the pouch pocket stands out a little
+    const float y = waistY - 0.02f * s;
+    ell(kPartShirt, V3{0, y, frontZ(0, y) - 0.012f * s}, V3{0.6f * 0.128f * w * cp.waist * s, 0.05f * s, 0.02f * s}, 0.012f);
+  }
 
   // ---- work: a tool held in both hands (fishing rod, hoe, axe, broom); the arms reach for its grips
   const float wb = an.workKind != kWorkNone ? an.workAmt : 0.f;
@@ -711,11 +775,21 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       dir2 = norm(wr - el);
     }
     if (cp.top == kTopTank) cone(kPartSkin, sh, 0.047f * armR * s, el, 0.036f * armR * s, 0.04f);
-    else if (cp.top == kTopTee) cone2(kPartShirt, kPartSkin, 0.45f, sh, 0.052f * armR * s, el, 0.038f * armR * s, 0.04f);
+    else if (cp.top == kTopTee) {  // the sleeve ends in a turned-up hem
+      cone2(kPartShirt, kPartSkin, 0.45f, sh, 0.052f * armR * s, el, 0.038f * armR * s, 0.04f);
+      const V3 u = norm(el - sh), e = sh + (el - sh) * 0.45f;
+      const float r = (0.052f + (0.038f - 0.052f) * 0.45f) * armR * s + 0.005f * s;
+      clip(cone(kPartShirt, e - u * (0.025f * s), r, e, r, 0.004f), u * -1.f, e);
+    }
     else cone(kPartShirt, sh, 0.052f * armR * s, el, 0.04f * armR * s, 0.04f);
-    bool sleeve = cp.top == kTopLong || cp.top == kTopHoodie;
+    bool sleeve = cp.top == kTopLong || cp.top == kTopHoodie || cp.top == kTopJacket;
     // forearm: thick below the elbow, thin at the wrist
-    if (sleeve) cone2(kPartShirt, kPartSkin, 0.97f, el, 0.042f * armR * s, wr, 0.031f * s, 0.02f);
+    if (sleeve) {  // (a cuff at the wrist)
+      cone2(kPartShirt, kPartSkin, 0.97f, el, 0.042f * armR * s, wr, 0.031f * s, 0.02f);
+      const V3 u = norm(wr - el), e = el + (wr - el) * 0.97f;
+      const float r = (0.031f + 0.003f) * s + (cp.top == kTopJacket ? 0.006f : 0.002f) * s;
+      clip(cone(kPartShirt, e - u * (0.04f * s), r, e, r, 0.006f), u * -1.f, e);
+    }
     else {
       cone(kPartSkin, el, 0.036f * armR * s, wr, 0.026f * s, 0.02f);
       cone(kPartSkin, el + dir2 * (0.05f * s), 0.04f * armR * s, el + dir2 * (0.15f * s), 0.032f * armR * s, 0.025f);
@@ -866,12 +940,25 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       cone(kPartHair, H(0, 1.25f, -0.1f), 0.13f * hr, H(0, 0.6f, -0.95f), 0.1f * hr, 0.03f);
       g = 1.012f;
     }
-    clip(ell(kPartHair, c, crR * g, 0.006f), hairN, H(0, (hs2 == kHairAfro ? 0.42f : 0.48f) + 0.7f * (cp.forehead - 1.f), 0.9f));
-    if (hs2 == kHairLong) {  // down the back to the shoulder blades, and locks framing the face
-      clip(ell(kPartHair, H(0, -0.25f, -0.45f), V3{0.82f, 1.1f, 0.62f} * hr, 0.03f), V3{0, 0, -1}, H(0, 0, -0.1f));
-      cone(kPartHair, H(0, -0.6f, -0.55f), 0.62f * hr, V3{0, shoulderY - 0.1f * s, -0.075f * s}, 0.5f * hr, 0.04f);
+    const float hl = 0.7f * (cp.forehead - 1.f);  // (the hairline follows the forehead)
+    const bool hatOn = cp.hat != kHatNone;  // (a hat presses the hair flat: no volume under it)
+    if (hs2 == kHairAfro && !hatOn) {  // big and round, sitting high: a sphere of hair, its front cut back off the face
+      clip(ell(kPartHair, H(0, 0.5f, -0.3f), V3{1.3f, 1.12f, 1.22f} * hr, 0.03f), V3{0, 0.25f, -1.f}, H(0, 0.4f + hl, 0.55f));
+      clip(ell(kPartHair, c, crR * 1.12f, 0.006f), hairN, H(0, 0.42f + hl, 0.9f));
+    } else
+      clip(ell(kPartHair, c, crR * g, 0.006f), hairN, H(0, (hs2 == kHairAfro ? 0.42f : 0.48f) + hl, 0.9f));
+    if (!hatOn && (hs2 == kHairShort || hs2 == kHairLong || hs2 == kHairBun || hs2 == kHairPony)) {
+      // volume: the hair stands off the crown instead of being painted on the skull
+      clip(ell(kPartHair, crC + V3{0, 0.17f, -0.17f} * hr, V3{0.8f, 0.8f, 0.98f} * hr, 0.04f), hairN, H(0, 0.56f + hl, 0.9f));  // (back: it thins out toward the hairline, no ledge)
+      if (hs2 == kHairShort)  // a little lift at the front
+        clip(ell(kPartHair, H(0.08f, 0.82f + hl, 0.35f), V3{0.55f, 0.28f, 0.42f} * hr, 0.04f), hairN, H(0, 0.5f + hl, 0.9f));
+    }
+    if (hs2 == kHairLong) {  // down the back to the shoulder blades, a side-swept fringe, and full locks framing the face
+      clip(ell(kPartHair, H(0, -0.25f, -0.45f), V3{0.9f, 1.1f, 0.68f} * hr, 0.03f), V3{0, 0, -1}, H(0, 0, -0.1f));
+      cone(kPartHair, H(0, -0.6f, -0.55f), 0.66f * hr, V3{0, shoulderY - 0.1f * s, -0.075f * s}, 0.55f * hr, 0.04f);
+      if (!hatOn) clip(ell(kPartHair, H(0.15f, 0.62f + hl, 0.58f), V3{0.66f, 0.3f, 0.4f} * hr, 0.03f), norm(V3{-0.35f, 1, 0}), H(0.15f, 0.42f + hl, 0.8f));
       for (int side = -1; side <= 1; side += 2)
-        cone(kPartHair, H(side * 0.8f, 0.25f, -0.12f), 0.2f * hr, H(side * 0.78f, -1.3f, -0.42f), 0.12f * hr, 0.03f);
+        cone(kPartHair, H(side * 0.82f, 0.3f, -0.1f), 0.27f * hr, H(side * 0.86f, -1.3f, -0.38f), 0.17f * hr, 0.04f);
     }
     if (hs2 == kHairBun) ball(kPartHair, H(0, 0.72f, -0.82f), 0.3f * hr, 0.02f);
     if (hs2 == kHairPony) {
@@ -886,6 +973,10 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   } else if (cp.hat == kHatCap) {
     clip(ell(kPartAccent, crC + V3{0, 0.03f, 0} * hr, crR * 1.1f, 0.008f), V3{0, 1, -0.12f}, H(0, 0.45f, 0.9f));
     add(kPrimCyl, kPartAccent, H(0, 0.48f, 1.02f), 0.55f * hr, norm(V3{0, 1, 0.18f}), 0.04f * hr, 0.01f);  // brim
+  } else if (cp.hat == kHatStraw) {  // a wide brim, tipped down at the front; its band is painted (characterColor)
+    const float g = hs2 == kHairAfro ? 1.42f : 1.16f;
+    clip(ell(kPartStraw, crC + V3{0, 0.08f, 0} * hr, crR * g, 0.008f), V3{0, 1, 0.12f}, H(0, 0.4f, 0.9f));
+    add(kPrimCyl, kPartStraw, H(0, 0.47f, -0.05f), (hs2 == kHairAfro ? 1.9f : 1.6f) * hr, norm(V3{0, 1, 0.12f}), 0.03f * hr, 0.012f);
   }
   if (cp.glasses != kGlassesNone) {
     // in front of the face across the whole frame
@@ -942,7 +1033,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   out.head = headC; out.headR = hr;
   out.eyeX = ex; out.eyeY = ey; out.eyeR = er; out.eyeTilt = 0.55f * cp.eyeTilt;
   out.bow = bow; out.bowY = hipY; out.bowZ = -0.02f * s; out.waistY = waistY; out.waistW = 0.128f * w * cp.waist * s;
-  out.style = cp.top | (cp.bottom << 4);
+  out.style = cp.top | (cp.bottom << 4) | (cp.hat << 8); out.shoulderY = shoulderY; out.chestY = chestY;
   out.browX = ex - 0.15f; out.browW = cp.brows > 0.05f ? (0.07f - 0.006f * f) * cp.brows : 0.f;
   out.browArc = (0.1f + 0.04f * f) * std::pow(std::fmax(cp.browArch, 0.f), 1.6f);  // 0 straight .. 3x the default arch
 }
@@ -1058,7 +1149,7 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   out.headSin = std::sin(pose.headPitch); out.headCos1 = std::cos(pose.headPitch) - 1.f;
   out.eyeX = pose.eyeX; out.eyeY = pose.eyeY; out.eyeR = pose.eyeR; out.lidUp = pose.lidUp; out.lidLo = pose.lidLo; out.eyeTilt = pose.eyeTilt;
   out.bowSin = std::sin(pose.bow); out.bowCos1 = std::cos(pose.bow) - 1.f; out.bowY = pose.bowY; out.bowZ = pose.bowZ;
-  out.waistY = pose.waistY; out.waistW = pose.waistW; out.style = pose.style;
+  out.waistY = pose.waistY; out.waistW = pose.waistW; out.style = pose.style; out.shoulderY = pose.shoulderY; out.chestY = pose.chestY;
   out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
   return out;
 }
