@@ -47,6 +47,8 @@ struct TalkInfo {
   const char *own = nullptr;                       // their own village's name (with away)
   const char *stall = nullptr;                     // at their market stall: what they sell ("fish", "bread and honey")
   const char *market = nullptr;                    // market day here this morning: where (the village's name)
+  const char *boatOut = nullptr;                   // a fisher out in their boat on the lake now (their name; not this villager)
+  bool boated = false;                             // this villager was out in their boat this morning
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -127,6 +129,20 @@ static inline std::string npcSay(const TalkInfo &t) {
       case 0: return "Busy morning! Everyone's out for the market.";
       case 1: snprintf(b, sizeof b, "The %s go quickest - people come early for them.", t.stall); return b;
       default: return "Something you made yourself, or cooked? I'll give you two for that.";
+    }
+  }
+  if (t.boated && (pick & 1u)) {  // back from the lake in their boat
+    switch ((pick >> 4) % 3u) {
+      case 0: return "Out on the lake since first thing! The fish bite better out in the middle.";
+      case 1: return "Did you see me out in the boat? Rowing's hard work, but it's so quiet out there.";
+      default: return "A good catch this morning. Rowed home with a full basket!";
+    }
+  }
+  if (t.boatOut && (pick & 2u)) {  // the fisher out in the boat
+    switch ((pick >> 4) % 3u) {
+      case 0: snprintf(b, sizeof b, "See the boat out on the lake? That's %s, after the big ones.", t.boatOut); return b;
+      case 1: snprintf(b, sizeof b, "%s rowed out this morning. There'll be fish for supper.", t.boatOut); return b;
+      default: snprintf(b, sizeof b, "%s's out on the water. I'd get seasick, myself!", t.boatOut); return b;
     }
   }
   if (t.market && t.hour < 13.f && (pick & 2u)) {  // market day
@@ -217,6 +233,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     who += std::string("It is market day: you are at your stall selling ") + t.stall + "; the traveller can swap things from their bag for them.\n";
   else if (t.market && t.hour < 13.f)
     who += std::string("It is market day in ") + t.market + ": stalls are out on the green this morning.\n";
+  if (t.boated) who += "You rowed out on the lake in your boat this morning to fish, and came back with a good catch.\n";
+  else if (t.boatOut) who += std::string(t.boatOut) + ", the fisher, is out on the lake in their rowing boat right now.\n";
   else if (t.village && t.from)
     who += std::string("You live in ") + t.village + ", a small hamlet by a lake, up the shore from " + t.from + ", where the traveller comes from.\n";
   std::string task;

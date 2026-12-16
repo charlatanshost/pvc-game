@@ -178,6 +178,17 @@ struct NpcBrain {
   int stallAt = -1; V3 stallSpot{}, stallFace{}; float stallFrom = 0.f, stallTo = 0.f;
   bool toStall = false, atStall = false;
   bool browse = false; V3 browseAt{};  // looking over a stall at the market (setMarket), facing browseAt
+  // the fisher's boat (setBoat): moored at boatHome (bow along boatHomeYaw's +x, scene.hpp shape 23), got into
+  // from boatBoard ashore; today's outing (setBoatDay) boatFrom..boatTo out to boatSpot. boatK: 0 ashore,
+  // 2 stepping in, 3 rowing out, 4 fishing, 5 rowing back, 6 stepping out (toBoat: walking to boatBoard)
+  bool hasBoat = false, toBoat = false, boatDone = false, boatWent = false; V3 boatHome{}, boatBoard{}, boatSpot{};
+  float boatHomeYaw = 0.f, boatFrom = -1.f, boatTo = -1.f, boatFish = 1.f;
+  int boatK = 0; float boatT = 0.f, boatYaw = 0.f; V3 boatP{};
+  std::vector<V3> boatWay; int boatWk = 0;  // today's way out (lake.hpp: the turns, the last is boatSpot); the next turn
+  V3 drawP{}; float drawYaw = 0.f;     // in the boat: where they're drawn (their body waits ashore, hidden)
+  bool wading = false;                 // wading out to it, or back (drawn walking)
+  // loads (setLoads, character.hpp kCarry): the day's work taken home to their door, the goods to the market
+  int load = 0, stallLoad = 0, carry = 0; bool takeHome = false, fishHome = false;  // (fishHome: out of the boat, the catch home next)
 };
 
 // A group from an "npc" line.
@@ -328,15 +339,20 @@ class NpcCrowd {
       Npc &npc = npcs_[i];
       npc.anim.work = workPose(i);
       const NpcBrain &br = brains_[size_t(i)];
-      npc.anim.sit = br.seated; npc.anim.seatH = br.guestSeatH;
-      if (dt <= 0.f) npc.anim.sitAmt = br.seated ? 1.f : 0.f;  // (paused test views: seated at once)
+      const bool boat = br.boatK >= 2;  // (in the boat: drawn there, on its thwart; the body waits ashore, hidden)
+      npc.anim.sit = br.seated || (boat && !br.wading && (br.boatK != 2 || br.boatT > 0.f) && br.boatK != 6) || (br.boatK == 6 && br.boatT < 0.6f);
+      npc.anim.seatH = boat ? 0.23f : br.guestSeatH;
+      npc.anim.carry = carrying(i);
+      if (dt <= 0.f) npc.anim.sitAmt = npc.anim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
+      if (dt <= 0.f) npc.anim.carryAmt = npc.anim.carry ? 1.f : 0.f, npc.anim.carryKind = npc.anim.carry;
       npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone && !br.guest && br.phase != kNpcHome;  // after dark, out and about (not indoors as a guest)
       if (dt <= 0.f) npc.anim.lanternAmt = npc.anim.lantern ? 1.f : 0.f;           // (paused test views: in hand at once)
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
-      npc.anim.update(dt, s.speed, dir, true);
+      if (br.wading) dir = V3{std::sin(br.drawYaw), 0.f, std::cos(br.drawYaw)};
+      npc.anim.update(dt, br.wading ? kWadeSpeed : s.speed, dir, true);
       npc.anim.yaw = s.yaw;  // the GPU turns them (also toward the player)
-      float d = len(s.pos - cam);
-      if (d < kDrawDist && !s.hidden) order.push_back({d, i});
+      float d = len((boat ? br.drawP : s.pos) - cam);
+      if (d < kDrawDist && (!s.hidden || boat)) order.push_back({d, i});
     }
     std::sort(order.begin(), order.end());
     const int m = int(order.size());
@@ -353,7 +369,8 @@ class NpcCrowd {
       const NpcBody &s = host_[i];
       // sitting: drawn sliding onto the seat (the body stops short of it) and turned to face out
       V3 at = s.pos; float yaw = s.yaw;
-      if (npc.anim.sitAmt > 0.f) {
+      if (brains_[size_t(i)].boatK >= 2) { at = brains_[size_t(i)].drawP; yaw = brains_[size_t(i)].drawYaw; }
+      else if (npc.anim.sitAmt > 0.f) {
         const NpcBrain &br = brains_[size_t(i)];
         const float a = npc.anim.sitAmt;
         at = at + (V3{br.guestSeat.x, s.pos.y, br.guestSeat.z} - at) * std::fmin(a * 1.5f, 1.f);
@@ -380,8 +397,9 @@ class NpcCrowd {
     for (int k = 0; k < m; ++k) {  // each NPC's voxels start on a work-group boundary (no group spans two NPCs)
       up.jobs[k].start = total;
       total += (long(up.jobs[k].nx) * up.jobs[k].ny * up.jobs[k].nz + kCharBakeWG - 1) / kCharBakeWG * kCharBakeWG;
-      V3 p = host_[order[k].second].pos;
-      lo = vmin(lo, p); hi = vmax(hi, p + V3{0, 2.2f, 0});
+      const V3 p = wp.chars[k].pos;  // (where they're drawn: in a boat, not their body ashore; its oars and rod reach 2 m out)
+      const float o = brains_[size_t(order[k].second)].boatK >= 2 ? 1.2f : 0.f;
+      lo = vmin(lo, p - V3{o, 0.f, o}); hi = vmax(hi, p + V3{o, 2.2f, o});
     }
     wp.nb = NpcBound{};
     wp.nb.n = m;
@@ -544,6 +562,8 @@ class NpcCrowd {
   // The pose villager i is working in now (kWorkNone: not working, or turned to the player).
   int workPose(int i) const {
     const NpcBrain &b = brains_[i];
+    if (b.boatK == 3 || b.boatK == 5) return kWorkRow;  // (in the boat: rowing, or fishing over the stern)
+    if (b.boatK == 4) return kWorkFish;
     return b.atWork && b.wait > 0.f && !b.greet && !b.talking ? b.work : kWorkNone;
   }
   bool atWork(int i) const { return brains_[i].atWork; }
@@ -713,6 +733,72 @@ class NpcCrowd {
   void setMarket(int at, const std::vector<V3> &fronts, const std::vector<V3> &stalls, float from, float to) {
     marketAt_ = at; marketFronts_ = fronts; marketStalls_ = stalls; marketFrom_ = from; marketTo_ = to;
   }
+  // Villager i's boat (scene.hpp shape 23), moored at home facing yaw (its +x), got into from board ashore
+  // (has false: none, or not yet built).
+  void setBoat(int i, bool has, V3 home, float yaw, V3 board) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    b.hasBoat = has; b.boatHome = home; b.boatHomeYaw = yaw; b.boatBoard = board;
+    if (!has && b.boatK) { b.boatK = 0; cmdHost_[i].mode = kNpcStand; }
+    if (!has) b.toBoat = false;
+  }
+  // Today's outing in it: setting off from `from` until `latest` (from < 0: none), out along way (the turns; the last:
+  // where they fish), fishing for `fish` hours. (Once they're in: back by boatTo, the rowing and fishing from then.)
+  void setBoatDay(int i, float from, float latest, float fish, const std::vector<V3> &way) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    if (b.boatK >= 3 && b.boatK <= 5) return;  // (still out from yesterday: thinkBoat brings them in)
+    b.boatFrom = way.empty() ? -1.f : from; b.boatTo = latest + 1.f; b.boatFish = fish; b.boatWay = way; b.boatDone = b.boatWent = false;
+    if (!way.empty()) b.boatSpot = way.back();
+  }
+  // (test aid, PVC_BOAT) villager i out in their boat at once: k 3 rowing out (frac of the way), 4 fishing
+  void startBoat(int i, int k, float frac) {
+    NpcBrain &b = brains_[size_t(i)];
+    if (!b.hasBoat || b.boatFrom < 0.f) return;
+    setTarget(b, b.boatBoard, false); b.phase = kNpcOut; b.wait = 0.f;
+    cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.boatHome, 1, b.walkSpeed, b.serial, {0, 0}};
+    b.boatK = k; b.boatT = 0.f;
+    const int nw = int(b.boatWay.size());
+    b.boatWk = k == 4 ? nw - 1 : std::min(int(float(nw) * frac), nw - 1);  // (rowing: on a leg partway out)
+    const V3 a = b.boatWk > 0 ? b.boatWay[size_t(b.boatWk - 1)] : b.boatHome, e = b.boatWay[size_t(b.boatWk)], d = e - a;
+    b.boatYaw = std::atan2(-d.z, d.x);
+    b.boatP = k == 4 ? e : a + d * 0.5f;
+    b.boatP.y = b.boatHome.y;
+    b.drawP = boatSeat(b); b.drawYaw = std::atan2(-bowOf(b.boatYaw).x, -bowOf(b.boatYaw).z);
+    npcs_[size_t(i)].anim.sitAmt = 1.f;
+    CharacterAnim &an = npcs_[size_t(i)].anim;
+    an.workKind = k == 4 ? kWorkFish : kWorkRow; an.workAmt = 1.f; an.workT = 0.6f;
+  }
+  // Where villager i's boat is now (false: moored at home); rowing: its oars are out (drawn with the rower).
+  bool boatOut(int i, V3 &p, float &yaw, bool &rowing) const {
+    if (i < 0 || i >= n_) return false;
+    const NpcBrain &b = brains_[size_t(i)];
+    if (b.boatK < 3 || b.boatK > 5) return false;
+    p = b.boatP; yaw = b.boatYaw; rowing = b.boatK != 4;
+    return true;
+  }
+  int boatStage(int i) const { return i >= 0 && i < n_ ? brains_[size_t(i)].boatK : 0; }
+  bool boatedToday(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].boatWent; }
+  // What villager i carries home from work, and to their market stall (character.hpp kCarry).
+  void setLoads(int i, int load, int stallLoad) {
+    if (i < 0 || i >= n_) return;
+    brains_[size_t(i)].load = load; brains_[size_t(i)].stallLoad = stallLoad;
+  }
+  // (test aid, PVC_CARRY) villager i at their work, off home with their load (force: that load instead, kCarry)
+  void carryHome(int i, int force = 0) {
+    NpcBrain &b = brains_[size_t(i)];
+    const int load = force ? (b.nWork ? force : 0) : b.load;
+    if (!load || !b.nWork) return;
+    setTarget(b, b.workSpot[0], false);
+    cmdHost_[i] = NpcCmd{b.target, kNpcAppear, b.door, 1, b.walkSpeed, b.serial, {0, 0}};
+    b.takeHome = true; b.carry = load; b.wait = 0.f;
+  }
+  int carrying(int i) const {
+    const NpcBrain &b = brains_[size_t(i)];
+    if (b.takeHome || b.fishHome) return b.carry;
+    if ((b.toStall && !b.atStall) || (b.stallAt >= 0 && b.stallAt != b.group && (b.trip == 1 || b.trip == 2) && b.tripTo == b.stallAt)) return b.stallLoad;
+    return 0;
+  }
   // The camera's horizontal forward direction (travellers hop along the road where it isn't looking).
   void setView(V3 fwd) { fwd.y = 0.f; camFwd_ = len(fwd) > 1e-4f ? norm(fwd) : V3{0, 0, 1}; }
   bool hasRoad(int a, int b) const { return size_t(a) < roads_.size() && size_t(b) < roads_.size() && !roads_[size_t(a)][size_t(b)].empty(); }
@@ -761,7 +847,7 @@ class NpcCrowd {
   void setTarget(NpcBrain &b, V3 p, bool route = true) {
     if (route) routeTo(b, p);
     else { b.target = b.finalTarget = p; b.viaLeg = b.noRoute = false; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f; }
-    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = false; b.detours = 0;
+    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = b.toBoat = b.takeHome = false; b.detours = 0;
   }
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
@@ -816,6 +902,11 @@ class NpcCrowd {
     if (stallNow(b)) {  // market day: behind their stall
       setTarget(b, b.stallSpot);
       b.toStall = true;
+      return;
+    }
+    if (boatDue(b)) {  // out in the boat: to the shore beside it
+      setTarget(b, b.boatBoard);
+      b.toBoat = true;
       return;
     }
     if (b.calling && b.phase == kNpcOut) {  // on the player's porch: a spot near it
@@ -1079,6 +1170,91 @@ class NpcCrowd {
   }
 
   // The routine of NPC i for one step. Writes its command for the GPU.
+  // ---- out in the boat (setBoat): stepping in, rowing out, fishing, rowing back, stepping out
+  bool boatDue(const NpcBrain &b) const {
+    return b.hasBoat && !b.boatDone && b.boatK == 0 && b.boatFrom >= 0.f && hour_ >= b.boatFrom && hour_ < b.boatTo - 1.f && b.phase == kNpcOut &&
+           !b.ailing && !b.calling && !b.guest && !b.companion && b.visit < 0 && b.trip == 0 && b.stallAt < 0 && !gathers(b);
+  }
+  static V3 bowOf(float yaw) { return V3{std::cos(yaw), 0.f, -std::sin(yaw)}; }  // (the item's +x: scene.hpp shape 23's bow)
+  static constexpr float kRowSpeed = 1.1f, kWadeSpeed = 0.7f;  // m/s
+  static constexpr const char *kBoatStage[7] = {"ashore", "-", "getting in", "rowing out", "fishing", "rowing back", "getting out"};
+  static float rowHours(const NpcBrain &b) {  // along the way, one way (and turning: game hours of 30 s)
+    float way = 0.f; V3 a = b.boatHome;
+    for (const V3 &w : b.boatWay) { way += std::hypot(w.x - a.x, w.z - a.z); a = w; }
+    return way * 1.15f / kRowSpeed / 30.f;
+  }
+  V3 boatSeat(const NpcBrain &b) const {  // on the forward thwart, facing the stern (rowers face back)
+    const V3 f = bowOf(b.boatYaw);
+    return V3{b.boatP.x + f.x * 0.38f, b.boatP.y + 0.04f, b.boatP.z + f.z * 0.38f};
+  }
+  void thinkBoat(int i, float dt, float hour) {
+    NpcBrain &b = brains_[i];
+    NpcCmd &c = cmdHost_[i];
+    c.mode = kNpcHidden; c.faceOn = 0;
+    auto sm = [](float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); };
+    static const bool log = getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG");
+    const int k0 = b.boatK;
+    struct Log { const NpcCrowd *c; int i, k0; const NpcBrain &b; float hour; bool on;
+      ~Log() { if (on && b.boatK != k0) printf("boat: %s %s at %.2f (%.1f %.1f)\n", c->name(i), kBoatStage[b.boatK], hour, b.boatP.x, b.boatP.z); } } lg{this, i, k0, b, hour, log};
+    if (b.boatK >= 3 && b.boatK <= 5 && (hour >= b.boatTo + 0.5f || hour < b.boatFrom - 0.25f)) {  // (slept through it, a new day): moored again
+      b.boatP = b.boatHome; b.boatYaw = b.boatHomeYaw; b.boatK = 6; b.boatT = 1.f;
+    }
+    b.boatT += dt;
+    if (b.boatK == 3 || b.boatK == 5) {  // rowing: turn toward the next turn of the way, on as the bow comes round
+      const int nw = int(b.boatWay.size());
+      const bool last = b.boatK == 3 ? b.boatWk >= nw - 1 : b.boatWk < 0;
+      const V3 to = b.boatWk >= 0 && b.boatWk < nw ? b.boatWay[size_t(b.boatWk)] : b.boatHome;
+      if (!last) {  // (a turn on the way: on to the next once close, without stopping)
+        if (std::hypot(to.x - b.boatP.x, to.z - b.boatP.z) < 1.2f) b.boatWk += b.boatK == 3 ? 1 : -1;
+      }
+      const float dx = to.x - b.boatP.x, dz = to.z - b.boatP.z, dist = std::hypot(dx, dz);
+      const float want = dist > 0.6f || b.boatK == 3 ? std::atan2(-dz, dx) : b.boatHomeYaw, dy = std::remainder(want - b.boatYaw, 6.2831853f);
+      b.boatYaw += std::clamp(dy, -0.5f * dt, 0.5f * dt);
+      const float sp = dist > 0.6f ? kRowSpeed * std::max(0.f, std::cos(dy)) * (last ? std::min(1.f, 0.3f + dist / 3.f) : 1.f) : 0.f;
+      const V3 f = bowOf(b.boatYaw);
+      b.boatP.x += f.x * sp * dt; b.boatP.z += f.z * sp * dt;
+      if (last && dist <= 0.6f && (b.boatK == 3 || std::fabs(dy) < 0.05f)) {
+        if (b.boatK == 3) { b.boatK = 4; b.boatT = 0.f; }
+        else { b.boatP = b.boatHome; b.boatYaw = b.boatHomeYaw; b.boatK = 6; b.boatT = 0.f; }
+      }
+    } else if (b.boatK == 4) {  // fishing, the boat drifting round a little; back in time to tie up by boatTo
+      b.boatYaw += 0.04f * std::sin(clock_ * 0.15f + float(i)) * dt;
+      const float back = rowHours(b) + 0.05f;
+      if (hour >= b.boatTo - back) { b.boatK = 5; b.boatT = 0.f; b.boatWk = int(b.boatWay.size()) - 2; }
+    }
+    b.boatP.y = b.boatHome.y + 0.012f * std::sin(clock_ * 1.3f + float(i));  // (bobbing)
+    const V3 seat = boatSeat(b), stern = bowOf(b.boatYaw) * -1.f;
+    const float sternYaw = std::atan2(stern.x, stern.z);
+    const V3 shore = b.boatBoard;
+    // wading out to it (the lakes shelve: it's moored a few meters off), in over the side and down onto the thwart
+    const float wade = std::hypot(seat.x - shore.x, seat.z - shore.z), wadeT = wade / kWadeSpeed, inT = wadeT + 1.2f;
+    if (b.boatK == 2) {
+      const float t = std::min(b.boatT / wadeT, 1.f);
+      b.drawP = shore + (seat - shore) * t;
+      b.drawP.y = shore.y + (seat.y - shore.y) * sm(t * 1.6f);  // (down into the water near the bank)
+      const V3 d = seat - shore;
+      const float yawTo = b.boatT < wadeT ? std::atan2(d.x, d.z) : sternYaw;  // (facing the way they wade, then turning to sit)
+      b.drawYaw = b.drawYaw + std::remainder(yawTo - b.drawYaw, 6.2831853f) * std::min(1.f, dt * 4.f);
+      b.wading = b.boatT < wadeT;
+      if (b.boatT >= inT) { b.boatK = 3; b.boatT = 0.f; }
+    } else if (b.boatK == 6) {  // up, over the side, and wading back
+      const float t = std::clamp((b.boatT - 1.f) / wadeT, 0.f, 1.f);
+      b.drawP = seat + (shore - seat) * t;
+      b.drawP.y = seat.y + (shore.y - seat.y) * sm((t - 0.4f) * 1.6f);
+      const V3 d = shore - seat;
+      const float yawTo = b.boatT > 1.f ? std::atan2(d.x, d.z) : sternYaw;
+      b.drawYaw = b.drawYaw + std::remainder(yawTo - b.drawYaw, 6.2831853f) * std::min(1.f, dt * 4.f);
+      b.wading = b.boatT > 1.f;
+      if (b.boatT >= inT) {  // ashore: the catch taken home
+        b.boatK = 0; b.boatDone = b.boatWent = true; b.boatWk = 0; b.wading = false; b.guestSeat = shore; b.guestYaw = sternYaw;
+        setTarget(b, shore, false); b.wait = 0.8f;
+        if (b.load && b.house >= 0) { b.fishHome = true; b.carry = b.load; }
+        c.mode = kNpcAppear; c.target = b.target; c.serial = b.serial; c.face = shore + stern; c.faceOn = 1;
+        return;
+      }
+    } else { b.drawP = seat; b.drawYaw = sternYaw; b.wading = false; }
+    c.target = b.target; c.serial = b.serial;
+  }
   void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
     NpcBrain &b = brains_[i];
     const NpcBody &s = host_[i];
@@ -1089,6 +1265,7 @@ class NpcCrowd {
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     b.talking = talking;
+    if (b.boatK >= 2) { thinkBoat(i, dt, hour); return; }
     {
       const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour) &&
                      !(b.stallAt >= 0 && hour < b.stallTo);  // (market day: the stall, not the work)
@@ -1104,6 +1281,7 @@ class NpcCrowd {
         else b.wait = std::fmin(b.wait, 1.f);
       }
     }
+    if (boatDue(b) && !b.toBoat && b.phase == kNpcOut && !b.greet) b.wait = std::fmin(b.wait, 0.5f);  // out in the boat: off to it
     if (gathers(b) && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
     if (b.guest) { thinkGuest(i, dt, player, talking); return; }
@@ -1160,6 +1338,7 @@ class NpcCrowd {
         if (b.house >= 0) { fprintf(stderr, "npc %d: porch of house %d unreachable\n", i, b.house); b.house = -1; }
         pickDoor(b);
       } else if (b.toWork) dropWorkSpot(b, i, "unreachable");
+      else if (b.toBoat) { b.boatDone = true; fprintf(stderr, "npc %d: can't get to the boat\n", i); }
       if (++b.fails > 8) { setTarget(b, s.pos); b.fails = 0; }  // nowhere to go: stay put a while
       else newTarget(b, evening);
     } else if (checked && !b.viaLeg && b.target.x == b.door.x && b.target.z == b.door.z) b.doorOk = true;
@@ -1186,11 +1365,17 @@ class NpcCrowd {
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) {
-        if (b.atWork && b.nWork > 0) {
+        const bool spell = b.atWork && b.nWork > 0;
+        if (spell) {
           workDone_.push_back({i, b.workSpot[b.workK]});  // a spell of work done there (main.cpp shows it: crops, logs, fish)
           b.workK = (b.workK + 1) % b.nWork;              // the next spot (along the furrow, round the green)
         }
-        newTarget(b, evening);
+        // the work taken home to their door: at the end of the day's, and now and then between spells
+        if (spell && b.load && b.house >= 0 && b.phase == kNpcOut && !b.trip && !gathers(b) && (!b.workNow || npcRand(b.rng) < 0.2f)) {
+          setTarget(b, b.door); b.takeHome = true; b.carry = b.load;
+        } else if (b.fishHome) {
+          b.fishHome = false; setTarget(b, b.door); b.takeHome = true;
+        } else if (!b.takeHome) newTarget(b, evening);  // (stopped on the way home with a load: on with it)
       }
       c.mode = kNpcStand;
     } else {
@@ -1225,6 +1410,16 @@ class NpcCrowd {
         } else if (b.phase == kNpcGoingHome) {
           if (len(cam - s.pos) > kNpcHideDist) b.phase = kNpcIndoors;  // home: in through the door
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
+        } else if (b.takeHome) {                                    // at their door: the load put down inside
+          if (getenv("PVC_NPCLOG")) printf("load: %s puts down load %d at their door at %.2f\n", name(i), b.carry, hour);
+          b.takeHome = false; b.wait = 1.5f + 2.f * npcRand(b.rng);
+        } else if (b.toBoat) {                                      // beside the boat: in, and off
+          if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) printf("boat: %s getting in at %.2f\n", name(i), hour);
+          b.toBoat = false; b.boatK = 2; b.boatT = 0.f; b.boatWk = 0;
+          b.boatP = b.boatHome; b.boatYaw = b.boatHomeYaw; b.drawP = s.pos; b.drawYaw = s.yaw;
+          b.boatTo = hour + 2.f * rowHours(b) + b.boatFish + 0.15f;  // (back in: out there, fishing, back; hours of 30 s)
+          c.mode = kNpcHidden; c.target = b.target; c.serial = b.serial;
+          return;
         } else if (b.toWork) {                                      // at work: a good long while at this spot
           b.atWork = true; b.wait = 25.f + 35.f * npcRand(b.rng);
         } else if (b.toStall) {                                     // at the stall: a good long while
@@ -1244,6 +1439,7 @@ class NpcCrowd {
         if (detour(b, s)) c.mode = kNpcWalk;
         else {
           if (b.toWork) dropWorkSpot(b, i, "can't be walked to");
+          if (b.toBoat) b.boatDone = true;
           b.progBest = 1e30f; b.progT = 0.f;
           b.wait = 0.5f + npcRand(b.rng);
           c.mode = kNpcStand;

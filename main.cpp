@@ -30,6 +30,7 @@ using namespace sycl;
 #include "savegame.hpp"
 #include "character.hpp"
 #include "npc.hpp"
+#include "lake.hpp"
 #include "errand.hpp"
 #include "forage.hpp"
 #include "creatures.hpp"
@@ -585,7 +586,9 @@ int main(int argc, char **argv) {
   // jobs and drawn once the story is done: the fisher's boat on the water off their spot, the
   // farmer's scarecrow past the crop beds, the keeper's bench by the fire, flowers by the door,
   // the woodcutter's signpost; their second stories' jetty, beehive, well, bird table and carved bear.
-  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; bool second = false; bool decked = false; };
+  struct StoryThing { V3 p; float yaw; int shape; int who; float keepOut; bool avoided; float amt = 0.f; bool second = false; bool decked = false;
+                     V3 board{}; bool boardOk = false, boatSet = false;  // (the boat: where it's got into from ashore; crowd told it's there;
+                     std::vector<std::vector<V3>> routes; };             //  ways out to open water, lake.hpp)
   Decks decksUp{};  // the jetties' decks walked on (game.hpp; gWorld.decks): added as each jetty is built
   std::vector<StoryThing> storyThings;
   std::vector<StoryThing> feastThings;  // the harvest feast's tables by the fire (scene.hpp shape 27), out on its day
@@ -1053,10 +1056,16 @@ int main(int argc, char **argv) {
           if (o.decked) { decksUp.d[decksUp.n++] = jettyDeck(o.p, o.yaw); if (crowd) crowd->addDeck(decksUp.d[decksUp.n - 1]); }
         q.memcpy(gWorld, stage(&decksUp, sizeof decksUp), sizeof decksUp, offsetof(WorldState, decks));
       }
-      if (built && std::hypot(at.x - t.p.x, at.z - t.p.z) < 90.f) {
+      V3 tp = t.p; float tyaw = t.yaw, tamt = t.amt;
+      if (t.shape == 23 && crowd) {  // the boat: the fisher told it's there; out on the lake, where it is now (rowing: oars out)
+        if (built != t.boatSet && t.boardOk) { crowd->setBoat(t.who, built, t.p, t.yaw, t.board); t.boatSet = built; }
+        bool rowing = false;
+        if (crowd->boatOut(t.who, tp, tyaw, rowing)) tamt = rowing ? 1.f : 0.f;
+      }
+      if (built && std::hypot(at.x - tp.x, at.z - tp.z) < 90.f) {
         if (!t.avoided && t.keepOut > 0.f && crowd) crowd->setAvoid(t.p, t.keepOut);  // (from then on, walked round)
         t.avoided = true;
-        push(t.p.x, t.p.y, t.p.z, t.yaw, t.shape, -4, t.amt);
+        push(tp.x, tp.y, tp.z, tyaw, t.shape, -4, tamt);
       }
     }
     {  // the villagers' furniture: the nearest 3 houses within 45 m (4 items each; the view cone culls the rest)
@@ -1279,6 +1288,8 @@ int main(int argc, char **argv) {
       village.jobs[size_t(i)] = jb;
       for (int k = 0; k < n; ++k) taken.push_back(sp[k]);
       crowd->setJob(i, jobPose(jb, seasonOf(day)), kJobHours[jb][0], kJobHours[jb][1], sp, fc, n);
+      crowd->setLoads(i, n ? jobLoad(jb, seasonOf(day), false) : 0, n ? jobLoad(jb, seasonOf(day), true) : 0);
+      if (getenv("PVC_CARRY")) crowd->carryHome(i, std::max(atoi(getenv("PVC_CARRY")) - 10, 0));  // (test aid: every worker at work, their load in their arms; 1x: load x)
       jobPlace.resize(size_t(crowd->count()));
       for (int k = 0; k < n; ++k) { jobPlace[size_t(i)].sp[k] = sp[k]; jobPlace[size_t(i)].fc[k] = fc[k]; }
       jobPlace[size_t(i)].n = n;
@@ -1368,17 +1379,69 @@ int main(int argc, char **argv) {
         bool done = false;
         if (st == kStoryBoat && b.nWork > 0) {  // moored off the fisher's spot, along the shore, in water deep enough all along it
           const V3 s0 = b.workSpot[0], f0 = b.workFace[0];
-          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
-          for (float out = 3.5f; out < 9.f && !done; out += 0.5f)
-            for (int side = 0; side < 3 && !done; ++side) {
-              const float sd = side == 0 ? 0.f : side == 1 ? 1.5f : -1.5f, x = s0.x + ux * out - uz * sd, z = s0.z + uz * out + ux * sd;
+          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), fx = (f0.x - s0.x) / fl, fz = (f0.z - s0.z) / fl;
+          // first out the way they face; then (if that water's a pool, with no open water joined to it) round them
+          // to 60 m, wherever there's water joined to the open lake (rowed out across later, lake.hpp), a few
+          // meters off a bank (the lakes shelve: they wade out to it)
+          WaterNav nav; nav.build(H, water, s0.x, s0.z, 130.f);
+          std::vector<std::vector<V3>> routes;
+          for (int pass = 0; pass < 2 && !done; ++pass) {
+            struct Try { float x, z, ux, uz; };
+            std::vector<Try> tries;
+            if (pass == 0)
+              for (float out = 3.5f; out < 9.f; out += 0.5f)
+                for (float sd : {0.f, 1.5f, -1.5f}) tries.push_back({s0.x + fx * out - fz * sd, s0.z + fz * out + fx * sd, fx, fz});
+            else
+              for (float r = 3.f; r <= 60.f; r += 1.f)
+                for (int a = 0; a < 32; ++a) {
+                  const float an = 6.2831853f * (a + 0.5f * (int(r) & 1)) / 32.f;
+                  tries.push_back({s0.x + r * std::cos(an), s0.z + r * std::sin(an), std::cos(an), std::sin(an)});
+                }
+            for (const Try &tr : tries) {
+              const float x = tr.x, z = tr.z, ux = tr.ux, uz = tr.uz;
               bool ok = true;
               for (int k = -2; k <= 2 && ok; ++k)
                 for (int w = -1; w <= 1 && ok; ++w)
-                  ok = H(x - uz * 0.6f * k + ux * 0.5f * w, z + ux * 0.6f * k + uz * 0.5f * w) < water - 0.35f;
+                  ok = H(x - uz * 0.6f * k + ux * 0.5f * w, z + ux * 0.6f * k + uz * 0.5f * w) < water - (pass ? 0.3f : 0.35f);
               if (!ok) continue;
+              bool shore = pass == 0;  // (round them: close to a bank, where it's got into)
+              for (int k = 0; k < 16 && !shore; ++k) shore = H(x + 5.f * std::cos(0.3927f * k), z + 5.f * std::sin(0.3927f * k)) > water + 0.05f;
+              if (!shore) continue;
+              if (!nav.search(x, z)) continue;
+              routes = nav.spots(8, 15.f, 40.f, water - 0.12f);
+              if (routes.empty() && pass == 1) continue;  // (out the way they face: there even if it's a pool, as before)
+              // where the fisher gets in: the nearest dry spot ashore they can walk to (walkgrid.hpp npcFree: 0.15 m up), beside the boat
+              V3 board{}; float best = 1e30f;
+              for (float r = 1.f; r <= 6.f; r += 0.25f)
+                for (int a = 0; a < 32; ++a) {
+                  const float an = 6.2831853f * a / 32.f, bx = x + r * std::cos(an), bz = z + r * std::sin(an), hb = H(bx, bz);
+                  if (hb < water + 0.25f || hb > water + 0.8f || r >= best || !crowd->reachable(s0, V3{bx, hb, bz})) continue;
+                  board = {bx, hb, bz}; best = r;
+                }
+              if (best > 1e29f && pass == 1) continue;
               addStory({x, water - 0.12f, z}, -std::atan2(ux, -uz), 23, i, 0.f); done = true;
+              StoryThing &bt = storyThings.back();
+              bt.routes = routes; bt.board = board; bt.boardOk = best < 1e29f;
+              if (!bt.boardOk) bt.routes.clear();  // (no getting in: it stays moored)
+              if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG"))
+                printf("boat: got into from %.1f %.1f (%s, %.1f m); %zu ways out to open water\n", bt.board.x, bt.board.z, bt.boardOk ? "ok" : "none", best, bt.routes.size());
+              break;
             }
+            if (pass == 0 && done && storyThings.back().routes.empty()) {  // a pool: try for joined water round them instead
+              storyThings.pop_back(); taken.pop_back(); done = false;
+            }
+          }
+          if (!done) {  // nowhere joined to open water: moored out the way they face, as before (no trips out)
+            for (float out = 3.5f; out < 9.f && !done; out += 0.5f)
+              for (int side = 0; side < 3 && !done; ++side) {
+                const float sd = side == 0 ? 0.f : side == 1 ? 1.5f : -1.5f, x = s0.x + fx * out - fz * sd, z = s0.z + fz * out + fx * sd;
+                bool ok = true;
+                for (int k = -2; k <= 2 && ok; ++k)
+                  for (int w = -1; w <= 1 && ok; ++w)
+                    ok = H(x - fz * 0.6f * k + fx * 0.5f * w, z + fx * 0.6f * k + fz * 0.5f * w) < water - 0.35f;
+                if (ok) { addStory({x, water - 0.12f, z}, -std::atan2(fx, -fz), 23, i, 0.f); done = true; }
+              }
+          }
         } else if (st == kStoryScarecrow) {  // a little past either end of the crop beds, facing the green
           std::vector<V3> beds;
           for (const WorkThing &w : workThings) if (w.shape == 17 && w.who == i) beds.push_back(w.p);
@@ -1441,11 +1504,13 @@ int main(int argc, char **argv) {
         auto addStory2 = [&](V3 p, float yaw, int shape, float keepOut) {
           addStory(p, yaw, shape, i, keepOut); storyThings.back().second = true; done2 = true;
         };
-        if (st == kStoryBoat && b.nWork > 0) {  // a jetty from the shore beside the fisher's spot, out past the boat
-          const V3 s0 = b.workSpot[0], f0 = b.workFace[0];
-          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
+        if (st == kStoryBoat && b.nWork > 0) {  // a jetty from the shore beside the fisher's spot (or their boat's, on the open lake), out past the boat
           const StoryThing *boat = nullptr;
           for (const StoryThing &t : storyThings) if (t.who == i && t.shape == 23) boat = &t;
+          for (int near = boat && boat->boardOk && !boat->routes.empty() ? 1 : 0; near >= 0 && !done2; --near) {  // (a flat shore by the boat: by their spot)
+          const bool byBoat = near == 1;
+          const V3 s0 = byBoat ? boat->board : b.workSpot[0], f0 = byBoat ? boat->p : b.workFace[0];
+          const float fl = std::max(std::hypot(f0.x - s0.x, f0.z - s0.z), 0.1f), ux = (f0.x - s0.x) / fl, uz = (f0.z - s0.z) / fl;
           // where to try: beside the fisher's spot, out the way they face; then round the lake within 12 m of it, out
           // the way the bank goes down (first a spot the fisher can walk onto it from, then any)
           struct Try { float ox, oz, ux, uz; };
@@ -1466,12 +1531,13 @@ int main(int argc, char **argv) {
           for (const Try &tr : tries) {
             const float ox = tr.ox, oz = tr.oz, ux = tr.ux, uz = tr.uz;
             float t0 = -9.f;  // the land end: where the bank comes down to the deck's height
-            for (float t = -1.f; t < 6.f && t0 < -5.f; t += 0.1f) if (H(ox + ux * t, oz + uz * t) < water + 0.3f) t0 = t;
-            if (t0 < -0.9f) continue;
+            const float tFrom = byBoat ? -4.f : -1.f;  // (by the boat: from low on the bank, so from further back)
+            for (float t = tFrom; t < 6.f && t0 < -5.f; t += 0.1f) if (H(ox + ux * t, oz + uz * t) < water + 0.3f) t0 = t;
+            if (t0 < tFrom + 0.1f) continue;
             const float x0 = ox + ux * t0, z0 = oz + uz * t0;
             bool ok = clearOf(x0, z0, 0.6f) && apart(x0, z0, 1.f);  // room at the land end; over water from a meter out, deep enough at the end
-            for (float t = 1.2f; t <= 4.4f; t += 0.4f) ok = ok && H(x0 + ux * t, z0 + uz * t) < water - 0.05f;
-            ok = ok && H(x0 + ux * 4.2f, z0 + uz * 4.2f) < water - 0.3f;
+            for (float t = byBoat ? 3.2f : 1.2f; t <= 4.4f; t += 0.4f) ok = ok && H(x0 + ux * t, z0 + uz * t) < water - 0.05f;  // (by the boat: out over a flat beach to it)
+            ok = ok && H(x0 + ux * 4.2f, z0 + uz * 4.2f) < water - (byBoat ? 0.15f : 0.3f);  // (out to the boat: where the lake shelves)
             if (boat) {  // clear of the boat
               const float bx = boat->p.x - x0, bz = boat->p.z - z0, along = std::clamp(bx * ux + bz * uz, 0.f, 4.4f);
               ok = ok && std::hypot(bx - ux * along, bz - uz * along) > 1.15f;  // (moored alongside is fine)
@@ -1481,6 +1547,7 @@ int main(int argc, char **argv) {
             if (!ok || (pass == 0 && crowd && !crowd->deckJoins(jettyDeck(at, yaw), s0))) continue;
             addStory2(at, yaw, 36, 0.f);
             break;
+          }
           }
         } else if (st == kStoryScarecrow) {  // a beehive on its stand beside the crop beds, its door to them
           std::vector<V3> beds;
@@ -2605,6 +2672,9 @@ int main(int argc, char **argv) {
             const int host = marketHost(day, crowd->groups());
             if (!villageNames[size_t(host)].empty()) ti.market = villageNames[size_t(host)].c_str();
           }
+          ti.boated = crowd->boatedToday(talkNpc) && hour < 18.f;
+          for (int j = 0; j < crowd->count() && !ti.boated; ++j)  // (a fisher of their village out in the boat now)
+            if (j != talkNpc && crowd->boatStage(j) >= 3 && crowd->groupOf(j) == crowd->groupOf(talkNpc)) ti.boatOut = crowd->name(j);
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -2766,6 +2836,39 @@ int main(int argc, char **argv) {
             }
             crowd->setMarket(host, fronts, centers, kMarketFrom, kMarketTo);
             if (marketAll) for (const StoryThing &t : v) if (t.who >= 0) crowd->startAtStall(t.who);
+          }
+        }
+      }
+      // the fisher's boat (StoryThing shape 23): out on the lake two mornings in three, not in winter (ice) nor on a
+      // market day they keep a stall; along one of its ways out to open water (lake.hpp), a different one most days.
+      // And what each worker carries home (errand.hpp jobLoad), by the season
+      static const int boatTest = getenv("PVC_BOAT") ? atoi(getenv("PVC_BOAT")) : 0;  // test aid (with PVC_STORYALL=1): out today, 1 fishing now, 2 rowing out, 3 off when due
+      if (game || boatTest) {
+        static int boatPlanned = -1;
+        if (boatPlanned != day && terrain) {
+          boatPlanned = day;
+          const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
+          for (int i = 0; i < crowd->count(); ++i) {
+            const int jb = village.job(i);
+            crowd->setLoads(i, jobLoad(jb, seasonOf(day), false), jobLoad(jb, seasonOf(day), true));
+          }
+          for (StoryThing &t : storyThings) {
+            if (t.shape != 23 || !t.boardOk) continue;
+            const bool built = village.storyDone(t.who) || (getenv("PVC_STORYALL") && atoi(getenv("PVC_STORYALL")));  // (PVC_BOAT tests: with PVC_STORYALL)
+            if (built != t.boatSet) { crowd->setBoat(t.who, built, t.p, t.yaw, t.board); t.boatSet = built; }
+            const uint32_t h = talkHash(seed * 0x51ED27u + uint32_t(day) * 7919u + uint32_t(t.who) * 31u);
+            float from = -1.f, latest = -1.f, fish = 1.f;
+            std::vector<V3> way;
+            if (built && !t.routes.empty() && (boatTest || ((h & 255u) < 171u && seasonOf(day) != kWinter && !village.ailing(t.who) && crowd->brain(t.who).stallAt < 0))) {
+              way = t.routes[(h >> 8) % uint32_t(t.routes.size())];  // (a different way out most days)
+              from = 6.5f + 0.8f * float((h >> 16) & 255u) / 255.f; latest = 10.5f; fish = 1.f + 0.6f * float((h >> 24) & 255u) / 255.f;
+            }
+            crowd->setBoatDay(t.who, from, latest, fish, way);
+            if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) {
+              if (from >= 0.f) printf("boat: %s rows out from %.1f (by %.1f), fishing %.1f h, %zu legs to %.1f %.1f\n", crowd->name(t.who), from, latest, fish, way.size(), way.back().x, way.back().z);
+              else printf("boat: %s stays ashore today\n", crowd->name(t.who));
+            }
+            if (boatTest && boatTest <= 2 && from >= 0.f) crowd->startBoat(t.who, boatTest == 1 ? 4 : 3, 0.5f);
           }
         }
       }

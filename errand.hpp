@@ -233,6 +233,17 @@ static inline int jobPose(int jb, int season) {  // (character.hpp: 1 fish 2 hoe
     default: return 0;
   }
 }
+// What a worker carries home after the day's work (to their door), and to their market stall
+// (character.hpp kCarry: 1 logs on the shoulder, 2 a basket of vegetables, 3 a string of fish, 4 a basket of bread).
+static inline int jobLoad(int jb, int season, bool stall) {
+  switch (jb) {
+    case kJobFisher: return 3;
+    case kJobFarmer: return stall ? 2 : season == kWinter ? 1 : season == kSpring ? 0 : 2;  // (sowing: nothing to take home yet)
+    case kJobWoodcutter: return 1;
+    case kJobKeeper: return stall ? 4 : 0;
+    default: return 0;
+  }
+}
 static inline const char *jobDoing(int jb, int season) {
   switch (jb) {
     case kJobFisher: return season == kWinter ? "fishing through the ice" : "fishing at the lake";

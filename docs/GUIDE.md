@@ -175,6 +175,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FESTIVAL` | off | `1`: every day is lantern night (test views of the festival) |
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
+| `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
+| `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
 | `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
@@ -404,8 +406,8 @@ farmer a scarecrow built, the keeper of the green a bench by the fire, the woodc
 signpost for travellers, and the retired want to find an old friend again. A chapter is a small errand (bring firewood, ask the
 woodcutter for pine tar, cook them a meal, visit a place, deliver a letter), asked with
 1 WHAT DID YOU NEED? or offered in the news. The HUD names the story and its chapter.
-When the last chapter is done, it stays in the world: the boat on the lake off the
-fisher's spot, the scarecrow past the farmer's crop beds, the bench by the fire, flowers
+When the last chapter is done, it stays in the world: the boat moored on the lake near the
+fisher's spot (on open water, so they can row out in it), the scarecrow past the farmer's crop beds, the bench by the fire, flowers
 beside the old villager's door, and the signpost by a path near the green, its three
 green arms pointing the way to three of the island's places. They thank you with a present and become closer friends,
 and the village talks about it.
@@ -420,7 +422,8 @@ seed for the winter); and the woodcutter carves a bear from an old stump (a plac
 for one, a borrowed chisel, a grilled fish for the carver). The jetty reaches out from the
 shore near the boat, and you can walk out on it: the fisher fishes from its end some
 mornings, and so can you, out over deeper water where big ones bite twice as often (a friend
-walking with you waits on the shore). The straw hive stands by the crop beds among its flowers, the well with
+walking with you waits on the shore). Where the beach by the boat shelves too gently for it,
+it goes out from the bank by their spot instead. The straw hive stands by the crop beds among its flowers, the well with
 its roof and bucket stands on the green, a robin and a finch sit on the bird table, and the
 bear sits on its stump by the woodpile, a carved fish in its paws.
 
@@ -551,6 +554,18 @@ and choose 6 or 7 to swap something from your bag for their goods: one for one, 
 the thing they like best, or for something you cooked, grew or made. They won't take what
 they sell themselves, or the thing they dislike. Each stall has four of each good; when they're
 gone, they're gone till next market.
+
+Once the fisher has their boat, two mornings in three (not in winter, nor when they keep a
+market stall) they walk down to it after getting up, wade out, climb in and row out onto the
+open lake, a different way most days. Out there they fish over the stern for an hour or so,
+then row back, tie up and carry the catch home on a string. Villagers point the boat out if
+you talk to them while it's out, and the fisher tells you about the morning afterwards.
+
+The workers carry their work home too: at the end of the day (and now and then between
+spells) the woodcutter shoulders a bundle of logs, the farmer takes a basket of vegetables
+(logs from the woodpile in winter, nothing yet while sowing) and the fisher a string of fish
+to their door. On market mornings the stall-keepers carry their goods to the stalls: fish,
+a basket of vegetables, logs, a basket of loaves.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,

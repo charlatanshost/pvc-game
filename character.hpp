@@ -102,7 +102,11 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
 }
 
 // Work poses (villagers at work, npc.hpp): a tool in both hands, moving in a loop.
-enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7, kWorkSplit = 8 };
+enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7, kWorkSplit = 8,
+       kWorkRow = 9 };  // (rowing: sitting in the boat, scene.hpp shape 23, facing its stern; the oars are drawn here)
+// Loads carried (villagers taking the day's work home, or their goods to the market): logs on the right
+// shoulder, a basket of vegetables in both hands, a string of fish in the right hand, a basket of bread.
+enum { kCarryNone = 0, kCarryLogs = 1, kCarryVeg = 2, kCarryFish = 3, kCarryBread = 4 };
 
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
@@ -115,6 +119,7 @@ struct CharacterAnim {
   bool lantern = false; float lanternAmt = 0.f;  // set by the owner: a lantern carried in the right hand (after dark); blended in
   bool rodOwn = false; float rod = 0.f;  // the player's rod (kWorkFish): rod -1 pulled down by a bite .. 1 lifted to strike; else the villagers' own tug
   bool sit = false; float sitAmt = 0.f, seatH = 0.49f;  // set by the owner: sitting on a seat seatH up (m, under the feet); blended in
+  int carry = kCarryNone; int carryKind = kCarryNone; float carryAmt = 0.f;  // set by the owner: a load carried (kCarry); the one shown, blended in
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
@@ -125,6 +130,8 @@ struct CharacterAnim {
     workT = workAmt > 0.01f ? workT + dt : 0.f;
     lanternAmt += ((lantern ? 1.f : 0.f) - lanternAmt) * std::fmin(1.f, dt * 4.f);
     sitAmt += ((sit ? 1.f : 0.f) - sitAmt) * std::fmin(1.f, dt * 2.5f);
+    if (carry != kCarryNone && carryAmt < 0.01f) carryKind = carry;  // (a new load only once the old one is put down)
+    carryAmt += ((carry != kCarryNone && carry == carryKind ? 1.f : 0.f) - carryAmt) * std::fmin(1.f, dt * 4.f);
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
@@ -391,9 +398,20 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     auto piece = [&](int part, V3 a, float ra, V3 b, float rb, int type = kPrimRoundCone) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb, type}; };
     if (an.workKind == kWorkFish) {  // rod held at the belly, its tip over the water; it bobs, and now and then a tug
       const float pitch = 0.42f + 0.04f * std::sin(T * 0.8f) + (an.rodOwn ? 0.22f * an.rod : 0.12f * std::pow(std::fmax(0.f, std::sin(T * 0.37f)), 30.f));
-      V3 B = P(0.04f, -0.55f, 0.16f), D = norm(V3{0.03f, std::sin(pitch), std::cos(pitch)});
+      V3 B = P(0.04f, -0.55f + 0.2f * st, 0.16f + 0.1f * st), D = norm(V3{0.03f, std::sin(pitch), std::cos(pitch)});  // (sitting: over the knees)
       grip[1] = B + D * (0.08f * s); grip[0] = B + D * (0.4f * s);
       piece(kPartWood, B, 0.016f * s, B + D * (2.1f * s), 0.007f * s);
+    } else if (an.workKind == kWorkRow) {  // the handles pulled to the chest (the blades in the water), then pushed forward (out of it)
+      const float u = fr(T / 2.4f), drive = u < 0.5f ? sm(u / 0.5f) : 1.f - sm((u - 0.5f) / 0.5f), in = u < 0.5f ? 1.f : 0.f;
+      const float hz = 0.44f - 0.36f * drive, hy = 0.3f + mixf(-0.02f, 0.1f, std::sin(3.14159265f * std::fmin(u / 0.5f, 1.f)) * in);  // (feet-relative, m)
+      for (int k = 0; k < 2; ++k) {  // [0] left, [1] right: the rowlocks on the gunwales, a little behind the rower
+        const float sd = k ? 1.f : -1.f;
+        const V3 R{0.42f * sd, 0.3f, -0.12f}, G{0.17f * sd, hy, hz};
+        const V3 D = norm(R - G), tip = R + D * 1.45f;
+        grip[k] = G;
+        piece(kPartWood, G - D * 0.06f, 0.019f, tip, 0.016f);                  // the loom and shaft
+        piece(kPartWood, R + D * 1.05f, 0.03f, tip + D * 0.02f, 0.05f);        // the blade
+      }
     } else if (an.workKind == kWorkHoe) {  // raise, strike the ground in front, pull back
       const float u = fr(T / 1.6f), lift = u < 0.55f ? sm(u / 0.55f) : u < 0.68f ? 1.f - sm((u - 0.55f) / 0.13f) : 0.f;
       const float a = 0.7f + 1.3f * lift;  // handle angle from straight down toward the front
@@ -461,6 +479,36 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       for (int k = -1; k <= 1; ++k) piece(kPartMetal, h + across * (0.065f * k * s), 0.026f * s, Bt + across * (0.075f * k * s), 0.022f * s);
     }
   }
+  // ---- a load carried (not at work, not sitting): the hands on it (hb per hand: [0] left, [1] right)
+  const float cb = an.carryKind != kCarryNone && wb <= 0.f ? an.carryAmt * (1.f - st) : 0.f;
+  float hb[2] = {wb, wb};
+  if (cb > 0.f) {
+    auto P = [&](float x, float y, float z) { return V3{x * s, shoulderY + y * s, z * s}; };
+    auto piece = [&](int part, V3 a, float ra, V3 b, float rb, int type = kPrimRoundCone) { if (nTool < 4) tool[nTool++] = {part, a, ra, b, rb, type}; };
+    const float sway = 0.015f * std::sin(an.phase) * an.amount;
+    if (an.carryKind == kCarryLogs) {  // three logs over the right shoulder, front to back, the right hand on them in front
+      const V3 c = P(0.18f, 0.05f, -0.03f);
+      const V3 o[3] = {{-0.03f, 0.f, 0.f}, {0.045f, 0.f, 0.03f}, {0.008f, 0.062f, -0.02f}};
+      for (int k = 0; k < 3; ++k) piece(kPartWood, c + o[k] * s + V3{0.f, 0.f, -0.34f * s}, 0.037f * s, c + o[k] * s + V3{0.f, 0.f, 0.32f * s}, 0.034f * s);
+      grip[1] = P(0.16f, 0.03f, 0.22f); hb[1] = cb;
+    } else if (an.carryKind == kCarryFish) {  // a string of three fish from the right hand, at the side
+      const V3 g = P(0.25f, -0.6f, 0.06f + sway), k0 = g + V3{0.f, -0.09f * s, 0.f};
+      grip[1] = g; hb[1] = cb;
+      piece(kPartStraw, g, 0.004f * s, k0, 0.004f * s);
+      for (int k = 0; k < 3; ++k) {
+        const V3 h = k0 + V3{(k - 1) * 0.035f * s, 0.f, (k == 1 ? 0.02f : -0.01f) * s};
+        piece(kPartMetal, h, 0.012f * s, h + V3{0.f, -(0.2f + 0.03f * k) * s, 0.f}, 0.032f * s);
+      }
+    } else {  // a basket in both hands, low in front: vegetables (cabbages) or loaves
+      const V3 c = P(0.f, -0.66f, 0.27f) + V3{0.f, sway * s, 0.f};
+      grip[0] = c + V3{-0.16f * s, 0.04f * s, 0.f}; grip[1] = c + V3{0.16f * s, 0.04f * s, 0.f}; hb[0] = hb[1] = cb;
+      piece(kPartStraw, c, 0.15f * s, V3{0.f, 1.f, 0.f}, 0.065f * s, kPrimCyl);
+      piece(kPartWood, c + V3{0.f, 0.065f * s, 0.f}, 0.15f * s, V3{0.f, 1.f, 0.f}, 0.014f * s, kPrimTorus);
+      if (an.carryKind == kCarryBread)
+        for (int k = -1; k <= 1; k += 2) piece(kPartStraw, c + V3{k * 0.07f * s, 0.07f * s, -0.03f * s}, 0.045f * s, c + V3{k * 0.05f * s, 0.08f * s, 0.06f * s}, 0.04f * s);
+      else piece(kPartLeaf, c + V3{-0.06f * s, 0.07f * s, 0.f}, 0.075f * s, c + V3{0.06f * s, 0.08f * s, 0.f}, 0.07f * s);
+    }
+  }
   // two-bone reach: elbow and wrist for a wrist target (elbow toward `pole`)
   auto reach = [](V3 sh, V3 target, float l1, float l2, V3 pole, V3 &el, V3 &wr) {
     V3 d = target - sh;
@@ -476,7 +524,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- arms, swinging opposite to the legs
   const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
-  const float la = an.lanternAmt * (1.f - wb) * (1.f - st);  // the lantern (not while at work or sitting)
+  const float la = an.lanternAmt * (1.f - wb) * (1.f - st) * (1.f - cb);  // the lantern (not while at work, sitting or carrying)
   V3 rWr{}, rFd{0, -1, 0};                      // the right hand, for the lantern
   for (int side = -1; side <= 1; side += 2) {
     float swing = -side * sw * 0.8f - 0.6f * an.air;
@@ -487,10 +535,11 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     float bend = 0.22f + 0.35f * amt;
     V3 dir2 = norm(V3{side * spread * 0.5f, -std::cos(swing + bend), std::sin(swing + bend)});
     V3 wr = el + dir2 * fore;
-    if (wb > 0.f) {  // at work: the wrist just short of the grip, elbows down and out
+    const float hw = hb[side > 0];
+    if (hw > 0.f) {  // at work (or carrying): the wrist just short of the grip, elbows down and out
       V3 g = grip[side > 0], wt = g + norm(sh - g) * (0.06f * hs), we, ww;
       reach(sh, wt, upper, fore, V3{side * 0.7f, -1.f, -0.3f}, we, ww);
-      el = el + (we - el) * wb; wr = wr + (ww - wr) * wb;
+      el = el + (we - el) * hw; wr = wr + (ww - wr) * hw;
       dir2 = norm(wr - el);
     }
     if (st > 0.f && wb <= 0.f) {  // sitting: the hands rest on the thighs, elbows back and out
@@ -520,7 +569,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     for (int k = -1; k <= 1; ++k)
       cone(kPartSkin, wr + fd * (0.012f * hs) + across * (k * 0.019f * hs), 0.014f * hs, wr + fd * (0.07f * hs) + across * (k * 0.021f * hs),
            0.012f * hs, 0.01f);
-    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * wb + (side > 0 ? 0.6f * la : 0.f);  // (gripping)
+    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * hb[side > 0] + (side > 0 ? 0.6f * la : 0.f);  // (gripping)
     if (side > 0) { rWr = wr; rFd = fd; }
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
@@ -532,7 +581,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     V3 tb = wr + fd * (0.03f * hs) - across * (0.03f * hs) + inward * (0.008f * hs);
     cone(kPartSkin, tb, 0.0105f * hs, tb + fd * (0.04f * hs) - across * (0.016f * hs) + inward * (0.02f * hs), 0.008f * hs, 0.008f);
   }
-  if (wb > 0.5f)  // the tool (it appears once the hands are on their way to it)
+  if (wb > 0.5f || cb > 0.5f)  // the tool or the load (it appears once the hands are on their way to it)
     for (int k = 0; k < nTool; ++k) add(tool[k].type, tool[k].part, tool[k].a, tool[k].ra, tool[k].b, tool[k].rb, 0.f);
   out.lanternLit = false;
   if (la > 0.5f) {  // the lantern hangs straight down from the fist: a bail, a roof, four corner bars, a base

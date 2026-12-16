@@ -92,6 +92,9 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 81_willowmere.png | Willowmere, the second village up the lake shore: four houses round its green, six villagers, the path in from the home village |
 | 82_market.png | Market day on Oakhollow's green: eight stalls with striped awnings, both villages' workers behind them, shoppers browsing |
 | 83_market_swap.png | At the fisher's stall: what to swap for fish, from the bag |
+| 84_rowing.png | The fisher rowing out onto the open lake in their boat (`PVC_BOAT=2`) |
+| 85_boat_fishing.png | Out on the lake, fishing over the stern (`PVC_BOAT=1`) |
+| 86_carrying_home.png | The woodcutter taking a bundle of logs home on her shoulder (`PVC_CARRY=1`) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

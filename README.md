@@ -80,6 +80,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/83_market_swap.png"><img src="screenshots/thumbs/83_market_swap.jpg" alt="The player at a fish stall, the fisher behind the counter, a menu asking what to swap for fish"></a><br><sub><b>Swapping at a stall:</b> trade something from your bag for their goods, two for something they like, or that you cooked, grew or made.</sub></td>
+<td><a href="screenshots/life_sim/84_rowing.png"><img src="screenshots/thumbs/84_rowing.jpg" alt="The fisher rowing a small white boat across a blue-green lake, an oar dipping into the water, mountains beyond"></a><br><sub><b>Rowing out:</b> once the fisher has their boat, most mornings they wade out to it and row onto the open lake, a different way each day.</sub></td>
+<td><a href="screenshots/life_sim/85_boat_fishing.png"><img src="screenshots/thumbs/85_boat_fishing.jpg" alt="The fisher sitting in the boat out on the lake, a rod held out over the stern"></a><br><sub><b>Fishing from the boat:</b> an hour or so with the rod over the stern, then back to tie up and carry the catch home on a string.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/86_carrying_home.png"><img src="screenshots/thumbs/86_carrying_home.jpg" alt="The woodcutter walking across a meadow with a bundle of logs on her shoulder"></a><br><sub><b>Taking the work home:</b> logs on the shoulder, a basket of vegetables, a string of fish; and on market mornings, the goods to the stalls.</sub></td>
 </tr>
 </table>
 

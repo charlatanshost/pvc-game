@@ -841,6 +841,20 @@ int main() {
     for (int l = 3; l < 60; l += 3) { o.line = l; said += npcSay(o).find("market") != std::string::npos || npcSay(o).find("stalls") != std::string::npos; }
     CHECK(said >= 3);
   }
+  {  // loads carried home and to the market (character.hpp kCarry); the boat in talk
+    CHECK(jobLoad(kJobFisher, kSummer, false) == 3 && jobLoad(kJobWoodcutter, kWinter, false) == 1);
+    CHECK(jobLoad(kJobFarmer, kWinter, false) == 1 && jobLoad(kJobFarmer, kSpring, false) == 0 && jobLoad(kJobFarmer, kSpring, true) == 2);
+    CHECK(jobLoad(kJobKeeper, kAutumn, false) == 0 && jobLoad(kJobKeeper, kAutumn, true) == 4 && jobLoad(kJobNone, kSummer, false) == 0);
+    TalkInfo o{}; o.name = "Ida"; o.age = 30; o.trait = "kind"; o.hour = 9.f; o.boatOut = "Felix";
+    int said = 0;
+    for (int l = 3; l < 60; l += 3) { o.line = l; const std::string w = npcSay(o); said += w.find("Felix") != std::string::npos; CHECK(npcCheck(o, w)); }
+    CHECK(said >= 3);
+    TalkInfo f{}; f.name = "Felix"; f.age = 40; f.trait = "kind"; f.job = "fisher"; f.hour = 12.f; f.boated = true;
+    said = 0;
+    for (int l = 3; l < 60; l += 3) { f.line = l; const std::string w = npcSay(f); said += w.find("boat") != std::string::npos || w.find("lake") != std::string::npos; CHECK(npcCheck(f, w)); }
+    CHECK(said >= 3);
+    for (int l = 3; l < 60; l += 3) { f.line = l; const std::string w = npcSay(f); if (w.find("boat") != std::string::npos) { printf("  boat: %s\n", w.c_str()); break; } }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

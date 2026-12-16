@@ -899,8 +899,10 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       const float inner = sdEllipsoid(h - V3{0.f, 0.02f, 0.f}, {1.07f, 0.31f, 0.39f});
       add(sycl::fmax(outer, -inner) * u, outer > -inner ? (h.y > -0.07f ? 3 : 0) : 1);  // the hull: a white band below the rim
       for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{0.38f * k, 0.25f, 0.f}, {0.08f, 0.02f, 0.37f}) * u, 1);  // thwarts
-      for (int k = -1; k <= 1; k += 2) add(sdRoundCone(p, V3{0.75f, 0.3f, 0.3f * k}, V3{-0.85f, 0.26f, 0.33f * k}, 0.018f, 0.018f) * u, 2);  // oars
-      for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{-0.72f, 0.26f, 0.33f * k}, {0.14f, 0.01f, 0.04f}) * u, 2);  // their blades
+      if (amt < 0.5f) {  // (rowing, amt 1: the oars are out, drawn in the rower's hands: character.hpp kWorkRow)
+        for (int k = -1; k <= 1; k += 2) add(sdRoundCone(p, V3{0.75f, 0.3f, 0.3f * k}, V3{-0.85f, 0.26f, 0.33f * k}, 0.018f, 0.018f) * u, 2);  // oars
+        for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{-0.72f, 0.26f, 0.33f * k}, {0.14f, 0.01f, 0.04f}) * u, 2);  // their blades
+      } else for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{0.5f, 0.335f, 0.405f * k}, {0.025f, 0.02f, 0.015f}) * u, 2);  // rowlocks
       break;
     }
     case 24: { // scarecrow: a post and crossbar, a red shirt, a sacking head, a straw hat, straw at the cuffs
