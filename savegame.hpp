@@ -84,6 +84,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);                     // the axe's yours: bundles split
+  for (const Garment &g : v.clothes)  // clothes you own: slot, style, color, who made them (-1: you)
+    fprintf(f, "garment %d %d %.3f %.3f %.3f %d\n", g.slot, g.style, g.rgb[0], g.rgb[1], g.rgb[2], g.from);
+  if (!v.clothes.empty()) fprintf(f, "worn %d %d %d %d\n", v.worn[0], v.worn[1], v.worn[2], v.worn[3]);  // which of them, per slot
+  for (size_t i = 0; i < v.mem.size(); ++i)  // villager i: your clothes when they last saw you, they've made you some
+    if (v.mem[i].outfitSeen || v.mem[i].sewnFor) fprintf(f, "outfit %zu %u %d\n", i, v.mem[i].outfitSeen, v.mem[i].sewnFor);
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -170,6 +175,19 @@ inline bool readSave(SaveData &d, const std::string &path) {
           int(d.village.pieces.size()) < kPiecesMax && (placed || d.village.carried() < 0)) {
         pc.placed = placed != 0;
         d.village.pieces.push_back(pc);
+      }
+    }
+    else if (!strcmp(key, "garment")) {
+      Garment g;
+      if (sscanf(v, "%d %d %f %f %f %d", &g.slot, &g.style, &g.rgb[0], &g.rgb[1], &g.rgb[2], &g.from) == 6 && d.village.clothes.size() < size_t(kClothesMax))
+        d.village.clothes.push_back(g);
+    }
+    else if (!strcmp(key, "worn")) { Village &vg = d.village; sscanf(v, "%d %d %d %d", &vg.worn[0], &vg.worn[1], &vg.worn[2], &vg.worn[3]); }
+    else if (!strcmp(key, "outfit")) {
+      int i = -1, sw = 0; unsigned seen = 0;
+      if (sscanf(v, "%d %u %d", &i, &seen, &sw) == 3 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].outfitSeen = seen; d.village.mem[size_t(i)].sewnFor = sw;
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;

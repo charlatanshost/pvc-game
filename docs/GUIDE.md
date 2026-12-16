@@ -56,7 +56,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | R | new game: all orbs back, timer and discoveries reset |
 | J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes) |
 | Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
@@ -83,6 +83,8 @@ Four tabs:
 - **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
 - **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap, straw); glasses (round, shades); an accent color for hats, frames and hoodie strings.
 - **CLOTHES:** top (tee, button-up long sleeves, tank, hoodie, jacket over a shirt in the accent color), bottom (trousers, shorts, skirt, dress: a long skirt in the top's color), shoes (sneakers, boots, barefoot), each with its color.
+
+In the open world, clothes are things you own (see "Your wardrobe" below): the CLOTHES tab lists them and the HAIR tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
 
 The character blinks, and walks, jumps and swings its arms in the game.
 - **Preview:** drag outside the panel to turn the character.
@@ -144,6 +146,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
+| `PVC_WARDROBE` | off | `1` with `PVC_CUSTOMIZE`: open it as at your wardrobe, so clothes can be changed (test aid) |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
 | `PVC_NPCS` | on | `0`: no NPCs (ignore `npc` lines) |
 | `PVC_CHAR_SEED` | unset | number: use a random character from this seed (repeatable) instead of the saved one |
@@ -532,6 +535,19 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   (from your bag) or take it down again. The wreath hangs on your front door, where
   passers-by see it; the rest go on the shelf. Villagers mention the wreath now and then, and
   a friend who calls on you admires what's on your shelf.
+- your wardrobe, on the back wall between the bed and the stove: press E to open your clothes
+  (the customizer's CLOTHES tab). Click a piece to put it on (shoes: BARE; hat: NONE). Pick a
+  slot under DYE AND SEW FOR, then:
+  - DYE: a swatch dyes what you wear in that slot, using one of what the dye is made from:
+    berries (bilberry blue), wildflowers (buttercup yellow), herbs (nettle green), mushrooms
+    (mushroom brown), tomatoes (red), carrots (orange), firewood (charcoal grey) or eggs
+    (eggshell white). Hover a swatch to see which. Swatches you have nothing for are dimmed.
+  - SEW: makes a new piece in undyed linen and puts it on. Tops and bottoms take 2-5 herbs, a
+    beanie or cap 2 herbs, a straw hat 3 wildflowers. Shoes can't be sewn.
+  You start with what you had on. Up to 24 pieces. Villagers notice: someone you've talked to
+  remarks on what you changed last when they next see you, and is pleased (friendship, once a
+  day) if you wear their favorite color or something they made you. A villager at FRIEND
+  level makes you a piece in their favorite color, once.
 - furniture: the workbench also makes a chair (2 firewood), a table (4 firewood) and a
   woven rug (3 wildflowers, 2 herbs, berries), keys 5-7. A piece goes straight into your
   arms and is carried in front of you, turned to face you (square to the walls or diagonal:

@@ -22,6 +22,7 @@
 enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartEyes,
                 kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth,
                 kPartWood, kPartMetal, kPartStraw, kPartLeaf,  // work tools (character.hpp work poses); the harvest
+                kPartHat,  // a hat: the accent color, a straw hat straw; the player's, their wardrobe's (CharacterParams::hatColor)
                 kNumParts };
 enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4, kPrimEllipsoid = 5 };
 // CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
@@ -642,7 +643,7 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
-       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1128,6 +1129,21 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdEllipsoid(p - V3{0.66f, 0.835f, 0.1f}, {0.12f, 0.085f, 0.12f}) * u, 3);              // pumpkins
       add(sdEllipsoid(p - V3{0.4f, 0.15f, 0.05f}, {0.19f, 0.14f, 0.19f}) * u, 3);
       add(sdEllipsoid(p - V3{0.66f, 0.8f, -0.22f}, {0.08f, 0.06f, 0.08f}) * u, 3);
+      break;
+    }
+    case 47: { // wardrobe: a tall cupboard on four short feet, two paneled doors (front +z), a cornice, brass knobs
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.98f, 0.f}, {0.5f, 0.98f, 0.31f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 1.0f, -0.01f}, {0.44f, 0.86f, 0.26f}) - 0.01f) * u, 0);             // the body
+      add((sdBox(p - V3{0.f, 1.9f, 0.f}, {0.48f, 0.04f, 0.3f}) - 0.008f) * u, 1);                // cornice
+      add((sdBox(p - V3{0.f, 0.15f, 0.f}, {0.46f, 0.025f, 0.285f}) - 0.006f) * u, 1);            // plinth
+      for (int k = -1; k <= 1; k += 2)
+        for (int j = -1; j <= 1; j += 2) add(sdBox(p - V3{0.4f * k, 0.065f, 0.22f * j}, {0.035f, 0.065f, 0.035f}) * u, 1);  // feet
+      const V3 r{sycl::fabs(p.x) - 0.225f, p.y, p.z};                                            // each door's own frame
+      add(sdBox(r - V3{0.f, 1.0f, 0.258f}, {0.17f, 0.76f, 0.01f}) * u, 1);                      // its raised panel
+      add(sdBox(p - V3{0.f, 1.0f, 0.258f}, {0.004f, 0.84f, 0.006f}) * u, 1);                   // the doors' meeting
+      for (int k = -1; k <= 1; k += 2) add((len(p - V3{0.035f * k, 1.02f, 0.285f}) - 0.018f) * u, 2);  // knobs
       break;
     }
     case 46:   // a ball (a game of catch, main.cpp): red leather, a pale seam round it
@@ -1640,6 +1656,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 36: return {0.5f, 0.27f, 0.12f}; case 37: return {0.88f, 0.82f, 0.68f};                                   // mushrooms
     case 40: return {0.1f, 0.25f, 0.06f}; case 42: return {0.95f, 0.85f, 0.15f}; case 43: return {0.9f, 0.9f, 0.95f}; // wildflowers
     case 44: return {0.08f, 0.22f, 0.06f}; case 45: return {0.75f, 0.04f, 0.08f}; case 46: return {0.3f, 0.2f, 0.1f}; // berries
+    case 188: return {0.4f, 0.24f, 0.12f}; case 189: return {0.3f, 0.17f, 0.08f}; case 190: return {0.72f, 0.55f, 0.2f}; // wardrobe: wood, trim, brass
     case 184: return {0.62f, 0.08f, 0.06f}; case 185: return {0.9f, 0.86f, 0.74f};                                // ball
     case 48: return {0.07f, 0.2f, 0.05f}; case 50: return {0.62f, 0.38f, 0.85f};                                   // herbs, growing
     case 52: return {0.42f, 0.41f, 0.39f}; case 53: return {0.12f, 0.08f, 0.05f}; case 54: return {0.06f, 0.06f, 0.065f}; // fire: stones, charred logs, pot

@@ -1,0 +1,25 @@
+# test fixture for tests/golden.sh (wardrobe view): at home with clothes to choose from, herbs to sew and things to dye with
+pos -5.09 3.2 38.23
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view 0.785 -0.3
+discovered 0
+bag 0 0 1 0 0 0 0 0 6 2 3 2 1 1 1 0 0 0 0 0
+home 0
+garment 0 4 0.170 0.220 0.480 2
+garment 1 0 0.120 0.120 0.130 -1
+garment 2 1 0.450 0.300 0.170 -1
+garment 3 3 0.620 0.500 0.270 -1
+garment 0 0 0.780 0.720 0.600 -1
+garment 1 3 0.880 0.860 0.800 1
+garment 3 2 0.660 0.140 0.120 -1
+garment 1 2 0.220 0.420 0.200 -1
+worn 0 1 2 3
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0

@@ -1029,6 +1029,70 @@ int main() {
     }
     CHECK(socialSecs(kSocCatch) > 0.f && socialSecs(kSocPicnic) > 0.f && socialSecs(kSocSing) > 0.f && socialSecs(kSocHug) == 0.f);
   }
+  {  // the wardrobe: sewing, dyeing, wearing, and what the villagers make of it
+    printf("wardrobe:\n");
+    Village w; w.resize(4); w.bag.assign(size_t(kItemKinds), 0);
+    VillageCtx cw = c; cw.seed = 7; cw.day = 3; cw.hour = 12.f;
+    w.wear(kWearTop, w.addGarment(kWearTop, 0, kLinen, -1));
+    w.wear(kWearBottom, w.addGarment(kWearBottom, 0, kDyes[6].rgb, -1));
+    CHECK(w.worn[kWearTop] == 0 && w.worn[kWearBottom] == 1 && w.worn[kWearShoes] == -1);
+    w.wear(kWearTop, -1); CHECK(w.worn[kWearTop] == 0);   // (always a top)
+    w.wear(kWearTop, 1); CHECK(w.worn[kWearTop] == 0);    // (trousers aren't a top)
+    CHECK(w.sew(kWearTop, 4) == 1);                        // a jacket: 5 herbs, none in the bag
+    w.bag[kItemHerbs] = 5;
+    CHECK(w.sew(kWearTop, 4) == 0 && w.bag[kItemHerbs] == 0 && w.worn[kWearTop] == 2 && w.clothes[2].style == 4 && w.newest == kWearTop);
+    CHECK(dyeOf(w.clothes[2].rgb) == -1);                  // linen, not a dye's color
+    CHECK(w.sew(kWearShoes, 0) == 3);                      // (a cobbler's work)
+    w.bag[kItemFlowers] = 3;
+    CHECK(w.sew(kWearHat, 3) == 0 && w.bag[kItemFlowers] == 0 && w.clothes[3].rgb[0] == kStraw[0]);  // a straw hat, straw-colored
+    CHECK(w.dye(kWearTop, 0) == 1);                        // no berries
+    w.bag[kItemBerries] = 1;
+    CHECK(w.dye(kWearTop, 0) == 0 && w.bag[kItemBerries] == 0 && dyeOf(w.clothes[2].rgb) == 0);
+    CHECK(w.dye(kWearTop, 0) == 3);                        // blue already
+    CHECK(w.dye(kWearShoes, 0) == 2);                      // nothing on your feet
+    w.wear(kWearHat, -1); CHECK(w.worn[kWearHat] == -1);
+    { Village f = w; while (int(f.clothes.size()) < kClothesMax) f.addGarment(kWearTop, 0, kLinen, -1);
+      f.bag[kItemHerbs] = 9; CHECK(f.sew(kWearTop, 0) == 2 && f.bag[kItemHerbs] == 9); }
+    // noticing: the first sight is remembered, a change is remarked on, once
+    TalkSpecial s;
+    const int i = 1, fd = w.favDye(cw, i), other = (fd + 1) % kDyeCount;
+    w.mem[size_t(i)].talks = 2; w.mem[size_t(i)].friendship = 30;
+    CHECK(!w.outfitLine(cw, i, s) && w.mem[size_t(i)].outfitSeen == w.outfitHash());
+    CHECK(!w.outfitLine(cw, i, s));                        // nothing new
+    w.bag[size_t(kDyes[other].item)] = 1;
+    CHECK(w.dye(kWearTop, other) == 0);
+    CHECK(w.outfitLine(cw, i, s) && s.written.find("jacket") != std::string::npos && !s.must.empty() && s.written.find(s.must[0]) != std::string::npos);
+    printf("  new: %s\n", s.written.c_str());
+    CHECK(w.mem[size_t(i)].friendship == 30);              // (not their color: no friendship for it)
+    CHECK(!w.outfitLine(cw, i, s));
+    // their favorite color: pleased, once a day
+    w.bag[size_t(kDyes[fd].item)] = 2;
+    CHECK(w.dye(kWearTop, fd) == 0 && w.outfitLine(cw, i, s) && s.written.find(kDyes[fd].name) != std::string::npos);
+    printf("  favorite: %s\n", s.written.c_str());
+    CHECK(w.mem[size_t(i)].friendship == 30 + kFriendOutfit);
+    w.wear(kWearTop, 0); CHECK(w.outfitLine(cw, i, s));   // the linen tee again: remarked on
+    w.wear(kWearTop, 2); CHECK(w.outfitLine(cw, i, s) && w.mem[size_t(i)].friendship == 30 + kFriendOutfit);  // (once a day)
+    // a friend makes you something, once, in their favorite color
+    w.mem[size_t(i)].friendship = 55;
+    const size_t n0 = w.clothes.size();
+    CHECK(w.outfitLine(cw, i, s) && w.clothes.size() == n0 + 1 && w.clothes.back().from == i && dyeOf(w.clothes.back().rgb) == fd);
+    CHECK(s.writtenOnly && s.written.find("made you") != std::string::npos);
+    printf("  gift: %s\n", s.written.c_str());
+    const Garment gift = w.clothes.back();
+    CHECK(gift.style >= (gift.slot == kWearHat ? 1 : 0) && gift.style < kWearStyles[gift.slot]);
+    CHECK(!w.outfitLine(cw, i, s) || w.clothes.size() == n0 + 1);  // (not twice)
+    w.wear(gift.slot, int(n0)); cw.day = 4;
+    const int f0 = w.mem[size_t(i)].friendship;
+    CHECK(w.outfitLine(cw, i, s) && s.written.find("what I made you") != std::string::npos && w.mem[size_t(i)].friendship == f0 + kFriendOutfit);
+    printf("  theirs: %s\n", s.written.c_str());
+    // the others haven't seen any of it: their first sight is only remembered
+    CHECK(!w.outfitLine(cw, 2, s));
+    // through a greeting: a change since they last saw you is what they open with
+    w.mem[2].talks = 3; w.mem[2].friendship = 30; w.needDay = cw.day; for (auto &n : w.needs) n = NpcNeed{};
+    w.wear(kWearTop, 0);
+    CHECK(w.greeting(cw, 2, s) && s.written.find("tee") != std::string::npos);
+    printf("  greeting: %s\n", s.written.c_str());
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

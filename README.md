@@ -101,6 +101,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/95_face_detail.png"><img src="screenshots/thumbs/95_face_detail.jpg" alt="Close-up of a red-haired character in the customizer, with green irises, pupils, lash lines and strands in the hair"></a><br><sub><b>Painted detail:</b> irises, pupils and lash lines, hair in locks and strands, and on clothes hems, seams, buttons and pockets, painted at the exact surface.</sub></td>
 <td><a href="screenshots/life_sim/96_outfits.png"><img src="screenshots/thumbs/96_outfits.jpg" alt="Five people side by side: a green jacket over a white shirt, a blue button-up shirt, a blue dress with a straw hat, a red hoodie with shorts, a white tee with jeans"></a><br><sub><b>Clothes with shape:</b> hems, cuffs and collars, trousers that hang straight, and new garments: a jacket, a dress and a straw hat.</sub></td>
+<td><a href="screenshots/life_sim/97_wardrobe.png"><img src="screenshots/thumbs/97_wardrobe.jpg" alt="The player in a blue jacket and straw hat before the wardrobe at home, the clothes panel listing their tops, bottoms, shoes and hats with dye swatches and sewing costs"></a><br><sub><b>Your wardrobe:</b> clothes you own, changed at home: sew them from herbs, dye them with what grows, get one from a friend in their favorite color. Villagers notice.</sub></td>
 </tr>
 </table>
 

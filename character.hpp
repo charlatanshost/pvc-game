@@ -71,6 +71,7 @@ struct CharacterParams {
   int hairStyle = kHairShort, facialHair = kFaceNone, hat = kHatNone, glasses = kGlassesNone;
   int top = kTopTee, bottom = kBottomPants, shoes = kShoeSneaker;
   bool scarf = false;  // a knitted scarf round the neck, in the accent color (villagers in winter)
+  bool ownHat = false; V3 hatColor{0.62f, 0.5f, 0.27f};  // a hat colored on its own (the player's wardrobe; else the accent, straw straw)
   // colors (customizable entries: skin, shirt, pants, shoes, hair, eyes, accent; the rest are derived)
   V3 colors[kNumParts] = {{0.80f, 0.56f, 0.42f},   // skin
                           {0.15f, 0.35f, 0.75f},   // shirt
@@ -96,6 +97,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   out[kPartMetal] = {0.42f, 0.42f, 0.43f};
   out[kPartStraw] = {0.62f, 0.5f, 0.27f};
   out[kPartLeaf] = {0.2f, 0.42f, 0.1f};
+  out[kPartHat] = cp.ownHat ? cp.hatColor : cp.hat == kHatStraw ? out[kPartStraw] : cp.colors[kPartAccent];
   if (cp.bottom == kBottomDress) out[kPartPants] = out[kPartShirt];  // (one garment)
   // hair greys with age (from about 40, mostly grey by 70)
   float grey = std::fmin(std::fmax((cp.age - 38.f) / 32.f, 0.f), 1.f);
@@ -966,17 +968,17 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       cone(kPartHair, H(0, 0.08f, -1.08f), 0.16f * hr, H(0, -1.4f, -1.22f), 0.07f * hr, 0.02f);
     }
   }
-  // hats and glasses (accent color)
+  // hats (kPartHat: the accent color unless colored on their own) and glasses (accent color)
   if (cp.hat == kHatBeanie) {
-    clip(ell(kPartAccent, crC + V3{0, 0.04f, 0} * hr, crR * 1.13f, 0.008f), V3{0, 1, -0.25f}, H(0, 0.38f, 0.9f));
-    ball(kPartAccent, H(0, 1.22f, -0.2f), 0.17f * hr, 0.02f);
+    clip(ell(kPartHat, crC + V3{0, 0.04f, 0} * hr, crR * 1.13f, 0.008f), V3{0, 1, -0.25f}, H(0, 0.38f, 0.9f));
+    ball(kPartHat, H(0, 1.22f, -0.2f), 0.17f * hr, 0.02f);
   } else if (cp.hat == kHatCap) {
-    clip(ell(kPartAccent, crC + V3{0, 0.03f, 0} * hr, crR * 1.1f, 0.008f), V3{0, 1, -0.12f}, H(0, 0.45f, 0.9f));
-    add(kPrimCyl, kPartAccent, H(0, 0.48f, 1.02f), 0.55f * hr, norm(V3{0, 1, 0.18f}), 0.04f * hr, 0.01f);  // brim
+    clip(ell(kPartHat, crC + V3{0, 0.03f, 0} * hr, crR * 1.1f, 0.008f), V3{0, 1, -0.12f}, H(0, 0.45f, 0.9f));
+    add(kPrimCyl, kPartHat, H(0, 0.48f, 1.02f), 0.55f * hr, norm(V3{0, 1, 0.18f}), 0.04f * hr, 0.01f);  // brim
   } else if (cp.hat == kHatStraw) {  // a wide brim, tipped down at the front; its band is painted (characterColor)
     const float g = hs2 == kHairAfro ? 1.42f : 1.16f;
-    clip(ell(kPartStraw, crC + V3{0, 0.08f, 0} * hr, crR * g, 0.008f), V3{0, 1, 0.12f}, H(0, 0.4f, 0.9f));
-    add(kPrimCyl, kPartStraw, H(0, 0.47f, -0.05f), (hs2 == kHairAfro ? 1.9f : 1.6f) * hr, norm(V3{0, 1, 0.12f}), 0.03f * hr, 0.012f);
+    clip(ell(kPartHat, crC + V3{0, 0.08f, 0} * hr, crR * g, 0.008f), V3{0, 1, 0.12f}, H(0, 0.4f, 0.9f));
+    add(kPrimCyl, kPartHat, H(0, 0.47f, -0.05f), (hs2 == kHairAfro ? 1.9f : 1.6f) * hr, norm(V3{0, 1, 0.12f}), 0.03f * hr, 0.012f);
   }
   if (cp.glasses != kGlassesNone) {
     // in front of the face across the whole frame

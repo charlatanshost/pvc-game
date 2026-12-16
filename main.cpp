@@ -566,8 +566,9 @@ int main(int argc, char **argv) {
   // game saves), a stove (cook as at the fire), a chest (E: open; 1-9 put away, Shift+1-9 take out)
   // a workbench by the side window (E: what it makes; 1-4 make one, errand.hpp kCrafts) and a shelf
   // on the other side wall (E: 1-4 put something you made on show, or take it down; the wreath
-  // hangs beside the door outside, wreathP).
-  enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnBench = 3, kFurnShelf = 4, kFurnN = 5 };
+  // hangs beside the door outside, wreathP) and a wardrobe on the back wall between the bed and the stove
+  // (E: your clothes, errand.hpp Garment: wear, dye, sew; the customizer's CLOTHES tab, wardrobeOpen).
+  enum { kFurnBed = 0, kFurnStove = 1, kFurnChest = 2, kFurnBench = 3, kFurnShelf = 4, kFurnWardrobe = 5, kFurnN = 6 };
   struct Furniture { V3 p; float yaw; int shape; float reach; };
   Furniture furn[kFurnN];
   // the villagers' work, to be seen (scene.hpp shapes 17-19), placed with the jobs below:
@@ -614,7 +615,8 @@ int main(int argc, char **argv) {
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
-  bool chestOpen = false, craftOpen = false, shelfOpen = false;
+  bool chestOpen = false, craftOpen = false, shelfOpen = false, wardrobeOpen = false;
+  int wardSlot = kWearTop;  // the slot the wardrobe's DYE and SEW work on
   V3 wreathP{}; float wreathYaw = 0.f;
   V3 porch{};  // where a friend calling on you waits
   // furniture you make at the workbench (errand.hpp HomePiece, kPieceRecipe; scene.hpp shapes 30-32):
@@ -654,6 +656,7 @@ int main(int argc, char **argv) {
     furn[kFurnBed] = {at(-W + 1.f, -D + 0.5f), hp.yaw, 14, 1.8f};                       // along the back wall: the bed in one corner,
     furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
     furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
+    furn[kFurnWardrobe] = {at(0.5f * ((-W + 1.96f) + (0.5f * ((-W + 2.f) + (W - 1.f)) - 0.33f)), -D + 0.3f), hp.yaw, 47, 1.4f};  // the wardrobe between the bed and the stove
     furn[kFurnShelf] = {at(-W + 0.15f, 1.15f), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
     float wx;  // the wreath: beside the door at eye height (else over the doorway), outside
     wreathP = houseWreathX(hp.info, wx) ? at(wx, hp.info.d * 0.5f + 0.06f) + V3{0.f, 1.3f, 0.f} : hp.door + hp.out * 0.06f + V3{0.f, 2.15f, 0.f};
@@ -670,7 +673,7 @@ int main(int argc, char **argv) {
       homeFixed.push_back({dot(f.p - hp.center, side), dot(f.p - hp.center, hp.out), std::remainder(f.yaw - hp.yaw, 6.2831853f), hx, hz});
     };
     fixed(furn[kFurnBed], 0.96f, 0.48f); fixed(furn[kFurnChest], 0.47f, 0.29f);
-    fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f);
+    fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f); fixed(furn[kFurnWardrobe], 0.5f, 0.31f);
     homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear
     if (getenv("PVC_LIST_OBJ")) printf("home frame: center %.2f %.2f %.2f, inside %.2f x %.2f, door at x %.2f\n", homeC.x, homeC.y, homeC.z, 2.f * W, 2.f * D, homeDoorX);
   }
@@ -870,7 +873,8 @@ int main(int argc, char **argv) {
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
     custZoom = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
   }
-  if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; custCamYaw = cam.yaw; custStatus = "DRAG THE CHARACTER TO TURN IT"; }  // game: look slightly down at the character
+  if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
+    custStatus = wardrobeOpen ? "CLICK WHAT YOU WANT TO WEAR" : "DRAG THE CHARACTER TO TURN IT"; }  // game: look slightly down at the character
   // saved games (savegame.hpp): F5 saves, F9 loads; saved on exit, loaded at start (PVC_NEWGAME=1: fresh)
   // PVC_SAVE=path: use that file instead (also in test runs, which otherwise never touch saves)
   const bool saveOn = game && (!getenv("PVC_DUMP") || getenv("PVC_SAVE"));
@@ -1789,6 +1793,32 @@ int main(int argc, char **argv) {
     }
     if (turned) for (WorkThing &p : piles) p.amt = 0.f;
   };
+  // your clothes (errand.hpp Village::clothes, worn): the first time, what you have on is what you own;
+  // after that what you wear is the wardrobe's (applied to the character every frame)
+  auto seedWardrobe = [&]() {
+    if (!village.clothes.empty()) return;
+    auto rgb = [&](int part) { static float f[3]; f[0] = charParams.colors[part].x; f[1] = charParams.colors[part].y; f[2] = charParams.colors[part].z; return f; };
+    village.worn[kWearTop] = village.addGarment(kWearTop, charParams.top, rgb(kPartShirt), -1);
+    village.worn[kWearBottom] = village.addGarment(kWearBottom, charParams.bottom, rgb(charParams.bottom == kBottomDress ? kPartShirt : kPartPants), -1);
+    if (charParams.shoes < kWearStyles[kWearShoes]) village.worn[kWearShoes] = village.addGarment(kWearShoes, charParams.shoes, rgb(kPartShoes), -1);
+    if (charParams.hat != kHatNone) {  // (its color as it looks: the accent, a straw hat straw)
+      V3 pc[kNumParts]; partColors(charParams, pc);
+      const float hc[3] = {pc[kPartHat].x, pc[kPartHat].y, pc[kPartHat].z};
+      village.worn[kWearHat] = village.addGarment(kWearHat, charParams.hat, hc, -1);
+    }
+  };
+  auto applyWorn = [&](CharacterParams &c) {
+    auto col = [&](int sl) { const Garment &g = village.clothes[size_t(village.worn[sl])]; return V3{g.rgb[0], g.rgb[1], g.rgb[2]}; };
+    auto on = [&](int sl) { return village.worn[sl] >= 0 && size_t(village.worn[sl]) < village.clothes.size(); };
+    auto style = [&](int sl) { return village.clothes[size_t(village.worn[sl])].style; };
+    if (on(kWearTop)) { c.top = style(kWearTop); c.colors[kPartShirt] = col(kWearTop); }
+    if (on(kWearBottom)) {
+      c.bottom = style(kWearBottom); c.colors[kPartPants] = col(kWearBottom);
+      if (c.bottom == kBottomDress) c.colors[kPartShirt] = col(kWearBottom);  // (one garment, the dress's color)
+    }
+    if (on(kWearShoes)) { c.shoes = style(kWearShoes); c.colors[kPartShoes] = col(kWearShoes); } else c.shoes = kShoeBare;
+    if (on(kWearHat)) { c.hat = style(kWearHat); c.hatColor = col(kWearHat); c.ownHat = true; } else { c.hat = kHatNone; c.ownHat = false; }
+  };
   auto loadGame = [&](bool quiet) {
     SaveData d;
     if (!readSave(d, savePath)) { if (!quiet) say("NO SAVED GAME"); return false; }
@@ -1806,10 +1836,12 @@ int main(int argc, char **argv) {
     for (size_t k = 0; k < piles.size(); ++k) piles[k].amt = k < d.piles.size() ? d.piles[k] : 0.f;
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
+    seedWardrobe();
     say("GAME LOADED");
     return true;
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
+  if (openWorld) seedWardrobe();
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
   applySeason(seasonOf(day), false);
   if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
@@ -1864,11 +1896,11 @@ int main(int argc, char **argv) {
         if (down && ks == XK_x) { postOn = !postOn; if (post) post->resetExposure(); }
         if (down && ks == XK_v) thirdPerson = !thirdPerson;
         if (down && ks == XK_Tab && game) {
-          customizing = !customizing;
+          customizing = !customizing; wardrobeOpen = false;
           if (customizing) { custCamYaw = cam.yaw; previewSpin = 0.f; custStatus = "DRAG THE CHARACTER TO TURN IT"; }
           resetAccum = true;
         }
-        if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);
+        if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);  // (in the open world: your clothes stay, applyWorn)
         if (down && ks == XK_r) restart = true;
         if (down && ks == XK_F3) showGraph = !showGraph;
         if (down && ks == XK_F5 && saveOn) saveGame();
@@ -2145,6 +2177,7 @@ int main(int argc, char **argv) {
       // your clothes: in winter (snow lying, last frame's season) wrapped up over them; the customizer
       // shows them as they are (and saves those)
       static CharacterParams wearing;
+      if (openWorld && game) applyWorn(charParams);
       wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
       buildCharacter(wearing, charAnim, poseRing[slot]);
       V3 drawAt = g.pos; float drawYaw = charAnim.yaw;
@@ -2404,6 +2437,11 @@ int main(int argc, char **argv) {
         if (nearFurn != kFurnChest) chestOpen = false;
         if (nearFurn != kFurnBench) craftOpen = false;
         if (nearFurn != kFurnShelf) shelfOpen = false;
+        if (talkPressed && nearNpc < 0 && talkNpc < 0 && nearFurn == kFurnWardrobe) {  // the wardrobe: your clothes, in the customizer
+          talkPressed = false;
+          customizing = wardrobeOpen = true; custTab = kTabClothes; custCamYaw = cam.yaw; previewSpin = 0.f;
+          custStatus = "CLICK WHAT YOU WANT TO WEAR"; resetAccum = true;
+        }
         const bool noTalk = nearNpc < 0 && talkNpc < 0;
         if (talkPressed && noTalk && nearFurn == kFurnBed) {  // sleep: from 8 pm, till 7 in the morning; then save
           talkPressed = false;
@@ -3764,11 +3802,55 @@ int main(int argc, char **argv) {
       UiBuilder ui(L, mouse, uiActive, uiUnit);
       const GameState &g = *gameHost;
       if (customizing) {
-        CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab);
-        if (cr.randomize) charParams = randomCharacter(++charSeed * 2654435761u);
+        // in the open world the CLOTHES tab is your wardrobe: what you own (errand.hpp Garment), changed at home
+        static WardrobeView wv;
+        wv.on = openWorld; wv.canChange = wardrobeOpen; wv.slot = wardSlot;
+        wv.items.clear();
+        for (const Garment &gm : village.clothes) wv.items.push_back({gm.slot, gm.style, V3{gm.rgb[0], gm.rgb[1], gm.rgb[2]}});
+        for (int sl = 0; sl < kWearSlots; ++sl) {
+          wv.worn[sl] = village.worn[sl];
+          for (int st = 0; st < 5; ++st) {
+            int item; wv.sewCost[sl][st] = sewCost(sl, st, item);
+            wv.sewHave[sl][st] = wv.sewCost[sl][st] >= 0 && village.have(item) >= wv.sewCost[sl][st];
+          }
+        }
+        for (int d = 0; d < kDyeCount; ++d) {
+          wv.dye[d] = V3{kDyes[d].rgb[0], kDyes[d].rgb[1], kDyes[d].rgb[2]}; wv.dyeHave[d] = village.have(kDyes[d].item) > 0;
+          wv.dyeTip[d] = std::string(kDyes[d].name) + ": " + kErrandItems[kDyes[d].item][1];
+          for (char &ch : wv.dyeTip[d]) ch = char(std::toupper((unsigned char)ch));
+        }
+        wv.sewWhat = "SEW: HERBS (STRAW: FLOWERS)";
+        CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab, &wv);
+        wardSlot = wv.slot;
+        auto upper = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
+        if (cr.wearSlot >= 0) {
+          village.wear(cr.wearSlot, cr.wearItem);
+          wardSlot = cr.wearSlot;
+          custStatus = cr.wearItem < 0 ? (cr.wearSlot == kWearHat ? "NO HAT" : "BARE FEET")
+                                       : upper("YOU PUT ON YOUR " + std::string(kStyleWord[cr.wearSlot][village.clothes[size_t(cr.wearItem)].style]));
+        }
+        if (cr.dye >= 0) {
+          const int res = village.dye(wardSlot, cr.dye);
+          const int k = village.worn[wardSlot];
+          const std::string what = k >= 0 ? kStyleWord[wardSlot][village.clothes[size_t(k)].style] : "";
+          custStatus = upper(res == 0 ? "YOU DYED YOUR " + what + " " + kDyes[cr.dye].name
+                           : res == 1 ? std::string("NO ") + kErrandItems[kDyes[cr.dye].item][1] + " FOR THE DYE"
+                           : res == 2 ? std::string("YOU'RE WEARING NO ") + (wardSlot == kWearHat ? "HAT" : "SHOES") + " TO DYE"
+                                      : "IT'S " + std::string(kDyes[cr.dye].name) + " ALREADY");
+        }
+        if (cr.sewStyle >= 0) {
+          int item; const int n = sewCost(wardSlot, cr.sewStyle, item);
+          const int res = village.sew(wardSlot, cr.sewStyle);
+          const std::string what = kStyleWord[wardSlot][cr.sewStyle];
+          custStatus = upper(res == 0 ? "YOU SEWED A " + what + " - NOW DYE IT"
+                           : res == 1 ? "A " + what + " TAKES " + std::to_string(n) + " " + kErrandItems[item][1]
+                           : res == 2 ? std::string("YOUR WARDROBE IS FULL") : "THAT CAN'T BE SEWN");
+        }
+        if (cr.wearSlot >= 0 || cr.dye >= 0 || cr.sewStyle >= 0) { applyWorn(charParams); resetAccum = true; printf("wardrobe: %s\n", custStatus.c_str()); }
+        if (cr.randomize) { charParams = randomCharacter(++charSeed * 2654435761u); if (openWorld) applyWorn(charParams); }
         if (cr.save || cr.done)
           custStatus = saveCharacter(charParams, charPath) ? "SAVED TO SAVES/CHARACTER.TXT" : "COULD NOT SAVE!";
-        if (cr.done) { customizing = false; resetAccum = true; }
+        if (cr.done) { customizing = wardrobeOpen = false; resetAccum = true; }
       } else {
         char l0[96], l1[96], l2[96];
         char clock[48] = "";
@@ -4139,7 +4221,8 @@ int main(int argc, char **argv) {
             col = fishState == kFishBite ? 0xffd040 : 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0) {
             lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"
-                            : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : nearFurn == kFurnShelf ? "E  YOUR SHELF" : "E  COOK AT THE FIRE");
+                            : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : nearFurn == kFurnShelf ? "E  YOUR SHELF"
+                            : nearFurn == kFurnWardrobe ? "E  YOUR WARDROBE" : "E  COOK AT THE FIRE");
             col = 0xc8ffe0;
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));

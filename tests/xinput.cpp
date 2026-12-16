@@ -4,6 +4,7 @@
 //   wait MS           sleep
 //   down KEY | up KEY | tap KEY   a key by its X keysym name (w, space, F9, Shift_L...)
 //   drag DX DY STEPS  hold the left button at the window's middle and move by DX,DY in STEPS moves
+//   click X Y         move the pointer to X,Y (window pixels) and click the left button there
 // Build: g++ -O2 tests/xinput.cpp -o /tmp/xinput -lX11
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -63,6 +64,9 @@ int main() {
       button(cx, cy, true);
       for (int k = 1; k <= c; ++k) { motion(cx + a * k / c, cy + b * k / c); usleep(16000); }
       button(cx + a, cy + b, false);
+    }
+    else if (!strcmp(cmd, "click") && sscanf(line, "%*s %d %d", &a, &b) == 2) {
+      motion(a, b); usleep(80000); button(a, b, true); usleep(80000); button(a, b, false);
     }
     printf("xinput: %s", line); fflush(stdout);
   }

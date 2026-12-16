@@ -106,6 +106,9 @@ struct NpcMemory {
   int socialTimes[16] = {};    // ... and how many times each (kSoc)
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
+  uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
+  int outfitDay = -1;          // the last day your clothes pleased them (not saved)
+  int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -200,6 +203,43 @@ static const Recipe kCrafts[kCraftCount] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
 constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
+// Clothes you own (Village::clothes). What you wear is chosen from them at the wardrobe at home
+// (main.cpp: the customizer's CLOTHES tab). Slots and styles are the character's
+// (character.hpp TopStyle, BottomStyle, ShoeStyle, HatStyle). Clothes are sewn at the wardrobe
+// from herbs (nettle and flax: the fibre; a straw hat from wildflowers), dyed with what grows,
+// and given by friends in their favorite color.
+enum { kWearTop = 0, kWearBottom, kWearShoes, kWearHat, kWearSlots };
+struct Garment { int slot = 0, style = 0; float rgb[3] = {0.78f, 0.72f, 0.6f}; int from = -1; };  // from: who made it for you (-1: you)
+constexpr int kClothesMax = 24;
+constexpr int kWearStyles[kWearSlots] = {5, 4, 2, 4};  // styles per slot that are garments (shoes: not bare; hats: 0 is none)
+static const char *kStyleWord[kWearSlots][5] = {{"tee", "long-sleeved shirt", "tank top", "hoodie", "jacket"},
+                                                {"pair of trousers", "pair of shorts", "skirt", "dress", ""},
+                                                {"pair of sneakers", "pair of boots", "", "", ""},
+                                                {"", "beanie", "cap", "straw hat", ""}};
+static const float kLinen[3] = {0.78f, 0.72f, 0.6f};  // sewn, not yet dyed
+static const float kStraw[3] = {0.62f, 0.5f, 0.27f};  // a straw hat, woven (character.hpp kPartStraw)
+struct Dye { int item; const char *name; float rgb[3]; };
+constexpr int kDyeCount = 8;
+static const Dye kDyes[kDyeCount] = {
+    {kItemBerries, "bilberry blue", {0.17f, 0.22f, 0.48f}}, {kItemFlowers, "buttercup yellow", {0.86f, 0.72f, 0.2f}},
+    {kItemHerbs, "nettle green", {0.22f, 0.42f, 0.2f}},     {kItemMushrooms, "mushroom brown", {0.45f, 0.3f, 0.17f}},
+    {25, "tomato red", {0.66f, 0.14f, 0.12f}},              {24, "carrot orange", {0.85f, 0.42f, 0.12f}},
+    {kItemFirewood, "charcoal grey", {0.12f, 0.12f, 0.13f}}, {2, "eggshell white", {0.88f, 0.86f, 0.8f}}};  // (24, 25: carrots, tomatoes; 2: eggs)
+// What sewing a style takes: how many of which (-1: it can't be sewn: shoes are a cobbler's work)
+static inline int sewCost(int slot, int style, int &item) {
+  item = kItemHerbs;
+  if (slot == kWearHat) { if (style == 3) { item = kItemFlowers; return 3; } return style >= 1 && style <= 2 ? 2 : -1; }
+  if (slot == kWearTop) { static const int n[5] = {2, 3, 2, 4, 5}; return style >= 0 && style < 5 ? n[style] : -1; }
+  if (slot == kWearBottom) { static const int n[4] = {3, 2, 3, 5}; return style >= 0 && style < 4 ? n[style] : -1; }
+  return -1;
+}
+// The dye nearest a color, if it's that color (-1: none of them)
+static inline int dyeOf(const float *rgb) {
+  for (int d = 0; d < kDyeCount; ++d)
+    if (std::fabs(rgb[0] - kDyes[d].rgb[0]) + std::fabs(rgb[1] - kDyes[d].rgb[1]) + std::fabs(rgb[2] - kDyes[d].rgb[2]) < 0.06f) return d;
+  return -1;
+}
+constexpr int kFriendOutfit = 3;  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house (main.cpp places it): not bag things, made
 // straight into your arms to be put down anywhere inside. Up to kPieceMax of a kind, kPiecesMax in all.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceKinds = 3 };
@@ -968,6 +1008,15 @@ struct Village {
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
+    if (clothes.size() > size_t(kClothesMax)) clothes.resize(size_t(kClothesMax));
+    for (Garment &g : clothes) {
+      if (g.slot < 0 || g.slot >= kWearSlots) g.slot = kWearTop;
+      g.style = std::min(std::max(g.style, g.slot == kWearHat ? 1 : 0), kWearStyles[g.slot] - 1);
+      if (g.from >= nNpc) g.from = -1;
+      for (float &c : g.rgb) c = std::min(std::max(c, 0.f), 1.f);
+    }
+    for (int sl = 0; sl < kWearSlots; ++sl)
+      if (worn[sl] >= int(clothes.size()) || (worn[sl] >= 0 && clothes[size_t(worn[sl])].slot != sl)) worn[sl] = -1;
     if (errand.kind != kErrNone && (!ok(errand) || errand.kind == kErrStory || !storyOk(errand))) errand = Errand{};
     for (size_t k = queued.size(); k-- > 0;)
       if (queued[k].kind == kErrNone || !ok(queued[k]) || queued[k].kind == kErrStory || !storyOk(queued[k])) queued.erase(queued.begin() + long(k));
@@ -1502,6 +1551,7 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
+    if (outfitLine(c, i, s)) return true;  // your clothes: something they made you, or noticing what's new
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -2659,6 +2709,140 @@ struct Village {
   void declined(const VillageCtx &c, int i) {
     if (size_t(i) >= mem.size()) return;
     addLift(i, float(c.day) * 24.f + c.hour, -6, kMoodSad);
+  }
+  // ---- the wardrobe: clothes you own (Garment), what you wear of them (worn: an index per slot, -1 none) ----
+  std::vector<Garment> clothes;
+  int worn[kWearSlots] = {-1, -1, -1, -1};
+  int newest = kWearTop;  // the slot last changed (what the villagers remark on; not saved)
+  // Wear garment k in that slot (-1: none there; bare feet, no hat)
+  void wear(int slot, int k) {
+    if (slot < 0 || slot >= kWearSlots) return;
+    if (k >= 0 && (size_t(k) >= clothes.size() || clothes[size_t(k)].slot != slot)) return;
+    if (k < 0 && slot < kWearShoes) return;  // (a top and a bottom: always something)
+    worn[slot] = k; newest = slot;
+  }
+  // Add a garment you now own (its index; -1: the wardrobe's full)
+  int addGarment(int slot, int style, const float *rgb, int from) {
+    if (int(clothes.size()) >= kClothesMax || slot < 0 || slot >= kWearSlots) return -1;
+    Garment g; g.slot = slot; g.style = style; g.from = from;
+    for (int k = 0; k < 3; ++k) g.rgb[k] = rgb[k];
+    clothes.push_back(g);
+    return int(clothes.size()) - 1;
+  }
+  // The garment of that slot, style and color you own (-1: none)
+  int findGarment(int slot, int style, const float *rgb) const {
+    for (size_t k = 0; k < clothes.size(); ++k) {
+      const Garment &g = clothes[k];
+      if (g.slot == slot && g.style == style && std::fabs(g.rgb[0] - rgb[0]) + std::fabs(g.rgb[1] - rgb[1]) + std::fabs(g.rgb[2] - rgb[2]) < 0.01f)
+        return int(k);
+    }
+    return -1;
+  }
+  // What you're wearing, as a number that changes when your clothes do (0 never: "not seen yet")
+  uint32_t outfitHash() const {
+    uint32_t h = 2166136261u;
+    for (int sl = 0; sl < kWearSlots; ++sl) {
+      const int k = worn[sl];
+      uint32_t v = k < 0 || size_t(k) >= clothes.size() ? 0xffu : uint32_t(clothes[size_t(k)].style) + 1u;
+      if (k >= 0 && size_t(k) < clothes.size())
+        for (int c = 0; c < 3; ++c) v = v * 64u + uint32_t(std::lround(clothes[size_t(k)].rgb[c] * 50.f));
+      h = (h ^ v) * 16777619u;
+    }
+    return h ? h : 1u;
+  }
+  // Sew one of that slot's style, undyed (linen), and wear it: 0 done, 1 not the makings, 2 the wardrobe's full, 3 can't be sewn
+  int sew(int slot, int style) {
+    int item; const int n = sewCost(slot, style, item);
+    if (n < 0) return 3;
+    bag.resize(size_t(kItemKinds));
+    if (bag[size_t(item)] < n) return 1;
+    const int k = addGarment(slot, style, slot == kWearHat && style == 3 ? kStraw : kLinen, -1);
+    if (k < 0) return 2;
+    bag[size_t(item)] -= n;
+    worn[slot] = k; newest = slot;
+    return 0;
+  }
+  // Dye what you wear in that slot with dye d (one of its makings from the bag): 0 done, 1 not in the bag,
+  // 2 nothing worn there, 3 it's that color already
+  int dye(int slot, int d) {
+    if (slot < 0 || slot >= kWearSlots || d < 0 || d >= kDyeCount) return 2;
+    const int k = worn[slot];
+    if (k < 0 || size_t(k) >= clothes.size()) return 2;
+    Garment &g = clothes[size_t(k)];
+    if (dyeOf(g.rgb) == d) return 3;
+    bag.resize(size_t(kItemKinds));
+    if (bag[size_t(kDyes[d].item)] <= 0) return 1;
+    --bag[size_t(kDyes[d].item)];
+    for (int c = 0; c < 3; ++c) g.rgb[c] = kDyes[d].rgb[c];
+    newest = slot;
+    return 0;
+  }
+  // Villager i's favorite color (a dye)
+  int favDye(const VillageCtx &c, int i) const { return int(talkHash(c.seed * 977u + uint32_t(i) * 7919u + 5u) % uint32_t(kDyeCount)); }
+  // Their line about what you wear (greetingLine): a friend at FRIEND level makes you something
+  // in their favorite color, once; and they notice when your clothes have changed since they last
+  // saw you (pleased, once a day, by their favorite color, or by what they made you).
+  bool outfitLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    char w[260], t[300];
+    if (friendLevel(m.friendship) >= 2 && !m.sewnFor && int(clothes.size()) < kClothesMax) {
+      m.sewnFor = 1;
+      const int fd = favDye(c, i);
+      const uint32_t h = talkHash(c.seed * 31u + uint32_t(i) * 101u + 3u);
+      const int slot = h % 3u == 2u ? kWearHat : int(h % 2u);
+      const int style = slot == kWearTop ? int(h / 7u % 5u) : slot == kWearBottom ? int(h / 7u % 4u) : 1 + int(h / 7u % 3u);
+      addGarment(slot, style, kDyes[fd].rgb, i);
+      const char *what = kStyleWord[slot][style];
+      snprintf(w, sizeof w, "I made you something: a %s %s! %c%s's my favorite color. Try it on at home, in your wardrobe.",
+               kDyes[fd].name, what + (strncmp(what, "pair of ", 8) ? 0 : 8), char(std::toupper(kDyes[fd].name[0])), kDyes[fd].name + 1);
+      snprintf(t, sizeof t, "you and the traveller are good friends: give them a %s %s you made for them yourself. %s is your favorite color. Tell them to try it on at home.",
+               kDyes[fd].name, what, kDyes[fd].name);
+      s = {w, t, {kDyes[fd].name}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    const uint32_t now = outfitHash();
+    const uint32_t seen = m.outfitSeen;
+    m.outfitSeen = now;
+    if (!seen || seen == now || !m.talks) return false;
+    // what's new: the last thing changed, if it's worn (else the top, the bottom, the hat or the shoes)
+    int slot = worn[newest] >= 0 && size_t(worn[newest]) < clothes.size() ? newest : -1;
+    for (int sl : {kWearTop, kWearBottom, kWearHat, kWearShoes})
+      if (slot < 0 && worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) slot = sl;
+    if (slot < 0) return false;
+    const Garment &g = clothes[size_t(worn[slot])];
+    const int d = dyeOf(g.rgb), fd = favDye(c, i);
+    const char *what = kStyleWord[slot][g.style];
+    if (!strncmp(what, "pair of ", 8)) what += 8;
+    bool fav = false, theirs = false;
+    for (int sl = 0; sl < kWearSlots; ++sl)
+      if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) {
+        fav = fav || dyeOf(clothes[size_t(worn[sl])].rgb) == fd;
+        theirs = theirs || clothes[size_t(worn[sl])].from == i;
+      }
+    if ((fav || theirs) && m.outfitDay != c.day) {
+      m.outfitDay = c.day;
+      m.friendship = std::min(100, m.friendship + kFriendOutfit);
+      addLift(i, float(c.day) * 24.f + c.hour, 8, kMoodHappy);
+    }
+    if (theirs) {
+      snprintf(w, sizeof w, "You're wearing what I made you! It looks even better on you than I'd hoped.");
+      snprintf(t, sizeof t, "the traveller is wearing clothes you made for them. Say how pleased you are, warmly.");
+    } else if (fav) {
+      snprintf(w, sizeof w, "Oh, %s! That's my favorite color, you know. It suits you.", kDyes[fd].name);
+      snprintf(t, sizeof t, "the traveller is wearing %s, your favorite color. Say so, delighted, and that it suits them.", kDyes[fd].name);
+    } else {
+      static const char *kNew[3] = {"Is that a new %s%s%s? Very smart!", "Look at you, in a %s%s%s! It suits you.", "Ooh, I like the %s%s%s. New, isn't it?"};
+      const bool linen = std::fabs(g.rgb[0] - kLinen[0]) + std::fabs(g.rgb[1] - kLinen[1]) + std::fabs(g.rgb[2] - kLinen[2]) < 0.06f;
+      const char *cn = d >= 0 ? kDyes[d].name : linen ? "linen" : "";
+      snprintf(w, sizeof w, kNew[talkHash(now + uint32_t(i)) % 3u], cn, *cn ? " " : "", what);
+      snprintf(t, sizeof t, "the traveller is wearing something new since you last saw them: a %s%s%s. Compliment it, briefly.", cn, *cn ? " " : "", what);
+    }
+    const char *word = strrchr(what, ' ') ? strrchr(what, ' ') + 1 : what;  // (the word a reply must hold: "shirt", "hat"...)
+    const char *col = strrchr(kDyes[fd].name, ' ') + 1;                    // ("blue", "yellow"...)
+    s = {w, t, {theirs ? std::string("made") : fav ? std::string(col) : std::string(word)}, -1};
+    return true;
   }
   // Something to share at a picnic from the bag: a dish first, then bread, apples, berries... (-1: nothing)
   int picnicFood() const {

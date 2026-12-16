@@ -4,7 +4,25 @@
 #include "character.hpp"
 #include "ui.hpp"
 
-struct CustomizerResult { bool randomize = false, save = false, done = false; };
+// What the wardrobe tab does in the game (main.cpp fills it from errand.hpp Village): the CLOTHES tab
+// shows the clothes you own instead of every style; at your wardrobe at home (canChange) a click
+// wears one, a dye swatch dyes what you wear in the chosen slot, a SEW button makes a new garment.
+struct WardrobeItem { int slot, style; V3 color; };
+struct WardrobeView {
+  bool on = false, canChange = false;
+  std::vector<WardrobeItem> items;
+  int worn[4] = {-1, -1, -1, -1};
+  V3 dye[8]; bool dyeHave[8] = {};
+  int sewCost[4][5] = {}; bool sewHave[4][5] = {};  // (cost -1: can't be sewn)
+  std::string dyeTip[8];                            // each dye's name and what it's made from (shown on hover)
+  const char *sewWhat = "";                         // what sewing takes, said (when no dye is hovered)
+  int slot = 0;                                     // the slot DYE and SEW work on (kept by the caller)
+};
+struct CustomizerResult {
+  bool randomize = false, save = false, done = false;
+  int wearSlot = -1, wearItem = -1;  // wear item (an index into WardrobeView::items; -1: none, bare feet or no hat)
+  int dye = -1, sewStyle = -1;       // dye what's worn in WardrobeView::slot; sew that style for it
+};
 
 // Palettes (linear colors).
 static const V3 kSkinTones[] = {{0.98f, 0.80f, 0.68f}, {0.95f, 0.75f, 0.62f}, {0.88f, 0.64f, 0.50f}, {0.80f, 0.56f, 0.42f},
@@ -26,7 +44,7 @@ enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kNumTabs };
 
 // Lays out and runs the panel. `tab` is the open tab (kept by the caller).
 // Returns which buttons were clicked.
-inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const char *status, int &tab) {
+inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const char *status, int &tab, WardrobeView *wd = nullptr) {
   CustomizerResult r;
   const int u = ui.u;
   const int x0 = 12, y0 = 12, pw = 200 * u, row = 13 * u;
@@ -123,9 +141,74 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     } else if (tab == kTabHair) {
       choiceRow(110, "STYLE", kHairNames, kNumHair, c.hairStyle);
       colorRow(240, "COLOR", kPartHair, kHairColors);
-      choiceRow(120, "HAT", kHatNames, kNumHat, c.hat);
+      if (!(wd && wd->on)) choiceRow(120, "HAT", kHatNames, kNumHat, c.hat);  // (in the game: a hat is clothes, from the wardrobe)
       choiceRow(130, "GLASSES", kGlassNames, kNumGlasses, c.glasses);
       colorRow(260, "ACCENT", kPartAccent, kClothColors);
+    } else if (wd && wd->on) {  // the clothes you own
+      static const char *const *kSlotStyles[4] = {kTopNames, kBottomNames, kShoeNames, kHatNames};
+      static const char *kSlotNames[4] = {"TOP", "BOTTOM", "SHOES", "HAT"};
+      ui.label(x0 + 6 * u, y + 3 * u, wd->canChange ? "YOUR CLOTHES" : "YOUR CLOTHES - CHANGE AT YOUR WARDROBE", 0x9fc4ff);
+      y += row;
+      const int gap = 2 * u, perRow = 3, bw = (ctrlW - (perRow - 1) * gap) / perRow;
+      for (int sl = 0; sl < 4; ++sl) {
+        ui.label(x0 + 6 * u, y + 3 * u, kSlotNames[sl]);
+        int k = 0;
+        auto add = [&](int item, const char *name, V3 col, bool chip) {
+          const int cx = ctrlX + (k % perRow) * (bw + gap);
+          if (k > 0 && k % perRow == 0) y += row - u;
+          const bool sel = wd->worn[sl] == item;
+          if (ui.button(600 + sl * 32 + k, cx, y + u, bw, 11 * u, name, sel) && wd->canChange) { r.wearSlot = sl; r.wearItem = item; }
+          if (chip) ui.L.rect(cx + u, y + u + 11 * u - 3 * u, bw - 2 * u, 2 * u, packRGB(col));  // its color, along the bottom
+          ++k;
+        };
+        if (sl == 2) add(-1, "BARE", V3{0, 0, 0}, false);
+        if (sl == 3) add(-1, "NONE", V3{0, 0, 0}, false);
+        for (size_t i = 0; i < wd->items.size(); ++i)
+          if (wd->items[i].slot == sl) add(int(i), kSlotStyles[sl][wd->items[i].style], wd->items[i].color, true);
+        y += row;
+      }
+      if (wd->canChange) {
+        y += u;
+        ui.label(x0 + 6 * u, y + 3 * u, "DYE AND SEW FOR", 0x9fc4ff);
+        y += row - 2 * u;
+        {  // which slot (across the whole panel: the names are long)
+          const int tw = (pw - 12 * u - 3 * gap) / 4;
+          for (int sl = 0; sl < 4; ++sl)
+            if (ui.button(740 + sl, x0 + 6 * u + sl * (tw + gap), y + u, tw, 11 * u, kSlotNames[sl], wd->slot == sl)) wd->slot = sl;
+          y += row;
+        }
+        ui.label(x0 + 6 * u, y + 3 * u, "DYE");
+        const char *tip = wd->sewWhat;
+        {
+          const int sz = 9 * u, sg = (ctrlW - 8 * sz) / 7;
+          for (int d = 0; d < 8; ++d) {
+            if (ui.hover(ctrlX + d * (sz + sg), y + 2 * u, sz, sz)) tip = wd->dyeTip[d].c_str();
+            const V3 col = wd->dyeHave[d] ? wd->dye[d] : wd->dye[d] * 0.3f + V3{0.12f, 0.12f, 0.14f};
+            if (ui.swatch(760 + d, ctrlX + d * (sz + sg), y + 2 * u, sz, packRGB(col), false) && wd->dyeHave[d]) r.dye = d;
+          }
+          y += row;
+        }
+        ui.label(x0 + 6 * u, y + 3 * u, "SEW");
+        {
+          int k = 0;
+          const int sw = (ctrlW - gap) / 2;  // two a row: a name and what it takes
+          for (int st = 0; st < 5; ++st) {
+            const int n = wd->sewCost[wd->slot][st];
+            if (n < 0) continue;
+            if (k > 0 && k % 2 == 0) y += row - u;
+            char lb[24];
+            snprintf(lb, sizeof lb, "%s  %d", kSlotStyles[wd->slot][st], n);
+            const int cx = ctrlX + (k % 2) * (sw + gap);
+            if (ui.button(780 + st, cx, y + u, sw, 11 * u, lb, false) && wd->sewHave[wd->slot][st]) r.sewStyle = st;
+            if (!wd->sewHave[wd->slot][st]) ui.L.rect(cx, y + u, sw, 11 * u, 0x14171c, 150);  // (not the makings: dimmed)
+            ++k;
+          }
+          if (!k) ui.label(ctrlX, y + 3 * u, "SHOES ARE A COBBLER'S WORK", 0x8a8a8a);
+          y += row;
+        }
+        ui.label(x0 + 6 * u, y + 3 * u, tip, 0xb8c0cc);
+        y += row;
+      }
     } else {
       choiceRow(140, "TOP", kTopNames, kNumTop, c.top);
       colorRow(280, "COLOR", kPartShirt, kClothColors);
