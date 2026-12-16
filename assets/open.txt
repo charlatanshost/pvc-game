@@ -16,7 +16,7 @@ path   0 -8   0.4 4   -0.3 16   0.6 28   -0.2 40   0.5 52   0 64
 path   0.4 4   9 12   18 20   26 31   31 44   34 58
 
 # a village green beside the path: people wandering around (count, radius in m)
-npc  -18 24  10 12
+npc  -18 24  10 12  Oakhollow
 lamp -18 ground 21.5                     # the green's lamps: where they gather in the evening
 lamp -21 ground 26
 lamp -15 ground 26.5
@@ -30,6 +30,17 @@ house  -18    4     0  5
 path   -18 24   -9 20   -0.3 16            # from the green to the main path
 home   -6    38   225  6                # an empty house by the path: yours once you've made friends (a bed, a stove, a chest, a workbench, a shelf)
 
+# a second village up the lake shore to the north-east, 360 m away: a lakeside hamlet with its own green and fire
+npc   262 246  6 10  Willowmere
+lamp  262 ground 238.5
+lamp  268 ground 252
+fire  257 242
+house 262  263   180  2
+house 282  248   -90  4
+house 264  229    -7  1
+house 279  261  -131  3
+path  0 64   50 66   100 64   130 70   165 84   205 98   240 106   270 128   292 150   305 157   318 168   320 185   310 203   292 220   266 236
+
 # points of interest: on the compass; walk within 12 m to discover them
 poi   504 -432  High Peak
 poi  -640 -512  West Spire
@@ -38,3 +49,4 @@ poi   320   16  Sunrise Hill
 poi   448  448  Northern Heights
 poi   128  704  North Cape
 poi  -200  110  Mirror Lake
+poi   262  246  Willowmere

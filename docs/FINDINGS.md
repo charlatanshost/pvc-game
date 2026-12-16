@@ -144,6 +144,22 @@ material before `shade` was measured and made the frame slower (see Lessons).
 
 ## Lessons
 
+**A second village: what it costs** (2026-12-16, 1080p, path tracer). Willowmere (6 villagers, 4 houses, 2 lamps, a fire) against the same build with the previous scene file:
+
+| View | Before | With Willowmere |
+|---|---|---|
+| Game | 12.63 ms | 12.76 ms |
+| Green | 11.05 ms | 11.16 ms |
+| House | 8.06 ms | 8.17 ms |
+| Night | 11.29 ms | 11.45 ms |
+| Woods | 10.03 ms | 10.15 ms |
+| Sunrise | 10.80 ms | 10.89 ms |
+
+- The 0.1-0.17 ms is its 12 lights (2 lamps, the fire, 4 door lanterns, 4 lanterns inside, and the one orb light that was missing), from 360 m away: every shading point loops over every light (scene.hpp `scatter`), about 0.01 ms each at 1080p. Its villagers, houses and items cost nothing out of view (villagers are drawn within 120 m, items within 90 m or so). More villages would want the light list culled per frame, keeping each village's lights only within a few hundred meters (they light nothing visible further off but their own bulbs).
+- `kMaxLights` was 64 and already full: the 25th orb had no light. It's 96 now (WorldState grows by 1.5 KB).
+- A walk grid per village (5 ms each at startup) instead of one grid round both: one 256 m grid can't cover two greens 360 m apart, a bigger one costs A* time, and villagers don't walk between villages yet. Keeping the home village's grid centered on its own green kept its routes, jobs and the golden images the same.
+- Finding the site: a flat test (height range in a 30 m circle, trees, distance to water) and an ASCII height map of the island (`~` water, `,` shore, `^` steep, `T` trees) showed the north shore unreachable without a 900 m detour round a lake. The lakeside meadow 360 m north-east was the nearest open, flat, dry ground with a walkable shore line to it; `PVC_PATHCHECK` then caught a leg through the water's edge and one too steep, and the path takes the gentle slope behind the beach there instead.
+
 **Animals: what they cost** (2026-12-15, 1080p, path tracer). Deer, foxes and rabbits (creatures.hpp) are simulated on the host and drawn as items, so they cost nothing where none is in view.
 
 | View | Animals off (`PVC_CREATURES=0`) | On |

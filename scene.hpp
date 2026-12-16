@@ -78,7 +78,7 @@ constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
 // own schedule (lantern night, your home); -4: the cooking fire (flickers, drawn as flames,
 // burns by day too: fireFlicker).
 struct PointLight { V3 pos; float radius; V3 emit; int orb; float postY, _p[3]; };
-constexpr int kMaxLights = 64;
+constexpr int kMaxLights = 96;
 // An errand item lying on the ground (errand.hpp, fetch errands).
 // Small things on the ground: the errand item and the plants to pick nearest the player
 // (errand.hpp, forage.hpp). The host uploads the list when it changes.

@@ -56,7 +56,7 @@ struct SceneEntry {
   bool poi = false;        // a "poi" line: pos.x, pos.z and its name in `file`
   bool path = false;       // a "path" line: points in `points` (x, z)
   bool fire = false;       // a "fire" line: pos.x, pos.z
-  bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`
+  bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`, the village's name in `file`
   bool home = false;       // a "home" line: a house like "house", the player's (empty until it's given to them)
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
   int count = 6;
@@ -101,8 +101,10 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
     }
     if (kind == "npc") {
       e.npc = true; e.radius = 10.f;
-      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: npc x z [count] [radius]\n", path.c_str(), ln); continue; }
+      if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: npc x z [count] [radius] [village name]\n", path.c_str(), ln); continue; }
       ss >> e.count >> e.radius;
+      std::string word;  // the village's name (as people say it)
+      while (ss >> word) e.file += (e.file.empty() ? "" : " ") + word;
       out.push_back(e);
       continue;
     }

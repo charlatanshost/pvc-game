@@ -67,7 +67,8 @@ SHOTS=(
   "77_lend_a_hand|SAVE=tests/golden/lend_save.txt NOPAUSE=1 PVC_ATWORK=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOASK=6 PVC_DUMP_FRAMES=300"
   "78_villager_book|SAVE=tests/golden/book_save.txt PVC_BOOK=1 PVC_BOOKSEL=7"
   "79_deadwood|SAVE=tests/golden/chop_save.txt NOPAUSE=1 PVC_AXE=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=100"
-  "80_deer_herd|PVC_GAME=0 PVC_CAM=31,12.9,-54.5,170,-8 PVC_TIME=12"
+  "80_deer_herd|PVC_GAME=0 PVC_CAM=84,3.6,42,10,-7 PVC_TIME=12"
+  "81_willowmere|PVC_GAME=0 PVC_CAM=292,11,213,-42,-12 PVC_TIME=10.5"
 )
 
 for v in "${SHOTS[@]}"; do

@@ -74,7 +74,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/79_deadwood.png"><img src="screenshots/thumbs/79_deadwood.jpg" alt="The player splitting a fallen branch by an oak with an axe, a progress bar reading SPLITTING DEADWOOD"></a><br><sub><b>Your own axe:</b> lend the woodcutter a hand once and the axe is yours; split the fallen branches in the woods for firewood.</sub></td>
 </tr>
 <tr>
-<td><a href="screenshots/life_sim/80_deer_herd.png"><img src="screenshots/thumbs/80_deer_herd.jpg" alt="Three deer grazing on a grassy ridge at noon, casting shadows on the slope"></a><br><sub><b>Animals:</b> deer herds, foxes and rabbits live around the island; they lift their heads to watch you, and bolt if you come too close or run at them.</sub></td>
+<td><a href="screenshots/life_sim/80_deer_herd.png"><img src="screenshots/thumbs/80_deer_herd.jpg" alt="Deer grazing on a sandy lake shore at noon, a rabbit in the grass, mountains beyond"></a><br><sub><b>Animals:</b> deer herds, foxes and rabbits live around the island; they lift their heads to watch you, and bolt if you come too close or run at them.</sub></td>
+<td><a href="screenshots/life_sim/81_willowmere.png"><img src="screenshots/thumbs/81_willowmere.jpg" alt="A hamlet of four houses on a lakeside meadow, a dirt path leading to its green, villagers about"></a><br><sub><b>Willowmere:</b> a second village up the lake shore, with its own villagers, work, green and fire. Follow the path from the end of the lamps.</sub></td>
 </tr>
 </table>
 

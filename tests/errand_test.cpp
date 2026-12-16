@@ -766,6 +766,34 @@ int main() {
     CHECK(npcCheck(t, "Find 3 more orbs and come show me!"));
     CHECK(!npcCheck(t, "Find 4 more orbs and come show me!"));
   }
+  {  // two villages: friends and neighbours from their own, now and then a present for the other; visitors from yours
+    VillageCtx t = c;
+    t.names = {"Rosa", "Bram", "Ida", "Olav", "Mara", "Leif", "Nora"};
+    t.npcX = {10.f, 20.f, 30.f, 40.f, 300.f, 310.f, 320.f}; t.npcZ = {0.f, 0.f, 5.f, 5.f, 200.f, 200.f, 210.f};
+    t.group = {0, 0, 0, 0, 1, 1, 1}; t.villages = {"Oakhollow", "Willowmere"};
+    t.home = true; t.homeX = 50.f; t.homeZ = 0.f; t.homeGroup = 0;
+    CHECK(t.neighbours(5) == (std::vector<int>{4, 5, 6}));
+    CHECK(t.villageOf(0, 5) == "Willowmere" && t.villageOf(4, 5).empty());
+    int same = 0, across = 0, visits = 0;
+    for (int d = 1; d <= 200; ++d) {
+      Village v; v.resize(7); t.day = d; t.seed = 3;
+      for (int i = 0; i < 7; ++i) v.mem[size_t(i)].friendship = 60;  // (friends call on you)
+      v.homeDay = 0;  // (your house)
+      v.newDay(t);
+      for (int i = 0; i < 7; ++i) {
+        const NpcNeed &nd = v.needs[size_t(i)];
+        if (nd.kind == kNeedBorrow || nd.kind == kNeedLonely) { CHECK(t.groupOf(nd.other) == t.groupOf(i)); CHECK(nd.other != i); }
+        if (nd.kind == kNeedGift) { CHECK(nd.other != i); (t.groupOf(nd.other) == t.groupOf(i) ? same : across)++; }
+      }
+      if (v.visitor >= 0) { CHECK(t.groupOf(v.visitor) == 0); ++visits; }
+      for (int i = 0; i < 7; ++i) {
+        const int o = v.storyOther(t, i, false);
+        CHECK(o >= 0 && o != i && t.groupOf(o) == t.groupOf(i));
+      }
+    }
+    printf("two villages: %d presents for neighbours, %d for the other village, %d friends calling\n", same, across, visits);
+    CHECK(across > 0 && same > 2 * across && visits > 0);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

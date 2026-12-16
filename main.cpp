@@ -505,11 +505,22 @@ int main(int argc, char **argv) {
   *gameHost = gameStart;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
   int giveKey = -1;  // 1-9 pressed: give that slot of the bag to the villager you're talking to (0-8)
-  // the village's cooking fire (a "fire" line): E beside it opens the recipes, 1-5 cooks one
+  // the villages' cooking fires ("fire" lines): E beside one opens the recipes, 1-5 cooks one. The first is
+  // the home village's (fireP): lantern night's lanterns, the feast's tables and the woodpile are there
   bool fireOn = false, nearFire = false, cookOpen = false; V3 fireP{};
+  std::vector<V3> fires;
   for (const SceneEntry &e : entries)
-    if (e.fire && terrain && !fireOn) { fireOn = true; fireP = {e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z}; }
-  auto nearFireAt = [&](float x, float z, float r) { return fireOn && std::hypot(x - fireP.x, z - fireP.z) < r; };
+    if (e.fire && terrain) fires.push_back({e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z});
+  if (!fires.empty()) { fireOn = true; fireP = fires[0]; }
+  auto nearFireAt = [&](float x, float z, float r) {
+    for (const V3 &f : fires) if (std::hypot(x - f.x, z - f.z) < r) return true;
+    return false;
+  };
+  auto nearestFire = [&](float x, float z, float maxD, V3 &out) {  // the fire nearest (x, z) within maxD
+    float bd = maxD; bool ok = false;
+    for (const V3 &f : fires) { const float d = std::hypot(x - f.x, z - f.z); if (d < bd) { bd = d; out = f; ok = true; } }
+    return ok;
+  };
   // a place of your own (a "home" line): the villagers give it to you once you're friendly
   // with enough of them (errand.hpp). Then it's furnished: a bed (E: sleep till morning, the
   // game saves), a stove (cook as at the fire), a chest (E: open; 1-9 put away, Shift+1-9 take out)
@@ -746,7 +757,7 @@ int main(int argc, char **argv) {
   };
   if (!(getenv("PVC_NPCS") && !atoi(getenv("PVC_NPCS")))) {
     std::vector<NpcGroup> groups;
-    for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius});
+    for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius, e.file});
     if (!groups.empty()) {
       std::vector<NpcHome> homes;
       for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home});
@@ -808,6 +819,17 @@ int main(int argc, char **argv) {
     VillageCtx c;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.names.push_back(crowd->name(i)); c.ages.push_back(crowd->age(i)); }
     for (auto &p : pois) c.pois.push_back(titleCase(p.name));
+    if (crowd) {  // the villages: who lives in which, their names, and which your house is in
+      for (int i = 0; i < crowd->count(); ++i) c.group.push_back(crowd->groupOf(i));
+      for (int g = 0; g < crowd->groups(); ++g) c.villages.push_back(titleCase(crowd->group(g).name));
+      if (homeIdx >= 0) {
+        const V3 d = world.houses[size_t(homeIdx)].door; float bd = 1e30f;
+        for (int g = 0; g < crowd->groups(); ++g) {
+          const float dd = std::hypot(d.x - crowd->group(g).home.x, d.z - crowd->group(g).home.z);
+          if (dd < bd) { bd = dd; c.homeGroup = g; }
+        }
+      }
+    }
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
@@ -882,7 +904,7 @@ int main(int argc, char **argv) {
         float a = 6.2832f * float(uint32_t(x * 131.f) * 2654435761u ^ uint32_t(z * 71.f)) / 4294967296.f;
         push(x, terrain->heightAt(x, z) - 0.01f, z, a, kind, -1);
       }
-    if (fireOn && std::hypot(at.x - fireP.x, at.z - fireP.z) < 90.f) push(fireP.x, fireP.y - 0.02f, fireP.z, 0.4f, 13, -2);  // the cooking fire
+    for (const V3 &f : fires) if (std::hypot(at.x - f.x, at.z - f.z) < 90.f) push(f.x, f.y - 0.02f, f.z, 0.4f, 13, -2);  // the cooking fires
     if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f) {
       int bits = 0;  // what's on the shelf (scene.hpp shape 21)
       for (int k = 1; k < kCraftCount; ++k) bits |= village.onShow[k] ? 1 << k : 0;
@@ -1058,14 +1080,40 @@ int main(int argc, char **argv) {
         else printf("fetch %s: no clear spot\n", crowd->name(i));
       }
   }
+  if (getenv("PVC_PATHCHECK") && terrain)  // test aid: each footpath's lowest point above the water and steepest slope, leg by leg
+    for (auto &e : entries) {
+      if (!e.path) continue;
+      for (size_t k = 0; k + 1 < e.points.size(); ++k) {
+        const V3 a = e.points[k], b = e.points[k + 1];
+        const float L = std::max(std::hypot(b.x - a.x, b.z - a.z), 0.1f);
+        float lo = 1e30f, steep = 0.f, prev = terrain->heightAt(a.x, a.z);
+        for (float t = 2.f; t <= L; t += 2.f) {
+          const float h = terrain->heightAt(a.x + (b.x - a.x) * t / L, a.z + (b.z - a.z) * t / L);
+          lo = std::min(lo, h - terrain->waterLevel()); steep = std::max(steep, std::fabs(h - prev) / 2.f); prev = h;
+        }
+        printf("path leg %.0f,%.0f -> %.0f,%.0f: %.0f m, lowest %.2f m above the water, steepest %.2f%s\n", a.x, a.z, b.x, b.z, L, lo, steep,
+               lo < 0.2f ? "  WET" : steep > 0.45f ? "  STEEP" : "");
+      }
+    }
   if (crowd) village.resize(crowd->count());
-  if (crowd && fireOn) crowd->setAvoid(fireP, 1.6f);
+  if (crowd) for (const V3 &f : fires) crowd->setAvoid(f, 1.6f);
+  std::vector<V3> groupFire;  // each village's fire (y -1e9: none), where it gathers
+  if (crowd)
+    for (int g = 0; g < crowd->groups(); ++g) {
+      V3 f{0.f, -1e9f, 0.f};
+      nearestFire(crowd->group(g).home.x, crowd->group(g).home.z, 60.f, f);
+      groupFire.push_back(f);
+    }
   // villagers at work (errand.hpp jobs, npc.hpp routine): where each works, found once from the terrain
   if (crowd && terrain && crowd->count() > 0) {
     auto tj = std::chrono::steady_clock::now();
-    std::vector<float> ages;
-    for (int i = 0; i < crowd->count(); ++i) ages.push_back(crowd->age(i));
-    village.jobs = assignJobs(ages, terrainEntry ? terrainEntry->seed : 1u);
+    village.jobs.assign(size_t(crowd->count()), kJobNone);
+    for (int g = 0; g < crowd->groups(); ++g) {  // each village shares out its own jobs
+      std::vector<float> ages; std::vector<int> who;
+      for (int i = 0; i < crowd->count(); ++i) if (crowd->groupOf(i) == g) { ages.push_back(crowd->age(i)); who.push_back(i); }
+      const std::vector<int> j = assignJobs(ages, (terrainEntry ? terrainEntry->seed : 1u) + 977u * uint32_t(g));
+      for (size_t k = 0; k < who.size(); ++k) village.jobs[size_t(who[k])] = j[k];
+    }
     auto H = [&](float x, float z) { return terrain->heightAt(x, z); };
     const float water = terrain->waterLevel();
     auto clearOf = [&](float x, float z, float r) {  // away from props, houses and the fire
@@ -1082,7 +1130,10 @@ int main(int argc, char **argv) {
       return true;
     };
     // can be walked to from the green (the walk grid, npc.hpp; within it: 128 m)
-    auto pathOk = [&](V3 from, float x, float z) { return crowd->walkGrid().inside(x, z) && crowd->reachable(from, V3{x, 0.f, z}); };
+    auto pathOk = [&](V3 from, float x, float z) {  // (on the walk grid of the village at `from`)
+      const WalkGrid *g = crowd->gridAt(from.x, from.z);
+      return g && g->inside(x, z) && g->reachable(from, V3{x, 0.f, z});
+    };
     auto offPath = [&](float x, float z, float m) {  // farther than m from every footpath
       for (auto &e : entries) {
         if (!e.path) continue;
@@ -1195,6 +1246,7 @@ int main(int argc, char **argv) {
     };
     for (int i = 0; i < crowd->count(); ++i) {
       const NpcBrain &b = crowd->brain(i);
+      V3 ownFire{}; const bool ownFireOn = nearestFire(b.home.x, b.home.z, 60.f, ownFire);  // their village's fire
       const int jb = village.job(i);
       if (jb == kJobFarmer && b.nWork == 4) {  // four beds along the furrow, on whichever side is clear
         const float ax = b.workSpot[3].x - b.workSpot[0].x, az = b.workSpot[3].z - b.workSpot[0].z, al = std::max(std::hypot(ax, az), 0.1f);
@@ -1219,13 +1271,13 @@ int main(int argc, char **argv) {
             if (H(x, z) < water + 0.4f || !terrain->clearSpot(x, z, 0.8f, 0.4f) || !clearOf(x, z, 0.9f) || !apart(x, z, 1.5f)) continue;
             addThing({x, 0.f, z}, std::atan2(ux, uz), 19, 0.f, i, 0.f, 0.9f); done = true;
           }
-      } else if (jb == kJobWoodcutter && fireOn && std::none_of(workThings.begin(), workThings.end(), [](const WorkThing &w) { return w.shape == 18; })) {
+      } else if (jb == kJobWoodcutter && ownFireOn && std::hypot(ownFire.x - fireP.x, ownFire.z - fireP.z) < 1.f && std::none_of(workThings.begin(), workThings.end(), [](const WorkThing &w) { return w.shape == 18; })) {
         bool done = false;  // by the fire, its logs' cut ends towards it
         for (float r = 3.4f; r < 5.5f && !done; r += 0.8f)
           for (int a = 0; a < 16 && !done; ++a) {
-            const float an = 6.2831853f * (a + 0.5f) / 16.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+            const float an = 6.2831853f * (a + 0.5f) / 16.f, x = ownFire.x + r * std::cos(an), z = ownFire.z + r * std::sin(an);
             if (!terrain->clearSpot(x, z, 0.9f, 0.35f) || !clearOf(x, z, 1.f) || !apart(x, z, 1.8f) || !offPath(x, z, 1.2f)) continue;
-            addThing({x, 0.f, z}, std::atan2(fireP.x - x, fireP.z - z), 18, 9.f, i, 0.f, 1.1f); done = true;
+            addThing({x, 0.f, z}, std::atan2(ownFire.x - x, ownFire.z - z), 18, 9.f, i, 0.f, 1.1f); done = true;
           }
       }
     }
@@ -1257,6 +1309,7 @@ int main(int argc, char **argv) {
       const VillageCtx vc = villageCtx();
       for (int i = 0; i < crowd->count(); ++i) {
         const NpcBrain &b = crowd->brain(i);
+        V3 ownFire{}; const bool ownFireOn = nearestFire(b.home.x, b.home.z, 60.f, ownFire);  // their village's fire
         const int st = village.storyKind(vc, i);
         bool done = false;
         if (st == kStoryBoat && b.nWork > 0) {  // moored off the fisher's spot, along the shore, in water deep enough all along it
@@ -1285,12 +1338,12 @@ int main(int argc, char **argv) {
                 addStory({x, H(x, z) - 0.02f, z}, std::atan2(b.home.x - x, b.home.z - z), 24, i, 0.5f); done = true;
               }
           }
-        } else if (st == kStoryBench && fireOn) {  // by the fire, facing it, inside the ring where everyone stands on lantern night
+        } else if (st == kStoryBench && ownFireOn) {  // by the fire, facing it, inside the ring where everyone stands on lantern night
           for (float r = 2.6f; r < 3.3f && !done; r += 0.3f)
             for (int a = 0; a < 16 && !done; ++a) {
-              const float an = 6.2831853f * (a + 0.25f) / 16.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+              const float an = 6.2831853f * (a + 0.25f) / 16.f, x = ownFire.x + r * std::cos(an), z = ownFire.z + r * std::sin(an);
               if (!terrain->clearSpot(x, z, 0.9f, 0.3f) || !propsClear(x, z, 1.f) || !apart(x, z, 2.f) || !offPath(x, z, 1.f)) continue;
-              addStory({x, H(x, z) - 0.02f, z}, std::atan2(fireP.x - x, fireP.z - z), 25, i, 0.9f); done = true;
+              addStory({x, H(x, z) - 0.02f, z}, std::atan2(ownFire.x - x, ownFire.z - z), 25, i, 0.9f); done = true;
             }
         } else if (st == kStoryFriends) {  // beside the door of the house they live in, along its wall
           const HousePlaced *hp = nullptr; float best = 4.f;
@@ -1306,13 +1359,13 @@ int main(int argc, char **argv) {
             }
           }
         }
-        else if (st == kStorySignpost && fireOn) {  // beside a footpath near the green, facing the fire; its arms point to three places
+        else if (st == kStorySignpost && ownFireOn) {  // beside a footpath near the green, facing the fire; its arms point to three places
           for (int pass = 0; pass < 2 && !done; ++pass)  // (beside a path if there's room; else anywhere off the paths)
             for (float r = 7.f; r < 16.f && !done; r += 1.f)
               for (int a = 0; a < 24 && !done; ++a) {
-                const float an = 6.2831853f * (a + 0.5f) / 24.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+                const float an = 6.2831853f * (a + 0.5f) / 24.f, x = ownFire.x + r * std::cos(an), z = ownFire.z + r * std::sin(an);
                 if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !clearOf(x, z, 0.9f) || !apart(x, z, 2.f) || !offPath(x, z, 0.9f) || (pass == 0 && offPath(x, z, 2.2f))) continue;
-                const float yaw = std::atan2(fireP.x - x, fireP.z - z);
+                const float yaw = std::atan2(ownFire.x - x, ownFire.z - z);
                 std::vector<std::pair<float, float>> by;  // the places, nearest first (20 m or more away): their bearings
                 for (const Poi &pp : pois) { const float dd = std::hypot(pp.p.x - x, pp.p.z - z); if (dd > 20.f) by.push_back({dd, std::atan2(pp.p.x - x, pp.p.z - z)}); }
                 std::sort(by.begin(), by.end());
@@ -1389,13 +1442,13 @@ int main(int argc, char **argv) {
                   addStory2({x, H(x, z) - 0.02f, z}, std::atan2(mid.x + ux * along - x, mid.z + uz * along - z), 37, 0.5f);
                 }
           }
-        } else if (st == kStoryBench && fireOn) {  // a well on the green, outside the ring that gathers round the fire
+        } else if (st == kStoryBench && ownFireOn) {  // a well on the green, outside the ring that gathers round the fire
           for (float r = 8.f; r < 13.f && !done2; r += 1.f)
             for (int a = 0; a < 24 && !done2; ++a) {
-              const float an = 6.2831853f * (a + 0.25f) / 24.f, x = fireP.x + r * std::cos(an), z = fireP.z + r * std::sin(an);
+              const float an = 6.2831853f * (a + 0.25f) / 24.f, x = ownFire.x + r * std::cos(an), z = ownFire.z + r * std::sin(an);
               if (!terrain->clearSpot(x, z, 1.f, 0.3f) || !propsClear(x, z, 1.1f) || !clearOf(x, z, 1.f) || !apart(x, z, 2.5f) || !offPath(x, z, 1.4f)) continue;
               if (std::any_of(storyThings.begin(), storyThings.end(), [&](const StoryThing &t) { return t.shape == 38 && std::hypot(t.p.x - x, t.p.z - z) < 12.f; })) continue;  // (two keepers: wells well apart)
-              addStory2({x, H(x, z) - 0.02f, z}, std::atan2(fireP.x - x, fireP.z - z), 38, 1.f);
+              addStory2({x, H(x, z) - 0.02f, z}, std::atan2(ownFire.x - x, ownFire.z - z), 38, 1.f);
             }
         } else if (st == kStoryFriends) {  // a bird table by the door, the other side from the flowers
           const HousePlaced *hp = nullptr; float best = 4.f;
@@ -1412,14 +1465,14 @@ int main(int argc, char **argv) {
           }
         } else if (st == kStorySignpost) {  // a carved bear sitting by the woodpile (else near the fire), facing the green
           const WorkThing *pile = nullptr;
-          for (const WorkThing &w : workThings) if (w.shape == 18) pile = &w;
-          const V3 c = pile ? pile->p : fireP;
-          if (pile || fireOn)
+          for (const WorkThing &w : workThings) if (w.shape == 18 && ownFireOn && std::hypot(w.p.x - ownFire.x, w.p.z - ownFire.z) < 30.f) pile = &w;  // (their village's)
+          const V3 c = pile ? pile->p : ownFire;
+          if (pile || ownFireOn)
             for (float r = pile ? 1.8f : 4.5f; r < (pile ? 4.f : 8.f) && !done2; r += 0.4f)
               for (int a = 0; a < 16 && !done2; ++a) {
                 const float an = 6.2831853f * (a + 0.5f) / 16.f, x = c.x + r * std::cos(an), z = c.z + r * std::sin(an);
                 if (!terrain->clearSpot(x, z, 0.5f, 0.3f) || !clearOf(x, z, 0.6f) || !apart(x, z, 1.3f) || !offPath(x, z, 0.9f)) continue;
-                const V3 to = fireOn ? fireP : c;
+                const V3 to = ownFireOn ? ownFire : c;
                 addStory2({x, H(x, z) - 0.02f, z}, std::atan2(to.x - x, to.z - z), 40, 0.6f);
               }
         }
@@ -1546,7 +1599,8 @@ int main(int argc, char **argv) {
       if (jb == kJobNone || jp.n == 0) continue;
       if (jb == kJobFarmer && sn == kWinter) {  // nothing to do in the field: splitting logs beside the woodpile's stump, facing it
         V3 sp{}, fc{}; int n = 0;
-        if (pile && terrain) {
+        const V3 hm = crowd->brain(i).home;  // (their own village's woodpile: another village's farmers have a quiet winter)
+        if (pile && terrain && std::hypot(pile->p.x - hm.x, pile->p.z - hm.z) < 100.f) {
           const float c = std::cos(pile->yaw), sn2 = std::sin(pile->yaw);
           auto at = [&](float lx, float lz) { return V3{pile->p.x + c * lx + sn2 * lz, 0.f, pile->p.z - sn2 * lx + c * lz}; };  // (the item's local frame)
           const V3 stump = at(0.85f, 0.2f);
@@ -1822,6 +1876,7 @@ int main(int argc, char **argv) {
               const char *what = nullptr;
               if (&w == bed && now - w.sown >= kGrowDays) {
                 w.sown = now; what = "harvested and sowed a bed";  // ripe: in, and sown again
+              } else if (w.shape == 18 && std::hypot(w.p.x - at.x, w.p.z - at.z) > 150.f) {  // (another village's woodpile)
               } else if (w.shape == 18 && village.job(who) == kJobWoodcutter) {  // (stocking up in autumn)
                 w.amt = std::min(w.amt + (seasonOf(day) == kAutumn ? 4.f : 3.f), kPileMax); what = "stacked logs";
               } else if (w.shape == 18 && village.job(who) == kJobFarmer && seasonOf(day) == kWinter) {
@@ -2429,6 +2484,11 @@ int main(int argc, char **argv) {
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
           if (village.job(talkNpc) != kJobNone) ti.job = kJobName[village.job(talkNpc)];
           ti.atWork = crowd->atWork(talkNpc) ? jobDoing(village.job(talkNpc), seasonOf(day)) : nullptr;
+          static std::vector<std::string> villageNames;  // (title case: "Willowmere")
+          if (villageNames.empty()) for (int g = 0; g < crowd->groups(); ++g) villageNames.push_back(titleCase(crowd->group(g).name));
+          if (crowd->groupOf(talkNpc) > 0 && !villageNames[size_t(crowd->groupOf(talkNpc))].empty() && !villageNames[0].empty()) {
+            ti.village = villageNames[size_t(crowd->groupOf(talkNpc))].c_str(); ti.from = villageNames[0].c_str();  // (a visitor there)
+          }
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -2793,7 +2853,7 @@ int main(int argc, char **argv) {
       {  // lantern night, the harvest feast: everyone round the fire
         static const bool feastAll = getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST"));
         const int fp = !fireOn ? 0 : feastAll ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : 0) : feastPhase(day, hour);
-        crowd->setGather(festPhase == 3 || fp == 3 || mwPhase == 3, fireP, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);
+        crowd->setGather(festPhase == 3 || fp == 3 || mwPhase == 3, groupFire, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);  // (each village at its own fire)
         crowd->setWinter(snowCover > 0.3f);  // coats on while the snow lies (last frame's season)
         crowd->setLanterns(lampsNow > 0.35f);  // and lanterns out after dark, like yours
       }
@@ -3526,6 +3586,8 @@ int main(int argc, char **argv) {
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
             if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];
+            if (p.size() > 7 && crowd->groupOf(nearNpc) > 0 && !crowd->group(crowd->groupOf(nearNpc)).name.empty())  // another village's
+              p += " OF " + [](std::string s) { for (char &ch : s) ch = char(std::toupper((unsigned char)ch)); return s; }(crowd->group(crowd->groupOf(nearNpc)).name);
             if (village.level(nearNpc) > 0) p += std::string("  - ") + kFriendLevel[village.level(nearNpc)];  // (no brackets in the font)
             lines.push_back(p);
             col = 0xc8ffe0;

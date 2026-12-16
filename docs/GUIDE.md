@@ -37,6 +37,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
 - **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
+- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m.
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls
@@ -157,6 +158,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ITEM` | off | `kind,x,z[,yaw[,amt]]`, several separated by `;`: puts item shape `kind` on the ground there, for test views (0-8: honey, letter, eggs, bread, scarf, apples, jam, book, herbs bundle; 9-12: mushrooms, wildflowers, berries, herbs growing; 23-26: boat, scarecrow, bench, flower bed; 42-44: deer, fox, rabbit, with `amt` their pose: gait phase 0-1 + 2×gait (0 stand, 1 walk, 2 run) + 8×head height 0-7) |
 | `PVC_CREATURES` | `1` | `0`: no animals (deer, foxes, rabbits) in the open world |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
+| `PVC_PATHCHECK` | off | `1`: print each footpath leg's lowest point above the water and steepest slope (marked WET or STEEP), for laying out `path` lines |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n (test views) |
@@ -230,12 +232,13 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   poi  504 -432  High Peak
   ```
 
-- **`npc <x> <z> [count] [radius]`:** a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They find their way round houses, trees, rocks and lakes (a walk grid of the area, built on the GPU at startup), steer around each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Press E to talk: they introduce themselves and give hints about orbs and places. They keep a daily routine: out in the morning, gathered near the middle in the evening, home to bed at night. Trees keep clear of the area. Up to 24 NPCs in all. `assets/open.txt` has a village green of 10 beside the path from the start.
+- **`npc <x> <z> [count] [radius] [name]`:** a village: a group of random people (default 6) who wander within `radius` meters (default 10) of this spot. They find their way round houses, trees, rocks and lakes (a walk grid of the area, built on the GPU at startup), steer around each other, keep out of the water, idle for a while, and stop to face you when you come close. You can't walk through them. Press E to talk: they introduce themselves and give hints about orbs and places. They keep a daily routine: out in the morning, gathered near the middle in the evening, home to bed at night. Trees keep clear of the area. Up to 24 NPCs in all. `name` is the village's name, as its people say it. Each village has its own walk grid (256 m round its green), shares out its own jobs, gathers at its own `fire` (the nearest within 60 m) on lantern night, at the feast and on midwinter night, and keeps its friendships and visits among its own people; a present can go to someone in another village. The first `npc` line is the home village: its people greet you as one of theirs, the others' welcome you as a visitor from it. `assets/open.txt` has Oakhollow, a green of 10 beside the path from the start, and Willowmere, a hamlet of 6 up the lake shore, 360 m north-east.
   ```
-  npc  -18 24  10 12
+  npc  -18 24  10 12  Oakhollow
+  npc  262 246  6 10  Willowmere
   ```
 
-- **`fire <x> <z>`:** the village's cooking fire (open world): stones, logs and a pot, glowing orange from dusk. Press E beside it to cook. Villagers keep out of it. `assets/open.txt` has one on the green.
+- **`fire <x> <z>`:** a village's cooking fire (open world): stones, logs and a pot, glowing orange from dusk. Press E beside it to cook. Villagers keep out of it, and gather round it on lantern night, at the feast and on midwinter night. The first fire is the home village's: lantern night's paper lanterns, the feast's tables and the woodcutter's woodpile are there, and only its smoke is drawn. `assets/open.txt` has one on each village's green.
 - **`house <x> <z> [yaw] [style]`:** a village house on the ground: plastered walls with a timber frame, a tiled roof, clear windows (you can see in: a bed, a stove, a table and a chair; a lantern inside is lit in the evening while someone's home and awake), an open doorway and a lantern by the door (lit at dusk). The door faces `yaw` degrees (0: +z, 90: +x); `style` (any number) picks its size and colors. The ground under it is leveled, the floor inside is bare earth, and trees keep clear. Villagers of an `npc` group within 25 m of a house live in it (spread over the nearby houses): at bedtime they walk to the porch and in through the door, sit at their table for an hour and a half by the lantern (you can see them through the window, or walk in and talk: they'll welcome you), then go to bed; in the morning they're up an hour early for breakfast at the table before they come out again. You can walk in too. `assets/open.txt` has five around the green.
   ```
   house  -38 24  90 3
@@ -557,7 +560,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 ## Tests
 
 ```bash
-tests/golden.sh            # render 49 fixed views and compare with tests/golden/ (about a minute)
+tests/golden.sh            # render 51 fixed views and compare with tests/golden/ (about a minute)
 tests/golden.sh --update   # accept intended changes: replace the references
 tests/errand_test.sh       # needs, errands and village-memory logic, no GPU (under a second)
 tests/footprints_test.sh   # footprints in the snow, no GPU (under a second)

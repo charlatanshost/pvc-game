@@ -500,6 +500,21 @@ struct VillageCtx {
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
   int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
   int midwinter = 0;                 // midwinter night (midwinterPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
+  std::vector<int> group;            // villager i's village (empty: all in one)
+  std::vector<std::string> villages; // the villages' names (may be empty strings)
+  int homeGroup = 0;                 // the village your house is in
+  int groupOf(int i) const { return size_t(i) < group.size() ? group[size_t(i)] : 0; }
+  // the villagers of i's village (i among them), in order
+  std::vector<int> neighbours(int i) const {
+    std::vector<int> v;
+    for (int j = 0; j < int(names.size()); ++j) if (groupOf(j) == groupOf(i)) v.push_back(j);
+    return v;
+  }
+  // j's village as people in i's say it ("" if it's the same one, or has no name)
+  std::string villageOf(int i, int j) const {
+    const int g = groupOf(j);
+    return g == groupOf(i) || size_t(g) >= villages.size() ? std::string() : villages[size_t(g)];
+  }
 };
 
 // Title case for names shown in capitals ("GREY CRAGS" -> "Grey Crags").
@@ -777,7 +792,9 @@ struct Village {
       if (givesErrand(i)) continue;
       int kinds[kNeedKinds + 1], nk = 0;
       const bool fetch = c.poiX.size() == c.pois.size() && !c.pois.empty();
-      if (n > 1) { kinds[nk++] = kNeedGift; kinds[nk++] = kNeedBorrow; kinds[nk++] = kNeedLonely; }
+      const std::vector<int> nb = c.neighbours(i);  // (friends and neighbours: in their own village)
+      const int m = int(nb.size());
+      if (m > 1) { kinds[nk++] = kNeedGift; kinds[nk++] = kNeedBorrow; kinds[nk++] = kNeedLonely; }
       if (fetch) kinds[nk++] = kNeedLost;
       if (fetch && sick == 0) kinds[nk++] = kNeedSick;
       if (!c.pois.empty()) kinds[nk++] = kNeedCurious;
@@ -787,7 +804,13 @@ struct Village {
       if (!nk) continue;
       NpcNeed nd; nd.kind = kinds[(h >> 8) % uint32_t(nk)]; nd.day = c.day;
       if (nd.kind == kNeedGift || nd.kind == kNeedBorrow || nd.kind == kNeedLonely) {
-        nd.other = int((uint32_t(i) + 1u + (h >> 12) % uint32_t(n - 1)) % uint32_t(n));
+        const int at = int(std::find(nb.begin(), nb.end(), i) - nb.begin());
+        nd.other = nb[size_t((uint32_t(at) + 1u + (h >> 12) % uint32_t(m - 1)) % uint32_t(m))];
+        const uint32_t h2 = talkHash(h ^ 0x5bd1e995u);
+        if (nd.kind == kNeedGift && m < n && (h2 & 3u) == 0u) {  // a present for someone in another village, one in four
+          const uint32_t far = (h2 >> 8) % uint32_t(n - m);
+          for (int j = 0, k = 0; j < n; ++j) if (c.groupOf(j) != c.groupOf(i) && uint32_t(k++) == far) nd.other = j;
+        }
         nd.item = nd.kind == kNeedBorrow ? kFoodItems[(h >> 20) % 5u] : nd.kind == kNeedLonely ? 1 : int((h >> 20) % kErrandItemCount);
       }
       if (nd.kind == kNeedGather) {  // what's growing now (herbs always are)
@@ -810,7 +833,7 @@ struct Village {
       if ((h & 0xffu) < 110u) {  // about 2 days in 5
         int cand[64], nc = 0;
         for (int i = 0; i < n && nc < 64; ++i)
-          if (level(i) >= 2 && needs[size_t(i)].kind != kNeedSick && !(meetDay == c.day && (i == meetA || i == meetB))) cand[nc++] = i;
+          if (level(i) >= 2 && needs[size_t(i)].kind != kNeedSick && !(meetDay == c.day && (i == meetA || i == meetB)) && c.groupOf(i) == c.homeGroup) cand[nc++] = i;
         if (nc) { visitor = cand[(h >> 8) % uint32_t(nc)]; visitDay = c.day; visitDone = 0; }
       }
     }
@@ -1523,11 +1546,15 @@ struct Village {
   // Who villager i sends you to: the woodcutter if wanted (and there is one), else someone else.
   int storyOther(const VillageCtx &c, int i, bool woodcutter) const {
     const int n = int(c.names.size());
-    if (woodcutter)
+    if (woodcutter) {  // (their own village's, else the other's)
+      for (int j = 0; j < n; ++j) if (j != i && job(j) == kJobWoodcutter && c.groupOf(j) == c.groupOf(i)) return j;
       for (int j = 0; j < n; ++j) if (j != i && job(j) == kJobWoodcutter) return j;
-    if (n < 2) return -1;
-    const int j = int(talkHash(c.seed * 61u + uint32_t(i) * 433u) % uint32_t(n - 1));
-    return j >= i ? j + 1 : j;
+    }
+    const std::vector<int> nb = c.neighbours(i);
+    const int m = int(nb.size()), at = int(std::find(nb.begin(), nb.end(), i) - nb.begin());
+    if (m < 2) return -1;
+    const int j = int(talkHash(c.seed * 61u + uint32_t(i) * 433u) % uint32_t(m - 1));
+    return nb[size_t(j >= at ? j + 1 : j)];
   }
   // Can chapter ch (1..3) of villager i's story be done in this village? 1: yes, 0: never (no
   // woodcutter for firewood, no fire to cook on, no places), 2: not this season (it waits).

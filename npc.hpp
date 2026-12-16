@@ -167,10 +167,11 @@ struct NpcBrain {
   bool noRoute = false;                 // the walk grid has no way to finalTarget (or blocked too often on the way)
   int blockedN = 0;                     // times blocked since last arriving anywhere
   int detours = 0;                      // detours tried on the way to this target
+  int group = 0;                        // their village (the npc line they came from): its walk grid, gatherings, friends
 };
 
 // A group from an "npc" line.
-struct NpcGroup { V3 home; int count; float radius; };
+struct NpcGroup { V3 home; int count; float radius; std::string name; };  // name: the village's (may be empty)
 // Where a guest sits (NpcCrowd::setGuest): the way in and the seat, its height and facing.
 struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; };
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
@@ -185,6 +186,7 @@ class NpcCrowd {
     uint32_t r = seed * 747796405u + 1u;
     auto rnd = [&]() { r = r * 747796405u + 2891336453u; return float((r >> 8) & 0xffffff) / 16777216.f; };
     for (const NpcGroup &g : groups) {
+      const int gi = int(&g - groups.data());
       std::vector<std::pair<float, int>> near;  // houses around this green, nearest first
       for (int h = 0; h < int(homes_.size()); ++h) {
         V3 d = homes_[h].door - g.home; d.y = 0.f;
@@ -197,7 +199,7 @@ class NpcCrowd {
         float a = 6.2831853f * rnd(), d = g.radius * std::sqrt(rnd()) * 0.8f;
         s.pos = g.home + V3{std::cos(a) * d, 0, std::sin(a) * d};
         s.pos.y = groundAt(s.pos.x, s.pos.z, g.home.y);
-        b.home = g.home; b.home.y = s.pos.y; b.radius = g.radius;
+        b.home = g.home; b.home.y = s.pos.y; b.radius = g.radius; b.group = gi;
         s.target = b.target = s.pos; b.wait = 4.f * rnd();
         s.yaw = 6.2831853f * rnd();
         s.serial = b.serial = 0; s.targetOk = 1;
@@ -244,16 +246,19 @@ class NpcCrowd {
     std::copy(init.begin(), init.end(), host_);
     std::copy(init.begin(), init.end(), hostNext_);
     for (int i = 0; i < n_; ++i) cmdHost_[i] = NpcCmd{init[i].pos, kNpcStand, init[i].pos, 0, brains_[i].walkSpeed, 0u, {0, 0}};
-    if (ground_) {  // the walk grid: 256 m round the groups (the work spots are within 125 m)
-      V3 c{0, 0, 0};
-      for (const NpcGroup &g : groups) c = c + g.home * (1.f / float(groups.size()));
-      auto t0 = std::chrono::steady_clock::now();
-      grid_.build(q_, c.x, c.z, 128.f);
-      printf("Walk grid: %dx%d cells of %.1f m, %.0f%% walkable, built in %.0f ms\n", grid_.n, grid_.n, grid_.cell,
-             100.f * grid_.walkable() / float(grid_.n * grid_.n), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
-      float dx, dz, dr;  // PVC_WALKDUMP=x,z,r: print the walk grid there (test aid)
-      if (getenv("PVC_WALKDUMP") && sscanf(getenv("PVC_WALKDUMP"), "%f,%f,%f", &dx, &dz, &dr) == 3) grid_.dump(dx, dz, dr, c.x, c.z);
-    }
+    walk_.resize(groups.size());
+    groups_ = groups;
+    if (ground_)  // a walk grid for each village: 256 m round its green (the work spots are within 125 m)
+      for (size_t gi = 0; gi < groups.size(); ++gi) {
+        const V3 c = groups[gi].home;
+        WalkGrid &grid = walk_[gi];
+        auto t0 = std::chrono::steady_clock::now();
+        grid.build(q_, c.x, c.z, 128.f);
+        printf("Walk grid %zu: %dx%d cells of %.1f m, %.0f%% walkable, built in %.0f ms\n", gi, grid.n, grid.n, grid.cell,
+               100.f * grid.walkable() / float(grid.n * grid.n), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        float dx, dz, dr;  // PVC_WALKDUMP=x,z,r: print the walk grid there (test aid)
+        if (getenv("PVC_WALKDUMP") && sscanf(getenv("PVC_WALKDUMP"), "%f,%f,%f", &dx, &dz, &dr) == 3 && grid.inside(dx, dz)) grid.dump(dx, dz, dr, c.x, c.z);
+      }
     grids_ = sycl::malloc_device<sycl::half>(kGridVoxels * n_, q_);
     upDev_ = sycl::malloc_device<Upload>(1, q_);
     upHost_ = sycl::malloc_host<Upload>(kRing, q_);
@@ -441,7 +446,7 @@ class NpcCrowd {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[i];
     if (b.visit != visit && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
-    b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i ? visit : -1;
+    b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i && brains_[size_t(visit)].group == b.group ? visit : -1;  // (in their own village)
   }
   // Villager i calls on the player: stands about near `porch` (nullptr: done, back to the day).
   void setCall(int i, const V3 *porch) {
@@ -562,11 +567,12 @@ class NpcCrowd {
   // A deck to walk on (a jetty): onto the walk grid (the collision world has it already, gWorld.decks).
   // Would a villager standing at `from` get onto deck e (on a copy of the walk grid with it added)?
   bool deckJoins(const Deck &e, V3 from) const {
-    if (!grid_.ok()) return true;
-    WalkGrid g = grid_; g.deck(e);
+    const WalkGrid *w = gridAt(e.c.x, e.c.z);
+    if (!w) return true;
+    WalkGrid g = *w; g.deck(e);
     return g.reachable(from, e.c);
   }
-  void clearDecks() { grid_.clearDecks(); }
+  void clearDecks() { for (WalkGrid &g : walk_) g.clearDecks(); }
   // Villager i no longer works at `spot` (their jetty's gone: a new game).
   void removeWorkSpot(int i, V3 spot) {
     if (i < 0 || i >= n_) return;
@@ -580,8 +586,11 @@ class NpcCrowd {
       }
   }
   void addDeck(const Deck &e) {
-    grid_.deck(e);
-    if (getenv("PVC_DECKDUMP")) { printf("walk grid round the deck:\n"); grid_.dump(e.c.x, e.c.z, 5.f, e.c.x, e.c.z); }  // (test aid)
+    for (WalkGrid &g : walk_) {
+      if (!g.inside(e.c.x, e.c.z)) continue;
+      g.deck(e);
+      if (getenv("PVC_DECKDUMP")) { printf("walk grid round the deck:\n"); g.dump(e.c.x, e.c.z, 5.f, e.c.x, e.c.z); }  // (test aid)
+    }
   }
   // One more place for villager i to work (the end of their jetty), the next one they go to; the last one is
   // replaced if all 4 are taken.
@@ -596,7 +605,7 @@ class NpcCrowd {
   // Somewhere not to wander into (the cooking fire, the woodpile): no target within r of p.
   void setAvoid(V3 p, float r) {
     avoid_.push_back({p.x, p.z, r});
-    grid_.block(p, r);
+    for (WalkGrid &g : walk_) g.block(p, r);
     for (int i = 0; i < n_; ++i) {  // anyone who starts there steps out of it (appears beside it)
       V3 d = host_[i].pos - p; d.y = 0.f;
       if (len(d) >= r) continue;
@@ -611,15 +620,37 @@ class NpcCrowd {
   }
   bool workHours(int i) const { return brains_[i].workNow; }
   // A gathering (lantern night, main.cpp): while on, everyone up stays out till `until` (the
-  // early sleepers come out again) and mills about 3.5-6 m round c, facing it.
-  void setGather(bool on, V3 c, float until) { gatherOn_ = on; gatherC_ = c; gatherUntil_ = until; }
+  // early sleepers come out again) and mills about 3.5-6 m round their village's c, facing it
+  // (c[g]: village g's fire; villages without one don't gather).
+  void setGather(bool on, const std::vector<V3> &c, float until) {
+    gatherOn_ = on; gatherUntil_ = until;
+    gatherC_.assign(walk_.size(), V3{0, -1e9f, 0});
+    for (size_t g = 0; g < walk_.size() && g < c.size(); ++g) gatherC_[g] = c[g];
+  }
   bool gathering() const { return gatherOn_; }
   // The spells of work finished since the last call: who, and at which spot.
   void takeWorkDone(std::vector<std::pair<int, V3>> &out) { out.swap(workDone_); workDone_.clear(); }
   // Can one walk from a to b (the walk grid; outside it, or without one: yes)?
-  bool reachable(V3 a, V3 b) const { return grid_.reachable(a, b); }
-  const WalkGrid &walkGrid() const { return grid_; }
-  void pathStats(long &n, float &total, float &longest) { grid_.takeStats(n, total, longest); }
+  // (the grid of the village that a is in)
+  bool reachable(V3 a, V3 b) const { const WalkGrid *g = gridAt(a.x, a.z); return !g || g->reachable(a, b); }
+  const WalkGrid &walkGrid(int group = 0) const { return walk_[size_t(std::clamp(group, 0, int(walk_.size()) - 1))]; }
+  // The walk grid round (x, z), the nearest village's where they overlap (null: none)
+  const WalkGrid *gridAt(float x, float z) const {
+    const WalkGrid *best = nullptr; float bd = 1e30f;
+    for (size_t g = 0; g < walk_.size(); ++g) {
+      if (!walk_[g].inside(x, z)) continue;
+      const float d = std::hypot(x - groups_[g].home.x, z - groups_[g].home.z);
+      if (d < bd) { bd = d; best = &walk_[g]; }
+    }
+    return best;
+  }
+  int groups() const { return int(groups_.size()); }
+  const NpcGroup &group(int g) const { return groups_[size_t(g)]; }
+  int groupOf(int i) const { return i >= 0 && i < n_ ? brains_[size_t(i)].group : 0; }
+  void pathStats(long &n, float &total, float &longest) {
+    n = 0; total = longest = 0.f;
+    for (WalkGrid &g : walk_) { long a; float b, c; g.takeStats(a, b, c); n += a; total += b; longest = std::max(longest, c); }
+  }
 
  private:
   float groundAt(float x, float z, float fallback) const { return ground_ ? ground_(x, z) : fallback; }
@@ -638,7 +669,7 @@ class NpcCrowd {
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
     b.finalTarget = b.target = p; b.viaLeg = b.noRoute = false; b.pathK = 0;
-    const int r = grid_.route(host_[&b - brains_.data()].pos, p, b.path);
+    const int r = walk_.empty() ? -1 : walk_[size_t(b.group)].route(host_[&b - brains_.data()].pos, p, b.path);
     if (r == 0) b.noRoute = true;
     if (r == 1 && b.path.size() > 1) { b.target = b.path[0]; b.viaLeg = true; }
     if (r != 1) b.path.clear();
@@ -690,16 +721,17 @@ class NpcCrowd {
       b.toWork = true;
       return;
     }
-    if (gatherOn_ && b.phase == kNpcOut && !b.ailing) {  // a gathering: a spot in the ring round it
+    if (gathers(b) && b.phase == kNpcOut && !b.ailing) {  // a gathering: a spot in the ring round it
       V3 c;
+      const V3 gc = gatherC_[size_t(b.group)];
       for (int t = 0; t < 8; ++t) {
         const float a = 6.2831853f * npcRand(b.rng), r = 3.5f + 2.5f * npcRand(b.rng);
-        c = gatherC_ + V3{std::cos(a) * r, 0, std::sin(a) * r};
+        c = gc + V3{std::cos(a) * r, 0, std::sin(a) * r};
         bool clear = true;
         for (const V3 &v : avoid_) clear = clear && std::hypot(c.x - v.x, c.z - v.y) > v.z;
         if (clear) break;
       }
-      c.y = groundAt(c.x, c.z, gatherC_.y);
+      c.y = groundAt(c.x, c.z, gc.y);
       setTarget(b, c);
       b.gatherSpot = true;
       return;
@@ -877,7 +909,7 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     const NpcBody &s = host_[i];
     NpcCmd &c = cmdHost_[i];
-    const float bed = gatherOn_ ? std::fmax(b.bed, gatherUntil_) : b.bed;  // (a gathering: up late, even the early sleepers)
+    const float bed = gathers(b) ? std::fmax(b.bed, gatherUntil_) : b.bed;  // (a gathering: up late, even the early sleepers)
     const bool night = hour >= bed || hour < b.wake;
     const bool evening = !night && hour >= bed - 2.5f;
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
@@ -889,7 +921,7 @@ class NpcCrowd {
       b.workNow = w;
       if (b.toWork && !w && b.phase == kNpcOut) newTarget(b, evening);  // work's over before they got there
     }
-    if (gatherOn_ && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
+    if (gathers(b) && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
     if (b.guest) { thinkGuest(i, dt, player, talking); return; }
     if (b.companion) { thinkCompanion(i, dt, player, cam, talking); return; }
@@ -952,7 +984,7 @@ class NpcCrowd {
     if (!c.faceOn && chat >= 0 && b.wait > 0.f) { c.face = host_[chat].pos; c.faceOn = 1; }
     if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
     if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
-    if (!c.faceOn && gatherOn_ && b.gatherSpot && b.wait > 0.f) { c.face = gatherC_; c.faceOn = 1; }  // in the ring, facing in
+    if (!c.faceOn && gathers(b) && b.gatherSpot && b.wait > 0.f) { c.face = gatherC_[size_t(b.group)]; c.faceOn = 1; }  // in the ring, facing in
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) {
@@ -991,7 +1023,7 @@ class NpcCrowd {
           else b.wait = 1.f + npcRand(b.rng);                           // someone's watching: linger on the doorstep
         } else if (b.toWork) {                                      // at work: a good long while at this spot
           b.atWork = true; b.wait = 25.f + 35.f * npcRand(b.rng);
-        } else if (b.gatherSpot && gatherOn_) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
+        } else if (b.gatherSpot && gathers(b)) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
         else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
@@ -1048,11 +1080,13 @@ class NpcCrowd {
   long lastVoxels_ = 0;
   int drawn_ = 0;
   std::vector<V3> avoid_;  // (x, z, r)
-  bool gatherOn_ = false; V3 gatherC_{}; float gatherUntil_ = 0.f;
+  bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
+  bool gathers(const NpcBrain &b) const { return gatherOn_ && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
   V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;
-  WalkGrid grid_;
+  std::vector<WalkGrid> walk_;  // one per village (group)
+  std::vector<NpcGroup> groups_;
   std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
   int helper_ = -1;  // setHelper
   sycl::event lastEv_;

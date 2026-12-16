@@ -41,6 +41,8 @@ struct TalkInfo {
   bool special = false; TalkSpecial sp;            // this line is sp (instead of the topic of `line`)
   const char *job = nullptr;                       // their work ("fisher"; nullptr: retired)
   const char *atWork = nullptr;                    // working right now ("fishing at the lake")
+  const char *village = nullptr;                   // their village, when it isn't the traveller's (nullptr: the home village)
+  const char *from = nullptr;                      // and the traveller's (the home village's name)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -82,6 +84,10 @@ static inline std::string npcSay(const TalkInfo &t) {
   if (kind == kTalkGreet) {
     if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
     const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
+    if (t.village && t.from) {  // a visitor from the home village
+      snprintf(b, sizeof b, "%s Welcome to %s! I'm %s%s%s. Come up the shore from %s, have you?", g, t.village, t.name, t.job ? ", the " : "", t.job ? t.job : "", t.from);
+      return b;
+    }
     if (t.job) snprintf(b, sizeof b, "%s I'm %s, the %s round here.%s", g, t.name, t.job, t.goingHome ? " I was just heading home." : " Nice to meet you.");
     else snprintf(b, sizeof b, "%s I'm %s.%s", g, t.name, t.goingHome ? " I was just heading home." : " Nice to meet you.");
     return b;
@@ -106,6 +112,15 @@ static inline std::string npcSay(const TalkInfo &t) {
   if (t.rain && (t.season & 3) == 3) return one({"Look at it coming down! We'll be snowed in by morning.", "Snowflakes on my eyelashes. I feel like a child again."});
   if (t.rain) return one({"This rain! My boots will never dry.", "Wet enough for you?"});
   if (t.weather == 3) return "Looks like rain's coming.";
+  if (t.village && t.from && (pick & 1u)) {  // the hamlet and the village down the shore
+    switch ((pick >> 4) % 4u) {
+      case 0: snprintf(b, sizeof b, "It's quiet up here in %s. %s's a busy place by comparison.", t.village, t.from); break;
+      case 1: snprintf(b, sizeof b, "We don't get many visitors in %s. Come again!", t.village); break;
+      case 2: snprintf(b, sizeof b, "Folk from %s come up the shore for our fish now and then.", t.from); break;
+      default: snprintf(b, sizeof b, "Give my best to everyone in %s, will you?", t.from); break;
+    }
+    return b;
+  }
   if (t.hour >= 20.f || t.hour < 5.f) return "I love the lamps along the path at night.";
   if (t.hour >= 17.f) return "We all meet here on the green in the evenings.";
   if (t.hour < 9.f) return one({"I'm up with the sun every day.", "Morning mist on the lake. Best time of day."});
@@ -160,6 +175,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     who.pop_back();
     who += std::string(" You are the village ") + t.job + (t.atWork ? std::string(", ") + t.atWork + " right now." : ".") + "\n";
   }
+  if (t.village && t.from)
+    who += std::string("You live in ") + t.village + ", a small hamlet by a lake, up the shore from " + t.from + ", where the traveller comes from.\n";
   std::string task;
   char b[256];
   switch (t.special ? -1 : talkKind(t.line)) {
