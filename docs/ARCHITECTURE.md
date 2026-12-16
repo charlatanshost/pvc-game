@@ -319,6 +319,12 @@ The character is a list of up to 160 primitives (about 110 in use) in character 
 - The primitives are baked into a tight 6 mm fp16 distance grid (`PVC_CHAR_VOXEL`). Each voxel skips primitives whose bounding sphere can't affect a value clamped to `kCharClamp`.
 - Rays sample that grid: a box test plus 8 reads, no matter how many primitives there are.
 - The exact primitives are evaluated only at hit points, for normals and part colors (`characterNormal`, `characterColor`). They use `characterNear`, which skips primitives more than a few cm away, and a 4-sample tetrahedral gradient.
+- Camera hits on near characters are moved onto the exact surface (`charSurface` in wavefront.hpp: up to 4 exact-field steps along the ray; the normal is recomputed). Without this the grid's error, up to a voxel, is larger than an eyelid's thickness.
+- Painted detail (`characterColor`, camera rays only) is computed from the exact primitives in head, eye or garment coordinates:
+  - eyes: iris, pupil and sclera on the eyeball, from `CharacterSDF::eyeX/eyeY/eyeR`; lash lines and creases from the lid planes `lidUp/lidLo/eyeTilt`;
+  - lips and hair (locks and strands, periodic around the head);
+  - cloth weave, hems from the nearest cone's color split or clip plane (`characterNear` returns that primitive), and seams;
+  - a button placket or a hoodie pocket on the torso with the bow undone (`bowSin/bowCos1/bowY/bowZ`, `waistY/waistW`, `style`).
 - Details much thinner than a voxel (under about 7 mm) break up in the grid, so glasses frames and brims are chunky on purpose.
 
 The bake is enqueued on `q`, so it is ordered with rendering.

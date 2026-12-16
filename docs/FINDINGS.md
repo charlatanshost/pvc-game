@@ -350,6 +350,16 @@ Lessons:
   - The polish (painted brows, glasses, hairline, skirt) measured the same: 19.27 ms, shade 2.11 ms.
   - Merging the part lookup into the color lookup made shade slower (2.1 to 3.2 ms; register pressure under -ffast-math). Two separate lookups are faster.
   - Remaining rough spots: faces still look a bit like mannequins (smooth skin, glassy eyes), and glasses arms ripple slightly.
+- **Painted detail and exact hits (2026-12-16):** the "glassy eyes" weren't a material problem. Camera hits on a character stop within a voxel (6 mm) of the surface, but an eyelid sits only 1.4 mm in front of the eyeball, so `characterNear` picked lid or eyeball at random: the eyes came out as blotches of skin and white. The irises (a few mm) never showed at all.
+  - Fix: in `charSurface` (wavefront.hpp), camera rays on near characters (voxel < 15 mm) take up to 4 steps of the exact field along the ray (clamped to 1.5 voxels), and the normal is recomputed if the point moved. Bounce rays and far villagers skip it.
+  - With exact hits, the lids turned out to have been tuned against the blurred grid: the eyes were slits about 2 mm tall. The lid planes lean forward, so their edges cross the front of the eye much lower than the plane height. Lid planes now sit at 0.64 and 0.58 eye radii (were 0.26 and 0.47), and the lids are added before the eyeball with a 6 mm blend, so they merge into the socket instead of sitting in it like balls.
+  - Irises (fibers, a lighter ring around the pupil, a dark rim), pupils, the sclera, lash lines, the lower-lid rim, lid creases, lip lines, hair in locks and strands, cloth weave, hems with stitching, seams, a button placket (long sleeves) and a hoodie pocket are all painted in `characterColor`. They are sharp at any distance because they use the exact primitives. `characterNear` returns the nearest primitive, so hems come from a cone's color split or a clip plane.
+  - Lines on clothes must be about 3-6 mm wide: a pixel is about 3 mm on a villager nearby, and 1 mm seams vanished.
+  - Painted detail is camera-only (`characterColor(..., detail)`): bounce light only needs the average color.
+  - Eyes are now plain dielectric (metallic 0, was 0.08): the mirror look hid the iris.
+  - Cost at 1080p (ms, before -> after): customizer face close-up 12.90 -> 13.30; game 12.82 -> 12.81; green 11.22 -> 11.02; house 8.12 -> 7.98; night 11.64 -> 11.44; wood 9.91 -> 9.93; sunrise 10.89 -> 10.78. Game views got slightly faster because bounce hits skip the painting. The first version, which refined and painted every bounce, cost +0.4-0.8 ms everywhere.
+  - A finer (3 mm) grid for near characters wasn't needed: refinement gives exact hits for 4-9 field evaluations, while a 3 mm grid would be 8x the voxels and bake time.
+  - The `lanterns` golden had drifted (0.46% with the old build, from a villager's timing). It was updated along with the face goldens.
 - **Shape sliders (2026-12-07):** new parameters default to the old shape exactly (e.g. the nose bridge's new midpoint lies on the old straight cone at 0), and `randomCharacter` draws them after everything else, so saves and seeds keep their looks.
   - Features placed at fixed head coordinates break when other sliders move the face: glasses rims fused with the skin when cheekbones or brows came forward. The rim depth is now the max of `faceZ` at 8 points around each rim (+1 cm), and the hinge moves out with the cheekbones.
   - Front-view sliders need bigger ranges than seems natural: the first brow-arch, eye-tilt and cheekbone ranges were invisible in the customizer view.
@@ -677,4 +687,5 @@ Compile-time switches for experiments:
 - `PVC_WG_SHADE`: shade work-group size.
 - `PVC_BVH_STACK`: BVH traversal stack depth.
 - `PVC_NOCHAR`: drop the character from rendering.
+- `PVC_NOREFINE`: skip the exact-surface refinement of camera hits on characters (A/B).
 - `PVC_NO_NORMALMAP`: disable normal maps.

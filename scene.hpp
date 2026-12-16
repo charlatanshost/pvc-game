@@ -60,6 +60,12 @@ struct CharacterSDF {
   V3 prevPos; float prevCosY;  // last frame's feet position and facing (motion vectors for the denoiser and upscaler)
   float prevSinY, browKnit;    // brows: inner ends lowered (head units; - raised)
   float headSin, headCos1;     // the head tipped forward (nodding, bowing): sin, cos - 1 (zero: upright)
+  // painted detail: the eyes (head units: center x and y, radius; lid plane heights in eye radii; tilt),
+  // the torso's bow (about y, z), the waist (height, half width) and the garment styles (top | bottom << 4)
+  float eyeX, eyeY, eyeR, lidUp;
+  float lidLo, eyeTilt, bowSin, bowCos1;
+  float bowY, bowZ, waistY, waistW;
+  int style, _p3[3];
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -266,7 +272,7 @@ static inline float characterAnalytic(const CharPrim *prims, int count, V3 q, in
 // The same blend, only valid near the surface (|result| < reach): primitives whose
 // bounding sphere is further than reach + their blend radius can't change it and
 // are skipped. Hit points only need this, and with ~70 primitives it skips most.
-static inline float characterNear(const CharPrim *prims, const sycl::float4 *bounds, int count, V3 q, int &part, float reach) {
+static inline float characterNear(const CharPrim *prims, const sycl::float4 *bounds, int count, V3 q, int &part, float reach, int *bestOut = nullptr) {
   float d = reach, nearest = 1e30f; int best = 0;
 #pragma unroll 1
   for (int i = 0; i < count; ++i) {
@@ -281,6 +287,7 @@ static inline float characterNear(const CharPrim *prims, const sycl::float4 *bou
     if (ad < nearest) { nearest = ad; best = i; }
   }
   part = charPrimPart(prims[best], q);
+  if (bestOut) *bestOut = best;
   return d;
 }
 static inline V3 characterLocal(const CharacterSDF &ch, V3 p) {
@@ -404,18 +411,54 @@ static inline int characterPart(const CharacterSDF &ch, V3 p) {
   int part; characterNear(ch.prims, ch.bounds, ch.count, characterLocal(ch, p), part, 0.03f);
   return part;
 }
-// Part color with a little life in it: skin is redder on the cheeks, nose, ears
-// and lips and a touch darker around the eyes; hair gets strand streaks; cloth a weave.
-static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nullptr) {
+// Part color with painted detail. The shapes are a hundred-odd blended primitives;
+// what a face and clothes have below that scale is painted here, at the hit point,
+// from the exact primitives (so it's as sharp as the pixels, not the bake's voxels):
+// skin flush, pores, brows and lash lines; irises with fibers, a dark rim and a pupil;
+// lip lines; hair in locks and strands; cloth weave, hems with stitching, seams, a
+// button placket (long sleeves) and a pouch pocket (hoodies).
+static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nullptr, bool detail = true) {
   V3 q = characterLocal(ch, p);
-  int part; characterNear(ch.prims, ch.bounds, ch.count, q, part, 0.03f);
+  int part, best; characterNear(ch.prims, ch.bounds, ch.count, q, part, 0.03f, &best);
   if (partOut) *partOut = part;
   V3 c = ch.colors[part];
   const float hr = ch.headR;
-  if (part == kPartSkin && hr > 0.f) {
-    V3 h = (q - ch.head) * (1.f / hr);  // head units
-    const float hc = 1.f + ch.headCos1, hsn = ch.headSin;  // (undo the nod: head axes)
-    h = V3{h.x, h.y * hc + h.z * hsn, h.z * hc - h.y * hsn};
+  auto mixv = [](V3 a, V3 b, float t) { return a + (b - a) * t; };
+  auto headLocal = [&]() {  // head units, the nod undone
+    V3 h = (q - ch.head) * (1.f / hr);
+    const float hc = 1.f + ch.headCos1, hsn = ch.headSin;
+    return V3{h.x, h.y * hc + h.z * hsn, h.z * hc - h.y * hsn};
+  };
+  if (!detail) {
+    // (bounce light: only the average color matters)
+  } else if ((part == kPartWhite || part == kPartEyes || part == kPartPupil) && hr > 0.f && ch.eyeR > 0.f) {
+    // the eye, painted on the eyeball: the modeled iris and pupil are a few millimeters,
+    // too small for the bake, and read as glass. Angle off the gaze (sine): iris, pupil.
+    V3 h = headLocal();
+    const float side = h.x < 0.f ? -1.f : 1.f;
+    V3 d = norm(h - V3{side * ch.eyeX, ch.eyeY, 0.66f});
+    V3 g = norm(V3{side * 0.04f, -0.02f, 1.f});
+    float cz = dot(d, g);
+    V3 lat = d - g * cz;
+    float r = cz > 0.f ? len(lat) : 2.f;
+    const float ri = 0.37f, rp = 0.13f;
+    V3 sclera = V3{0.84f, 0.81f, 0.78f} * (1.f - 0.1f * sycl::smoothstep(0.5f, 0.95f, r));
+    sclera = mixv(sclera, V3{0.8f, 0.6f, 0.58f}, 0.25f * sycl::smoothstep(0.6f, 0.95f, r));  // pinker into the corners
+    c = sclera;
+    if (r < ri + 0.03f) {
+      V3 ux = norm(V3{1.f, 0.f, 0.f} - g * g.x), uy = cross(g, ux);
+      float ca = dot(lat, ux) / sycl::fmax(r, 1e-4f), sa = dot(lat, uy) / sycl::fmax(r, 1e-4f);
+      float t = r / ri;
+      float fib = gnoise(ca * 7.f + t * 1.3f, sa * 7.f, 41u) + 0.5f * gnoise(ca * 19.f, sa * 19.f + t * 2.f, 42u);  // radial fibers
+      V3 ic = ch.colors[kPartEyes];
+      V3 iris = ic * (0.8f + 0.45f * fib);
+      iris = iris + (ic * 0.6f + V3{0.09f, 0.06f, 0.01f}) * (0.5f * sycl::exp(-(t - 0.48f) * (t - 0.48f) / 0.02f));  // a lighter ring round the pupil
+      iris = iris * (1.f - 0.65f * sycl::smoothstep(0.72f, 1.f, t));  // the dark rim
+      c = mixv(sclera, iris, sycl::smoothstep(ri + 0.03f, ri - 0.01f, r));
+      c = mixv(c, V3{0.008f, 0.008f, 0.01f}, sycl::smoothstep(rp + 0.02f, rp - 0.01f, r));
+    }
+  } else if (part == kPartSkin && hr > 0.f) {
+    V3 h = headLocal();
     auto blob = [&](float x, float y, float z, float r) {
       V3 d = V3{sycl::fabs(h.x) - x, h.y - y, h.z - z};
       return sycl::exp(-dot(d, d) / (r * r));
@@ -435,11 +478,114 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
       m *= sycl::clamp(0.7f + 0.6f * hairs, 0.f, 1.f);
       c = c + (ch.colors[kPartHair] * 0.55f - c) * (0.92f * m);  // (brows read darker than scalp hair)
     }
-  } else if (part == kPartHair) {
-    float st = gnoise(q.x * 260.f + q.z * 180.f, q.y * 22.f, 33u) + 0.5f * gnoise(q.x * 600.f - q.z * 420.f, q.y * 50.f, 34u);
-    c = c * (0.78f + 0.3f * sycl::clamp(0.5f + 0.5f * st, 0.f, 1.f));
+    // the lids: lashes along the upper lid's edge (heavier toward the outer corner), a pink
+    // rim along the lower, a crease above. Lid edges are the planes the lid shapes are cut by.
+    if (ch.eyeR > 0.f && h.z > 0.3f) {
+      const float side = h.x < 0.f ? -1.f : 1.f, er = ch.eyeR;
+      V3 e = (h - V3{side * ch.eyeX, ch.eyeY, 0.66f}) * (1.f / er);  // eye radii
+      float de = len(e);
+      if (de < 1.6f) {
+        V3 nu = norm(V3{-side * ch.eyeTilt, 1.f, 0.35f}), nl = norm(V3{side * ch.eyeTilt, -1.f, 0.25f});
+        float su = dot(e, nu) - ch.lidUp, sl = dot(e, nl) - ch.lidLo;  // 0 at each lid's edge, rising over the lid
+        float out = sycl::clamp(side * e.x, -1.f, 1.f);
+        float lash = sycl::smoothstep(0.2f + 0.08f * out, 0.03f, su) * sycl::smoothstep(-0.06f, 0.f, su) * sycl::smoothstep(1.5f, 1.15f, de);
+        lash *= 0.8f + 0.25f * gnoise(e.x * 30.f, su * 3.f, 37u);
+        c = mixv(c, ch.colors[kPartHair] * 0.1f + V3{0.01f, 0.008f, 0.008f}, sycl::clamp(1.05f * lash, 0.f, 1.f));
+        float low = sycl::smoothstep(0.1f, 0.f, sl) * sycl::smoothstep(-0.06f, 0.f, sl) * sycl::smoothstep(1.4f, 1.1f, de);
+        c = mixv(c, mul(c, V3{0.82f, 0.6f, 0.58f}), 0.6f * low);
+        float crease = sycl::exp(-(su - 0.62f) * (su - 0.62f) / 0.012f) * sycl::smoothstep(1.55f, 1.2f, de) * sycl::smoothstep(-0.8f, -0.2f, out);
+        c = c * (1.f - 0.14f * crease);
+      }
+    }
+  } else if (part == kPartLips && hr > 0.f) {
+    V3 h = headLocal();
+    c = c * (0.92f + 0.08f * gnoise(h.x * 150.f, h.y * 10.f, 38u));  // fine vertical lines
+    c = mixv(c, ch.colors[kPartSkin], 0.3f * sycl::smoothstep(0.08f, 0.24f, sycl::fabs(h.x)));  // softer toward the corners
+  } else if (part == kPartHair && hr > 0.f) {
+    // locks with their own shade, strands along them: noise round the head (periodic: no
+    // seam at the back) and slowly down it, in head units (it nods with the head)
+    V3 h = headLocal();
+    float u = sycl::atan2(h.x, h.z) * 0.15915494f + 0.5f;
+    float lock = gnoiseP(u * 36.f, h.y * 1.3f + 20.f, 36, 33u);
+    float strand = gnoiseP(u * 200.f + 2.f * lock, h.y * 4.f + 20.f, 200, 34u);
+    float fine = gnoiseP(u * 512.f, h.y * 9.f + 20.f, 512, 39u);
+    c = c * sycl::clamp(0.82f + 0.3f * lock + 0.14f * strand + 0.07f * fine, 0.55f, 1.25f);
   } else if (part == kPartShirt || part == kPartPants) {
-    c = c * (0.94f + 0.06f * gnoise(q.x * 300.f + q.y * 300.f, q.z * 300.f - q.y * 300.f, 35u));
+    const CharPrim pc = ch.prims[best];
+    // the weave: a plain weave for tops, a diagonal twill for trousers (2-3 mm), and a little unevenness
+    float wv = part == kPartPants ? sycl::sin((q.y + 0.7f * (q.x + q.z)) * 2600.f)
+                                  : 0.5f * (sycl::sin((q.x + q.z) * 2300.f) + sycl::sin(q.y * 2300.f));
+    c = c * (0.95f + 0.03f * wv + 0.05f * gnoise(q.x * 300.f + q.y * 300.f, q.z * 300.f - q.y * 300.f, 35u));
+    // the torso with the bow undone (for the placket and the pocket)
+    V3 t = q - V3{0.f, ch.bowY, ch.bowZ};
+    {
+      const float bc = 1.f + ch.bowCos1, bs = ch.bowSin;
+      t = V3{t.x, t.y * bc + t.z * bs + ch.bowY, t.z * bc - t.y * bs + ch.bowZ};
+    }
+    // hems: where a sleeve, a shorts leg or a skirt ends (a cone's color split, or a cut)
+    float hem = 1e9f, run = 0.f;  // distance from the edge; a coordinate along it
+    if (pc.type == kPrimRoundCone) {
+      V3 ab = pc.b - pc.a; float L = len(ab);
+      V3 u = ab * (1.f / sycl::fmax(L, 1e-5f));
+      float ta = dot(q - pc.a, u);
+      V3 rv = q - pc.a - u * ta;
+      V3 e1 = norm(cross(u, sycl::fabs(u.y) < 0.9f ? V3{0, 1, 0} : V3{1, 0, 0})), e2 = cross(u, e1);
+      run = sycl::atan2(dot(rv, e2), dot(rv, e1)) * len(rv);
+      if (pc.split < 1e8f && (pc.part & 255) == part) hem = pc.split * L - ta;
+      // seams down the sides of a trouser leg (front-to-back plane through the axis)
+      if (part == kPartPants) {
+        V3 fwd = V3{0, 0, 1} - u * u.z;
+        fwd = len(fwd) > 0.3f ? norm(fwd) : V3{0, 1, 0};
+        float sd = sycl::fabs(dot(rv, fwd));
+        c = c * (1.f - 0.3f * sycl::smoothstep(0.0028f, 0.0006f, sd));
+      }
+    }
+    if (pc.cn.x != 0.f || pc.cn.y != 0.f || pc.cn.z != 0.f) {
+      float hc = dot(q - pc.a, pc.cn) - pc.co;
+      if (hc < hem) { hem = hc; run = q.x + q.z; }
+    }
+    if (hem > -0.002f && hem < 0.024f) {  // (lines a few mm wide: a pixel is about 3 mm on a villager near by)
+      c = c * (1.f - 0.08f * sycl::smoothstep(0.024f, 0.02f, hem));                      // the turned-up band
+      c = c * (1.f - 0.3f * sycl::exp(-(hem - 0.0012f) * (hem - 0.0012f) / 4e-6f));     // the edge
+      c = c * (1.f - 0.22f * sycl::exp(-(hem - 0.021f) * (hem - 0.021f) / 2.5e-6f));    // the fold
+      float dash = sycl::smoothstep(0.1f, 0.5f, sycl::sin(run * 1300.f));                // stitches, 5 mm
+      c = c * (1.f - 0.3f * dash * sycl::exp(-(hem - 0.012f) * (hem - 0.012f) / 1.5e-6f));
+    }
+    // side seams down a shirt's body (the front-to-back middle of its torso shapes)
+    if (part == kPartShirt && pc.type == kPrimEllipsoid && sycl::fabs(t.x) > 0.04f)
+      c = c * (1.f - 0.28f * sycl::smoothstep(0.0028f, 0.0006f, sycl::fabs(q.z - pc.a.z)));
+    const int top = ch.style & 15;  // (TopStyle, character.hpp: 1 long sleeves, 3 hoodie)
+    const bool body = pc.type == kPrimEllipsoid || pc.type == kPrimSphere;
+    if (part == kPartShirt && body && t.z > 0.f) {
+      if (top == 1 && t.y > ch.waistY - 0.12f) {  // a button placket down the front
+        float ax = sycl::fabs(t.x);
+        c = c * (1.f - 0.3f * sycl::smoothstep(0.0028f, 0.0006f, sycl::fabs(ax - 0.017f)));
+        const float sp = 0.075f;
+        float cy = sycl::round((t.y - ch.waistY) / sp) * sp + ch.waistY;
+        float bd = sycl::sqrt(t.x * t.x + (t.y - cy) * (t.y - cy));
+        if (bd < 0.0075f) {  // a button: lighter or darker than the cloth, a rim, two holes
+          const float lum = c.x + c.y + c.z;
+          V3 button = lum > 1.2f ? c * 0.55f : mixv(c, V3{0.86f, 0.83f, 0.76f}, 0.7f);
+          button = button * (1.f - 0.35f * sycl::smoothstep(0.004f, 0.0068f, bd));
+          float holes = sycl::fmin(len(V3{t.x - 0.0018f, t.y - cy, 0.f}), len(V3{t.x + 0.0018f, t.y - cy, 0.f}));
+          button = button * (1.f - 0.6f * sycl::smoothstep(0.0011f, 0.0006f, holes));
+          c = mixv(c, button, sycl::smoothstep(0.0075f, 0.0062f, bd));
+        }
+      } else if (top == 3) {  // a pouch pocket: a top edge and slanted openings at the sides
+        const float y0 = ch.waistY - 0.085f, y1 = ch.waistY + 0.045f, pb = 0.85f * ch.waistW, pt = 0.5f * ch.waistW;
+        float ax = sycl::fabs(t.x);
+        float dTop = (ax < pt) ? sycl::fabs(t.y - y1) : len(V3{ax - pt, t.y - y1, 0.f});
+        // the opening: from (pt, y1) down to (pb, y0)
+        V3 sa{pt, y1, 0.f}, sb{pb, y0, 0.f}, sp{ax, t.y, 0.f};
+        float h = sycl::clamp(dot(sp - sa, sb - sa) / dot(sb - sa, sb - sa), 0.f, 1.f);
+        float dSide = len(sp - (sa + (sb - sa) * h));
+        c = c * (1.f - 0.32f * sycl::smoothstep(0.003f, 0.0006f, dTop));
+        c = c * (1.f - 0.55f * sycl::smoothstep(0.0045f, 0.001f, dSide));  // (an opening: deeper shadow)
+        float inside = (t.y < y1 && t.y > y0 && ax < pt + (pb - pt) * (y1 - t.y) / (y1 - y0)) ? 1.f : 0.f;
+        float dash = sycl::smoothstep(0.1f, 0.5f, sycl::sin(t.x * 1300.f));
+        c = c * (1.f - 0.25f * inside * dash * sycl::exp(-(dTop - 0.008f) * (dTop - 0.008f) / 1.5e-6f));
+      }
+    }
   }
   return c;
 }
@@ -2618,10 +2764,10 @@ PVC_INLINE static inline void applyWater(SurfaceProps &s, V3 p, V3 rd, V3 n, flo
 // Surface properties for any hit: built-in SDF materials or a mesh material.
 // Character surface (meshMat = which character, see characterRef): part color, plus
 // wet eyes (catch lights), slightly glossy lips, a soft sheen on skin and hair.
-static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p) {
+static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p, bool detail = true) {
   int part;
-  SurfaceProps s{characterColor(ch, p, &part), {0, 0, 0}, 0.f, 1.f};
-  if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.08f; s.roughness = 0.02f; }
+  SurfaceProps s{characterColor(ch, p, &part, detail), {0, 0, 0}, 0.f, 1.f};
+  if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.f; s.roughness = 0.04f; }  // (wet: a dielectric's gloss; more and they read as glass)
   else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
   else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
   else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }

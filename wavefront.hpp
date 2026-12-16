@@ -166,7 +166,7 @@ class WavefrontPT {
         if (PVC_FAR && b > 0) farField(cur, cnt);
         if ((npcs > 0 || player) && b <= 1) npcHit(cur, cnt, b);  // seen and reflected; deeper diffuse bounces skip them (0.5 ms for little)
         if (item && b == 0) itemRays(cur, cnt, b);  // camera rays only: bounce light hardly sees small things (0.15 ms less)
-        charSurface(cur, cnt);
+        charSurface(cur, cnt, b);
         if (atmosphere && b == 0) fog(cur, cnt, t, gb.fog);
         if (matSort) sortByMaterial(cnt);
         shade(cur, nxt, b, cnt, rayCnt(s, b + 1), shCnt(s, b), t, mesh, (s == 0 && b == 0) ? gb : GBufferView{});
@@ -505,16 +505,38 @@ class WavefrontPT {
   // Character hits get their surface here, in a small kernel of their own: shade is a
   // big kernel at its register limit, and character code in it (per-lane lookups into
   // whichever character was hit) made it about 1.5 ms slower even with no character in view.
-  void charSurface(int cur, const int *cnt) {
-    V3 *o = rayO_[cur], *d = rayD_[cur], *ca = charAlb_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+  void charSurface(int cur, const int *cnt, int bounce) {
+    V3 *o = rayO_[cur], *d = rayD_[cur], *ca = charAlb_, *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     sycl::float2 *huv = hitUV_;
     size_t n = n_;
+    const bool cam = bounce == 0;
     rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
-      const V3 p = o[i] + d[i] * ht[i];
+      V3 p = o[i] + d[i] * ht[i];
       if (hm[i] == 17) { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; return; }  // an item (hmm: which): matte
-      SurfaceProps s = characterSurface(characterRef(hmm[i]), p);
+      const CharacterSDF &ch = characterRef(hmm[i]);
+#ifndef PVC_NOREFINE
+      // Camera rays onto the exact surface: the grid's hit is up to a voxel off, more than an
+      // eyelid is thick (eyes came out as random patches of lid and eyeball). A few steps of the
+      // exact field along the ray; the normal again only if the point moved. Near characters
+      // only (fine grids): further away the detail is smaller than a pixel.
+      if (cam && ch.voxel < 0.015f) {  // (2.5x the 6 mm grid: within about 7 m)
+        const V3 q0 = characterLocal(ch, o[i]), qd = characterLocal(ch, o[i] + d[i]) - q0;
+        const float t = ht[i], lim = 1.5f * ch.voxel;
+        float dt = 0.f, e = 1.f; int part;
+        for (int k = 0; k < 4 && sycl::fabs(e) > 2e-4f; ++k) {
+          e = characterNear(ch.prims, ch.bounds, ch.count, q0 + qd * (t + dt), part, 0.03f);
+          if (k == 0 && sycl::fabs(e) <= 2e-4f) break;
+          dt = sycl::clamp(dt + e, -lim, lim);
+        }
+        if (sycl::fabs(e) < 1e-3f && sycl::fabs(dt) > 2e-4f) {
+          ht[i] = t + dt; p = o[i] + d[i] * ht[i];
+          hn[i] = characterNormal(ch, p);
+        }
+      }
+#endif
+      SurfaceProps s = characterSurface(ch, p, cam);
       ca[i] = s.albedo; huv[i] = {s.metallic, s.roughness};
     }));
   }

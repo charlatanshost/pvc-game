@@ -98,6 +98,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/93_singing.png"><img src="screenshots/thumbs/93_singing.jpg" alt="The player and the fisher side by side at dusk, singing toward the village fire"></a><br><sub><b>A song by the fire:</b> of an evening, side by side, hand on heart. Friends nearby join in.</sub></td>
 <td><a href="screenshots/life_sim/94_dancing_along.png"><img src="screenshots/thumbs/94_dancing_along.jpg" alt="The player dancing on a path, villagers turned toward them clapping and dancing along"></a><br><sub><b>Emotes:</b> Z to wave, cheer, dance, clap, laugh, bow, shrug or think. Villagers about look over; friends wave back or dance along.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/95_face_detail.png"><img src="screenshots/thumbs/95_face_detail.jpg" alt="Close-up of a red-haired character in the customizer, with green irises, pupils, lash lines and strands in the hair"></a><br><sub><b>Painted detail:</b> irises, pupils and lash lines, hair in locks and strands, and on clothes hems, seams, buttons and pockets, painted at the exact surface.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

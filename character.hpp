@@ -271,6 +271,9 @@ struct CharPose {
   V3 lantern{}; bool lanternLit = false;  // the carried lantern's flame (character space), if it's in hand
   V3 hand[2]{};                           // the palms, left and right (character space: things held, a ball caught)
   float browLift = 0.f, browKnit = 0.f, headPitch = 0.f;  // the expression: brows up, inner ends down (head units); the head tipped forward (radians)
+  // painted detail (characterColor): the eyes and their lids (head units), the torso's bow and levels, garment styles
+  float eyeX = 0.f, eyeY = 0.f, eyeR = 0.f, lidUp = 0.f, lidLo = 0.f, eyeTilt = 0.f;
+  float bow = 0.f, bowY = 0.f, bowZ = 0.f, waistY = 0.f, waistW = 0.f; int style = 0;
 };
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
@@ -825,8 +828,22 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   }
   for (int side = -1; side <= 1; side += 2)  // (open: a wider carve, down between the parted lips)
     cone(kPartMouth | kCarve, H(0, my - 0.07f * mo, lz + 0.06f), (0.012f + 0.09f * mo) * hr, H(side * mw * 1.02f, my + sm - 0.02f * mo, cz + 0.03f), (0.007f + 0.02f * mo) * hr, 0.004f);
-  // eyes in their sockets: white, iris, pupil (hard edges); upper lid (blinks) and lower lid
-  // (brows are painted in characterColor)
+  // eyes in their sockets: upper lid (blinks) and lower lid, then white, iris, pupil (hard
+  // edges; the iris and pupil are painted on in characterColor, these give the cornea's bulge).
+  // The lids come first so they can blend into the socket (no ball-in-a-hole edge) without
+  // the blend swelling them over the eyeball. (Brows are painted too.)
+  for (int side = -1; side <= 1; side += 2) {
+    V3 e = H(side * ex, ey, 0.66f);
+    const float eo = cp.eyeOpen - 1.f, tilt = 0.55f * cp.eyeTilt;
+    // lid plane heights (eye radii; the planes lean forward, so the lid edges cross the
+    // front of the eye lower than this): about 0.4 eye radii above and below its center
+    float open = 0.64f + 0.3f * eo + 0.45f * fc[kFaceEyes] - 1.35f * blink - 0.08f * old;
+    const float lower = 0.58f + 0.15f * eo - 0.22f * std::fmax(fc[kFaceSmile], 0.f) + 0.12f * std::fmax(fc[kFaceEyes], 0.f);  // (a smile pushes the lower lids up)
+    out.lidUp = open; out.lidLo = lower;
+    // tilt: the lid lines rise (or drop) toward the outer corners
+    cap(kPartSkin, e, er * 1.12f * hr, V3{-side * tilt, 1, 0.35f}, open * er * hr, 0.006f);
+    cap(kPartSkin, e, er * 1.08f * hr, V3{side * tilt, -1, 0.25f}, lower * er * hr, 0.006f);
+  }
   for (int side = -1; side <= 1; side += 2) {
     V3 e = H(side * ex, ey, 0.66f);
     V3 gaze = norm(V3{side * 0.04f, -0.02f, 1.f});
@@ -834,13 +851,6 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     float ir = 0.5f * er, pr = 0.42f * ir;
     ball(kPartEyes, e + gaze * ((er + 0.08f * er - ir) * hr), ir * hr, 0.f);
     ball(kPartPupil, e + gaze * ((er + 0.1f * er - pr) * hr), pr * hr, 0.f);
-    const float eo = cp.eyeOpen - 1.f, tilt = 0.55f * cp.eyeTilt;
-    float open = 0.26f + 0.3f * eo + 0.45f * fc[kFaceEyes] - 1.35f * blink - 0.08f * old;  // upper lid plane height (eye radii)
-    // (lids barely blend: a blend radius near the eye's size would swell them over the eyeball)
-    // tilt: the lid lines rise (or drop) toward the outer corners
-    cap(kPartSkin, e, er * 1.12f * hr, V3{-side * tilt, 1, 0.35f}, open * er * hr, 0.002f);
-    const float lower = 0.47f + 0.15f * eo - 0.22f * std::fmax(fc[kFaceSmile], 0.f) + 0.12f * std::fmax(fc[kFaceEyes], 0.f);  // (a smile pushes the lower lids up)
-    cap(kPartSkin, e, er * 1.08f * hr, V3{side * tilt, -1, 0.25f}, lower * er * hr, 0.002f);
   }
   // hair: the cranium grown a little, cut by a tilted plane: the hairline runs from the
   // forehead down past the temples to the nape
@@ -930,6 +940,9 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   out.browLift = 0.1f * fc[kFaceBrowUp]; out.browKnit = 0.08f * fc[kFaceBrowKnit]; out.headPitch = nod + bow;
   out.count = n;
   out.head = headC; out.headR = hr;
+  out.eyeX = ex; out.eyeY = ey; out.eyeR = er; out.eyeTilt = 0.55f * cp.eyeTilt;
+  out.bow = bow; out.bowY = hipY; out.bowZ = -0.02f * s; out.waistY = waistY; out.waistW = 0.128f * w * cp.waist * s;
+  out.style = cp.top | (cp.bottom << 4);
   out.browX = ex - 0.15f; out.browW = cp.brows > 0.05f ? (0.07f - 0.006f * f) * cp.brows : 0.f;
   out.browArc = (0.1f + 0.04f * f) * std::pow(std::fmax(cp.browArch, 0.f), 1.6f);  // 0 straight .. 3x the default arch
 }
@@ -1043,6 +1056,9 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   out.browX = pose.browX; out.browW = pose.browW; out.browArc = pose.browArc;
   out.browLift = pose.browLift; out.browKnit = pose.browKnit;
   out.headSin = std::sin(pose.headPitch); out.headCos1 = std::cos(pose.headPitch) - 1.f;
+  out.eyeX = pose.eyeX; out.eyeY = pose.eyeY; out.eyeR = pose.eyeR; out.lidUp = pose.lidUp; out.lidLo = pose.lidLo; out.eyeTilt = pose.eyeTilt;
+  out.bowSin = std::sin(pose.bow); out.bowCos1 = std::cos(pose.bow) - 1.f; out.bowY = pose.bowY; out.bowZ = pose.bowZ;
+  out.waistY = pose.waistY; out.waistW = pose.waistW; out.style = pose.style;
   out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
   return out;
 }
