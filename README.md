@@ -85,6 +85,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/86_carrying_home.png"><img src="screenshots/thumbs/86_carrying_home.jpg" alt="The woodcutter walking across a meadow with a bundle of logs on her shoulder"></a><br><sub><b>Taking the work home:</b> logs on the shoulder, a basket of vegetables, a string of fish; and on market mornings, the goods to the stalls.</sub></td>
+<td><a href="screenshots/life_sim/87_hug.png"><img src="screenshots/thumbs/87_hug.jpg" alt="The player hugging the fisher on the village green, the talk box saying he needed that"></a><br><sub><b>Doing things together:</b> chat, joke, compliment, hug, dance, cheer someone up or tease them. How it goes depends on friendship, their mood and their nature.</sub></td>
+<td><a href="screenshots/life_sim/88_expressions.png"><img src="screenshots/thumbs/88_expressions.jpg" alt="Eight close-ups of one face: neutral, smiling, laughing, sad, cross, surprised, tired and shy"></a><br><sub><b>Moods and faces:</b> villagers feel happy, low, cross or tired from their day and from what you do, and it shows: smiles, frowns, knitted brows, a laugh, a wave hello.</sub></td>
 </tr>
 </table>
 

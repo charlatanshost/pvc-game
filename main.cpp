@@ -518,6 +518,9 @@ int main(int argc, char **argv) {
 
   int spp = getenv("PVC_SPP") ? atoi(getenv("PVC_SPP")) : 1;
   bool animPaused = getenv("PVC_PAUSE") != nullptr;
+  // PVC_EXPR=e,g,t (test views): everyone's expression (kExpr), gesture (kGest) and its time (s)
+  float exprTest[3] = {-1.f, 0.f, 0.f};
+  if (const char *e = getenv("PVC_EXPR")) sscanf(e, "%f,%f,%f", &exprTest[0], &exprTest[1], &exprTest[2]);
   // SVGF-style denoiser for the wavefront path tracer: on by default, N toggles, PVC_DENOISE=0 starts off
   bool denoise = !(getenv("PVC_DENOISE") && !atoi(getenv("PVC_DENOISE")));
   bool denoiseReset = true;
@@ -740,6 +743,11 @@ int main(int argc, char **argv) {
   TalkInfo talkInfo{};
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
+  bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
+  int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;  // your face and gesture from one (expr.hpp), for a while
+  int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
+  float socialClose = 0.f;             // how far in (0..1, eased)
+  std::vector<int> moods;              // each villager's mood (errand.hpp kMood), every half second
   // the villager book (J): your errands (E on one: it's the one you're on, the compass follows it) and
   // the villagers you've met (E: follow them on the compass, `trackNpc`). W/S or the arrows choose.
   bool bookOpen = getenv("PVC_BOOK") && atoi(getenv("PVC_BOOK")), bookPick = false;
@@ -884,6 +892,8 @@ int main(int argc, char **argv) {
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atHome.push_back(char(crowd->atHome(i, hour)));
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
+    c.hour = hour; c.rain = rain > 0.f; c.market = isMarketDay(day) && hour < kMarketTo;
+    if (crowd) for (int i = 0; i < crowd->count(); ++i) c.traits.push_back(crowd->traitKind(i));
     c.midwinter = !fireOn ? 0 : getenv("PVC_MIDWINTER") && atoi(getenv("PVC_MIDWINTER")) ? (hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0) : midwinterPhase(day, hour);
     c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
@@ -2088,8 +2098,13 @@ int main(int argc, char **argv) {
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
       if (animPaused) charAnim.sitAmt = charAnim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
+      playerReactT = std::fmax(playerReactT - dt, 0.f);
+      charAnim.expr = playerReactT > 0.f ? playerExpr : kExprNeutral;
+      charAnim.gesture = playerReactT > 0.f && !customizing ? playerGest : kGestNone;
+      if (exprTest[0] >= 0) { charAnim.expr = int(exprTest[0]); charAnim.gesture = int(exprTest[1]); }
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
+      if (animPaused) { charAnim.snap(); if (exprTest[0] >= 0) charAnim.gestT = exprTest[2]; }  // (paused test views: the face and gesture at once)
       if (fishState != kFishOff) charAnim.yaw = fishYaw;  // facing the float
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
@@ -2124,6 +2139,22 @@ int main(int argc, char **argv) {
         drawAt = g.pos + (lendAt - g.pos) * a;
         drawYaw = charAnim.yaw + std::remainder(lendYaw - charAnim.yaw, 6.2831853f) * a;
         if (lendWho >= 0 || chopSpot >= 0) charAnim.yaw = drawYaw;  // (stays facing the work when you walk off)
+      }
+      {  // doing something with a villager: facing them; a hug or a pat on the shoulder: a step in close
+        const bool with = playerReactT > 0.f && socialWho >= 0 && crowd && socialWho < crowd->count() && !customizing && charAnim.sitAmt <= 0.f;
+        const bool close = with && (playerGest == kGestHug || playerGest == kGestPat);
+        socialClose = animPaused ? (close ? 1.f : 0.f) : socialClose + ((close ? 1.f : 0.f) - socialClose) * std::fmin(1.f, dt * 4.f);
+        if (with || socialClose > 0.001f) {
+          const V3 np = crowd->body(std::max(socialWho, 0)).pos;
+          V3 d = drawAt - np; d.y = 0.f;
+          if (len(d) > 1e-3f) {
+            d = norm(d);
+            const float want = playerGest == kGestHug ? 0.42f : 0.6f, a = socialClose * socialClose * (3.f - 2.f * socialClose);
+            const V3 to = np + d * want;
+            drawAt = drawAt + (V3{to.x, drawAt.y, to.z} - drawAt) * a;
+            if (with) { drawYaw = std::atan2(-d.x, -d.z); charAnim.yaw = drawYaw; }
+          }
+        }
       }
       charRing[slot] = charBaker.bake(poseRing[slot], wearing, drawYaw, drawAt, thirdPerson || customizing);
       if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
@@ -2552,6 +2583,43 @@ int main(int argc, char **argv) {
         // What to say. E: hello, then "any news" (as before). While talking, 1-5 choose:
         // 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give), 5 goodbye.
         int ask = -1;  // 0 E, 1 need, 2 news, 3 like
+        {  // moods, twice a second: their faces (a shy one meeting you is shy, whatever the mood)
+          static float moodT = 0.f;
+          moodT -= dt;
+          if (moodT <= 0.f || animPaused) {
+            moodT = 0.5f;
+            const VillageCtx mc = villageCtx();
+            moods.assign(size_t(crowd->count()), kMoodContent);
+            for (int i = 0; i < crowd->count(); ++i) {
+              const Mood md = village.mood(mc, i);
+              moods[size_t(i)] = md.kind;
+              int f = moodFace(md.kind);
+              if (i == talkNpc && md.kind == kMoodContent && mc.traitOf(i) == kTraitShy && village.level(i) < 1) f = kExprShy;
+              crowd->setMoodFace(i, f, village.level(i));
+            }
+          }
+        }
+        static const int autoSocial = getenv("PVC_AUTOSOCIAL") ? atoi(getenv("PVC_AUTOSOCIAL")) : 0;  // test: do something (1-8) after the first line
+        if (autoTalk && autoSocial > 0 && talkFrames == 70) { socialMode = true; giveKey = autoSocial - 1; }
+        if (talkPressed && socialMode) { socialMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (talkNpc < 0) socialMode = false;
+        if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
+          const int act = giveKey, w = talkNpc;
+          giveKey = -1;
+          if (act < kSocKinds) {
+            SocialResult r;
+            village.social(villageCtx(), w, act, r);
+            talkText = r.line; talkT = kTalkHold;
+            auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
+            crowd->react(w, r.npcExpr, r.npcGest, secs(r.npcGest));
+            playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = secs(r.playerGest); socialWho = w;
+            if (r.res == 0 && r.friendDelta > 0) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
+            else if (r.res == 1 && r.friendDelta < 0) say("THAT DIDN'T GO DOWN WELL", 2.5f);
+            socialMode = false;
+            if (talkLog) printf("talk %s (%s: %s, friendship %+d, mood %s): %s\n", crowd->name(w), kSocName[act], r.res == 0 ? "went well" : r.res == 1 ? "went badly" : "not now",
+                                r.friendDelta, kMoodName[r.npcMood], r.line.c_str());
+          }
+        }
         if (talkPressed && giftMode) { giftMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
         if (talkPressed && swapK >= 0) { swapK = -1; talkPressed = false; talkT = std::max(talkT, kTalkHold); }
         if (talkNpc < 0 || !crowd->atStall(talkNpc)) swapK = -1;
@@ -2573,10 +2641,11 @@ int main(int argc, char **argv) {
           }
         }
         if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
-        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && giveKey >= 0) {
+        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && giveKey >= 0) {
           const int ch = giveKey + 1;
           giveKey = -1;
           if (ch <= 3) ask = ch;
+          else if (ch == 8) { socialMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
           else if ((ch == 6 || ch == 7) && crowd->atStall(talkNpc)) {  // at the market: swap for their goods
@@ -2695,6 +2764,7 @@ int main(int argc, char **argv) {
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             if (!m.empty()) say(m, 4.f);
           }
+          ti.mood = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : 0;
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);  // (in winter, rain is snow: dialogue.hpp)
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
@@ -3193,6 +3263,7 @@ int main(int argc, char **argv) {
         }
       }
       auto c1 = std::chrono::steady_clock::now();
+      if (exprTest[0] >= 0) { crowd->testExpr = int(exprTest[0]); crowd->testGest = int(exprTest[1]); crowd->testGestT = exprTest[2]; }
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
       if (npcLight0 >= 0) {  // the villagers' lanterns: the nearest few lit (a candle's flicker each)
@@ -3849,7 +3920,8 @@ int main(int argc, char **argv) {
             col = 0xc8ffe0;
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
-            lines.push_back(std::string(crowd->name(talkNpc)) + ":");
+            const int mk = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : kMoodContent;  // (and how they seem)
+            lines.push_back(std::string(crowd->name(talkNpc)) + (mk != kMoodContent ? std::string(" - ") + kMoodName[mk] : std::string()) + ":");
             std::string cur, word;
             for (size_t k = 0; k <= talkText.size(); ++k) {  // word wrap
               char c = k < talkText.size() ? talkText[k] : ' ';
@@ -3858,7 +3930,16 @@ int main(int argc, char **argv) {
               cur += (cur.empty() ? "" : " ") + word; word.clear();
             }
             if (!cur.empty()) lines.push_back(cur);
-            if (!talkReq && (giftMode || swapK >= 0)) {  // what to give (or swap): the bag, 1-9
+            if (!talkReq && socialMode) {  // what to do together, 1-8 (grey: not now)
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[0] = 0xffd040;
+              lines.push_back("DO WHAT?  E: BACK"); cols.push_back(0xffd040);
+              const VillageCtx sc = villageCtx();
+              for (int k = 0; k < kSocKinds; ++k) {
+                lines.push_back(std::to_string(k + 1) + "  " + kSocName[k]);
+                cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
+              }
+            } else if (!talkReq && (giftMode || swapK >= 0)) {  // what to give (or swap): the bag, 1-9
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
               std::string head = "GIVE WHAT?  E: BACK";
@@ -3880,7 +3961,7 @@ int main(int argc, char **argv) {
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
               const bool canGive = village.bagSlot(0) >= 0;
-              const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
+              const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE     8  DO SOMETHING..."};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
               if (crowd->atStall(talkNpc)) {  // at the market: what they sell, and how many are left
                 for (int k = 0; k < 2; ++k) {

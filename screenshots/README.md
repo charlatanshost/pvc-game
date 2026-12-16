@@ -95,6 +95,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 84_rowing.png | The fisher rowing out onto the open lake in their boat (`PVC_BOAT=2`) |
 | 85_boat_fishing.png | Out on the lake, fishing over the stern (`PVC_BOAT=1`) |
 | 86_carrying_home.png | The woodcutter taking a bundle of logs home on her shoulder (`PVC_CARRY=1`) |
+| 87_hug.png | A hug with a close friend, from the talk menu's "Do something..." (`PVC_AUTOSOCIAL=4`) |
+| 88_expressions.png | One face showing each expression: neutral, happy, laughing, sad; cross, surprised, tired, shy (`PVC_EXPR`) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

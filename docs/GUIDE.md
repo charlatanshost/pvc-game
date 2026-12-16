@@ -57,7 +57,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes) |
 | Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
-| 1-5 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye |
+| 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose; E back) |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
@@ -134,6 +134,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
+| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-8, the menu's order; test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -176,6 +177,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MIDWINTER` | off | `1`: every evening is midwinter night (lanterns lit, the village round the fire, presents) |
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
+| `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
@@ -324,6 +326,28 @@ gave you the errand reminds you of it; anyone else tells you who asked you for w
 no errand going, they ask for help if they need it), 2 ANY NEWS? (gossip, who needs a hand,
 orb hints, places, small talk: what E gives too), 3 WHAT DO YOU LIKE?, 4 GIVE A GIFT...
 and 5 GOODBYE. With a CLOSE FRIEND there's also 6 COME FOR A WALK? (see below); with anyone at work, 6 LEND A HAND.
+8 DO SOMETHING... opens the things you can do together (below).
+
+**Moods.** Each villager has a mood, shown beside their name when you talk (HAPPY, IN HIGH
+SPIRITS, SAD, CROSS, TIRED, UNWELL; nothing when they're content) and on their face. It comes
+from their nature (a cheerful soul starts higher than a worrier; a grumpy one turns cross
+where others get sad), their day (a need on their mind, missing a friend, illness, rain,
+a festival or market day, being up late) and what's just happened: something that went well
+lifts them for a few hours, something that went badly stings for as long. It shows in how
+they greet you too, and a language model told their mood lets it colour its lines. Friends
+wave hello; others nod. Villagers chatting with each other laugh, nod and shrug now and then,
+and at a gathering some dance or clap along.
+
+**Doing things together (8).** CHAT A WHILE, TELL A JOKE, PAY A COMPLIMENT, HUG, DANCE,
+CHEER THEM UP, ASK HOW THEY ARE and TEASE. Greyed out: not yet (a hug needs a FRIEND, dancing
+and teasing at least FRIENDLY; cheering up needs someone sad, cross, tired or unwell). Whether
+it goes well depends on your friendship, their mood, their nature (the joker loves a joke and
+a tease, the shy one doesn't; the warm one gives the best hugs; everyone dances at a festival)
+and how often you've tried it today (the same joke again wears thin). Both of you act it out:
+you hug, they hug back; they laugh at your joke while you shrug at the punchline; you dance
+together. Going well: a little friendship (at most 8 a day from these, each) and a better mood;
+going badly: a little less, and a sour mood for a while. Asking how they are always works:
+they tell you why they feel the way they do.
 
 **A walk with a close friend.** Ask a CLOSE FRIEND (6 while talking) and they'll come along
 with you, unless they're working, ill, it's getting late (after half past six) or you've

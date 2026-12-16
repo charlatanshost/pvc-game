@@ -855,6 +855,68 @@ int main() {
     CHECK(said >= 3);
     for (int l = 3; l < 60; l += 3) { f.line = l; const std::string w = npcSay(f); if (w.find("boat") != std::string::npos) { printf("  boat: %s\n", w.c_str()); break; } }
   }
+  {  // moods and doing things together
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida"}; c.ages = {30.f, 50.f, 40.f}; c.seed = 7; c.day = 3; c.hour = 11.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitShy};
+    Village v; v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    CHECK(v.mood(c, 0).kind == kMoodHappy);    // a cheerful soul on a fair day
+    CHECK(v.mood(c, 2).kind == kMoodContent);
+    VillageCtx late = c; late.hour = 22.f; CHECK(v.mood(late, 0).kind == kMoodTired);
+    v.needs[1].kind = kNeedLonely; v.needs[1].day = 3; VillageCtx wet = c; wet.rain = true;
+    CHECK(v.mood(wet, 1).kind == kMoodCross);  // grumpy, lonely and rained on
+    v.needs[2].kind = kNeedSick; CHECK(v.mood(c, 2).kind == kMoodUnwell);
+    VillageCtx fest = c; fest.festival = 2; v.needs[2] = NpcNeed{}; CHECK(v.mood(fest, 0).kind == kMoodElated);
+    // not friends enough: no harm done
+    SocialResult r;
+    CHECK(v.social(c, 2, kSocHug, r) == 2 && r.friendDelta == 0 && !r.line.empty());
+    CHECK(v.socialCan(c, 0, kSocCheer) == 2);  // nothing to cheer up
+    CHECK(v.socialCan(wet, 1, kSocCheer) == 0);
+    // asking how they are: always fine, the reason they give
+    CHECK(v.social(wet, 1, kSocAsk, r) == 0 && r.line.find("missing") != std::string::npos);
+    printf("  ask: %s\n", r.line.c_str());
+    // cheering up works most times, and the lift shows in their mood (then wears off)
+    int lifted = 0;
+    for (int d = 10; d < 30; ++d) {
+      Village w; VillageCtx cc = wet; cc.day = d; w.newDay(cc); for (auto &n : w.needs) n = NpcNeed{};
+      w.needs[1].kind = kNeedLonely; w.needs[1].day = d;
+      w.mem[1].friendship = 30;
+      if (w.social(cc, 1, kSocCheer, r) == 0) {
+        ++lifted;
+        CHECK(r.friendDelta > 0 && w.mood(cc, 1).kind != kMoodCross);
+        VillageCtx later = cc; later.hour += kMoodFade + 0.5f; CHECK(w.mood(later, 1).kind == kMoodCross);
+      }
+    }
+    CHECK(lifted >= 10);
+    printf("  cheered up %d of 20\n", lifted);
+    // the same joke again and again: it wears thin; friendship from it is capped for the day
+    v.mem[0].friendship = 60;
+    int good = 0, gained = 0;
+    for (int k = 0; k < 6; ++k) { if (v.social(c, 0, kSocJoke, r) == 0) ++good; gained += r.friendDelta; }
+    CHECK(good < 6 && gained <= kSocialFriendMax);
+    CHECK(v.mem[0].socialTimes[kSocJoke] == 6);
+    // hugs between friends; teasing a worrier goes badly more often than a joker
+    int okW = 0, okJ = 0;
+    for (int d = 0; d < 40; ++d) {
+      VillageCtx cc = c; cc.day = 100 + d; cc.traits = {kTraitWorrier, kTraitJoker, kTraitShy};
+      Village w; w.newDay(cc); for (auto &n : w.needs) n = NpcNeed{};
+      w.mem[0].friendship = w.mem[1].friendship = 40;
+      okW += w.social(cc, 0, kSocTease, r) == 0;
+      okJ += w.social(cc, 1, kSocTease, r) == 0;
+      if (r.res == 1) CHECK(r.friendDelta < 0 && r.npcExpr == kExprCross);
+    }
+    CHECK(okJ > okW + 10);
+    printf("  teasing: the joker laughed %d of 40, the worrier %d\n", okJ, okW);
+    // reactions: a hug is returned, a dance danced
+    VillageCtx cc = c; cc.traits = {kTraitWarm, kTraitCheerful, kTraitShy};
+    Village w; w.newDay(cc); for (auto &n : w.needs) n = NpcNeed{};
+    w.mem[0].friendship = 90; w.mem[1].friendship = 90;
+    if (w.social(cc, 0, kSocHug, r) == 0) CHECK(r.npcGest == kGestHug && r.playerGest == kGestHug);
+    if (w.social(cc, 1, kSocDance, r) == 0) CHECK(r.npcGest == kGestDance && r.playerGest == kGestDance);
+    printf("  dance: %s\n", r.line.c_str());
+    TalkInfo t{}; t.name = "Rosa"; t.age = 30; t.trait = "kind"; t.hour = 10.f; t.met = 1; t.line = 0;
+    for (int k = 0; k < kMoodKinds; ++k) { t.mood = k; const std::string g = npcSay(t); CHECK(npcCheck(t, g)); if (k == kMoodCross) printf("  cross hello: %s\n", g.c_str()); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -10,6 +10,7 @@
 #pragma once
 #include "staging.hpp"
 #include "scene.hpp"
+#include "expr.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -120,6 +121,14 @@ struct CharacterAnim {
   bool rodOwn = false; float rod = 0.f;  // the player's rod (kWorkFish): rod -1 pulled down by a bite .. 1 lifted to strike; else the villagers' own tug
   bool sit = false; float sitAmt = 0.f, seatH = 0.49f;  // set by the owner: sitting on a seat seatH up (m, under the feet); blended in
   int carry = kCarryNone; int carryKind = kCarryNone; float carryAmt = 0.f;  // set by the owner: a load carried (kCarry); the one shown, blended in
+  int expr = kExprNeutral; float face[kFaceN] = {};  // set by the owner: the expression (kExpr); the face shown, eased toward it
+  int gesture = kGestNone, gestKind = kGestNone; float gestAmt = 0.f, gestT = 0.f;  // set by the owner: a gesture (kGest); the one shown, blended in; its time
+  // paused views (dt 0): the face and the gesture at once
+  void snap() {
+    const float *t = exprFace(expr);
+    for (int k = 0; k < kFaceN; ++k) face[k] = t[k];
+    gestKind = gesture; gestAmt = gesture != kGestNone ? 1.f : 0.f;
+  }
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
   void update(float dt, float speed, V3 moveDir, bool grounded) {
@@ -132,6 +141,11 @@ struct CharacterAnim {
     sitAmt += ((sit ? 1.f : 0.f) - sitAmt) * std::fmin(1.f, dt * 2.5f);
     if (carry != kCarryNone && carryAmt < 0.01f) carryKind = carry;  // (a new load only once the old one is put down)
     carryAmt += ((carry != kCarryNone && carry == carryKind ? 1.f : 0.f) - carryAmt) * std::fmin(1.f, dt * 4.f);
+    const float *ft = exprFace(expr);
+    for (int k = 0; k < kFaceN; ++k) face[k] += (ft[k] - face[k]) * std::fmin(1.f, dt * 6.f);
+    if (gesture != gestKind && gestAmt < 0.05f) { gestKind = gesture; gestT = 0.f; }  // (the next one once the last has let go)
+    gestAmt += ((gesture != kGestNone && gesture == gestKind ? 1.f : 0.f) - gestAmt) * std::fmin(1.f, dt * 5.f);
+    gestT += dt;
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
@@ -255,6 +269,7 @@ inline CharacterParams randomCharacter(uint32_t seed) {
 struct CharPose {
   CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f;
   V3 lantern{}; bool lanternLit = false;  // the carried lantern's flame (character space), if it's in hand
+  float browLift = 0.f, browKnit = 0.f, headPitch = 0.f;  // the expression: brows up, inner ends down (head units); the head tipped forward (radians)
 };
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
@@ -296,6 +311,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float tuck = 0.9f * an.air;                                // knees up in the air
   const float bt = std::fmod(an.time, 3.7f);                       // blink every 3.7 s, 0.16 s long
   const float blink = bt < 0.16f ? std::sin(bt / 0.16f * 3.14159265f) : 0.f;
+  const float *fc = an.face;                                       // the expression (kFace)
+  const float mo = std::fmax(fc[kFaceOpen], 0.f);                  // mouth open: the jaw drops
 
   // ---- legs: thigh, knee, shin with a calf, foot. Proportions of an adult (1.75 m: hip joint at 0.91 m).
   const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.085f * s;
@@ -350,6 +367,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float wa = cp.waist, ch = cp.chest;
   const float shX = (0.195f - 0.025f * f) * w * cp.shoulders * s;
   const float chestW = (0.155f - 0.018f * f) * w * cp.shoulders * s;
+  const int torsoStart = n;  // (bowing tips everything from here on forward about the hips)
   ell(kPartPants, V3{0, pelvisY, -0.008f * s}, V3{0.152f * w * hp, 0.105f, 0.1f * std::sqrt(w)} * s, 0.05f);
   ell(kPartShirt, V3{0, waistY, 0.f}, V3{(0.128f - 0.014f * f) * w * wa * (1.f + 0.25f * cp.belly), 0.12f * tl, (0.092f * std::sqrt(w) * wa + 0.03f * cp.belly)} * s, 0.06f);
   ell(kPartShirt, V3{0, chestY, -0.005f * s}, V3{chestW / s, 0.155f * tl, (0.1f - 0.008f * f) * std::sqrt(w) * (0.92f + 0.08f * ch + 0.06f * mus)} * s, 0.06f);
@@ -365,7 +383,9 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   }
   if (cp.belly > 0.01f)
     ball(kPartShirt, V3{0, waistY - 0.03f * s, 0.035f * s + 0.05f * cp.belly * s}, (0.07f + 0.07f * cp.belly) * w * s, 0.1f);
+  int skirtAt = -1;
   if (cp.bottom == kBottomSkirt) {  // (sitting: over the lap, toward the knees)
+    skirtAt = n;
     const V3 top{0, waistY - 0.05f * s, 0}, hem = V3{0, kneeY + 0.06f * s, 0.01f * s} + (V3{0, hipY - 0.01f * s, 0.3f * L * s} - V3{0, kneeY + 0.06f * s, 0.01f * s}) * st;
     const V3 up = st > 0.f ? norm(top - hem) : V3{0, 1, 0};
     clip(cone2(kPartShirt, kPartPants, 0.f, top, 0.13f * w * hp * s, hem, 0.19f * w * hp * s, 0.03f), up, hem + up * (0.01f * s));  // flat hem; (its rounded top shows the shirt: clean waistline)
@@ -509,6 +529,73 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       else piece(kPartLeaf, c + V3{-0.06f * s, 0.07f * s, 0.f}, 0.075f * s, c + V3{0.06f * s, 0.08f * s, 0.f}, 0.07f * s);
     }
   }
+  // ---- a gesture (not at work or carrying): hand targets gG with weights gW, how tight each fist is,
+  // the elbow's pole; and how far the upper body bows (about the hips) and the head nods (about the neck)
+  const float gw = an.gestKind != kGestNone ? an.gestAmt * (1.f - wb) * (1.f - cb) : 0.f;
+  V3 gG[2] = {}, gPole[2] = {V3{-0.7f, -1.f, -0.3f}, V3{0.7f, -1.f, -0.3f}};
+  float gW[2] = {0.f, 0.f}, gCurl[2] = {0.3f, 0.3f};
+  float bow = 0.12f * fc[kFaceSlump], nod = 0.35f * fc[kFaceHead];
+  if (gw > 0.f) {
+    const float T = an.gestT;
+    auto P = [&](float x, float y, float z) { return V3{x * s, shoulderY + y * s, z * s}; };
+    auto sm = [](float x) { x = std::fmin(std::fmax(x, 0.f), 1.f); return x * x * (3.f - 2.f * x); };
+    auto both = [&](float curl) { gW[0] = gW[1] = gw; gCurl[0] = gCurl[1] = curl; };
+    switch (an.gestKind) {
+      case kGestWave:  // the right hand raised beside the head, waving side to side
+        gG[1] = P(0.3f + 0.08f * std::sin(T * 8.f), 0.24f, 0.1f); gW[1] = gw; gCurl[1] = 0.f; gPole[1] = {1.f, -0.6f, 0.f};
+        break;
+      case kGestCheer:  // both fists punched up, looking up
+        for (int k = 0; k < 2; ++k) gG[k] = P((k ? 0.24f : -0.24f), 0.52f + 0.05f * std::sin(T * 9.f + 3.14159f * k), 0.06f);
+        both(0.9f); gPole[0] = {-1.f, 0.f, 0.f}; gPole[1] = {1.f, 0.f, 0.f}; nod -= 0.2f * gw;
+        break;
+      case kGestBow: {  // a hand to the stomach and a bow from the hips; held, then back up
+        const float e = sm(T / 0.5f) * (1.f - sm((T - 1.3f) / 0.6f));
+        gG[1] = P(0.03f, -0.42f, 0.17f); gW[1] = gw; gCurl[1] = 0.25f;
+        bow += 0.55f * e * gw; nod += 0.2f * e * gw;
+        break;
+      }
+      case kGestHug:  // both arms round someone just in front
+        for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.09f : -0.09f), -0.16f, 0.4f); gPole[k] = {k ? 1.f : -1.f, -0.3f, 0.f}; }
+        both(0.5f); nod += 0.08f * gw;
+        break;
+      case kGestDance: {  // the arms pumping in turn to a beat, the head bobbing, a sway
+        const float ph = T * 6.2831853f * 1.1f;
+        for (int k = 0; k < 2; ++k) {
+          const float up = 0.5f + 0.5f * std::sin(ph + 3.14159f * k), sd = k ? 1.f : -1.f;
+          gG[k] = P(sd * (0.26f + 0.06f * up), -0.28f + 0.5f * up, 0.2f); gPole[k] = {sd, -0.7f, 0.f};
+        }
+        both(0.8f); nod += 0.12f * std::sin(2.f * ph) * gw; bow += 0.05f * std::sin(ph) * gw;
+        break;
+      }
+      case kGestShrug: {  // the hands out, palms up
+        const float e = sm(T / 0.3f) * (1.f - sm((T - 1.4f) / 0.4f));
+        for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.36f : -0.36f), -0.46f, 0.22f); gPole[k] = {k ? 0.6f : -0.6f, -1.f, -0.4f}; }
+        both(0.f); gW[0] *= e; gW[1] *= e; nod -= 0.06f * e * gw;
+        break;
+      }
+      case kGestLaugh:  // hands on the belly, doubled over a little, shaking
+        for (int k = 0; k < 2; ++k) gG[k] = P((k ? 0.1f : -0.1f), -0.42f, 0.21f);
+        both(0.4f); bow += (0.12f + 0.05f * std::sin(T * 13.f)) * gw; nod -= 0.12f * gw;
+        break;
+      case kGestClap: {  // hands meeting in front
+        const float c = std::fabs(std::sin(T * 6.f));
+        for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 1.f : -1.f) * (0.015f + 0.09f * c), -0.22f, 0.34f); gPole[k] = {k ? 1.f : -1.f, -1.f, 0.2f}; }
+        both(0.05f);
+        break;
+      }
+      case kGestPat:  // a hand on the shoulder of someone in front, patting
+        gG[1] = P(0.1f, -0.04f + 0.025f * std::sin(T * 7.f), 0.5f); gW[1] = gw; gCurl[1] = 0.25f; nod += 0.12f * gw;
+        break;
+      case kGestNod:  // yes
+        nod += 0.17f * (0.5f - 0.5f * std::cos(T * 7.f)) * gw;
+        break;
+      case kGestThink:  // the chin on the right fist, the left arm across under the elbow
+        gG[1] = P(0.03f, 0.05f, 0.13f); gPole[1] = {0.3f, -1.f, 0.6f};
+        gG[0] = P(0.1f, -0.33f, 0.17f); gPole[0] = {-0.5f, -1.f, 0.2f};
+        both(0.9f); gCurl[0] = 0.4f; nod += 0.1f * gw;
+        break;
+    }
+  }
   // two-bone reach: elbow and wrist for a wrist target (elbow toward `pole`)
   auto reach = [](V3 sh, V3 target, float l1, float l2, V3 pole, V3 &el, V3 &wr) {
     V3 d = target - sh;
@@ -524,7 +611,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- arms, swinging opposite to the legs
   const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
-  const float la = an.lanternAmt * (1.f - wb) * (1.f - st) * (1.f - cb);  // the lantern (not while at work, sitting or carrying)
+  const float la = an.lanternAmt * (1.f - wb) * (1.f - st) * (1.f - cb) * (1.f - gW[1]);  // the lantern (not while at work, sitting, carrying or using the hand)
   V3 rWr{}, rFd{0, -1, 0};                      // the right hand, for the lantern
   for (int side = -1; side <= 1; side += 2) {
     float swing = -side * sw * 0.8f - 0.6f * an.air;
@@ -554,6 +641,14 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       el = el + (we - el) * la; wr = wr + (ww - wr) * la;
       dir2 = norm(wr - el);
     }
+    if (gW[side > 0] > 0.f) {  // a gesture: over everything else
+      const V3 g = gG[side > 0];
+      V3 we, ww;
+      reach(sh, g + norm(sh - g) * (0.06f * hs), upper, fore, gPole[side > 0], we, ww);
+      const float k = gW[side > 0];
+      el = el + (we - el) * k; wr = wr + (ww - wr) * k;
+      dir2 = norm(wr - el);
+    }
     if (cp.top == kTopTank) cone(kPartSkin, sh, 0.047f * armR * s, el, 0.036f * armR * s, 0.04f);
     else if (cp.top == kTopTee) cone2(kPartShirt, kPartSkin, 0.45f, sh, 0.052f * armR * s, el, 0.038f * armR * s, 0.04f);
     else cone(kPartShirt, sh, 0.052f * armR * s, el, 0.04f * armR * s, 0.04f);
@@ -569,7 +664,9 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     for (int k = -1; k <= 1; ++k)
       cone(kPartSkin, wr + fd * (0.012f * hs) + across * (k * 0.019f * hs), 0.014f * hs, wr + fd * (0.07f * hs) + across * (k * 0.021f * hs),
            0.012f * hs, 0.01f);
-    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f}, curl = 0.32f + 0.25f * an.air + 0.6f * hb[side > 0] + (side > 0 ? 0.6f * la : 0.f);  // (gripping)
+    float curl = 0.32f + 0.25f * an.air + 0.6f * hb[side > 0] + (side > 0 ? 0.6f * la : 0.f);  // (gripping)
+    curl += (gCurl[side > 0] - curl) * gW[side > 0];
+    const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f};
     if (side > 0) { rWr = wr; rFd = fd; }
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
@@ -610,18 +707,19 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     add(kPrimTorus, kPartAccent, V3{0, shoulderY + 0.035f * s, 0.f}, nr + 0.02f * s, norm(V3{0, 1.f, 0.3f}), 0.032f * s, 0.01f);
     cone(kPartAccent, V3{0.035f * s, shoulderY + 0.01f * s, 0.07f * s}, 0.028f * s, V3{0.05f * s, shoulderY - 0.2f * s, 0.09f * w * s + 0.03f * cp.belly * s}, 0.025f * s, 0.01f);
   }
+  const int headStart = n;  // (nodding turns everything from here on about the top of the neck)
   // cranium (a taller forehead raises the top of the skull; the hair follows it)
   const V3 crC = H(0, 0.18f + 0.43f * (cp.forehead - 1.f), -0.08f), crR = V3{0.76f, 0.86f * cp.forehead, 0.96f} * hr;
   ell(kPartSkin, crC, crR, 0.03f);
   ell(kPartSkin, H(0, -0.3f, 0.22f), V3{0.6f * jw, 0.62f, 0.6f} * hr, 0.03f);                 // face: cheeks, upper jaw
   for (int side = -1; side <= 1; side += 2) {
-    cone(kPartSkin, H(side * 0.58f * jw, -0.3f, -0.1f), 0.16f * hr, H(side * 0.24f * jw, -0.86f, 0.48f), 0.12f * hr, 0.03f);  // jaw
+    cone(kPartSkin, H(side * 0.58f * jw, -0.3f, -0.1f), 0.16f * hr, H(side * 0.24f * jw, -0.86f - 0.12f * mo, 0.48f - 0.03f * mo), 0.12f * hr, 0.03f);  // jaw
     const float ck = cp.cheeks - 1.f;
     ball(kPartSkin, H(side * (0.43f + 0.06f * ck), -0.1f + 0.04f * ck, 0.5f + 0.1f * ck), (0.17f + 0.05f * ck) * hr, 0.03f);  // cheekbone
     cone(kPartSkin, H(side * 0.05f, 0.24f, 0.8f), (0.09f + 0.03f * (1.f - f)) * hr,
          H(side * 0.48f, 0.27f, 0.6f), (0.07f + 0.02f * (1.f - f)) * hr, 0.03f);                                            // brow ridge
   }
-  ball(kPartSkin, H(0, -0.88f, 0.58f), (0.15f + 0.03f * (1.f - f)) * cp.chin * hr, 0.025f);                                // chin
+  ball(kPartSkin, H(0, -0.88f - 0.14f * mo, 0.58f - 0.03f * mo), (0.15f + 0.03f * (1.f - f)) * cp.chin * hr, 0.025f);                                // chin
   // nose: bridge from between the eyes (via a midpoint: flat .. high, aquiline), rounded tip
   // (down .. upturned), nostril wings (width)
   const float ns = cp.noseSize, nb = cp.noseBridge, nw = cp.noseWidth, nt = cp.noseTip;
@@ -651,7 +749,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   };
 
   // beard and mustache (before the lips and the mouth carve, so the mouth stays open)
-  const float my = -0.56f, mw = 0.21f * cp.mouthWidth, sm = 0.06f * cp.smile;
+  const float my = -0.56f, mw = 0.21f * cp.mouthWidth * (1.f + 0.08f * std::fmax(fc[kFaceSmile], 0.f) - 0.1f * mo), sm = 0.06f * cp.smile + 0.09f * fc[kFaceSmile];
   const float lz = faceZ(0.f, my), cz = faceZ(mw, my + sm);
   if (cp.facialHair == kFaceBeard)
     clip(ell(kPartHair, H(0, -0.42f, 0.2f), V3{0.66f * jw, 0.62f, 0.62f} * hr, 0.02f), V3{0, -1, -0.15f}, H(0, my + 0.05f, 0));
@@ -663,11 +761,11 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float lipF = (1.f + 0.25f * f) * cp.lips;
   for (int side = -1; side <= 1; side += 2) {
     V3 corner = H(side * mw, my + sm, cz - 0.02f);
-    cone(kPartLips, H(0, my + 0.03f, lz - 0.012f), 0.028f * lipF * hr, corner, 0.01f * hr, 0.008f);
-    cone(kPartLips, H(0, my - 0.035f, lz - 0.02f), 0.035f * lipF * hr, corner, 0.01f * hr, 0.008f);
+    cone(kPartLips, H(0, my + 0.03f + 0.03f * mo, lz - 0.012f), 0.028f * lipF * hr, corner, 0.01f * hr, 0.008f);
+    cone(kPartLips, H(0, my - 0.035f - 0.17f * mo, lz - 0.02f - 0.04f * mo), 0.035f * lipF * hr, corner, 0.01f * hr, 0.008f);
   }
-  for (int side = -1; side <= 1; side += 2)
-    cone(kPartMouth | kCarve, H(0, my, lz + 0.06f), 0.012f * hr, H(side * mw * 1.02f, my + sm, cz + 0.03f), 0.007f * hr, 0.004f);
+  for (int side = -1; side <= 1; side += 2)  // (open: a wider carve, down between the parted lips)
+    cone(kPartMouth | kCarve, H(0, my - 0.07f * mo, lz + 0.06f), (0.012f + 0.09f * mo) * hr, H(side * mw * 1.02f, my + sm - 0.02f * mo, cz + 0.03f), (0.007f + 0.02f * mo) * hr, 0.004f);
   // eyes in their sockets: white, iris, pupil (hard edges); upper lid (blinks) and lower lid
   // (brows are painted in characterColor)
   for (int side = -1; side <= 1; side += 2) {
@@ -678,11 +776,12 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     ball(kPartEyes, e + gaze * ((er + 0.08f * er - ir) * hr), ir * hr, 0.f);
     ball(kPartPupil, e + gaze * ((er + 0.1f * er - pr) * hr), pr * hr, 0.f);
     const float eo = cp.eyeOpen - 1.f, tilt = 0.55f * cp.eyeTilt;
-    float open = 0.26f + 0.3f * eo - 1.35f * blink - 0.08f * old;  // upper lid plane height (eye radii)
+    float open = 0.26f + 0.3f * eo + 0.45f * fc[kFaceEyes] - 1.35f * blink - 0.08f * old;  // upper lid plane height (eye radii)
     // (lids barely blend: a blend radius near the eye's size would swell them over the eyeball)
     // tilt: the lid lines rise (or drop) toward the outer corners
     cap(kPartSkin, e, er * 1.12f * hr, V3{-side * tilt, 1, 0.35f}, open * er * hr, 0.002f);
-    cap(kPartSkin, e, er * 1.08f * hr, V3{side * tilt, -1, 0.25f}, (0.47f + 0.15f * eo) * er * hr, 0.002f);
+    const float lower = 0.47f + 0.15f * eo - 0.22f * std::fmax(fc[kFaceSmile], 0.f) + 0.12f * std::fmax(fc[kFaceEyes], 0.f);  // (a smile pushes the lower lids up)
+    cap(kPartSkin, e, er * 1.08f * hr, V3{side * tilt, -1, 0.25f}, lower * er * hr, 0.002f);
   }
   // hair: the cranium grown a little, cut by a tilted plane: the hairline runs from the
   // forehead down past the temples to the nape
@@ -730,21 +829,47 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       gz = std::fmax(gz, faceZ(ex + rr * std::cos(a), ey + rr * std::sin(a)));
     }
     gz += 0.1f;
+    // (chunky on purpose: anything much thinner than the 6 mm bake voxels breaks up into beads,
+    // more so tipped against the grid by a nod: the tube at least 4.6 mm)
+    const float gt = std::fmax(0.036f * hr, 0.0046f);
     for (int side = -1; side <= 1; side += 2) {
       V3 g = H(side * ex, ey, gz);
-      // (chunky on purpose: anything much thinner than the 6 mm bake voxels breaks up into beads)
-      add(kPrimTorus, kPartAccent, g, gr * hr, V3{0, 0, 1}, 0.036f * hr, 0.f);
+      add(kPrimTorus, kPartAccent, g, gr * hr, V3{0, 0, 1}, gt, 0.f);
       if (cp.glasses == kGlassesShades) add(kPrimCyl, kPartPupil, g, gr * hr, V3{0, 0, 1}, 0.035f * hr, 0.f);
       // temple arms: out to the side of the head, then back to the ear (outside the skin all the way)
       V3 hinge = H(side * (0.84f + 0.08f * std::fmax(cp.cheeks - 1.f, 0.f)), ey + 0.02f, std::fmin(gz - 0.15f, 0.45f));  // (outside wide cheekbones)
-      cone(kPartAccent, H(side * (ex + gr), ey, gz), 0.034f * hr, hinge, 0.038f * hr, 0.f);  // (as thin as the rim where they meet: no lump)
-      cone(kPartAccent, hinge, 0.038f * hr, H(side * 0.83f, ey + 0.03f, -0.12f), 0.034f * hr, 0.f);
+      cone(kPartAccent, H(side * (ex + gr), ey, gz), gt * 0.95f, hinge, gt * 1.05f, 0.f);  // (as thin as the rim where they meet: no lump)
+      cone(kPartAccent, hinge, gt * 1.05f, H(side * 0.83f, ey + 0.03f, -0.12f), gt * 0.95f, 0.f);
     }
-    cone(kPartAccent, H(-(ex - gr), ey + 0.04f, gz), 0.034f * hr, H(ex - gr, ey + 0.04f, gz), 0.034f * hr, 0.f);
+    cone(kPartAccent, H(-(ex - gr), ey + 0.04f, gz), gt * 0.95f, H(ex - gr, ey + 0.04f, gz), gt * 0.95f, 0.f);
   }
 
+  // nodding (the head about the top of the neck), then bowing (the upper body about the hips): turn
+  // the shapes about x (forward tips down). Points, axes and normals turn; ellipsoids pitch about
+  // their centers
+  V3 headC = head;
+  auto turn = [&](int from, float a, V3 pv, int skip) {
+    if (std::fabs(a) < 1e-4f) return;
+    const float ca = std::cos(a), sa = std::sin(a);
+    auto rot = [&](V3 v) { return V3{v.x, v.y * ca - v.z * sa, v.y * sa + v.z * ca}; };
+    auto pt = [&](V3 p) { return pv + rot(p - pv); };
+    for (int i = from; i < n; ++i) {
+      if (i == skip) continue;
+      CharPrim &c = out.prims[i];
+      c.a = pt(c.a);
+      if (c.type == kPrimRoundCone || c.type == kPrimSphere) c.b = pt(c.b);
+      else if (c.type != kPrimEllipsoid) c.b = rot(c.b);
+      else c.rb = std::sin(std::asin(c.rb) + a);  // (pitched about its center)
+      c.cn = rot(c.cn);
+    }
+    headC = pt(headC);
+    if (out.lanternLit && from == torsoStart) out.lantern = pt(out.lantern);
+  };
+  turn(headStart, nod, H(0, -0.62f, -0.2f), -1);
+  turn(torsoStart, bow, V3{0, hipY, -0.02f * s}, skirtAt);
+  out.browLift = 0.1f * fc[kFaceBrowUp]; out.browKnit = 0.08f * fc[kFaceBrowKnit]; out.headPitch = nod + bow;
   out.count = n;
-  out.head = head; out.headR = hr;
+  out.head = headC; out.headR = hr;
   out.browX = ex - 0.15f; out.browW = cp.brows > 0.05f ? (0.07f - 0.006f * f) * cp.brows : 0.f;
   out.browArc = (0.1f + 0.04f * f) * std::pow(std::fmax(cp.browArch, 0.f), 1.6f);  // 0 straight .. 3x the default arch
 }
@@ -856,6 +981,8 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   partColors(cp, out.colors);
   out.head = pose.head; out.headR = pose.headR;
   out.browX = pose.browX; out.browW = pose.browW; out.browArc = pose.browArc;
+  out.browLift = pose.browLift; out.browKnit = pose.browKnit;
+  out.headSin = std::sin(pose.headPitch); out.headCos1 = std::cos(pose.headPitch) - 1.f;
   out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
   return out;
 }

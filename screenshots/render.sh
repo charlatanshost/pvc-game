@@ -74,6 +74,7 @@ SHOTS=(
   "84_rowing|PVC_GAME=0 PVC_STORYALL=1 PVC_BOAT=2 PVC_DAY=4 PVC_TIME=9 PVC_CAM=-87.6,1.5,60.3,-132,-6"
   "85_boat_fishing|PVC_GAME=0 PVC_STORYALL=1 PVC_BOAT=1 PVC_DAY=4 PVC_TIME=9 PVC_CAM=-96.6,1.5,71.0,-132,-6"
   "86_carrying_home|PVC_GAME=0 PVC_CARRY=1 PVC_DAY=9 PVC_TIME=16 PVC_CAM=13.3,4.0,41.7,-42,-14"
+  "87_hug|SAVE=tests/golden/social_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=4 PVC_DUMP_FRAMES=115"
 )
 
 for v in "${SHOTS[@]}"; do
@@ -91,3 +92,21 @@ for v in "${SHOTS[@]}"; do
   python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], optimize=True)" "$TMP/shot.ppm" "$OUT/$name.png"
   echo "wrote $OUT/$name.png"
 done
+
+# 88_expressions: one face (PVC_CHAR_SEED=5) in the customizer showing each expression in turn
+# (expr.hpp kExpr order: neutral, happy, laughing, sad / cross, surprised, tired, shy), 4 x 2
+if [ -z "$FILTER" ] || [[ 88_expressions == *"$FILTER"* ]]; then
+  for e in 0 1 2 3 4 5 6 7; do
+    rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/e$e.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_CHAR_SEED=5 PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_EXPR=$e,0,0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+      || { echo "FAIL 88_expressions (log below)"; tail -5 "$TMP/log"; break; }
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 960))
+for e in range(8):
+    W.paste(Image.open(sys.argv[1] + '/e%d.ppm' % e).crop((1120, 250, 1700, 830)).resize((480, 480), Image.LANCZOS), ((e % 4) * 480, (e // 4) * 480))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/88_expressions.png" && echo "wrote $OUT/88_expressions.png"
+fi

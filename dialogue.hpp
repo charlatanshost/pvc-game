@@ -49,6 +49,7 @@ struct TalkInfo {
   const char *market = nullptr;                    // market day here this morning: where (the village's name)
   const char *boatOut = nullptr;                   // a fisher out in their boat on the lake now (their name; not this villager)
   bool boated = false;                             // this villager was out in their boat this morning
+  int mood = 0;                                    // how they feel (errand.hpp kMood: 0 content, 1 happy, 2 elated, 3 sad, 4 cross, 5 tired, 6 unwell)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -89,7 +90,14 @@ static inline std::string npcSay(const TalkInfo &t) {
   auto one = [&](std::initializer_list<const char *> l) { return *(l.begin() + pick % l.size()); };
   if (kind == kTalkGreet) {
     if (t.stall && t.met) { snprintf(b, sizeof b, one({"Hello again! Anything to swap for my %s?", "Back for some %s? Let's see what you've brought."}), t.stall); return b; }
-    if (t.met) return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
+    if (t.met) switch (t.mood) {  // (how they feel shows in the hello)
+      case 2: return one({"Hello, hello! Isn't it a wonderful day?", "There you are! What a day it is!"});
+      case 3: return one({"Oh. Hello.", "Hello... sorry, I'm not much company today."});
+      case 4: return one({"Hm. Hello.", "What is it?"});
+      case 5: return one({"Oh - hello. Long day.", "Hello. I'm half asleep, forgive me."});
+      case 6: return one({"Hello... I'm a bit under the weather.", "Oh, hello. Don't come too close - I'm not well."});
+      default: return one({"Hello again!", "Back again? Good to see you.", "Oh, it's you again. Hello!"});
+    }
     const char *g = t.hour < 5.f || t.hour >= 22.f ? "You're up late." : t.hour < 12.f ? "Good morning!" : t.hour < 18.f ? "Good afternoon!" : "Good evening!";
     if (t.stall) {  // at the market
       snprintf(b, sizeof b, "%s I'm %s%s%s%s. Fresh %s today - bring me something to swap!", g, t.name, t.own ? " from " : "", t.own ? t.own : "",
@@ -223,6 +231,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
            t.rain ? ((t.season & 3) == 3 ? "snowing" : "rain") : kSky[std::min(std::max(t.weather, 0), 3)],
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string who = head;
+  static const char *kMoodSay[7] = {"", "happy", "in high spirits", "a little low", "cross and short-tempered", "tired", "unwell"};
+  if (t.mood > 0 && t.mood < 7) { who.pop_back(); who += std::string(" Right now you feel ") + kMoodSay[t.mood] + ": let it show.\n"; }
   if (t.job) {  // the village's fisher, farmer...; working now?
     who.pop_back();
     who += std::string(" You are the village ") + t.job + (t.atWork ? std::string(", ") + t.atWork + " right now." : ".") + "\n";

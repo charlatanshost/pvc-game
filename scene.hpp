@@ -33,7 +33,8 @@ struct CharPrim {
   V3 b; float rb;   //   kept where dot(p - a, b) >= rb (b = unit plane normal).
                     // torus: center a, unit axis b, radii ra (ring) rb (tube).
                     // cylinder: center a, unit axis b, radius ra, half length rb.
-                    // ellipsoid: center a, radii b (axis-aligned in character space), ra = largest radius.
+                    // ellipsoid: center a, radii b (axis-aligned in character space, then pitched
+                    //   forward about x by asin(rb): nodding heads, bows), ra = largest radius.
   int type, part;
   float k;          // smooth-union radius with the rest of the body (0 = hard edge)
   float split;      // see `part` (may be past 1: the cone's rounded end; 1e9 = none)
@@ -55,9 +56,10 @@ struct CharacterSDF {
   const sycl::float4 *bounds;  // per primitive: bounding sphere (center, radius), character space
   V3 colors[kNumParts];
   V3 head; float headR;        // skull center and head unit (character space), for skin coloring
-  float browX, browW, browArc, _p3;  // painted brows (head units): inner end x, half height (0: none), arch height
+  float browX, browW, browArc, browLift;  // painted brows (head units): inner end x, half height (0: none), arch height; raised
   V3 prevPos; float prevCosY;  // last frame's feet position and facing (motion vectors for the denoiser and upscaler)
-  float prevSinY, _p4[3];
+  float prevSinY, browKnit;    // brows: inner ends lowered (head units; - raised)
+  float headSin, headCos1;     // the head tipped forward (nodding, bowing): sin, cos - 1 (zero: upright)
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -216,6 +218,8 @@ static inline float charPrimShape(const CharPrim &c, V3 p) {
   if (c.type == kPrimCap) return sycl::fmax(len(p - c.a) - c.ra, c.rb - dot(p - c.a, c.b));
   if (c.type == kPrimEllipsoid) {  // approximate (Quilez): exact on the surface, a bound nearby
     V3 q = p - c.a;
+    const float ps = c.rb, pc = sycl::sqrt(1.f - ps * ps);  // (pitched: back to its own axes)
+    q = V3{q.x, q.y * pc + q.z * ps, q.z * pc - q.y * ps};
     V3 a{q.x / c.b.x, q.y / c.b.y, q.z / c.b.z}, b{a.x / c.b.x, a.y / c.b.y, a.z / c.b.z};
     float k0 = len(a), k1 = sycl::fmax(len(b), 1e-6f);
     return k0 * (k0 - 1.f) / k1;
@@ -410,6 +414,8 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
   const float hr = ch.headR;
   if (part == kPartSkin && hr > 0.f) {
     V3 h = (q - ch.head) * (1.f / hr);  // head units
+    const float hc = 1.f + ch.headCos1, hsn = ch.headSin;  // (undo the nod: head axes)
+    h = V3{h.x, h.y * hc + h.z * hsn, h.z * hc - h.y * hsn};
     auto blob = [&](float x, float y, float z, float r) {
       V3 d = V3{sycl::fabs(h.x) - x, h.y - y, h.z - z};
       return sycl::exp(-dot(d, d) / (r * r));
@@ -422,7 +428,7 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
     // brows blended with the brow ridge into dark wedges: hit points take the nearest shape's color.)
     float bt = (sycl::fabs(h.x) - ch.browX) * 3.f;  // 0 inner end .. 1 outer end
     if (ch.browW > 0.f && h.z > 0.3f && bt > -0.1f && bt < 1.1f) {
-      float yc = 0.215f + ch.browArc * bt * (1.f - bt) - 0.03f * bt;
+      float yc = 0.215f + ch.browArc * bt * (1.f - bt) - 0.03f * bt + ch.browLift - ch.browKnit * sycl::fmax(1.f - bt, 0.f);
       float w = ch.browW * (1.f - 0.55f * bt);
       float m = sycl::smoothstep(-0.1f, 0.08f, bt) * sycl::smoothstep(1.1f, 0.85f, bt) * sycl::smoothstep(w, 0.4f * w, sycl::fabs(h.y - yc));
       float hairs = gnoise(h.x * 70.f, (h.y - 0.4f * sycl::fabs(h.x)) * 260.f, 36u);
