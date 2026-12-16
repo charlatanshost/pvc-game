@@ -280,7 +280,7 @@ int main() {
     Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
     v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
     c.atWork = {1, 1, 1, 1};
-    v.rod = true;  // (else the fisher's first gift is the rod: the fishing test)
+    v.rod = v.axe = true;  // (else the fisher's first gift is the rod: the fishing test)
     for (int i = 0; i < 4; ++i) {
       v.mem[size_t(i)].talks = 1; v.mem[size_t(i)].friendship = 30;
       const int before = kJobProduct[v.jobs[size_t(i)]] >= 0 ? v.bag[size_t(kJobProduct[v.jobs[size_t(i)]])] : 0;
@@ -534,7 +534,7 @@ int main() {
       Village v; v.resize(4); v.needDay = c.day; TalkSpecial s;
       v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
       c.atWork = {1, 1, 1, 1};
-      v.rod = true;
+      v.rod = v.axe = true;
       for (int i = 0; i < 4; ++i) {
         v.mem[size_t(i)].talks = 1; v.mem[size_t(i)].friendship = 30;
         const int it = jobProduct(v.jobs[size_t(i)], sn), before = it >= 0 ? v.bag[size_t(it)] : 0;
@@ -573,6 +573,30 @@ int main() {
     v.pieces.push_back(HomePiece{kPieceChair, 0.f, 0.f, 0.f, true});  // (a fifth chair, past the limit: from an edited save)
     CHECK(v.makePiece(kPieceRug) == 4);  // the house is full
     CHECK(Village::pieceText(kPieceTable) == "4 FIREWOOD" && Village::pieceText(kPieceRug) == "3 FLOWERS, 2 HERBS, BERRIES");
+  }
+  {  // the woodcutter's old axe: the first hand you lend them (any friendship), or once FRIENDLY at their work; then they notice what you've split
+    {
+      Village v; v.resize(4); v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+      std::string r;
+      CHECK(v.lendOffer(c, 1, r) && v.lendDone(c, 1, r) >= -1 && !v.axe);  // the farmer: no axe
+      CHECK(v.lendOffer(c, 2, r)); CHECK(v.lendDone(c, 2, r) == kItemFirewood); CHECK(v.axe); CHECK(r.find("axe") != std::string::npos);
+    }
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
+    v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+    c.atWork = {0, 0, 1, 0};
+    v.mem[2].talks = 3; v.mem[2].friendship = 10;
+    for (int k = 0; k < 6; ++k) { v.mem[2].talks = 3 + k; v.greeting(c, 2, s); }
+    CHECK(!v.axe);  // a stranger: not yet
+    v.mem[2].friendship = 25;
+    CHECK(v.greeting(c, 2, s)); CHECK(v.axe); CHECK(say(c.names[2], s)); CHECK(s.written.find("axe") != std::string::npos);
+    v.woodChopped = 4;
+    int noticed = 0;
+    for (int k = 0; k < 12; ++k) {
+      v.mem[2].talks = 20 + k;
+      if (v.greeting(c, 2, s) && s.written.find("4 bundles") != std::string::npos) { ++noticed; CHECK(say(c.names[2], s)); }
+    }
+    CHECK(noticed > 0);
+    c.atWork.clear();
   }
   {  // fishing: the fisher's old rod for a friend, at work; the catch into the bag (a big one is two), never past it
     Village v; v.resize(2); v.needDay = 0; TalkSpecial s;

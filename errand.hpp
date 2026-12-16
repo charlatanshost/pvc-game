@@ -525,6 +525,8 @@ struct Village {
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
+  bool axe = false;                 // the woodcutter's old axe, given to a friend (deadwood: forage.hpp, main.cpp)
+  int woodChopped = 0;              // bundles you've split with it
 
   // A fish on the line, landed: into the bag (a big one is two); returns how many went in (0: no room)
   int landFish(bool big) {
@@ -1234,6 +1236,22 @@ struct Village {
         s.writtenOnly = true;  // (how to fish: said as written)
         return true;
       }
+      if (jb == kJobWoodcutter && !axe && friendLevel(m.friendship) >= 1) {  // the woodcutter's old axe, once you're friendly
+        axe = true;
+        m.friendship = std::min(100, m.friendship + kFriendTalk);
+        s = {"You've swung mine often enough. Here, take my old axe, I've a new one. There's deadwood all over the island, fallen branches and old stumps. Split it and it's yours.",
+             "you are chopping wood; give the traveller your old axe, since they keep coming by. Tell them there's deadwood all over the island to split for firewood.",
+             {"axe"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+      if (jb == kJobWoodcutter && axe && woodChopped > 0 && (hw & 2u)) {  // they've seen you at it
+        char w[200];
+        snprintf(w, sizeof w, woodChopped >= 10 ? "%d bundles with my old axe? You'll have the whole island tidied!"
+                                                : "%d bundles split already? Keep your back straight and let the axe do the work.", woodChopped);
+        s = {w, "you are chopping wood; you gave the traveller your old axe and they've split " + std::to_string(woodChopped) + " bundles of firewood with it. Praise them kindly.", {"axe"}, woodChopped};
+        return true;
+      }
       if (jb == kJobFisher && rod && fishCaught > 0 && (hw & 2u)) {  // they've seen you at it
         char w[200];
         if (bigFish > 0) snprintf(w, sizeof w, "I hear you landed a big one! %d fish so far? You'll put me out of work.", fishCaught);
@@ -1416,6 +1434,10 @@ struct Village {
     r = it == kItemFish ? "Thanks for the help! Here, one of today's catch is yours."
       : it == kItemVegetables ? "Good work! Take a basket of vegetables home with you."
                               : "Good work! That's a bundle of firewood for you. You earned it.";
+    if (job(i) == kJobWoodcutter && !axe) {  // the first hand you lend the woodcutter: the axe is yours
+      axe = true;
+      r = "You've a good swing! Keep that axe, I've a spare. There's deadwood all over the island, fallen branches by the trees. Split it and it's yours. And take this bundle too.";
+    }
     return it;
   }
   // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).

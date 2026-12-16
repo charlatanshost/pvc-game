@@ -480,7 +480,7 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 // tighter for the furniture you make (they're small for the scale, and fill the view indoors).
 static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
-       : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kItemBoundU * scale;
+       : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f : kItemBoundU * scale;
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1121,6 +1121,16 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
                      sycl::fmax(sdBox(p - V3{0.17f, 0.47f, 0.27f}, {0.04f, 0.05f, 0.012f}), sycl::fabs(p.y - 0.47f) - (p.x - 0.13f) * 1.2f)) * u, 3);
       break;
     }
+    case 41: { // deadwood: a fallen branch on the ground along local x, two side twigs, its broken end pale (forage, kPlantScale)
+      const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
+      const float far = sdBox(p - V3{0.f, 0.08f, 0.f}, {0.6f, 0.14f, 0.34f});
+      if (far > 0.05f) { d = far * u; break; }
+      const float br = sdRoundCone(p, V3{-0.5f, 0.075f, -0.02f}, V3{0.48f, 0.06f, 0.04f}, 0.075f, 0.055f);
+      add(br * u, p.x > 0.5f ? 1 : 0);                                                            // the branch (its broken end)
+      add(sdRoundCone(p, V3{0.1f, 0.09f, 0.02f}, V3{0.34f, 0.13f, 0.3f}, 0.026f, 0.012f) * u, 0);  // twigs
+      add(sdRoundCone(p, V3{-0.22f, 0.08f, -0.03f}, V3{-0.4f, 0.11f, -0.26f}, 0.022f, 0.01f) * u, 0);
+      break;
+    }
     default: { // book: a cloth cover around the pages
       V3 b = q - V3{0.f, 0.025f, 0.f};
       float cover = sycl::fmax(sdBox(b, {0.1f, 0.025f, 0.14f}) - 0.002f, -sdBox(b - V3{0.012f, 0.f, 0.f}, {0.1f, 0.019f, 0.133f}));
@@ -1198,6 +1208,11 @@ static inline V3 itemAlbedo(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind == 41) {  // deadwood: grey-brown bark in rough bands, the broken end pale
+    if (part == 1) return {0.6f, 0.5f, 0.35f};
+    const V3 m = lq * kPlantScale;
+    return V3{0.3f, 0.24f, 0.17f} * (0.8f + 0.2f * sycl::sin(m.x * 37.f + sycl::sin(m.z * 50.f) * 1.5f));
   }
   if (it.kind >= 36 && it.kind <= 40) {  // the second stories'
     const V3 m = lq * kFurnScale;

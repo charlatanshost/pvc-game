@@ -71,6 +71,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/77_lend_a_hand.png"><img src="screenshots/thumbs/77_lend_a_hand.jpg" alt="The player and the woodcutter chopping at the same oak, a progress bar reading HELPING ROSA"></a><br><sub><b>Lending a hand:</b> work beside anyone at their job for a while, then take some of it home: firewood, vegetables or a fish.</sub></td>
 <td><a href="screenshots/life_sim/78_villager_book.png"><img src="screenshots/thumbs/78_villager_book.jpg" alt="The villager book open over the village green: three errands, a list of villagers with friendship bars, and one villager's details"></a><br><sub><b>The villager book:</b> your errands (up to three at once) and everyone you've met; choose one to follow on the compass.</sub></td>
+<td><a href="screenshots/life_sim/79_deadwood.png"><img src="screenshots/thumbs/79_deadwood.jpg" alt="The player splitting a fallen branch by an oak with an axe, a progress bar reading SPLITTING DEADWOOD"></a><br><sub><b>Your own axe:</b> lend the woodcutter a hand once and the axe is yours; split the fallen branches in the woods for firewood.</sub></td>
 </tr>
 </table>
 

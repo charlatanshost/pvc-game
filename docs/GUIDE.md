@@ -174,6 +174,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_TRAIL` | off | `1`: two trails of footprints walked in front of the starting camera once snow lies (test views) |
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
+| `PVC_AXE` | off | test aid: the woodcutter's axe is already yours |
+| `PVC_AUTOCHOP` | off | test aid: with the axe, split the first deadwood in reach |
 | `PVC_AUTOFISH` | off | test aid: casts whenever it can and pulls 0.3 s into each bite; prints casts, bites (with the frame) and catches |
 | `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter; 24: midwinter night) |
 | `PVC_PLAYER_SCENE` | off | `1`: draw the player inside `scene()` as before, instead of in the character passes (A/B timing) |
@@ -343,6 +345,15 @@ beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. W
 one to pick it into your bag; it grows back after three days. Villagers ask you to
 gather some (the compass points to the nearest), love them as gifts, and herbs cure the
 ill.
+
+**Deadwood and the axe.** Fallen branches lie here and there in the woods, about one by
+every seventh tree. The first time you lend the woodcutter a hand, they let you keep the axe
+you used (or they give you their old one once you're FRIENDLY). Then E
+beside a fallen branch splits it: you stand by it and chop for six seconds (a bar shows how
+far along; a move key stops), and a bundle of firewood goes in your bag. The branch is gone
+for four days, then another has fallen there. While you're bringing someone firewood, the
+compass points to the nearest deadwood instead of the woodcutter. The woodcutter notices
+how much you've split.
 
 **At work.** Most villagers have a job and go to work for part of the day: the fisher
 stands on the lake shore with a rod, the farmer hoes a strip of field, the woodcutter

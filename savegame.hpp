@@ -79,6 +79,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
       fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
+  if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);                     // the axe's yours: bundles split
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -168,6 +169,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;
+    else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {
       d.village.chest.assign(size_t(kItemKinds), 0);

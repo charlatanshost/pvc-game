@@ -537,6 +537,10 @@ int main(int argc, char **argv) {
   // lending a worker a hand (talk choice 6 while they're at work, errand.hpp lendOffer): kLendTime of their
   // work beside them (you're drawn at lendAt in their pose, lendAmt blends it in); a move key stops it
   int lendWho = -1, lendPose = 0; float lendT = 0.f, lendYaw = 0.f, lendAmt = 0.f; V3 lendAt{0, 0, 0};
+  // deadwood (forage.hpp, kind kItemFirewood): E beside a fallen branch, with the woodcutter's axe, splits it
+  // for kChopTime (you're drawn beside it, lendAt / lendYaw, in the kWorkSplit pose), then a bundle of firewood
+  constexpr float kChopTime = 6.f;
+  int nearWood = -1, chopSpot = -1; float chopT = 0.f;
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -980,7 +984,7 @@ int main(int argc, char **argv) {
       forage.nearest(at.x, at.z, 40.f, day, view ? 4 * kMaxItems : kMaxItems - is.n, near);  // (the nearest in view, after culling)
       for (int k : near) {
         const ForageSpot &f = forage.spots[size_t(k)];
-        push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind, k);  // herbs grow upright (shape 12)
+        push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind == kItemFirewood ? 41 : f.kind, k);  // herbs grow upright (shape 12); deadwood: shape 41
       }
     }
     if (is.n > 0) {  // a sphere around them all, and the grass trampled around each (a mask near the player)
@@ -1443,8 +1447,8 @@ int main(int argc, char **argv) {
       return true;
     };
     forage.build(terrainEntry ? terrainEntry->seed : 1u, fw);
-    printf("Forage: %zu spots (herbs %d, mushrooms %d, flowers %d, berries %d) in %.0f ms\n", forage.spots.size(), forage.count(kItemHerbs),
-           forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries),
+    printf("Forage: %zu spots (herbs %d, mushrooms %d, flowers %d, berries %d, deadwood %d) in %.0f ms\n", forage.spots.size(), forage.count(kItemHerbs),
+           forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries), forage.count(kItemFirewood),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
   }
   if (getenv("PVC_LIST_OBJ") && !forage.spots.empty()) {  // test aid: the plants nearest the start
@@ -1460,7 +1464,7 @@ int main(int argc, char **argv) {
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
     d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
     for (size_t k = 0; k < forage.picked.size(); ++k)
-      if (forage.picked[k] >= 0 && day - forage.picked[k] < kRegrowDays) d.picked.push_back({int(k), forage.picked[k]});
+      if (forage.picked[k] >= 0 && day - forage.picked[k] < regrowDays(forage.spots[k].kind)) d.picked.push_back({int(k), forage.picked[k]});
     for (const WorkThing &w : workThings) d.work.push_back({w.amt, w.sown});
     for (const WorkThing &w : piles) d.piles.push_back(w.amt);
     bool ok = writeSave(d, savePath);
@@ -1526,6 +1530,7 @@ int main(int argc, char **argv) {
   applySeason(seasonOf(day), false);
   if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
   if (getenv("PVC_ROD")) village.rod = true;  // test aid: the fisher's rod already yours
+  if (getenv("PVC_AXE")) village.axe = true;  // test aid: the woodcutter's axe already yours
   bool keys[256] = {};
   bool dragging = false; int lastX = 0, lastY = 0;
   auto t0 = std::chrono::steady_clock::now(), tPrev = t0, tFps = t0;
@@ -1791,6 +1796,7 @@ int main(int argc, char **argv) {
         forage.nearest(gameHost->pos.x, gameHost->pos.z, kPickReach, day, 4, reach);
         for (int sp : reach) {  // walk over a plant: picked (in view or not)
           const ForageSpot &f = forage.spots[size_t(sp)];
+          if (f.kind == kItemFirewood) continue;  // (deadwood: split with the axe, E)
           const float dx = gameHost->pos.x - f.x, dz = gameHost->pos.z - f.z;
           if (dx * dx + dz * dz > kPickReach * kPickReach || std::fabs(gameHost->pos.y - f.y) > 2.f) continue;
           static int fullSpot = -1;
@@ -1813,9 +1819,10 @@ int main(int argc, char **argv) {
       charAnim.lantern = lampsNow > 0.35f && !customizing && fishState == kFishOff && fishStrike <= 0.f;  // (both hands on the rod)
       charAnim.work = (fishState != kFishOff || fishStrike > 0.f) && !customizing ? kWorkFish : kWorkNone;
       charAnim.rodOwn = true;
-      lendAmt = lendWho >= 0 && !customizing ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
-      if (animPaused && lendWho >= 0) lendAmt = 1.f;
-      if (lendWho >= 0 && !customizing) { charAnim.work = lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
+      const bool atWork = (lendWho >= 0 || chopSpot >= 0) && !customizing;  // lending a hand, or splitting deadwood
+      lendAmt = atWork ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
+      if (animPaused && atWork) lendAmt = 1.f;
+      if (atWork) { charAnim.work = chopSpot >= 0 ? kWorkSplit : lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
       if (animPaused) charAnim.sitAmt = charAnim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
@@ -1854,7 +1861,7 @@ int main(int argc, char **argv) {
         const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
         drawAt = g.pos + (lendAt - g.pos) * a;
         drawYaw = charAnim.yaw + std::remainder(lendYaw - charAnim.yaw, 6.2831853f) * a;
-        if (lendWho >= 0) charAnim.yaw = drawYaw;  // (stays facing the work when you walk off)
+        if (lendWho >= 0 || chopSpot >= 0) charAnim.yaw = drawYaw;  // (stays facing the work when you walk off)
       }
       charRing[slot] = charBaker.bake(poseRing[slot], wearing, drawYaw, drawAt, thirdPerson || customizing);
       if (handLight >= 0) {  // the lantern's light: at its flame, in the world (character space turned by the facing)
@@ -2095,6 +2102,41 @@ int main(int argc, char **argv) {
           say(m, 3.f);
           if (talkLog) printf("garden %d: %s\n", nearBed, m.c_str());
         }
+        {  // deadwood: E beside a fallen branch splits it with the axe; a move key stops
+          static const bool autoChop = getenv("PVC_AUTOCHOP") != nullptr;  // test: press E at the first deadwood in reach
+          nearWood = -1;
+          if (terrain && !forage.spots.empty() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && fishState == kFishOff && chopSpot < 0) {
+            static std::vector<int> wn;
+            forage.nearest(me.x, me.z, 1.8f, day, 8, wn);
+            for (int k : wn) if (forage.spots[size_t(k)].kind == kItemFirewood && std::fabs(me.y - forage.spots[size_t(k)].y) < 1.5f) { nearWood = k; break; }
+          }
+          if (chopSpot >= 0) {
+            const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing || !noTalk;
+            if (moved) { chopSpot = -1; say("YOU STOP CHOPPING", 2.f); if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
+            else if ((chopT += dt) >= kChopTime) {
+              forage.picked[size_t(chopSpot)] = day;
+              ++village.bag[size_t(kItemFirewood)];
+              ++village.woodChopped;
+              say("SPLIT A BUNDLE OF FIREWOOD", 3.f);
+              if (talkLog) printf("chop: spot %d done, firewood %d, chopped %d\n", chopSpot, village.bag[size_t(kItemFirewood)], village.woodChopped);
+              chopSpot = -1;
+            }
+          } else if (nearWood >= 0 && (talkPressed || (autoChop && village.axe))) {
+            talkPressed = false;
+            if (!village.axe) say("DEADWOOD - THE WOODCUTTER'S AXE WOULD SPLIT IT", 3.f);
+            else if (village.bag[size_t(kItemFirewood)] >= kBagMax) say("NO ROOM FOR MORE FIREWOOD", 2.5f);
+            else {  // stand beside the branch's middle, on your side of it, facing it
+              const ForageSpot &f = forage.spots[size_t(nearWood)];
+              const V3 perp{std::sin(f.yaw), 0.f, std::cos(f.yaw)};  // (across the branch: its local z)
+              const float sg = dot(me - V3{f.x, me.y, f.z}, perp) >= 0.f ? 1.f : -1.f;
+              lendAt = V3{f.x, 0.f, f.z} + perp * (0.8f * sg);
+              lendAt.y = terrain->heightAt(lendAt.x, lendAt.z) + (me.y - terrain->heightAt(me.x, me.z));
+              lendYaw = std::atan2(f.x - lendAt.x, f.z - lendAt.z);
+              chopSpot = nearWood; chopT = 0.f;
+              if (talkLog) printf("chop: spot %d at %.2f %.2f %.2f\n", chopSpot, f.x, f.y, f.z);
+            }
+          }
+        }
         {  // fishing: facing the water with the rod, E casts; E again when the float dips
           static const bool autoFish = getenv("PVC_AUTOFISH") != nullptr;  // test: cast, and pull a moment into each bite; prints the catch
           static int fishFrame = 0; ++fishFrame;  // (for the test's prints)
@@ -2103,7 +2145,7 @@ int main(int argc, char **argv) {
           const bool free = noTalk && nearFurn < 0 && nearBed < 0 && !nearFire && !fly && terrain && carry < 0 && nearPiece < 0;
           fishCan = false;
           const bool onJetty = onDeck(decksUp, me);  // (out on a jetty: deep water, big ones bite more often)
-          if (village.rod && free && lendWho < 0 && fishState == kFishOff && gs.onGround && spd < 0.4f && (onJetty || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f)) {
+          if (village.rod && free && lendWho < 0 && chopSpot < 0 && nearWood < 0 && fishState == kFishOff && gs.onGround && spd < 0.4f && (onJetty || terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.5f)) {
             // water 1-5 m ahead where you look (wading at the edge is fine), a cast up to 3 m past the edge. A little
             // to one side (else the other, else straight): cast straight, the float hides behind you on screen
             const float water = terrain->waterLevel();
@@ -3099,6 +3141,12 @@ int main(int argc, char **argv) {
               if (near >= 0) { const ForageSpot &f = forage.spots[size_t(near)]; goalP = {f.x, f.y, f.z}; goal = true; }
             }
             if (gp >= 0) { goalP = pois[size_t(gp)].p; goal = true; }
+            const Errand &ce = village.errand;  // bringing firewood, with the axe: the nearest deadwood, not the woodcutter
+            if (village.axe && ce.kind == kErrBring && ce.item == kItemFirewood && village.bag[size_t(kItemFirewood)] < ce.count) {
+              static int nw = -1; static float nwT = 0.f;
+              if ((nwT -= dt) <= 0.f || nw < 0 || !forage.available(nw, day)) { nw = forage.nearestOfKind(kItemFirewood, g.pos.x, g.pos.z, day, 400.f); nwT = 1.f; }
+              if (nw >= 0) { const ForageSpot &f = forage.spots[size_t(nw)]; goalP = {f.x, f.y, f.z}; goal = true; gn = -1; }
+            }
             if (goal) {
               float r = rel(bearingTo(goalP));
               r = std::fmax(-86.f, std::fmin(86.f, r));  // pinned to the edge when behind
@@ -3280,7 +3328,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst)) {
+        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -3355,6 +3403,9 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearWood >= 0 && chopSpot < 0) {  // deadwood in reach
+            lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= kBagMax ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
+            col = village.axe ? 0xc8ffe0 : 0x8a8a8a;
           } else if (talkNpc < 0 && nearNpc < 0 && (fishCan || fishState != kFishOff)) {  // fishing: what E does now
             lines.push_back(fishState == kFishBite ? "A BITE!  E  PULL" : fishState != kFishOff ? "WAITING FOR A BITE...  E  REEL IN"
                             : village.bag[size_t(kItemFish)] >= kBagMax ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
@@ -3414,14 +3465,14 @@ int main(int argc, char **argv) {
           for (size_t k = 0; k < lines.size(); ++k)
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
         }
-        if (lendWho >= 0 && crowd && !bookOpen) {  // lending a hand: how far along, above the talk box
-          std::string h = std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
+        if ((lendWho >= 0 || chopSpot >= 0) && crowd && !bookOpen) {  // lending a hand, splitting deadwood: how far along, above the talk box
+          std::string h = chopSpot >= 0 ? std::string("SPLITTING DEADWOOD    W  STOP") : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
           for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
           const int tw = std::max(UiList::textWidth(h.c_str(), u), 90 * u), bw = tw + 8 * u, bh = 19 * u;
           const int bx = W / 2 - bw / 2, by = std::max(4 * u, int(H * 0.72f) - 60 * u - bh);
           L.rect(bx, by, bw, bh, 0x000000, 160);
           L.text(bx + 4 * u, by + 2 * u, u, h.c_str(), 0xffd040);
-          const float fr = std::fmin(lendT / kLendTime, 1.f);
+          const float fr = std::fmin(chopSpot >= 0 ? chopT / kChopTime : lendT / kLendTime, 1.f);
           L.rect(bx + 4 * u, by + 12 * u, tw, 4 * u, 0x404040);
           L.rect(bx + 4 * u, by + 12 * u, std::max(1, int(float(tw) * fr)), 4 * u, 0x8ce070);
         }

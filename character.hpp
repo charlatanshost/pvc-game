@@ -102,7 +102,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
 }
 
 // Work poses (villagers at work, npc.hpp): a tool in both hands, moving in a loop.
-enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7 };
+enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7, kWorkSplit = 8 };
 
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
@@ -409,6 +409,16 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
       grip[0] = G + D * (0.02f * s); grip[1] = G + D * (0.14f * s);
       V3 edge = Dr - D * dot(Dr, D);  // the blade leads the swing: away from the raised direction
       edge = len(edge) > 1e-3f ? norm(edge) * -1.f : V3{0, -1, 0};
+      V3 head = G + D * (0.66f * s);
+      piece(kPartWood, G - D * (0.04f * s), 0.018f * s, G + D * (0.72f * s), 0.016f * s);
+      piece(kPartMetal, head - edge * (0.03f * s), 0.04f * s, head + edge * (0.12f * s), 0.016f * s);
+    } else if (an.workKind == kWorkSplit) {  // the axe raised over the head, then brought down onto wood on the ground in front
+      const float u = fr(T / 1.6f), up = u < 0.6f ? sm(u / 0.6f) : u < 0.72f ? 1.f - sm((u - 0.6f) / 0.12f) : 0.f;
+      const V3 Dr = norm(V3{0.05f, 0.85f, -0.5f}), Ds = norm(V3{0.f, -0.75f, 0.65f});  // raised: back over the head; struck: down and out
+      V3 D = norm(Ds + (Dr - Ds) * up), G = P(0.02f, -0.42f, 0.3f) + (P(0.04f, 0.3f, 0.02f) - P(0.02f, -0.42f, 0.3f)) * up;
+      grip[0] = G + D * (0.02f * s); grip[1] = G + D * (0.14f * s);
+      V3 edge = Dr - D * dot(Dr, D);  // the blade leads the swing
+      edge = len(edge) > 1e-3f ? norm(edge) * -1.f : V3{0, 0, 1};
       V3 head = G + D * (0.66f * s);
       piece(kPartWood, G - D * (0.04f * s), 0.018f * s, G + D * (0.72f * s), 0.016f * s);
       piece(kPartMetal, head - edge * (0.03f * s), 0.04f * s, head + edge * (0.12f * s), 0.016f * s);

@@ -4,7 +4,9 @@
 //   berries      beside bushes
 //   herbs        on hillsides and high ground
 //   wildflowers  in low, flat meadows
-// Walk over one to pick it (main.cpp); it grows back after kRegrowDays, in its season. The nearest
+//   deadwood     fallen branches near trees (kItemFirewood): split with the woodcutter's axe, not picked
+// Walk over one to pick it (main.cpp); it grows back after kRegrowDays, in its season (deadwood:
+// kRegrowWood, any season). The nearest
 // ones are drawn as items (scene.hpp ItemsState, own ray kernels): they are not in
 // scene(), and nothing draws or tests the thousands of others.
 #pragma once
@@ -14,10 +16,11 @@
 #include <functional>
 #include <vector>
 
-constexpr int kRegrowDays = 3;
+constexpr int kRegrowDays = 3, kRegrowWood = 4;
+static inline int regrowDays(int kind) { return kind == kItemFirewood ? kRegrowWood : kRegrowDays; }
 constexpr float kPickReach = 1.1f;  // walk this close (m) to pick one
 
-struct ForageSpot { float x, y, z, yaw; int kind; };  // kind: what goes in the bag (kItemHerbs..kItemBerries)
+struct ForageSpot { float x, y, z, yaw; int kind; };  // kind: what goes in the bag (kItemHerbs..kItemBerries; kItemFirewood: deadwood)
 
 // What the island offers: trees and bushes (for mushrooms and berries), the ground.
 struct ForageWorld {
@@ -76,6 +79,17 @@ class Forage {
         if (kind < 0 || (w.clear && !w.clear(x, z))) continue;
         add(x, z, kind, h);
       }
+    // deadwood (last, so older saves' picked plants keep their numbers): a fallen branch lying a little way out from about one tree in seven, on gentle ground
+    for (size_t k = 0; k < w.objs.size(); ++k) {
+      const ForageWorld::Obj &o = w.objs[k];
+      if (!(o.type == 1 || o.type == 2 || o.type == 4)) continue;
+      const uint32_t h = hash(seed * 0x2545F491u ^ uint32_t(k) * 0x9E3779B1u);
+      if (unit(h) > 0.14f) continue;
+      const float a = 6.2832f * unit(hash(h + 3u)), r = (0.9f + 0.6f * unit(hash(h + 5u))) * o.size + 1.f;
+      const float x = o.x + r * std::cos(a), z = o.z + r * std::sin(a);
+      if (slope(x, z) > 0.35f) continue;  // (like mushrooms: by a tree, so not the open-ground check)
+      add(x, z, kItemFirewood, h);
+    }
     picked.assign(spots.size(), -1);
     // a grid of cells for nearby lookups
     gx0_ = w.x0; gz0_ = w.z0; gn_ = std::max(1, int(w.size / kGrid) + 1);
@@ -89,7 +103,8 @@ class Forage {
   }
 
   bool available(int i, int day) const {  // in season (errand.hpp inSeason) and grown back
-    return inSeason(spots[size_t(i)].kind, day) && (picked[size_t(i)] < 0 || day - picked[size_t(i)] >= kRegrowDays);
+    const int kind = spots[size_t(i)].kind;
+    return inSeason(kind, day) && (picked[size_t(i)] < 0 || day - picked[size_t(i)] >= regrowDays(kind));
   }
 
   // Spots that can be picked within radius of (px, pz), nearest first, at most max.
