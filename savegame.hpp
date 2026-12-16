@@ -67,6 +67,10 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (m.friendship || m.lastTalkDay >= 0 || m.likeKnown)
       fprintf(f, "friend %zu %d %d %d %d %d %d %d\n", i, m.friendship, m.lastTalkDay, m.likeKnown, m.presentDay, m.giftDay, m.workGiftDay, m.lentDay);
   }
+  for (int a = 0; a < v.relN; ++a)  // how villagers a and b get on: moved this far from where they started (errand.hpp Village::rel)
+    for (int b = a + 1; b < v.relN; ++b)
+      if (const int d = v.relD[size_t(a * v.relN + b)]) fprintf(f, "rel %d %d %d\n", a, b, d);
+  for (const Village::Quarrel &q : v.quarrels) fprintf(f, "quarrel %d %d %d\n", q.a, q.b, q.day);  // at odds since that day
   if (v.homeOwned()) {  // your house: since when; what's in the chest (a count per item kind); a friend calling today
     fprintf(f, "home %d\nchest", v.homeDay);
     for (int k = 0; k < kItemKinds; ++k) fprintf(f, " %d", size_t(k) < v.chest.size() ? v.chest[size_t(k)] : 0);
@@ -194,6 +198,16 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].story = ch; d.village.mem[size_t(i)].storyDay = sd;
       }
+    } else if (!strcmp(key, "rel")) {
+      int a = -1, b = -1, dd = 0;
+      if (sscanf(v, "%d %d %d", &a, &b, &dd) == 3 && a >= 0 && b >= 0 && a < 256 && b < 256 && a != b) {
+        Village &vg = d.village;
+        vg.relGrow(std::max(a, b) + 1);
+        vg.relD[size_t(a * vg.relN + b)] = vg.relD[size_t(b * vg.relN + a)] = dd;
+      }
+    } else if (!strcmp(key, "quarrel")) {
+      Village::Quarrel q;
+      if (sscanf(v, "%d %d %d", &q.a, &q.b, &q.day) == 3 && q.a >= 0 && q.b >= 0 && q.a < 256 && q.b < 256) d.village.quarrels.push_back(q);
     } else if (!strcmp(key, "friend")) {
       int i = -1, fr = 0, td = -1, lk = 0, pd = -1, gd = -1, wd = -1, ld = -1;
       if (sscanf(v, "%d %d %d %d %d %d %d %d", &i, &fr, &td, &lk, &pd, &gd, &wd, &ld) >= 6 && i >= 0 && i < 256) {

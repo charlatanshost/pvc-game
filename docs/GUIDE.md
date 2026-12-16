@@ -57,7 +57,8 @@ Pick a window that fits your screen (the title bar needs some room too).
 | J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes) |
 | Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
-| 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose; E back) |
+| 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
+| Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
@@ -134,7 +135,12 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
-| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-8, the menu's order; test aid) |
+| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-13, both pages of the menu in order; test aid) |
+| `PVC_APPROACH` | off | `n` with `PVC_AUTOTALK`: villager n comes over to you with something in mind, on frame 30 (test aid; `PVC_AUTOTALK_N=0` counts frames without pressing E) |
+| `PVC_AUTOPROPOSE` | off | `1` or `2`: answer a villager who came over, yes or no thanks, 1.5 s after they ask (test aid) |
+| `PVC_EMOTE` | off | `n` with `PVC_AUTOTALK`: emote n (1-8, the Z menu's order) on frame 60 (test aid) |
+| `PVC_MEET` | off | `a,b`: villager a appears beside villager b and they stop to talk (test aid; game only) |
+| `PVC_QUARREL` | off | `1`: every chat between villagers ends in a quarrel (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
@@ -348,6 +354,40 @@ you hug, they hug back; they laugh at your joke while you shrug at the punchline
 together. Going well: a little friendship (at most 8 a day from these, each) and a better mood;
 going badly: a little less, and a sour mood for a while. Asking how they are always works:
 they tell you why they feel the way they do.
+
+9 MORE... turns to the second page: HIGH FIVE (you step in, hands meet), PLAY CATCH, SING A
+SONG, HAVE A PICNIC and MAKE PEACE. Catch and picnics are for the daytime and dry weather,
+singing is for the evening (or a festival), and all three need you to be at least FRIENDLY.
+A picnic shares something from your bag (a dish first, then bread, apples, berries...):
+greyed out with nothing to share. When one goes well it runs for a while: for catch they step
+back a few meters and you throw a ball between you, underarm, in turns; for a picnic you both
+sit on a blanket in the grass, facing each other, and eat; for a song you stand side by side,
+facing the fire if there's one near, and friends nearby sing along. Walk off to stop early.
+MAKE PEACE is for someone who has fallen out with another villager (below): talk them round
+and they make it up, and both are glad of it.
+
+**They come to you.** Now and then (every few game hours at most) a villager who knows you
+and is free walks over and asks: a chat, a joke (they tell it), a high five on a good day,
+a game of catch, a picnic around midday (their food), a song by the fire of an evening, a
+dance at a gathering, or, if they're low and you're close, a hug. 1 YES does it with them,
+almost always gladly; 2 NO, THANKS leaves them a little disappointed for a while; E just
+talks. Strangers come over only if they're the outgoing sort. Friends standing about a little
+way off sometimes wave to you across the green.
+
+**Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
+Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
+bow, cheering and clapping, and good friends (or anyone at a festival) dance along. Strangers
+might nod or clap; someone cross just looks.
+
+**Villagers among themselves.** Each pair gets on well or less well, from chance, living in
+the same village and their natures (a warm soul gets on with most; a joker and a grump
+don't). Out and about, villagers now and then walk over to a friend who's standing nearby and
+stop to talk for a while, laughing and nodding. Most chats bring them a little closer; now
+and then (more often between those who don't get on, or when one is cross) it ends in words:
+both cross, jabbing fingers, then off their separate ways. The village gossips about it (and
+about who's become thick as thieves), and those two avoid each other until they make up,
+usually a day or two later, or sooner if you MAKE PEACE. The villager book shows each one's
+friends, and who they've had words with or don't get on with.
 
 **A walk with a close friend.** Ask a CLOSE FRIEND (6 while talking) and they'll come along
 with you, unless they're working, ill, it's getting late (after half past six) or you've

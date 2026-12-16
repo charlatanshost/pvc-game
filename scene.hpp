@@ -977,6 +977,9 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdEllipsoid(p - V3{0.66f, 0.8f, -0.22f}, {0.08f, 0.06f, 0.08f}) * u, 3);
       break;
     }
+    case 46:   // a ball (a game of catch, main.cpp): red leather, a pale seam round it
+      add(len(q - V3{0.f, 0.055f, 0.f}) - 0.055f, sycl::fabs(q.y - 0.055f) < 0.006f ? 1 : 0);
+      break;
     case 45: { // market stall: a counter, a striped awning on four posts (higher at the back), the goods on the counter.
       // amt: the goods (1 fish, 2 vegetables, 3 firewood, 4 baking, 0 none) + 8 x the awning's color. Front: +z.
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
@@ -1484,6 +1487,7 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 36: return {0.5f, 0.27f, 0.12f}; case 37: return {0.88f, 0.82f, 0.68f};                                   // mushrooms
     case 40: return {0.1f, 0.25f, 0.06f}; case 42: return {0.95f, 0.85f, 0.15f}; case 43: return {0.9f, 0.9f, 0.95f}; // wildflowers
     case 44: return {0.08f, 0.22f, 0.06f}; case 45: return {0.75f, 0.04f, 0.08f}; case 46: return {0.3f, 0.2f, 0.1f}; // berries
+    case 184: return {0.62f, 0.08f, 0.06f}; case 185: return {0.9f, 0.86f, 0.74f};                                // ball
     case 48: return {0.07f, 0.2f, 0.05f}; case 50: return {0.62f, 0.38f, 0.85f};                                   // herbs, growing
     case 52: return {0.42f, 0.41f, 0.39f}; case 53: return {0.12f, 0.08f, 0.05f}; case 54: return {0.06f, 0.06f, 0.065f}; // fire: stones, charred logs, pot
     case 55: return {0.4f, 0.28f, 0.16f};                                                                          // tripod

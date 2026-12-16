@@ -1,0 +1,14 @@
+# test fixture for tests/golden.sh (picnic view): beside the villager Anton, close friends, a berry pie and a loaf in the bag
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view -1.5 -0.12
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+bag 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0

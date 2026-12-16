@@ -1,0 +1,14 @@
+# test fixture for tests/golden.sh (quarrel view): a few meters from Anton, who has talked with you
+pos -13.2 3.0 22.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view -2.85 -0.2
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1

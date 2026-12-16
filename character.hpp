@@ -269,6 +269,7 @@ inline CharacterParams randomCharacter(uint32_t seed) {
 struct CharPose {
   CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f;
   V3 lantern{}; bool lanternLit = false;  // the carried lantern's flame (character space), if it's in hand
+  V3 hand[2]{};                           // the palms, left and right (character space: things held, a ball caught)
   float browLift = 0.f, browKnit = 0.f, headPitch = 0.f;  // the expression: brows up, inner ends down (head units); the head tipped forward (radians)
 };
 
@@ -312,7 +313,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float bt = std::fmod(an.time, 3.7f);                       // blink every 3.7 s, 0.16 s long
   const float blink = bt < 0.16f ? std::sin(bt / 0.16f * 3.14159265f) : 0.f;
   const float *fc = an.face;                                       // the expression (kFace)
-  const float mo = std::fmax(fc[kFaceOpen], 0.f);                  // mouth open: the jaw drops
+  float mo = std::fmax(fc[kFaceOpen], 0.f);                  // mouth open: the jaw drops
 
   // ---- legs: thigh, knee, shin with a calf, foot. Proportions of an adult (1.75 m: hip joint at 0.91 m).
   const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.085f * s;
@@ -594,6 +595,63 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
         gG[0] = P(0.1f, -0.33f, 0.17f); gPole[0] = {-0.5f, -1.f, 0.2f};
         both(0.9f); gCurl[0] = 0.4f; nod += 0.1f * gw;
         break;
+      case kGestHighFive: {  // the right hand up, open; a slap forward to meet theirs, held, then down
+        const float e = sm(T / 0.3f) * (1.f - sm((T - 1.1f) / 0.4f)), hit = sm((T - 0.3f) / 0.15f) - 0.4f * sm((T - 0.5f) / 0.3f);
+        gG[1] = P(0.13f, 0.34f, 0.18f + 0.16f * hit); gW[1] = gw * e; gCurl[1] = 0.f; gPole[1] = {1.f, -0.3f, -0.5f};
+        nod -= 0.08f * e * gw;
+        break;
+      }
+      case kGestCatch: {  // a game of catch: ready with both hands out; then an underarm toss (kCatchCycle)
+        const float u = std::fmod(T, kCatchCycle);
+        const V3 ready[2] = {P(-0.07f, -0.17f, 0.4f), P(0.07f, -0.17f, 0.4f)}, back = P(0.2f, -0.56f, 0.02f), rel = P(0.12f, -0.08f, 0.46f);
+        gG[0] = ready[0]; gG[1] = ready[1]; both(0.25f);
+        gPole[0] = {-1.f, -1.f, 0.f}; gPole[1] = {1.f, -1.f, 0.f};
+        if (u < kCatchToss) {  // down and back, then forward and up: let go
+          const float a = sm(u / (0.45f * kCatchToss)), b = sm((u - 0.45f * kCatchToss) / (0.55f * kCatchToss));
+          gG[1] = ready[1] + (back - ready[1]) * a + (rel - back) * b;
+          gW[0] *= 1.f - 0.7f * (a - b * 0.3f); gCurl[1] = 0.5f * (1.f - b);
+          bow += 0.08f * (a - b) * gw;
+        } else if (u < 1.1f) {  // the hand comes back to ready
+          const float b = sm((u - kCatchToss) / 0.6f);
+          gG[1] = rel + (ready[1] - rel) * b; gW[0] *= 0.3f + 0.7f * b;
+        } else if (u > kCatchCycle - 0.35f) {  // reaching for it as it comes
+          const float r = sm((u - (kCatchCycle - 0.35f)) / 0.2f);
+          for (int k = 0; k < 2; ++k) gG[k] = gG[k] + V3{0.f, 0.03f * r * s, 0.05f * r * s};
+          gCurl[0] = gCurl[1] = 0.25f + 0.35f * sm((u - (kCatchCycle - 0.1f)) / 0.1f);
+        }
+        nod -= 0.1f * gw;
+        break;
+      }
+      case kGestSing: {  // the right hand on the heart, the left out and swaying; the head up, the mouth open with the tune
+        const float sw2 = std::sin(T * 2.2f);
+        gG[1] = P(0.03f, -0.2f, 0.17f); gPole[1] = {1.f, -1.f, -0.2f};
+        gG[0] = P(-0.44f, -0.22f + 0.05f * sw2, 0.13f); gPole[0] = {-1.f, -0.8f, -0.2f};
+        both(0.2f); gCurl[1] = 0.35f;
+        nod -= (0.16f + 0.04f * sw2) * gw; bow -= 0.03f * gw;
+        mo = std::fmax(mo, gw * (0.3f + 0.25f * std::sin(T * 5.3f) + 0.12f * std::sin(T * 11.f)));
+        break;
+      }
+      case kGestEat: {  // a plate held in the left hand; a bite to the mouth now and then, then chewing
+        const float u = std::fmod(T, 3.f), up = sm(u / 0.4f) * (1.f - sm((u - 0.9f) / 0.4f));
+        gG[0] = P(-0.03f, -0.4f, 0.3f); gPole[0] = {-1.f, -1.f, 0.f};
+        gG[1] = P(0.12f, -0.38f, 0.32f) + (P(0.03f, 0.14f, 0.15f) - P(0.12f, -0.38f, 0.32f)) * up; gPole[1] = {1.f, -0.6f, -0.3f};
+        both(0.45f); gCurl[0] = 0.1f;
+        nod += (0.12f - 0.1f * up) * gw;
+        if (u > 0.9f && u < 2.4f) mo = std::fmax(mo, gw * 0.12f * (0.5f + 0.5f * std::sin(u * 18.f)));  // chewing
+        break;
+      }
+      case kGestArgue: {  // jabbing a finger at them, the other hand on the hip, leaning in
+        gG[1] = P(0.14f, -0.08f + 0.03f * std::sin(T * 9.f), 0.44f + 0.06f * std::sin(T * 9.f)); gPole[1] = {1.f, -0.6f, 0.f};
+        gG[0] = P(-0.3f, -0.52f, -0.02f); gPole[0] = {-1.f, 0.2f, -0.6f};
+        both(0.75f);
+        bow += 0.06f * gw; nod -= 0.05f * gw;
+        mo = std::fmax(mo, gw * (0.15f + 0.15f * std::sin(T * 7.f)));
+        break;
+      }
+      case kGestBeckon:  // come here: the right hand out, palm up, fingers curling in
+        gG[1] = P(0.16f, -0.24f, 0.36f); gW[1] = gw; gPole[1] = {1.f, -1.f, -0.2f};
+        gCurl[1] = 0.15f + 0.8f * (0.5f + 0.5f * std::sin(T * 6.f));
+        break;
     }
   }
   // two-bone reach: elbow and wrist for a wrist target (elbow toward `pole`)
@@ -668,6 +726,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     curl += (gCurl[side > 0] - curl) * gW[side > 0];
     const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f};
     if (side > 0) { rWr = wr; rFd = fd; }
+    out.hand[side > 0] = wr + fd * (0.055f * hs) + inward * (0.025f * hs);
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
       V3 d1 = fd * std::cos(curl) + inward * std::sin(curl), d2 = fd * std::cos(curl * 2.2f) + inward * std::sin(curl * 2.2f);
@@ -864,6 +923,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     }
     headC = pt(headC);
     if (out.lanternLit && from == torsoStart) out.lantern = pt(out.lantern);
+    if (from == torsoStart) for (V3 &h : out.hand) h = pt(h);
   };
   turn(headStart, nod, H(0, -0.62f, -0.2f), -1);
   turn(torsoStart, bow, V3{0, hipY, -0.02f * s}, skirtAt);

@@ -917,6 +917,118 @@ int main() {
     TalkInfo t{}; t.name = "Rosa"; t.age = 30; t.trait = "kind"; t.hour = 10.f; t.met = 1; t.line = 0;
     for (int k = 0; k < kMoodKinds; ++k) { t.mood = k; const std::string g = npcSay(t); CHECK(npcCheck(t, g)); if (k == kMoodCross) printf("  cross hello: %s\n", g.c_str()); }
   }
+  {  // villagers among themselves: how pairs get on, chats, quarrels and making up; coming to you; the activities
+    printf("relationships:\n");
+    VillageCtx cc = c; cc.traits = {kTraitJoker, kTraitGrumpy, kTraitWarm, kTraitShy}; cc.hour = 12.f; cc.day = 10;
+    Village v; v.newDay(cc); for (auto &n : v.needs) n = NpcNeed{};
+    // where pairs start: symmetric, the same every time, a warm soul liked more than a joker by a grump
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) CHECK(v.rel(cc, i, j) == v.rel(cc, j, i) && v.rel(cc, i, j) == Village::relBase(cc, i, j));
+    CHECK(Village::relBase(cc, 1, 2) > Village::relBase(cc, 1, 0));
+    printf("  joker-grump %d, grump-warm %d, warm-shy %d\n", v.rel(cc, 0, 1), v.rel(cc, 1, 2), v.rel(cc, 2, 3));
+    // chats: mostly they get on and grow closer; now and then words (grumps and joker more often than warm and shy)
+    int qA = 0, qB = 0;
+    for (int k = 0; k < 200; ++k) {
+      Village a; a.newDay(cc); for (auto &n : a.needs) n = NpcNeed{};
+      VillageCtx ck = cc; ck.day = 10 + k;
+      qA += a.chatTogether(ck, 0, 1) == 1;
+      qB += a.chatTogether(ck, 2, 3) == 1;
+    }
+    printf("  quarrels in 200 chats: joker and grump %d, warm and shy %d\n", qA, qB);
+    CHECK(qA > qB && qA > 10 && qB < 30);
+    {
+      Village a; a.newDay(cc); for (auto &n : a.needs) n = NpcNeed{};
+      const int r0 = a.rel(cc, 2, 3);
+      int got = -1;
+      for (int k = 0; k < 20 && got != 0; ++k) got = a.chatTogether(cc, 2, 3);
+      CHECK(got == 0 && a.rel(cc, 2, 3) > r0 - 12);
+      CHECK(a.mood(cc, 2).kind == kMoodHappy || a.mood(cc, 2).kind == kMoodElated || a.liftNow(2, cc.day * 24.f + cc.hour) > 0);
+    }
+    // a quarrel: at odds (no more chats), both cross, the village talks; they make up within four days
+    Village q; q.newDay(cc); for (auto &n : q.needs) n = NpcNeed{};
+    int r1 = 0;
+    for (int k = 0; k < 400 && r1 != 1; ++k) { VillageCtx ck = cc; ck.hour = 8.f + 0.01f * k; r1 = q.chatTogether(ck, 0, 1); if (r1 == 1) cc.hour = ck.hour; }
+    CHECK(r1 == 1);
+    CHECK(q.atOdds(0, 1) && q.quarrelWith(0) == 1 && q.quarrelWith(1) == 0 && q.quarrelWith(2) == -1);
+    CHECK(q.chatTogether(cc, 0, 1) == -1);
+    CHECK(q.mood(cc, 0).kind == kMoodCross && q.mood(cc, 0).why.find("Bram") != std::string::npos);
+    printf("  cross: %s\n", q.mood(cc, 0).why.c_str());
+    { const std::vector<int> fr = q.friendsOf(cc, 0, -100); CHECK(std::find(fr.begin(), fr.end(), 1) == fr.end() && !fr.empty()); }
+    { const std::vector<int> rv = q.rivalsOf(cc, 0); CHECK(!rv.empty() && rv[0] == 1); }
+    TalkSpecial gs;
+    q.mem[2].talks = 1;
+    CHECK(q.relGossip(cc, 2, gs) && gs.written.find("Rosa") != std::string::npos && gs.written.find("Bram") != std::string::npos && say("Ida", gs));
+    CHECK(!q.relGossip(cc, 2, gs));   // (once)
+    CHECK(!q.relGossip(cc, 0, gs));   // (not about themselves)
+    // making peace: a friend of one talks them round
+    q.mem[0].friendship = 60;
+    SocialResult r;
+    CHECK(q.socialCan(cc, 2, kSocPeace) == 3);  // (no quarrel of theirs)
+    int made = 0;
+    for (int k = 0; k < 6 && q.atOdds(0, 1); ++k) { VillageCtx ck = cc; ck.day = cc.day; ck.hour = cc.hour + 0.1f * k; if (q.social(ck, 0, kSocPeace, r) == 0) made = 1; }
+    if (made) { CHECK(!q.atOdds(0, 1) && r.other == 1 && r.line.find("Bram") != std::string::npos); printf("  peace: %s\n", r.line.c_str()); }
+    else printf("  peace: never took (%s)\n", r.line.c_str());
+    // left alone: made up by the fourth day
+    Village q2; q2.newDay(cc); q2.quarrels.push_back(Village::Quarrel{0, 1, cc.day});
+    for (int d = 1; d <= 4; ++d) { VillageCtx ck = cc; ck.day = cc.day + d; q2.newDay(ck); }
+    CHECK(!q2.atOdds(0, 1));
+    // saved deltas: relAdd moves a pair both ways and survives the grid growing
+    Village g; g.relAdd(cc, 0, 3, 20);
+    CHECK(g.rel(cc, 0, 3) == std::min(100, Village::relBase(cc, 0, 3) + 20) && g.rel(cc, 3, 0) == g.rel(cc, 0, 3));
+    { VillageCtx c5 = cc; c5.names.push_back("Tova"); c5.traits.push_back(0); g.relAdd(c5, 4, 1, -5); }
+    CHECK(g.relN == 5 && g.rel(cc, 0, 3) == std::min(100, Village::relBase(cc, 0, 3) + 20));
+    // coming to you: friends only with something fitting the hour; never the unwell or cross
+    printf("proposals:\n");
+    Village p; p.newDay(cc); for (auto &n : p.needs) n = NpcNeed{};
+    std::string line;
+    p.mem[2].talks = 3; p.mem[2].friendship = 0;
+    CHECK(p.propose(cc, 2, false, false, line) == -1);  // (a stranger, and warm, not outgoing)
+    p.mem[0].talks = 3;
+    int seen[kSocKinds] = {};
+    for (int h = 0; h < 24; ++h) {
+      p.mem[2].friendship = 60;
+      VillageCtx ch = cc; ch.hour = 7.f + 0.5f * float(h);
+      const int a = p.propose(ch, 2, ch.hour > 19.f, ch.hour > 17.f, line);
+      if (a >= 0) { ++seen[a]; CHECK(!line.empty()); }
+      if (a == kSocPicnic) CHECK(ch.hour >= 11.f && ch.hour < 15.f);
+      if (a == kSocSing) CHECK(ch.hour >= 18.f || ch.hour > 19.f);
+    }
+    for (int a = 0; a < kSocKinds; ++a) if (seen[a]) printf("  %s x%d\n", kSocName[a], seen[a]);
+    { VillageCtx ch = cc; Village s2 = p; s2.addLift(2, ch.day * 24.f + ch.hour, -30, kMoodSad); s2.mem[2].friendship = 60;
+      CHECK(s2.propose(ch, 2, false, false, line) == kSocHug); }
+    { Village s2 = p; s2.addLift(2, cc.day * 24.f + cc.hour, -30, kMoodCross); CHECK(s2.propose(cc, 2, false, false, line) == -1); }
+    // their idea: it nearly always goes well, and a picnic is on them (nothing from your bag)
+    int okInv = 0;
+    for (int k = 0; k < 20; ++k) {
+      Village s2 = p; s2.mem[1].friendship = 30; s2.mem[1].talks = 2;
+      VillageCtx ck = cc; ck.day = 50 + k;
+      okInv += s2.social(ck, 1, kSocCatch, r, true) == 0;
+    }
+    CHECK(okInv >= 17);
+    printf("  invited catch with the grump: %d of 20 went well\n", okInv);
+    { Village s2 = p; s2.mem[0].friendship = 40; CHECK(s2.social(cc, 0, kSocJoke, r, true) == 0 && r.npcGest == kGestLaugh && r.playerGest == kGestLaugh); printf("  their joke: %s\n", r.line.c_str()); }
+    { Village s2 = p; s2.declined(cc, 0); CHECK(s2.liftNow(0, cc.day * 24.f + cc.hour) < 0); }
+    // the activities: when they can be done, and what they take
+    printf("activities:\n");
+    Village a; a.newDay(cc); for (auto &n : a.needs) n = NpcNeed{};
+    a.mem[2].friendship = 60; a.mem[2].talks = 5;
+    CHECK(a.socialCan(cc, 2, kSocPicnic) == 5);  // (nothing to share)
+    a.bag[3] = 1;                                // a loaf
+    CHECK(a.socialCan(cc, 2, kSocPicnic) == 0 && a.picnicFood() == 3);
+    { VillageCtx ev = cc; ev.hour = 21.f; CHECK(a.socialCan(ev, 2, kSocPicnic) == 4 && a.socialCan(ev, 2, kSocSing) == 0 && a.socialCan(cc, 2, kSocSing) == 4); }
+    { VillageCtx wet = cc; wet.rain = true; CHECK(a.socialCan(wet, 2, kSocCatch) == 4); }
+    CHECK(a.socialCan(cc, 3, kSocCatch) == 1);  // (a stranger)
+    int pic = -1;
+    for (int k = 0; k < 8 && pic != 0; ++k) { VillageCtx ck = cc; ck.hour = 12.f + 0.1f * k; pic = a.social(ck, 2, kSocPicnic, r); }
+    if (pic == 0) { CHECK(r.food == 3 && a.bag[3] == 0 && r.npcGest == kGestEat); printf("  picnic: %s\n", r.line.c_str()); }
+    for (int act : {kSocHighFive, kSocCatch, kSocSing}) {
+      Village s2 = a; VillageCtx ck = cc; ck.hour = act == kSocSing ? 20.f : 12.f;
+      const int res = s2.social(ck, 2, act, r);
+      CHECK(res == 0 || res == 1);
+      if (res == 0) CHECK(r.npcGest == (act == kSocHighFive ? kGestHighFive : act == kSocCatch ? kGestCatch : kGestSing) && r.playerGest == r.npcGest);
+      printf("  %s: %s\n", kSocName[act], r.line.c_str());
+    }
+    CHECK(socialSecs(kSocCatch) > 0.f && socialSecs(kSocPicnic) > 0.f && socialSecs(kSocSing) > 0.f && socialSecs(kSocHug) == 0.f);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -97,6 +97,12 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 86_carrying_home.png | The woodcutter taking a bundle of logs home on her shoulder (`PVC_CARRY=1`) |
 | 87_hug.png | A hug with a close friend, from the talk menu's "Do something..." (`PVC_AUTOSOCIAL=4`) |
 | 88_expressions.png | One face showing each expression: neutral, happy, laughing, sad; cross, surprised, tired, shy (`PVC_EXPR`) |
+| 89_catch.png | A game of catch with a close friend, the ball in flight (`PVC_AUTOSOCIAL=10`) |
+| 90_picnic.png | A picnic on a blanket, sharing a berry pie from the bag (`PVC_AUTOSOCIAL=12`) |
+| 91_quarrel.png | Two villagers quarrelling on the green (`PVC_MEET=2,8 PVC_QUARREL=1`) |
+| 92_comes_over.png | A friend walks over with something in mind: yes or no thanks (`PVC_APPROACH=8`) |
+| 93_singing.png | Singing side by side at dusk, facing the village fire (`PVC_AUTOSOCIAL=11`) |
+| 94_dancing_along.png | Dancing (Z, 3): villagers turn to watch, clap and dance along (`PVC_EMOTE=3`) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 
 **Gallery and earlier features** (1280x720): the other files in this folder, including the denoiser before/after (`denoise_off_1spp.png`, `denoise_on_1spp.png`).

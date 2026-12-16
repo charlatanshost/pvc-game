@@ -193,6 +193,17 @@ struct NpcBrain {
   bool wading = false;                 // wading out to it, or back (drawn walking)
   // loads (setLoads, character.hpp kCarry): the day's work taken home to their door, the goods to the market
   int load = 0, stallLoad = 0, carry = 0; bool takeHome = false, fishHome = false;  // (fishHome: out of the boat, the catch home next)
+  // villagers among themselves (setFriends): off to chat with a friend (meet; meetGo: on the way to
+  // them, else waiting for them or talking); meetAt: when they last did (clock_), not again for a while
+  int meet = -1; bool meetGo = false; float meetAt = -1e9f;
+  bool approach = false;               // coming over to the player (setApproach): stops beside them
+  float faceT = 0.f;                   // turned to the player a moment (a wave from afar, your emote)
+  float waveAt = -1e9f;                // (clock_) the last wave from afar
+  int cueExpr = 0, cueGest = 0; float cueT = -1.f, cueSecs = 0.f;  // a reaction on its way, in cueT s (playerEmote)
+  float gestSync = -1.f;               // the gesture's time, set from outside (catch: in step with yours; -1 its own)
+  // something with the player (setActivity): standing at actSpot facing actFace, or sitting there (actSit)
+  bool act = false, actSit = false; V3 actSpot{}, actFace{};
+  float approachT = 0.f;               // (coming over: time since the way to you was last worked out)
 };
 
 // A group from an "npc" line.
@@ -319,7 +330,7 @@ class NpcCrowd {
     if (!n_) return;
     if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
     dt = std::fmin(dt, 0.05f);
-    clock_ += dt; hour_ = hour;
+    clock_ += dt; hour_ = hour; player_ = player;
     if (dt > 0.f)
       for (int i = 0; i < n_; ++i) think(i, dt, player, cam, hour, i == talking);
     std::copy(cmdHost_, cmdHost_ + n_, cmdStage_);  // (the copy runs later: cmdHost_ may change meanwhile)
@@ -359,6 +370,7 @@ class NpcCrowd {
       if (testExpr >= 0) { npc.anim.expr = testExpr; npc.anim.gesture = testGest; }
       npc.anim.update(dt, br.wading ? kWadeSpeed : s.speed, dir, true);
       if (dt <= 0.f) { npc.anim.snap(); if (testExpr >= 0) npc.anim.gestT = testGestT; }  // (paused test views: the face and gesture at once)
+      if (br.gestSync >= 0.f) npc.anim.gestT = br.gestSync;  // (in step with the player's)
       npc.anim.yaw = s.yaw;  // the GPU turns them (also toward the player)
       float d = len((boat ? br.drawP : s.pos) - cam);
       if (d < kDrawDist && (!s.hidden || boat)) order.push_back({d, i});
@@ -594,6 +606,126 @@ class NpcCrowd {
   }
   int faceNow(int i) const { const NpcBrain &b = brains_[size_t(i)]; return b.reactT > 0.f ? b.reactExpr : b.moodExpr; }
   int gestureNow(int i) const { const NpcBrain &b = brains_[size_t(i)]; return b.reactT > 0.f ? b.reactGest : kGestNone; }
+  // ---- villagers among themselves, and coming to you ----
+  // Villager i's friends among the villagers (errand.hpp Village::friendsOf): now and then, out and
+  // about, they go over to one who's standing about nearby and the two stop to talk.
+  void setFriends(int i, const std::vector<int> &f) {
+    if (i < 0 || i >= n_) return;
+    if (friends_.size() < size_t(n_)) friends_.resize(size_t(n_));
+    friends_[size_t(i)] = f;
+  }
+  // The chats begun since the last call (main.cpp asks the village how each goes: meetResult)
+  void takeMeets(std::vector<std::pair<int, int>> &out) { out.swap(meets_); meets_.clear(); }
+  // How it went: a quarrel (both cross, jabbing fingers, then off their separate ways) or fine (a wave hello)
+  void meetResult(int i, int j, bool quarrel) {
+    if (i < 0 || j < 0 || i >= n_ || j >= n_) return;
+    for (int k : {i, j}) {
+      NpcBrain &b = brains_[size_t(k)];
+      if (quarrel) { react(k, kExprCross, kGestArgue, 3.f); b.wait = std::fmin(b.wait, 3.4f); }
+    }
+    if (!quarrel) react(i, kExprHappy, kGestWave, 1.4f);
+  }
+  bool meeting(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].meet >= 0; }
+  // (test aid, PVC_MEET) villager i appears beside j, and the two stop to talk (with the clock running)
+  void startMeet(int i, int j) {
+    if (i < 0 || j < 0 || i >= n_ || j >= n_ || i == j) return;
+    NpcBrain &b = brains_[size_t(i)], &o = brains_[size_t(j)];
+    endMeet(i); endMeet(j);
+    V3 c = host_[j].pos + V3{1.15f, 0.f, 0.f};
+    c.y = groundAt(c.x, c.z, host_[j].pos.y);
+    setTarget(b, c, false); b.appear = true; b.wait = 0.f;
+    b.meet = j; b.meetGo = true;
+    o.meet = i; o.meetGo = false; o.wait = std::fmax(o.wait, 20.f);
+  }
+  // Is villager i free to come over to you (out and about, not busy with anything)?
+  bool isFree(int i) const {
+    if (i < 0 || i >= n_) return false;
+    const NpcBrain &b = brains_[size_t(i)];
+    return b.phase == kNpcOut && !b.talking && !b.atWork && !b.toWork && !b.workNow && !b.trip && !b.guest && !b.companion && !b.calling &&
+           !b.atStall && !b.toStall && b.boatK == 0 && !b.toBoat && b.visit < 0 && b.meet < 0 && !b.act && !b.ailing && !b.takeHome && !b.approach;
+  }
+  // Villager i comes over to you (false: back to their day)
+  void setApproach(int i, bool on) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    if (b.approach == on) return;
+    endMeet(i);
+    b.approach = on;
+    if (on) { b.wait = 0.f; b.greet = false; newTarget(b, false); }
+    else b.wait = std::fmin(b.wait, 1.f);
+  }
+  bool approaching(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].approach; }
+  // ... and has got to you (beside you, facing you)
+  bool approached(int i) const {
+    if (!approaching(i)) return false;
+    V3 d = host_[i].pos - player_; d.y = 0.f;
+    return len(d) < 2.2f;
+  }
+  // Something with the player: villager i goes to `spot` (a step or two) and stands there facing
+  // `face`, or sits on the ground there (sit); off: back to their day.
+  void setActivity(int i, bool on, V3 spot = {}, V3 face = {}, bool sit = false) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    endMeet(i);
+    b.approach = false;
+    if (on) {
+      b.act = true; b.actSpot = spot; b.actFace = face; b.actSit = sit;
+      setTarget(b, spot, false);
+      if (sit) {
+        V3 f = face - spot; f.y = 0.f;
+        b.guestSeat = spot; b.guestYaw = std::atan2(f.x, f.z); b.guestSeatH = 0.02f;
+      }
+    } else if (b.act) {
+      b.act = false; b.actSit = false; b.seated = false; b.guestSeatH = 0.49f; b.gestSync = -1.f;
+      b.wait = 1.f + npcRand(b.rng);
+    }
+  }
+  bool inActivity(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].act; }
+  // Villager i's gesture time from outside (a game of catch: in step with yours; < 0: their own)
+  void setGestT(int i, float t) { if (i >= 0 && i < n_) brains_[size_t(i)].gestSync = t; }
+  // Where villager i's palm is (side 0 left, 1 right) in the world, as last drawn (false: not drawn)
+  bool handAt(int i, int side, V3 &p) const {
+    if (i < 0 || i >= n_) return false;
+    const Npc &n = npcs_[size_t(i)];
+    if (n.lastBake + 1 < slot_) return false;
+    const V3 h = n.pose.hand[side ? 1 : 0];
+    p = n.lastPos + V3{n.lastCos * h.x + n.lastSin * h.z, h.y, -n.lastSin * h.x + n.lastCos * h.z};
+    return true;
+  }
+  // You did something (an emote, expr.hpp kGest) where the villagers can see: those near look over,
+  // and those who know you join in or answer it (festive: a gathering on, everyone's game). How many did.
+  int playerEmote(int gest, V3 at, bool festive) {
+    int n = 0;
+    for (int i = 0; i < n_; ++i) {
+      NpcBrain &b = brains_[size_t(i)];
+      V3 d = host_[i].pos - at; d.y = 0.f;
+      if (b.phase != kNpcOut || host_[i].hidden || len(d) > 12.f || b.talking || b.boatK >= 2 || b.act || b.companion) continue;
+      const float r = npcRand(b.reactRng), dl = 0.25f + 0.6f * npcRand(b.reactRng);
+      const bool cross = b.moodExpr == kExprCross, fond = b.fond >= 1 && !cross;
+      int e = kExprNeutral, g = kGestNone; float t = 2.f;
+      switch (gest) {
+        case kGestWave: if (fond || r < 0.5f) { e = kExprHappy; g = fond ? kGestWave : kGestNod; t = 1.8f; } break;
+        case kGestCheer: if (fond || festive) { e = kExprLaugh; g = r < 0.5f ? kGestCheer : kGestClap; t = 2.2f; } break;
+        case kGestDance:
+          if ((b.fond >= 2 || festive) && !cross && !b.atWork && r < 0.8f) { e = kExprLaugh; g = kGestDance; t = 5.f + 2.f * npcRand(b.reactRng); }
+          else if (fond || r < 0.4f) { e = kExprHappy; g = r < 0.7f ? kGestClap : kGestLaugh; t = 3.f; }
+          break;
+        case kGestClap: if (fond) { e = kExprHappy; g = kGestBow; t = 2.f; } break;
+        case kGestLaugh: if (fond && r < 0.7f) { e = kExprLaugh; g = kGestLaugh; t = 1.8f; } break;
+        case kGestBow: if (fond || r < 0.6f) { e = kExprHappy; g = kGestBow; t = 2.f; } break;
+        case kGestShrug: if (fond && r < 0.6f) { e = kExprNeutral; g = kGestShrug; t = 1.8f; } break;
+        case kGestSing:  // a song: friends (and everyone, at a gathering) sing along
+          if ((fond || festive) && !cross && !b.atWork && r < 0.75f) { e = kExprHappy; g = kGestSing; t = 6.f + 3.f * npcRand(b.reactRng); }
+          break;
+        default: break;
+      }
+      if (b.atWork && g != kGestNone && g != kGestWave && g != kGestNod) g = kGestNone;  // (at work: a look, a wave)
+      if (g == kGestNone && e == kExprNeutral) { b.faceT = std::fmax(b.faceT, 1.5f); continue; }  // (a look)
+      b.cueExpr = e; b.cueGest = g; b.cueT = dl; b.cueSecs = t;
+      ++n;
+    }
+    return n;
+  }
   // At home at their table: 0 no, 1 of an evening, 2 at breakfast (before they wake for the day).
   int atHome(int i, float hour) const {
     const NpcBrain &b = brains_[i];
@@ -909,10 +1041,55 @@ class NpcCrowd {
   }
   // Is i's friend out (not indoors, not going home), to be visited?
   bool friendOut(const NpcBrain &b) const { return b.visit >= 0 && !b.trip && !brains_[b.visit].trip && brains_[b.visit].phase == kNpcOut; }
+  // A chat with a friend over (or given up): both back to their day
+  void endMeet(int i) {
+    NpcBrain &b = brains_[size_t(i)];
+    if (b.meet < 0) return;
+    const int j = b.meet;
+    b.meet = -1; b.meetGo = false;
+    if (j >= 0 && j < n_ && brains_[size_t(j)].meet == i) {
+      NpcBrain &o = brains_[size_t(j)];
+      o.meet = -1; o.meetGo = false;
+      o.wait = std::fmin(o.wait, 1.f + npcRand(o.rng));
+    }
+  }
+  // Now and then, out on their own green: over to a friend standing about near by for a chat (true: off to them)
+  bool tryMeet(NpcBrain &b) {
+    const int i = int(&b - brains_.data());
+    if (size_t(i) >= friends_.size() || friends_[size_t(i)].empty() || b.phase != kNpcOut || b.trip || b.ailing || b.approach || b.act ||
+        b.visit >= 0 || b.calling || clock_ - b.meetAt < 45.f || npcRand(b.rng) > 0.22f)
+      return false;
+    const std::vector<int> &f = friends_[size_t(i)];
+    const size_t k0 = size_t(npcRand(b.rng) * float(f.size())) % f.size();
+    for (size_t k = 0; k < f.size(); ++k) {
+      const int j = f[(k0 + k) % f.size()];
+      if (j < 0 || j >= n_ || j == i || j == helper_) continue;
+      NpcBrain &o = brains_[size_t(j)];
+      V3 d = host_[i].pos - host_[j].pos; d.y = 0.f;
+      if (!isFree(j) || o.group != b.group || len(d) > 30.f || len(d) < 0.5f || clock_ - o.meetAt < 45.f || gathers(o)) continue;
+      V3 c = host_[j].pos + norm(d) * 1.15f;
+      c.y = groundAt(c.x, c.z, host_[j].pos.y);
+      setTarget(b, c);
+      b.meet = j; b.meetGo = true;
+      o.meet = i; o.meetGo = false; o.wait = std::fmax(o.wait, 20.f);  // (waits for them)
+      if (getenv("PVC_NPCLOG")) printf("meet: %s goes over to %s\n", name(i), name(j));
+      return true;
+    }
+    return false;
+  }
   void newTarget(NpcBrain &b, bool evening) {
+    endMeet(int(&b - brains_.data()));  // (whatever they were doing, a new start)
     // (in and out of a house: straight along the doorway, from the porch in front of it)
     if (b.phase == kNpcGoingHome || b.phase == kNpcLeaving) { setTarget(b, b.door, b.phase == kNpcGoingHome); return; }
     if (b.phase == kNpcEntering) { setTarget(b, b.inside, false); return; }
+    if (b.approach && b.phase == kNpcOut) {  // coming over to the player: to just in front of them
+      const int i = int(&b - brains_.data());
+      V3 d = host_[i].pos - player_; d.y = 0.f;
+      V3 c = player_ + (len(d) > 1e-3f ? norm(d) : V3{0, 0, 1}) * 1.4f;
+      c.y = groundAt(c.x, c.z, player_.y);
+      setTarget(b, c);
+      return;
+    }
     if (friendOut(b)) {  // visiting: a spot beside the friend
       const NpcBody &f = host_[b.visit];
       float a = 6.2831853f * npcRand(b.rng);
@@ -978,6 +1155,7 @@ class NpcCrowd {
       b.browse = true; b.browseAt = marketStalls_[k];
       return;
     }
+    if (here == b.group && !gathers(b) && tryMeet(b)) return;  // over to a friend for a chat
     V3 c;
     for (int t = 0; t < 6; ++t) {  // (not into the fire)
       float a = 6.2831853f * npcRand(b.rng), r = rad * std::sqrt(npcRand(b.rng));
@@ -1278,6 +1456,20 @@ class NpcCrowd {
     } else { b.drawP = seat; b.drawYaw = sternYaw; b.wading = false; }
     c.target = b.target; c.serial = b.serial;
   }
+  // Something with the player (setActivity): to the spot, then standing (or sitting) there facing them
+  void thinkAct(int i) {
+    NpcBrain &b = brains_[size_t(i)];
+    const NpcBody &s = host_[i];
+    NpcCmd &c = cmdHost_[i];
+    V3 d = b.actSpot - s.pos; d.y = 0.f;
+    const bool there = len(d) < 0.3f || (s.serial == b.serial && (!s.targetOk || s.blocked));
+    c.mode = there ? kNpcStand : kNpcWalk;
+    c.face = b.actFace; c.faceOn = there;
+    b.seated = b.actSit && there;
+    if (b.seated) b.guestSeat = V3{s.pos.x, s.pos.y, s.pos.z};  // (sits where they got to)
+    b.wait = 0.f; b.greet = true;
+    c.target = b.target; c.serial = b.serial;
+  }
   void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
     NpcBrain &b = brains_[i];
     const NpcBody &s = host_[i];
@@ -1289,7 +1481,13 @@ class NpcCrowd {
     c.walkSpeed = b.walkSpeed * (b.ailing ? 0.55f : 1.f); c.faceOn = 0; c.face = player;
     b.talking = talking;
     b.reactT = std::fmax(b.reactT - dt, 0.f);  // (a reaction wears off whatever they're doing: guests and companions too)
+    b.faceT = std::fmax(b.faceT - dt, 0.f);
+    if (b.cueT >= 0.f && (b.cueT -= dt) < 0.f) {  // a reaction to you, after a moment: and a look your way meanwhile
+      b.reactExpr = b.cueExpr; b.reactGest = b.cueGest; b.reactT = b.cueSecs; b.faceT = std::fmax(b.faceT, b.cueSecs);
+      if (b.phase == kNpcOut && !b.atWork && !b.atStall && !b.guest && !b.companion) b.wait = std::fmax(b.wait, b.cueSecs);  // (they stop to)
+    }
     if (b.boatK >= 2) { thinkBoat(i, dt, hour); return; }
+    if (b.act) { thinkAct(i); return; }
     {
       const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour) &&
                      !(b.stallAt >= 0 && hour < b.stallTo);  // (market day: the stall, not the work)
@@ -1370,21 +1568,39 @@ class NpcCrowd {
     V3 toP = player - s.pos; toP.y = 0.f;
     const float pd = len(toP);
     if (i == helper_ && b.atWork && !talking) { b.greet = false; if (b.workNow) b.wait = std::fmax(b.wait, 1.f); }  // you're helping: on with the work
-    else if (pd < 2.2f && !b.greet) {
+    else if (pd < 2.2f && !b.greet && !b.meetGo) {  // (on the way to a friend: on to them)
       b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng));
       if (b.reactT <= 0.f && !b.atWork && !b.seated)  // hello: friends wave, the rest nod
         b.fond >= 1 && b.moodExpr != kExprCross && b.moodExpr != kExprSad ? (b.reactExpr = kExprHappy, b.reactGest = kGestWave, b.reactT = 1.8f)
                                                                          : (b.reactExpr = b.moodExpr, b.reactGest = kGestNod, b.reactT = 0.9f);
     }
     else if (b.greet && pd > 3.f) b.greet = false;
+    if (b.approach && b.phase == kNpcOut && !talking) {  // coming over to you: beside you, facing you; after you if you move on
+      c.walkSpeed *= 1.15f;
+      b.approachT += dt;
+      if (pd < 2.f) { b.wait = std::fmax(b.wait, 0.5f); b.faceT = std::fmax(b.faceT, 0.3f); }
+      else if (b.wait > 0.02f) b.wait = 0.01f;
+      else if (b.approachT > 1.f) {
+        V3 e = b.finalTarget - player_; e.y = 0.f;
+        b.approachT = 0.f;
+        if (len(e) > 1.8f) newTarget(b, evening);
+      }
+    }
     if (talking) b.wait = std::fmax(b.wait, 0.5f);
     // a friend come to visit (or the friend being visited) close by: stand and talk
     int chat = -1;
     if (friendOut(b) && len(host_[b.visit].pos - s.pos) < 2.6f) chat = b.visit;
     for (int j = 0; j < n_ && chat < 0; ++j)
       if (brains_[j].visit == i && brains_[j].phase == kNpcOut && len(host_[j].pos - s.pos) < 2.6f) chat = j;
+    if (chat < 0 && b.meet >= 0 && !b.meetGo && brains_[size_t(b.meet)].meet == i && len(host_[b.meet].pos - s.pos) < 2.6f) chat = b.meet;  // with a friend
     if (chat >= 0 && b.phase == kNpcOut && b.wait <= 0.f) b.wait = 6.f + 8.f * npcRand(b.rng);
     if (!b.reactRng) b.reactRng = b.rng ^ 0x9E3779B9u ^ uint32_t(i) * 2654435761u;
+    // a friend standing about a little way off: now and then a wave across to you
+    if (b.fond >= 2 && pd > 4.f && pd < 15.f && b.wait > 0.5f && !talking && !b.atWork && !b.atStall && b.reactT <= 0.f && chat < 0 && !b.seated &&
+        b.phase == kNpcOut && clock_ - b.waveAt > 120.f && b.moodExpr != kExprCross && npcRand(b.reactRng) < dt * 0.05f) {
+      b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 2.f; b.faceT = 2.2f; b.waveAt = clock_;
+      b.wait = std::fmax(b.wait, 2.2f);
+    }
     if (b.reactT <= 0.f && b.wait > 0.f && !talking && !b.atWork) {  // with company: a laugh, a nod, a shrug now and then
       const float r = npcRand(b.reactRng);
       if (chat >= 0 && r < dt * 0.35f) {
@@ -1398,7 +1614,7 @@ class NpcCrowd {
         b.reactExpr = k < 0.6f ? kExprLaugh : kExprHappy; b.reactGest = k < 0.6f ? kGestDance : kGestClap; b.reactT = 4.f + 4.f * npcRand(b.reactRng);
       } else if (b.browse && r < dt * 0.1f) { b.reactExpr = kExprNeutral; b.reactGest = kGestThink; b.reactT = 2.f; }  // weighing up a stall's goods
     }
-    c.faceOn = b.greet && b.wait > 0.f;
+    c.faceOn = (b.greet || b.faceT > 0.f) && b.wait > 0.f;
     if (!c.faceOn && chat >= 0 && b.wait > 0.f) { c.face = host_[chat].pos; c.faceOn = 1; }
     if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
     if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
@@ -1463,6 +1679,16 @@ class NpcCrowd {
           b.boatTo = hour + 2.f * rowHours(b) + b.boatFish + 0.15f;  // (back in: out there, fishing, back; hours of 30 s)
           c.mode = kNpcHidden; c.target = b.target; c.serial = b.serial;
           return;
+        } else if (b.meetGo) {                                      // beside the friend: a good chat (the village says how it goes)
+          b.meetGo = false;
+          const int j = b.meet;
+          if (j >= 0 && j < n_ && brains_[size_t(j)].meet == i) {
+            b.wait = 8.f + 7.f * npcRand(b.rng);
+            brains_[size_t(j)].wait = b.wait + 0.3f;
+            b.meetAt = brains_[size_t(j)].meetAt = clock_;
+            if (meets_.size() < 64) meets_.push_back({i, j});
+            if (getenv("PVC_NPCLOG")) printf("meet: %s and %s stop to talk\n", name(i), name(j));
+          } else b.wait = 1.f + npcRand(b.rng);
         } else if (b.toWork) {                                      // at work: a good long while at this spot
           b.atWork = true; b.wait = 25.f + 35.f * npcRand(b.rng);
         } else if (b.toStall) {                                     // at the stall: a good long while
@@ -1542,5 +1768,8 @@ class NpcCrowd {
   std::vector<NpcGroup> groups_;
   std::vector<std::vector<HomeSeat>> homeSeats_;  // per house: its seats (setHomeSeats)
   int helper_ = -1;  // setHelper
+  V3 player_{};      // where the player is (tick)
+  std::vector<std::vector<int>> friends_;          // setFriends
+  std::vector<std::pair<int, int>> meets_;         // chats begun (takeMeets)
   sycl::event lastEv_;
 };

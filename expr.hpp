@@ -8,7 +8,11 @@
 // time gestT; the owner ends it). Both are shown on top of whatever else the pose is doing.
 enum { kExprNeutral = 0, kExprHappy, kExprLaugh, kExprSad, kExprCross, kExprSurprised, kExprTired, kExprShy, kNumExpr };
 enum { kGestNone = 0, kGestWave, kGestCheer, kGestBow, kGestHug, kGestDance, kGestShrug, kGestLaugh, kGestClap, kGestPat,
-       kGestNod, kGestThink, kNumGest };
+       kGestNod, kGestThink, kGestHighFive, kGestCatch, kGestSing, kGestEat, kGestArgue, kGestBeckon, kNumGest };
+// A game of catch (kGestCatch): one throw each per kCatchCycle seconds of gestT. Each tosses underarm
+// from their right hand over the first kCatchToss s, the ball flies kCatchFly s, and the other's
+// time runs kCatchCycle / 2 behind (main.cpp sets both, and draws the ball between the hands).
+constexpr float kCatchCycle = 2.4f, kCatchToss = 0.5f, kCatchFly = 0.7f;
 // face values: mouth corners up (+) / down, mouth open, eyes wider (+) / narrower, brows up, brows
 // knit (+: inner ends down, cross; -: inner ends up, worried), head down (+), shoulders slumped
 enum { kFaceSmile = 0, kFaceOpen, kFaceEyes, kFaceBrowUp, kFaceBrowKnit, kFaceHead, kFaceSlump, kFaceN };

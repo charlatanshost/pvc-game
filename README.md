@@ -88,6 +88,16 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/87_hug.png"><img src="screenshots/thumbs/87_hug.jpg" alt="The player hugging the fisher on the village green, the talk box saying he needed that"></a><br><sub><b>Doing things together:</b> chat, joke, compliment, hug, dance, cheer someone up or tease them. How it goes depends on friendship, their mood and their nature.</sub></td>
 <td><a href="screenshots/life_sim/88_expressions.png"><img src="screenshots/thumbs/88_expressions.jpg" alt="Eight close-ups of one face: neutral, smiling, laughing, sad, cross, surprised, tired and shy"></a><br><sub><b>Moods and faces:</b> villagers feel happy, low, cross or tired from their day and from what you do, and it shows: smiles, frowns, knitted brows, a laugh, a wave hello.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/89_catch.png"><img src="screenshots/thumbs/89_catch.jpg" alt="The player and the fisher a few meters apart on the green, a red ball in the air between them"></a><br><sub><b>A game of catch:</b> they step back and you throw a ball between you, underarm, in turns. Picnics and songs at the fire run a while too.</sub></td>
+<td><a href="screenshots/life_sim/90_picnic.png"><img src="screenshots/thumbs/90_picnic.jpg" alt="The player and the fisher sitting on a striped blanket in the grass, eating"></a><br><sub><b>A picnic:</b> share something from your bag on a blanket in the grass. Or high-five, sing together, or talk someone round after a quarrel.</sub></td>
+<td><a href="screenshots/life_sim/91_quarrel.png"><img src="screenshots/thumbs/91_quarrel.jpg" alt="Two villagers facing each other on the green, jabbing fingers, a banner saying they are quarrelling"></a><br><sub><b>Villagers among themselves:</b> friends seek each other out for a chat; sometimes it ends in words. The village gossips, and a day or two later they make up.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/92_comes_over.png"><img src="screenshots/thumbs/92_comes_over.jpg" alt="The fisher walking up to the player, waving, a box asking whether they have a minute for a chat"></a><br><sub><b>They come to you:</b> now and then someone who knows you walks over with something in mind: a chat, a joke, catch, a picnic, a song, a hug when they're low.</sub></td>
+<td><a href="screenshots/life_sim/93_singing.png"><img src="screenshots/thumbs/93_singing.jpg" alt="The player and the fisher side by side at dusk, singing toward the village fire"></a><br><sub><b>A song by the fire:</b> of an evening, side by side, hand on heart. Friends nearby join in.</sub></td>
+<td><a href="screenshots/life_sim/94_dancing_along.png"><img src="screenshots/thumbs/94_dancing_along.jpg" alt="The player dancing on a path, villagers turned toward them clapping and dancing along"></a><br><sub><b>Emotes:</b> Z to wave, cheer, dance, clap, laugh, bow, shrug or think. Villagers about look over; friends wave back or dance along.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
