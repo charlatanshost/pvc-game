@@ -40,6 +40,8 @@ constexpr float kFarRange = 400.f;  // farField: how far beyond a bounce ray's r
 #endif
 // shadow ray max distance meaning "shadowed from the sun shadow map already" (shade)
 constexpr float kShadowMapped = 3e30f;
+// ... and "shadowed from the map beyond MarchLimits::mapNear": shadowSdf marches only that far
+constexpr float kShadowMappedFar = 2e30f;
 #ifndef PVC_SDF_SG
 #define PVC_SDF_SG 32
 #endif
@@ -59,6 +61,9 @@ struct MarchLimits {
   int bounceSteps = 96; float bounceRange = 60.f;
   int mirrorSteps = 96; float mirrorRange = 60.f;  // bounce rays after a mirror (seen sharp: water)
   int shadowSteps = 96; float shadowRange = 40.f;
+  // sun/moon shadow rays where the sun shadow map covers them: marched this far, the map beyond
+  // (it holds terrain, trees and rocks; NPCs and items are still tested the whole way). 0: march all.
+  float mapNear = 0.f;
   float offset = 0.003f;  // new rays start this far off the surface
 };
 
@@ -111,6 +116,7 @@ class WavefrontPT {
     for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)charAlb_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
                     (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_, (void *)perm_, (void *)bins_})
       sycl::free(p, q_);
+    for (float *p : farMap_) if (p) sycl::free(p, q_);
   }
 
   // Renders `spp` samples per pixel. Afterwards `radiance[pixel]` holds the
@@ -132,7 +138,12 @@ class WavefrontPT {
     // every (sample, bounce) has its own queue counters, so one memset resets them all
     rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride * spp));
     if (gb.fog) rec(2, q_.memset(gb.fog, 0, sizeof(V3) * n_));
-    if (atmosphere) bakeSunShadow(t);
+    // (with this frame's slice of the far map; the last one swaps it in for the next frame)
+    if (atmosphere) bakeSunShadow(t, farSlice_);
+    if (farSlice_ >= 0) {
+      farSlice_ = -1;
+      if (++farPhase_ == kShadowFarSlices) { farPhase_ = 0; farFront_ = farBack_; farFrontIdx_ ^= 1; }
+    }
     if (probes_) {  // update a slice of the light probes (they use this frame's sun shadow map)
       WavefrontPT &pw = *probeWf_;
       pw.limits = limits; pw.useEmbree = useEmbree;
@@ -175,6 +186,27 @@ class WavefrontPT {
   bool matSort = false;     // experiment (PVC_MATSORT=1): shade rays grouped by material, see FINDINGS
   bool atmosphere = false;  // open world: valley fog + light shafts (sky.valley / sky.shaft)
   const float *sunShadowMap() const { return shMap_; }
+  // The far sun shadow map (atmosphere.hpp). Call once a frame before filling the SkyState: it
+  // queues this frame's slice of the bake (render() runs it) and returns the finished map to
+  // look up, map null while there is none (sun below 0.03, just turned on, or the sun jumped).
+  struct FarShadow { const float *map = nullptr; float texel = 0.f; V3 C{0, 0, 0}, U{1, 0, 0}, V{0, 0, 1}, L{0, 1, 0}; };
+  FarShadow farShadowFrame(V3 L, V3 camPos, bool on) {
+    if (!on || L.y < 0.03f) { farFront_.map = nullptr; farPhase_ = 0; return farFront_; }
+    if (!farMap_[0]) for (auto &p : farMap_) p = sycl::malloc_device<float>(size_t(kShadowFarN) * kShadowFarN, q_);
+    // the sun jumped (sleep, the clock keys): the finished map is wrong, start over
+    if (farFront_.map && dot(L, farFront_.L) < 0.99985f) { farFront_.map = nullptr; farPhase_ = 0; }
+    if (farPhase_ == 0) {  // a new bake into the back buffer, its light and axes fixed until it's done
+      FarShadow &b = farBack_;
+      b.map = farMap_[farFrontIdx_ ^ 1]; b.L = L;
+      b.U = sycl::fabs(L.y) > 0.98f ? V3{1, 0, 0} : norm(cross(V3{0, 1, 0}, L));
+      b.V = cross(L, b.U);
+      b.texel = 2.f * kShadowFarR / kShadowFarN;
+      const float cu = std::round(dot(camPos, b.U) / b.texel) * b.texel, cv = std::round(dot(camPos, b.V) / b.texel) * b.texel;
+      b.C = b.U * cu + b.V * cv + L * dot(camPos, L);
+    }
+    farSlice_ = farPhase_;
+    return farFront_;
+  }
 
   bool useEmbree = false;  // hardware-RT mesh backend instead of our BVH (only with PVC_HAVE_EMBREE)
 #ifdef PVC_HAVE_EMBREE
@@ -489,11 +521,34 @@ class WavefrontPT {
   // `mesh` is only used for its materials, so it works with either mesh backend.
   // Sun shadow map for the light shafts (see atmosphere.hpp). Each texel marches
   // down along -lightDir from where its ray enters the top of the world.
-  void bakeSunShadow(float t) {
+  // slice >= 0: the same launch also bakes that slice (rows) of the far map, with the back
+  // buffer's own light and axes, first, so its longer columns start early. In a launch of
+  // its own a slice cost 0.3 ms, however few its rows: the time was its slowest columns'
+  // march, not the number of texels (the whole far map in one launch: 1.2 ms).
+  void bakeSunShadow(float t, int slice) {
     float *m = shMap_;
-    rec(9, q_.parallel_for(sycl::nd_range<2>({kShadowN, kShadowN}, {1, 256}), [=](sycl::nd_item<2> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
+    const FarShadow b = farBack_;
+    float *fm = farMap_[farFrontIdx_ ^ 1];
+    const int fRows = kShadowFarN / kShadowFarSlices, fj0 = slice * fRows;
+    const int extra = slice >= 0 ? fRows * (kShadowFarN / kShadowN) : 0;  // launch rows of far texels
+    rec(9, q_.parallel_for(sycl::nd_range<2>({size_t(kShadowN + extra), kShadowN}, {1, 256}), [=](sycl::nd_item<2> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       int j = int(it.get_global_id(0)), i = int(it.get_global_id(1));
       const WorldState &w = gWorld.get();
+      if (j < extra) {  // the far map: its columns march further (600 m out, so ground well below the near map's)
+        const int k = j * kShadowN + i, fj = fj0 + k / kShadowFarN, fi = k % kShadowFarN;
+        const V3 base = b.C + b.U * ((fi + 0.5f - 0.5f * kShadowFarN) * b.texel) + b.V * ((fj + 0.5f - 0.5f * kShadowFarN) * b.texel);
+        const float s0 = sycl::clamp((w.terrain.top + 1.f - base.y) / b.L.y, 0.f, 600.f);
+        const V3 ro = base + b.L * s0;
+        int mat;
+        const float dd = march(ro, b.L * -1.f, t, mat, 192, s0 + 700.f);
+        // out of steps creeping along a slope the light grazes, march() calls it a hit up to
+        // 0.004 x distance (metres here) above the ground: that's no occluder, only where it stopped
+        int m2;
+        if (mat >= 0 && scene(ro - b.L * dd, t, m2) > 0.3f) mat = -1;
+        fm[size_t(fj) * kShadowFarN + fi] = dot(ro - b.L * dd - b.C, b.L) + (mat >= 0 ? 0.f : kMapMiss);
+        return;
+      }
+      j -= extra;
       const SkyState &sk = w.sky;
       const V3 L = sk.lightDir;
       float &out = m[size_t(j) * kShadowN + i];
@@ -503,7 +558,9 @@ class WavefrontPT {
       V3 ro = base + L * s0;
       int mat;
       float dd = march(ro, L * -1.f, t, mat, 128, s0 + 120.f);
-      out = mat >= 0 ? dot(ro - L * dd - sk.shC, L) : -1e30f;
+      int m2;
+      if (mat >= 0 && scene(ro - L * dd, t, m2) > 0.3f) mat = -1;  // (as above)
+      out = dot(ro - L * dd - sk.shC, L) + (mat >= 0 ? 0.f : kMapMiss);  // (nothing found: lit down to there)
     }));
   }
   // Valley fog and light shafts along camera rays (before shading, which then
@@ -596,6 +653,7 @@ class WavefrontPT {
     const bool probePass = probePass_;
     const int giStart = probePass ? 0 : probes_ ? giFrom : -1;
     const ProbeView gi = gi_;
+    const float mapNear = limits.mapNear;
     rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) PVC_SHADE_ATTR {
       size_t i = it.get_global_id(0);
       bool active = i < n && int(i) < *cnt;
@@ -665,6 +723,12 @@ class WavefrontPT {
             // themselves (the map holds the player too).
             if (PVC_BOUNCE_MAP && bounce >= 1 && mat != 7 && mat != 17 && wantShadow && scat.sun && sunShadowMapped(sk, p, nn, vis)) {
               shadowC = shadowC * vis; shadowMax = kShadowMapped;
+              if (!(vis > 0.f)) wantShadow = false;
+            } else if (mapNear > 0.f && wantShadow && scat.sun && sunShadowMapped(sk, p + sk.lightDir * mapNear, nn, vis)) {
+              // Camera hits (and characters, items): what's near still casts marched, sharp shadows;
+              // beyond mapNear the map. A step along the light stays in the same texel, so the map
+              // at p + L * mapNear answers "is anything further than that between p and the sun".
+              shadowC = shadowC * vis; shadowMax = kShadowMappedFar;
               if (!(vis > 0.f)) wantShadow = false;
             }
             specA[pid] = scat.specular ? 1 : 0;
@@ -757,13 +821,14 @@ class WavefrontPT {
     V3 *so = shO_, *sd = shD_, *sc = shC_, *rad = radiance; int *spid = shPid_; float *stm = shT_;
     size_t n = n_;
     int steps = limits.shadowSteps; float range0 = limits.shadowRange;
+    const float nearRange = limits.mapNear + 0.5f;  // (overlaps the map's bias)
     rec(7, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
       int pid = spid[i];
       if (pid < 0) return;
       int m;
-      const float tMax = stm[i], range = sycl::fmin(range0, tMax);
+      const float tMax = stm[i], range = sycl::fmin(range0, tMax == kShadowMappedFar ? nearRange : tMax);
       if (tMax == kShadowMapped) {  // already shadowed from the sun shadow map (shade)
         V3 c = sc[i];
         rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
@@ -802,6 +867,9 @@ class WavefrontPT {
   V3 *thr_; uint32_t *rng_;
   float *shT_;  // shadow rays: distance to the light (1e30 for the sun/moon)
   float *shMap_;
+  float *farMap_[2] = {nullptr, nullptr};
+  FarShadow farFront_, farBack_;
+  int farFrontIdx_ = 0, farPhase_ = 0, farSlice_ = -1;
   int *spec_;  // per path: last bounce was a mirror (or camera) ray, so sky hits include the sun disk
   V3 *shO_, *shD_, *shC_; int *shPid_;
   int *counts_;

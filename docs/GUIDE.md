@@ -122,6 +122,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_TRACE` | off | test aid: print the player's position and the camera every frame |
 | `PVC_TICK_EARLY` | `1` | `0`: queue the game step after the whole frame (the old order, for A/B timing) |
 | `PVC_BOUNCE_RANGE`, `PVC_BOUNCE_STEPS` | `60`, `64` | open world: how far and how many steps bounce rays march (references for image tests: `300`, `128`) |
+| `PVC_PRIMARY_RANGE`, `PVC_SHADOW_RANGE`, `PVC_SHADOW_STEPS` | `4000`, `400`, `160` | open world: how far camera rays and shadow rays march, and shadow rays' steps (experiments; a far-shadow reference: `PVC_MAP_NEAR=0 PVC_FARSHADOW=0 PVC_SHADOW_RANGE=1500 PVC_SHADOW_STEPS=800`) |
+| `PVC_MAP_NEAR` | `20` | open world: sun and moon shadow rays from camera hits march this many meters, the sun shadow maps answer beyond (`0`: march all the way) |
+| `PVC_FARSHADOW` | `1` | open world: `0` turns off the far sun shadow map (1.2 km, baked over 32 frames) |
 | `PVC_MATSORT` | off | `1` sorts rays by material before shading (an experiment: slower, see FINDINGS) |
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |

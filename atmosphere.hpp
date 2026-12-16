@@ -9,7 +9,10 @@
 //     trees and hills show as darker streaks between lit ones
 // The sun shadow map is orthographic along lightDir, kShadowN^2 texels covering
 // 2*kShadowR meters around the camera, rebuilt every frame by marching the scene
-// from where each texel's ray enters the world's top.
+// from where each texel's ray enters the world's top. A far map (kShadowFarN^2 texels over
+// 2*kShadowFarR m) is baked a slice a frame and swapped in when done; shading uses it
+// where the near map doesn't reach (sunShadowMapped). A texel whose march found nothing holds
+// where it stopped plus kMapMiss: lit above that, unknown below.
 #pragma once
 #include "scene.hpp"
 
@@ -18,6 +21,10 @@ constexpr float kShaftRange = 90.f;    // sampled part of each ray (m)
 constexpr int kFogSamples = 12;
 constexpr int kShadowN = 512;
 constexpr float kShadowR = 100.f;
+constexpr int kShadowFarN = 1024;
+constexpr float kShadowFarR = 600.f;
+constexpr int kShadowFarSlices = 32;  // frames per far-map bake
+constexpr float kMapMiss = 1e6f;
 
 // 0 (shadowed) .. 1 (lit) for the sun/moon at p, bilinear over 4 depth tests.
 static inline float sunShadowAt(const SkyState &sk, V3 p, float bias = 0.3f) {
@@ -30,23 +37,40 @@ static inline float sunShadowAt(const SkyState &sk, V3 p, float bias = 0.3f) {
   float u = fu - a, v = fv - b;
   float lz = dot(rel, sk.lightDir) + bias;  // bias: a surface doesn't shadow itself
   const float *m = sk.shMap + size_t(b) * N + a;
-  float l00 = lz > m[0] ? 1.f : 0.f, l10 = lz > m[1] ? 1.f : 0.f, l01 = lz > m[N] ? 1.f : 0.f, l11 = lz > m[N + 1] ? 1.f : 0.f;
-  return tmix(tmix(l00, l10, u), tmix(l01, l11, u), v);
+  // (a march that found nothing: lit, as for the light shafts it always was)
+  auto lit = [&](float d) { return lz > d || d > 0.5f * kMapMiss ? 1.f : 0.f; };
+  return tmix(tmix(lit(m[0]), lit(m[1]), u), tmix(lit(m[N]), lit(m[N + 1]), u), v);
 }
 
-// The same lookup for shading: false where the map doesn't hold the answer (outside it,
+// One map: false if p is outside it or below where a texel's march gave up, else vis = 0..1.
+static inline bool shadowMapVis(const float *map, int N, float texel, V3 rel, V3 U, V3 Vv, V3 L, float bias, float &vis) {
+  const float fu = dot(rel, U) / texel + 0.5f * N - 0.5f, fv = dot(rel, Vv) / texel + 0.5f * N - 0.5f;
+  if (!(fu >= 1.f && fv >= 1.f && fu <= N - 2.f && fv <= N - 2.f)) return false;
+  const int a = int(fu), b = int(fv);
+  const float u = fu - a, v = fv - b, lz = dot(rel, L) + bias;
+  const float *m = map + size_t(b) * N + a;
+  const float d[4] = {m[0], m[1], m[N], m[N + 1]};
+  float l[4];
+  for (int k = 0; k < 4; ++k) {
+    if (d[k] > 0.5f * kMapMiss) {
+      if (lz < d[k] - kMapMiss) return false;
+      l[k] = 1.f;
+    } else l[k] = lz > d[k] ? 1.f : 0.f;
+  }
+  vis = tmix(tmix(l[0], l[1], u), tmix(l[2], l[3], u), v);
+  return true;
+}
+
+// The same lookup for shading, from the near map, else the far one: false where neither holds the answer (outside them,
 // or not built this frame: sun too low, no atmosphere), else vis = 0..1.
 // n: the surface normal, for a bias that grows as the surface turns from the light
 // (the neighbouring texels' depths differ by up to a texel x tan(angle) on it).
 static inline bool sunShadowMapped(const SkyState &sk, V3 p, V3 n, float &vis) {
   if (!sk.shMap || sk.lightDir.y < 0.03f || sk.valley + sk.shaft <= 0.f) return false;  // (bakeSunShadow's test)
-  const int N = sk.shN;
-  V3 rel = p - sk.shC;
-  float fu = dot(rel, sk.shU) / sk.shTexel + 0.5f * N - 0.5f, fv = dot(rel, sk.shV) / sk.shTexel + 0.5f * N - 0.5f;
-  if (fu < 1.f || fv < 1.f || fu > N - 2.f || fv > N - 2.f) return false;
-  float c = sycl::fmax(dot(n, sk.lightDir), 0.05f);
-  vis = sunShadowAt(sk, p, 0.3f + 1.5f * sk.shTexel * sycl::fmin(sycl::sqrt(1.f - c * c) / c, 8.f));
-  return true;
+  const float c = sycl::fmax(dot(n, sk.lightDir), 0.05f), tn = sycl::fmin(sycl::sqrt(1.f - c * c) / c, 8.f);
+  if (shadowMapVis(sk.shMap, sk.shN, sk.shTexel, p - sk.shC, sk.shU, sk.shV, sk.lightDir, 0.3f + 1.5f * sk.shTexel * tn, vis)) return true;
+  return sk.shFar && shadowMapVis(sk.shFar, kShadowFarN, sk.shFarTexel, p - sk.shFarC, sk.shFarU, sk.shFarV, sk.shFarL,
+                                  0.3f + 1.5f * sk.shFarTexel * tn, vis);
 }
 
 static inline float valleyAt(const SkyState &sk, float base, V3 p, float time) {

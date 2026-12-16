@@ -382,11 +382,18 @@ int main(int argc, char **argv) {
     marchLimits.bounceSteps = 64; marchLimits.bounceRange = 60.f;
     marchLimits.mirrorSteps = 128; marchLimits.mirrorRange = 300.f;
     marchLimits.shadowSteps = 160; marchLimits.shadowRange = 400.f;
+    // sun shadows from camera hits: 20 m marched, the sun shadow maps beyond (with the far map:
+    // sunrise 14.8 -> 11.2 ms, 0.4-1 ms elsewhere; FINDINGS.md "Distant sun shadows")
+    marchLimits.mapNear = 20.f;
     marchLimits.offset = 0.01f;
   }
   if (const char *e = getenv("PVC_STEPS")) marchLimits.primarySteps = atoi(e);  // experiments
   if (const char *e = getenv("PVC_BOUNCE_RANGE")) marchLimits.bounceRange = atof(e);
   if (const char *e = getenv("PVC_BOUNCE_STEPS")) marchLimits.bounceSteps = atoi(e);
+  if (const char *e = getenv("PVC_PRIMARY_RANGE")) marchLimits.primaryRange = atof(e);
+  if (const char *e = getenv("PVC_SHADOW_RANGE")) marchLimits.shadowRange = atof(e);
+  if (const char *e = getenv("PVC_SHADOW_STEPS")) marchLimits.shadowSteps = atoi(e);
+  if (const char *e = getenv("PVC_MAP_NEAR")) marchLimits.mapNear = atof(e);
   // Path tracer + denoiser run at the internal resolution; with a render scale
   // below 1 the upscaler reconstructs the window resolution (U toggles).
   // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.
@@ -2914,6 +2921,9 @@ int main(int argc, char **argv) {
           float cu = std::round(dot(cam.pos, U) / tex) * tex, cv = std::round(dot(cam.pos, Vv) / tex) * tex;
           st.shMap = wf->sunShadowMap(); st.shN = kShadowN; st.shTexel = tex;
           st.shU = U; st.shV = Vv; st.shC = U * cu + Vv * cv + L * dot(cam.pos, L);
+          static const bool farOn = !(getenv("PVC_FARSHADOW") && atoi(getenv("PVC_FARSHADOW")) == 0);
+          const WavefrontPT::FarShadow fs = wf->farShadowFrame(L, cam.pos, atmoOn && farOn && (st.valley + st.shaft > 0.f));
+          st.shFar = fs.map; st.shFarTexel = fs.texel; st.shFarC = fs.C; st.shFarU = fs.U; st.shFarV = fs.V; st.shFarL = fs.L;
         }
       }
       static const bool furnace = getenv("PVC_FURNACE") && atoi(getenv("PVC_FURNACE")) == 1;  // (2: only measure the scene as it is)
