@@ -414,8 +414,14 @@ int main(int argc, char **argv) {
     post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
     wf->limits = marchLimits;
-    // experiment: light probes (probes.hpp). probe1: from the first bounce's hit on; probe0: from the camera's hit
-    if (const char *g = getenv("PVC_GI"); g && !strncmp(g, "probe", 5)) wf->enableProbes(g[5] == '0' ? 0 : 1);
+    // light probes (probes.hpp): diffuse bounce light from a probe grid, on by default in the open world.
+    // PVC_GI=off traces every bounce; probe1 takes the probes' light only from the second hit on.
+    {
+      const char *g = getenv("PVC_GI");
+      const bool off = g && (!strcmp(g, "off") || !strcmp(g, "0"));
+      if (g && !strncmp(g, "probe", 5)) wf->enableProbes(g[5] == '1' ? 1 : 0);
+      else if (openWorld && !off) wf->enableProbes(0);
+    }
     printf("Render resolution %dx%d -> window %dx%d%s\n", RW, RH, W, H, upscaleOn ? " (temporal upscaling)" : "");
   };
   buildRenderTargets();

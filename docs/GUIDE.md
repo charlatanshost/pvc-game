@@ -107,7 +107,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MESH_BACKEND` | `embree` | `bvh` starts on our own BVH instead of hardware RT |
 | `PVC_DENOISE` | `1` | `0` starts with the denoiser off |
 | `PVC_RENDER_SCALE` | `0.67` above ~1.3 Mpixels, else `1` | internal render resolution as a fraction of the window (0.4–1); below 1 turns on temporal upscaling |
-| `PVC_GI` | off | experiment: `probe0` takes bounce light from a grid of light probes instead of tracing diffuse bounces (faster in the woods and by buildings, see FINDINGS); `probe1` only from the second bounce on (slower) |
+| `PVC_GI` | `probe0` in the open world | bounce light from a grid of light probes instead of tracing diffuse bounces (faster in the woods and by buildings, see FINDINGS); `off` traces every bounce as before; `probe1` takes the probes' light only from the second bounce on (slower) |
 | `PVC_GAME` | `1` | `0`: no game, free-flying camera (used for benchmarks) |
 | `PVC_SPP` | `1` | samples per pixel per frame |
 | `PVC_PAUSE` | off | `1` starts with animation paused |

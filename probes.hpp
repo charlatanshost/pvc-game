@@ -141,6 +141,7 @@ class ProbeGrid {
     age_ = sycl::malloc_device<int>(total_, q_);
     key_ = sycl::malloc_device<sycl::int4>(total_, q_);
     list_ = sycl::malloc_device<int>(total_, q_);
+    gcount_ = sycl::malloc_device<int>((total_ + 255) / 256, q_);
     ctl_ = sycl::malloc_device<int>(4, q_);  // count in use, round-robin start, this frame's batch
     q_.memset(state_, 0, sizeof(int) * total_);
     q_.memset(age_, 0, sizeof(int) * total_);
@@ -152,7 +153,7 @@ class ProbeGrid {
   }
   ~ProbeGrid() {
     q_.wait();
-    for (void *p : {(void *)sh_, (void *)depth_, (void *)state_, (void *)age_, (void *)key_, (void *)list_, (void *)ctl_}) sycl::free(p, q_);
+    for (void *p : {(void *)sh_, (void *)depth_, (void *)state_, (void *)age_, (void *)key_, (void *)list_, (void *)ctl_, (void *)gcount_}) sycl::free(p, q_);
   }
   const ProbeView &view() const { return view_; }
   int maxRays() const { return perFrame * kProbeRays; }
@@ -192,21 +193,34 @@ class ProbeGrid {
       for (int c = 0; c < kProbeSH; ++c) sh[size_t(s) * kProbeSH + c] = 0.f;
       for (int c = 0; c < kProbeDirs; ++c) { depth[size_t(s) * kProbeDepth + 2 * c] = 2.f * L.cell; depth[size_t(s) * kProbeDepth + 2 * c + 1] = 4.f * L.cell * L.cell; }
     });
-    int *list = list_, *ctl = ctl_; const int tot = total_, per = perFrame;
-    q_.single_task([=] { ctl[0] = 0; });
-    q_.parallel_for(sycl::nd_range<1>((size_t(tot) + 255) / 256 * 256, 256), [=](sycl::nd_item<1> it) {
+    // The list of probes in use, in slot order (deterministic: the same probes update on the same
+    // frame every run, which the golden images need): count per group of 256 slots, a prefix sum
+    // over the groups in one work-group, then each group writes its part.
+    int *list = list_, *ctl = ctl_, *gcount = gcount_; const int tot = total_, per = perFrame, ng = (tot + 255) / 256;
+    q_.parallel_for(sycl::nd_range<1>(size_t(ng) * 256, 256), [=](sycl::nd_item<1> it) {
+      const int s = int(it.get_global_id(0));
+      const int sum = sycl::reduce_over_group(it.get_group(), s < tot && state[s] == 1 ? 1 : 0, sycl::plus<int>());
+      if (it.get_local_id(0) == 0) gcount[it.get_group_linear_id()] = sum;
+    });
+    q_.parallel_for(sycl::nd_range<1>(1024, 1024), [=](sycl::nd_item<1> it) {
+      const int k = int(it.get_local_id(0));
+      int run = 0;
+      for (int b0 = 0; b0 < ng; b0 += 1024) {  // (ng is about 470: one pass)
+        const int v = b0 + k < ng ? gcount[b0 + k] : 0;
+        const int ex = sycl::exclusive_scan_over_group(it.get_group(), v, sycl::plus<int>());
+        const int tot2 = sycl::reduce_over_group(it.get_group(), v, sycl::plus<int>());
+        sycl::group_barrier(it.get_group());
+        if (b0 + k < ng) gcount[b0 + k] = run + ex;
+        run += tot2;
+      }
+      if (k == 0) ctl[0] = run;
+    });
+    q_.parallel_for(sycl::nd_range<1>(size_t(ng) * 256, 256), [=](sycl::nd_item<1> it) {
       const int s = int(it.get_global_id(0));
       const bool use = s < tot && state[s] == 1;
-      auto g = it.get_group();
-      const int w = use ? 1 : 0;
-      const int off = sycl::exclusive_scan_over_group(g, w, sycl::plus<int>());
-      const int sum = sycl::reduce_over_group(g, w, sycl::plus<int>());
-      int b = 0;
-      if (g.leader() && sum > 0) b = sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device>(ctl[0]).fetch_add(sum);
-      b = sycl::group_broadcast(g, b, 0);
-      if (use) list[b + off] = s;
+      const int off = sycl::exclusive_scan_over_group(it.get_group(), use ? 1 : 0, sycl::plus<int>());
+      if (use) list[gcount[it.get_group_linear_id()] + off] = s;
     });
-    // (the list's order varies with the atomics; the round robin still reaches every probe in turn)
     q_.single_task([=] {
       const int n = ctl[0];
       if (ctl[1] >= n) ctl[1] = 0;
@@ -286,6 +300,6 @@ class ProbeGrid {
   ProbeView view_;
   int total_ = 0;
   float *sh_ = nullptr, *depth_ = nullptr;
-  int *state_ = nullptr, *age_ = nullptr, *list_ = nullptr, *ctl_ = nullptr;
+  int *state_ = nullptr, *age_ = nullptr, *list_ = nullptr, *ctl_ = nullptr, *gcount_ = nullptr;
   sycl::int4 *key_ = nullptr;
 };
