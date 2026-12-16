@@ -1497,7 +1497,7 @@ constexpr float kClusterS[6] = {0.f, 0.866f, 0.866f, 0.f, -0.866f, -0.866f};
 // At most kSwayMax tree sizes at the top, so the shear steepens the field by under 5%
 // (objectSDF scales by kSwayLip) and crowns stay inside objectReach. The clock is the
 // animation's (sky.cloudTime): frozen when paused.
-constexpr float kSwayMax = 0.14f, kSwayLip = 0.95f;
+constexpr float kSwayMax = 0.14f, kSwayLip = 0.95f, kSwayFar = 300.f;
 static inline V3 treeSway(const TerrainCell &c, V3 q) {
   if (c.type == kObjRock || c.type == kObjBush) return q;
   const float t = gWorld.get().sky.cloudTime, ph = 6.2831853f * hashUnit(c.hash >> 5);
@@ -1526,10 +1526,13 @@ static inline float objectSDF(const TerrainCell &c, V3 p, int &mat) {
                                        : sycl::fmin(sdCyl(q0, 2.1f * s, 2.3f * s, 8.85f * s), sdCyl(q0, 0.42f * s, -0.5f, 7.1f * s));
     if (b > 0.4f * s) { mat = 11; STAT_MAT(2); return b - kSwayMax * s; }
   }
-  V3 q = treeSway(c, q0);
+  // (no sway beyond kSwayFar: under half a pixel there, and it costs the sun shadow map's bake
+  // 0.2 ms at sunrise, its columns skimming distant woods)
+  const float camD = len(p - gWorld.get().sky.cam);
+  V3 q = camD > kSwayFar ? q0 : treeSway(c, q0);
   // leaf bumps fade out with distance from the camera (sub-pixel there, and costly:
   // near-surface steps shrink inside the bump band)
-  const float lod = 1.f - tsmooth(25.f, 50.f, len(p - gWorld.get().sky.cam));
+  const float lod = 1.f - tsmooth(25.f, 50.f, camD);
   if (c.type == kObjPine) {
     // a trunk and 5 stacked tiers of drooping, ragged branch skirts
     float trunk = sdRoundCone(q, {0, -0.5f, 0}, {0, 7.6f * s, 0}, 0.22f * s, 0.05f * s);
@@ -2086,11 +2089,24 @@ static inline float scene(V3 p, float t, int &mat, float along = -1e30f) {
 }
 
 static inline V3 normalAt(V3 p, float t);
+// Normal at a tree, bush or rock hit: the gradient of that one object's distance (a hit lies
+// in its object's cell: objects stay kObjMargin inside), 4 samples on a tetrahedron instead
+// of 6 of the whole scene. Distant woods are hit by many camera rays.
+static inline V3 objectNormal(const TerrainView &tv, V3 p) {
+  const int ci = sycl::clamp(int(sycl::floor((p.x - tv.x0) / tv.ocell)), 0, tv.on - 1), cj = sycl::clamp(int(sycl::floor((p.z - tv.z0) / tv.ocell)), 0, tv.on - 1);
+  const TerrainCell c = tv.cells[cj * tv.on + ci];
+  const float e = 0.001f;
+  int m;
+  const float a = objectSDF(c, p + V3{e, -e, -e}, m), b = objectSDF(c, p + V3{-e, -e, e}, m);
+  const float cc = objectSDF(c, p + V3{-e, e, -e}, m), d = objectSDF(c, p + V3{e, e, e}, m);
+  return norm(V3{a - b - cc + d, -a - b + cc + d, -a + b - cc + d});
+}
 // Normal for an SDF hit with material mat (the character has exact normals).
 static inline V3 sdfNormal(V3 p, float t, int mat) {
   if (mat == 7) return characterNormal(gWorld.get().character, p);
   if (mat == 9) return terrainNormalAt(gWorld.get().terrain, p.x, p.z);
   if (mat == 8) return waterNormal(p, t);
+  if (mat >= 10 && mat <= 12 && gWorld.get().open) return objectNormal(gWorld.get().terrain, p);
   return normalAt(p, t);
 }
 
