@@ -1681,6 +1681,66 @@ int main() {
         d2.day += 1; CHECK(o.kidNews(d2, 12, s) && say(kNm[12], s)); CHECK(o.kidGossip(d2, 3, s) && say(kNm[3], s)); }
       CHECK(o.familyCan(dc, 12) == 2); }  // (a baby under two)
   }
+  {  // growing old: passing on (everything waiting on them let go), grief and remembrance once each, retiring, the old days
+    printf("growing old:\n");
+    static const char *kNm[] = {"Mara", "Tomas", "Elin", "Erik", "Rosa", "Bram", "Ida", "Olav", "Nora", "Pieter", "Hanne", "Anton", "Lucia", "Jonas", "Greta", "Emil"};
+    const float ages[16] = {30, 32, 28, 29, 40, 43, 35, 70, 66, 61, 58, 75, 26, 50, 45, 64};
+    const int houses[16] = {0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    std::vector<FamilyIn> in;
+    for (int i = 0; i < 16; ++i) in.push_back({kNm[i], i % 2 == 0, ages[i], houses[i], 0});
+    Families F; uint32_t fs = 1;
+    for (; fs < 60; ++fs) { F = Families{}; F.build(fs, in); if (F.partner[0] == 1 && F.partner[2] == 3) break; }
+    CHECK(F.partner[0] == 1);
+    VillageCtx kc; kc.seed = 3; kc.day = 30; kc.hour = 8.f; kc.fam = &F; kc.home = true; kc.homeGroup = 0;
+    for (int i = 0; i < 16; ++i) { kc.names.push_back(kNm[i]); kc.ages.push_back(ages[i]); kc.group.push_back(0); kc.traits.push_back(kTraitWarm); }
+    Village v; v.resize(16); v.needDay = 30; for (auto &m : v.mem) { m.talks = 3; m.friendship = 50; }
+    for (int i = 0; i < 16; ++i) { const int s = Village::lifeSpan(7, i); CHECK(s >= 84 && s <= 95); }
+    v.sweet = 7; v.sweetStage = kMarried;
+    v.errand.kind = kErrDeliver; v.errand.giver = 9; v.errand.target = 11; v.errand.item = 0;
+    v.expecting.push_back({2, 3, 28, 33});
+    CHECK(v.partnerOf(kc, 0) == 1);
+    v.passOn(kc, 1, 88);  // Mara's partner
+    v.passOn(kc, 11, 90);
+    v.passOn(kc, 7, 85);  // your partner
+    F.passOn(1, kNm[1], kc.day); F.passOn(11, kNm[11], kc.day); F.passOn(7, kNm[7], kc.day);
+    CHECK(v.passed(1) && v.passed(11) && !v.passed(0) && v.passings.size() == 3 && v.passedDay[1] == 30 && v.passedAge[11] == 90);
+    CHECK(v.partnerOf(kc, 0) == -1);                          // (widowed: free to court again, in time)
+    CHECK(v.sweet == -1 && v.sweetLost == 30);
+    CHECK(v.errand.kind == kErrNone && v.expecting.size() == 1);  // (the errand was to Anton: let go)
+    v.passOn(kc, 1, 88); CHECK(v.passings.size() == 3);        // (once)
+    VillageCtx pc = kc; for (int i : v.passings) { pc.ages[size_t(i)] = -1.f; pc.group[size_t(i)] = -1; }  // (as main.cpp's villageCtx has them)
+    { const std::vector<int> nb = pc.neighbours(0); CHECK(v.young(pc, 11) && std::find(nb.begin(), nb.end(), 11) == nb.end()); }
+    TalkSpecial s;
+    CHECK(v.lossLine(pc, 0, s) && s.written.find("Tomas") != std::string::npos && say(kNm[0], s));  // the partner left behind
+    CHECK(v.lossLine(pc, 0, s) && v.lossLine(pc, 0, s) && !v.lossLine(pc, 0, s));
+    int told = 0;
+    for (int i = 2; i < 16; ++i) {
+      if (v.passed(i)) continue;
+      for (int k = 0; k < 4; ++k) {
+        TalkSpecial t;
+        if (v.lossLine(pc, i, t)) { ++told; CHECK(say(kNm[i], t)); }
+      }
+      CHECK(v.mem[size_t(i)].lossHeard == 3);  // (each heard of all three, once)
+    }
+    CHECK(told == 12 * 3);
+    { Village o = v; VillageCtx later = pc; later.day = 30 + kSeasonDays + 1; o.mem[4].lossHeard = 0; CHECK(!o.lossLine(later, 4, s)); }  // (old news)
+    // their family speaks of them as gone, not as here
+    bool asHere = false, asGone = false;
+    for (const auto &f : v.familyFacts(pc, 0)) { asHere = asHere || f.who == 1; asGone = asGone || (f.who < 0 && F.gone[0][size_t(f.gone)].day >= 0); }
+    CHECK(!asHere && asGone);
+    for (int k = 0; k < 12; ++k) { TalkSpecial t; if (!v.familyLine(pc, 0, t)) break; CHECK(say(kNm[0], t)); }
+    // retiring: the one who stopped, the one who took it on; once each
+    v.retiredJob[8] = kJobFisher; v.heirOf[8] = 4; v.tookFrom[4] = 8; v.jobs[4] = kJobFisher;
+    CHECK(v.workLine(pc, 8, s) && s.written.find("Rosa") != std::string::npos && say(kNm[8], s) && !v.workLine(pc, 8, s));
+    CHECK(v.workLine(pc, 4, s) && s.written.find("Nora") != std::string::npos && say(kNm[4], s) && !v.workLine(pc, 4, s));
+    v.retiredJob[10] = kJobFarmer; v.heirOf[10] = -1;
+    CHECK(v.workLine(pc, 10, s) && say(kNm[10], s));
+    // an elder's memories: now and then, once a day, 70 and over only
+    int memories = 0;
+    for (int d = 31; d < 60; ++d) { VillageCtx dc = pc; dc.day = d; TalkSpecial t; if (v.elderLine(dc, 15, t)) CHECK(false); if (v.elderLine(dc, 8, t)) CHECK(false);
+      VillageCtx oc = dc; oc.ages[15] = 72.f; if (v.elderLine(oc, 15, t)) { ++memories; CHECK(say(kNm[15], t) && !v.elderLine(oc, 15, t)); } }
+    CHECK(memories > 2 && memories < 20);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

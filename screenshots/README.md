@@ -119,6 +119,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 102_your_wedding.png | Your own wedding (`PVC_SWEET=8,1`, fixture `fixtures/your_wedding_save.txt`): you and Anton under the arbor after the vows, the village gathered round |
 | 103_children.png | Children (`PVC_BABY=2,-1,3`): a villager carrying their baby, their toddler and twelve-year-old beside them |
 | 103_growing_up.png | One child at 1, 3, 6, 9, 12, 15 and 18 (`PVC_LINEUP`, `PVC_NOKIDS=1`) |
+| 104_growing_old.png | One villager at 20, 32, 44, 56, 68, 80 and 92 (`PVC_LINEUP`, `PVC_LINEUPOLD=1`) |
+| 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 

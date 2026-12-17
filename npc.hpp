@@ -199,6 +199,7 @@ struct NpcBrain {
   // them, else waiting for them or talking); meetAt: when they last did (clock_), not again for a while
   int meet = -1; bool meetGo = false; float meetAt = -1e9f;
   bool babe = false;          // a baby in their arms (setBabe), when they've nothing else to carry
+  bool gone = false;          // passed on (setGone): hidden, with no day of their own
   int follow = -1;            // a little one keeping near this villager, a parent (setFollow): no chatting, just close by
   bool approach = false;               // coming over to the player (setApproach): stops beside them
   float faceT = 0.f;                   // turned to the player a moment (a wave from afar, your emote)
@@ -356,6 +357,12 @@ class NpcCrowd {
   }
   void setBabe(int i, bool on) { if (i >= 0 && i < n_) brains_[size_t(i)].babe = on; }
   bool babe(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].babe; }
+  void setGone(int i, bool on) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)]; b.gone = on;
+    if (on) { cmdHost_[i].mode = kNpcHidden; b.boatK = 0; b.hasBoat = b.toBoat = false; b.nWork = 0; b.workNow = b.atWork = b.toWork = false; }
+  }
+  bool gone(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].gone; }
   void setDay(int i, float wake, float bed, float walkSpeed) {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[size_t(i)]; b.wake = wake; b.bed = bed; b.walkSpeed = walkSpeed;
@@ -569,7 +576,7 @@ class NpcCrowd {
   bool lampsOn(int h, float hour) const {
     for (int i = 0; i < n_; ++i) {
       const NpcBrain &b = brains_[i];
-      if (b.house != h) continue;
+      if (b.house != h || b.gone) continue;
       if (b.phase == kNpcHome) return true;  // (up, at the table)
       if (b.phase != kNpcIndoors) continue;
       if (std::fmod(hour - b.bed + 48.f, 24.f) < 1.5f || std::fmod(b.wake - hour + 48.f, 24.f) < 1.f) return true;
@@ -734,7 +741,7 @@ class NpcCrowd {
   bool isFree(int i) const {
     if (i < 0 || i >= n_) return false;
     const NpcBrain &b = brains_[size_t(i)];
-    return b.phase == kNpcOut && !b.talking && !b.atWork && !b.toWork && !b.workNow && !b.trip && !b.guest && !b.companion && !b.calling &&
+    return !b.gone && b.phase == kNpcOut && !b.talking && !b.atWork && !b.toWork && !b.workNow && !b.trip && !b.guest && !b.companion && !b.calling &&
            !b.atStall && !b.toStall && b.boatK == 0 && !b.toBoat && b.visit < 0 && b.meet < 0 && !b.act && !b.ailing && !b.takeHome && !b.approach;
   }
   // Villager i comes over to you (false: back to their day)
@@ -1617,6 +1624,7 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     const NpcBody &s = host_[i];
     NpcCmd &c = cmdHost_[i];
+    if (b.gone) { c.mode = kNpcHidden; b.phase = kNpcIndoors; b.talking = false; return; }
     if (b.dateUntil >= 0.f && hour >= b.dateUntil) b.dateUntil = -1.f;  // (over)
     const float bed = std::fmax(gathers(b) ? std::fmax(b.bed, gatherUntil_) : b.bed, b.dateUntil);  // (a gathering, a date: up late)
     const bool night = hour >= bed || hour < b.wake;
@@ -1902,7 +1910,7 @@ class NpcCrowd {
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
   bool dating(const NpcBrain &b) const { return b.dateUntil >= 0.f && !b.trip && !b.ailing; }
-  bool gathers(const NpcBrain &b) const { return gatherOn_ && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
+  bool gathers(const NpcBrain &b) const { return gatherOn_ && !b.gone && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
   V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;

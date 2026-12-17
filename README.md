@@ -127,6 +127,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/103_children.png"><img src="screenshots/thumbs/103_children.jpg" alt="A villager on the green holding a swaddled baby in her arms, her toddler beside her and an older child behind"></a><br><sub><b>Children:</b> couples have babies (news a few days ahead), a parent carries the baby, toddlers keep close, and children talk the way children do. Optionally, a family of your own.</sub></td>
 <td><a href="screenshots/life_sim/103_growing_up.png"><img src="screenshots/thumbs/103_growing_up.jpg" alt="One child shown at seven ages in a row on the green, from a toddler of one to eighteen"></a><br><sub><b>Growing up:</b> a child grows a year a season. Head, legs and face change with age, and they take after their parents.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/104_growing_old.png"><img src="screenshots/thumbs/104_growing_old.jpg" alt="One villager shown at seven ages in a row on the green, from twenty to ninety-two, the hair greying along the row"></a><br><sub><b>Growing old:</b> everyone ages a year a season. Workers retire at 66 and hand their trade to a grown child, and elders tell of the old days.</sub></td>
+<td><a href="screenshots/life_sim/104_remembrance.png"><img src="screenshots/thumbs/104_remembrance.jpg" alt="Two rows of grey remembrance stones with flowers laid on them at the edge of the village green in the late afternoon"></a><br><sub><b>Remembrance:</b> rarely, the very old pass on. The village gathers at the fire that evening, and a stone stands by the green. Optional.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

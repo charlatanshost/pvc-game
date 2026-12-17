@@ -652,7 +652,7 @@ static inline float itemBound(int kind, float scale) {
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
        : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
-       : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1723,6 +1723,22 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       part = 2;
       break;
     }
+    case 58: {  // a remembrance stone: an upright slab with a rounded top on a low plinth, flowers laid at its foot (front: local +z)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.46f, 0.05f}, {0.36f, 0.48f, 0.3f});
+      if (far > 0.05f) { d = far * u; break; }
+      const float slab = sdBox(p - V3{0.f, 0.42f, 0.f}, {0.22f, 0.26f, 0.055f}) - 0.015f;
+      const float top = sycl::sqrt(p.x * p.x + (p.y - 0.68f) * (p.y - 0.68f)) - 0.235f;  // (the arch, as a cylinder through the slab)
+      add(sycl::fmax(sycl::fmin(slab, sycl::fmax(top, sycl::fabs(p.z) - 0.07f)), -p.y) * u, 0);
+      add((sdBox(p - V3{0.f, 0.08f, 0.04f}, {0.3f, 0.08f, 0.14f}) - 0.01f) * u, 1);             // the plinth
+      const V3 f = p - V3{-0.06f, 0.2f, 0.12f};                                                // flowers laid on it: a little bunch, stems and heads
+      add(sdRoundCone(f, V3{-0.08f, 0.f, -0.02f}, V3{0.1f, 0.01f, 0.03f}, 0.016f, 0.012f) * u, 2);
+      float h = len(f - V3{0.11f, 0.02f, 0.03f}) - 0.035f;
+      h = sycl::fmin(h, len(f - V3{0.08f, 0.04f, -0.03f}) - 0.03f);
+      h = sycl::fmin(h, len(f - V3{0.13f, 0.035f, 0.08f}) - 0.028f);
+      add(h * u, 3);
+      break;
+    }
     case 42: case 43: case 44: {  // the animals (creatureShape), in meters at kFurnScale
       d = creatureShape(kind - 42, q * kFurnScale, amt, part) * (1.f / kFurnScale);
       break;
@@ -1831,6 +1847,8 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     return {0.7f, 0.08f, 0.06f};
   }
   if (it.kind == 57) return {0.32f, 0.22f, 0.12f};  // the stick
+  if (it.kind == 58) return part == 0 ? V3{0.34f, 0.34f, 0.33f} : part == 1 ? V3{0.24f, 0.24f, 0.23f} : part == 2 ? V3{0.1f, 0.3f, 0.07f}
+                          : (int(it.amt) & 1) ? V3{0.85f, 0.82f, 0.7f} : V3{0.8f, 0.55f, 0.12f};  // stone, plinth, stems, petals (white or gold)
   if (it.kind == 55 || it.kind == 56) {  // your pets: their coat (kPetCoats) and markings
     const int pi = it.kind - 55, coat = sycl::clamp(is.petLook[2 * pi], 0, 7), marks = is.petLook[2 * pi + 1];
     const V3 kCoat[8] = {{0.035f, 0.032f, 0.03f}, {0.72f, 0.62f, 0.45f}, {0.6f, 0.4f, 0.16f}, {0.66f, 0.3f, 0.08f},

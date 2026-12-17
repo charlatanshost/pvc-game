@@ -19,7 +19,7 @@ enum { kKinNone = 0, kKinPartner, kKinParent, kKinChild, kKinSibling, kKinGrandp
 static const char *kKinWord[] = {"", "partner", "parent", "child", "sibling", "grandparent", "grandchild", "aunt or uncle", "niece or nephew", "cousin", "in-law"};
 // relatives not on the island: what they are to the villager, and where they are
 enum { kGoneLate = 0, kGoneAway = 1 };
-struct Absent { int kin = kKinParent; int where = kGoneLate; std::string name; };
+struct Absent { int kin = kKinParent; int where = kGoneLate; std::string name; int day = -1; };  // (day: passed on during the game, that day)
 
 struct FamilyIn { std::string name; bool woman = false; float age = 40.f; int house = -1, group = 0; };
 
@@ -187,6 +187,14 @@ class Families {
     if (family.size() == size_t(i)) family.push_back(p >= 0 ? family[size_t(p)] : addSurname(uint32_t(i)));
   }
   // back to the first m (before re-adding the children: a load, a new game)
+  // Villager i passed on that day: each of their kin has them as a relative gone (in order: told later)
+  void passOn(int i, const std::string &name, int day) {
+    if (i < 0 || i >= n) return;
+    for (int j = 0; j < n; ++j) if (const int k = kin(j, i)) gone[size_t(j)].push_back({k, kGoneLate, name, day});
+  }
+  void forgetPassings() {  // (a load or a new game: passOn again from the save)
+    for (auto &g : gone) g.erase(std::remove_if(g.begin(), g.end(), [](const Absent &x) { return x.day >= 0; }), g.end());
+  }
   void truncate(int m) {
     if (m >= n || m < 0) return;
     n = m;

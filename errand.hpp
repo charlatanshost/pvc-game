@@ -124,6 +124,9 @@ struct NpcMemory {
   int sweetDay = -1;           // your sweetheart: the day they last greeted you as one (not saved)
   int sweetGone = 0;           // your courting ended: they've a word to say about it
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
+  int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
+  int workTold = 0;            // retiring or taking over a job: told you (1: retired, 2: took over)
+  int elderDay = -1;           // an elder's memory of the old days: the day of the last one
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -379,6 +382,7 @@ static const int kJobProduct[] = {-1, kItemFish, kItemVegetables, kItemFirewood,
 static const float kJobHours[][2] = {{0.f, 0.f}, {6.5f, 11.f}, {8.f, 15.f}, {9.f, 16.f}, {7.5f, 10.5f}};
 constexpr float kFarmerWinterHours[2] = {10.f, 14.f};  // in winter, at the woodpile (jobPose)
 constexpr float kRetireAge = 66.f;
+constexpr float kRememberFrom = 19.f, kRememberTo = 21.f;  // the evening someone passes on: their village gathers at its fire
 // Each villager's job, from the world seed: the working-age ones share the jobs out
 // (every job taken before any is doubled), the old are retired.
 static inline std::vector<int> assignJobs(const std::vector<float> &ages, uint32_t seed) {
@@ -1123,7 +1127,7 @@ struct Village {
     return 0;
   }
   int shownCount() const { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
-  int friendlyCount() const { int n = 0; for (const NpcMemory &m : mem) n += friendLevel(m.friendship) >= 1; return n; }
+  int friendlyCount() const { int n = 0; for (size_t i = 0; i < mem.size(); ++i) n += friendLevel(mem[i].friendship) >= 1 && !passed(int(i)); return n; }  // (not those passed on)
   // The chest: the k-th kind of thing in it (k from 0), -1: none.
   int chestSlot(int k) const {
     for (int it = 0; it < int(chest.size()); ++it) if (chest[size_t(it)] > 0 && k-- == 0) return it;
@@ -1149,7 +1153,7 @@ struct Village {
   // Calling on the player today: who (-1: nobody); main.cpp walks them to the porch in the afternoon.
   int visiting(int day) const { return homeOwned() && visitDay == day && !visitDone ? visitor : -1; }
 
-  void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); jobs.resize(size_t(n), kJobNone); }
+  void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); jobs.resize(size_t(n), kJobNone); growOld(n); }
   int job(int i) const { return size_t(i) < jobs.size() ? jobs[size_t(i)] : kJobNone; }
   // Is villager i ill (stays by the door, moves slowly)?
   bool ailing(int i) const { return size_t(i) < needs.size() && needs[size_t(i)].kind == kNeedSick; }
@@ -1466,6 +1470,8 @@ struct Village {
     if (storyGreeting(c, i, s)) return true;  // a story moves on
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
+    if (lossLine(c, i, s)) return true;       // someone has passed on
+    if (workLine(c, i, s)) return true;       // retired, or took over someone's work
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -2313,7 +2319,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
     if (remind && reminder(c, i, s)) return true;
-    if (matchLine(c, i, s) || weddingLine(c, i, s) || sweetGossip(c, i, s) || kidGossip(c, i, s)) return true;
+    if (matchLine(c, i, s) || weddingLine(c, i, s) || sweetGossip(c, i, s) || kidGossip(c, i, s) || elderLine(c, i, s)) return true;
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];
@@ -2825,7 +2831,7 @@ struct Village {
   int partnerOf(const VillageCtx &c, int i, int *stage = nullptr) const {
     for (const Couple &k : couples)
       if (k.a == i || k.b == i) { if (stage) *stage = k.stage; return k.a == i ? k.b : k.a; }
-    if (c.fam && i >= 0 && i < c.fam->n && c.fam->partner[size_t(i)] >= 0) { if (stage) *stage = kMarried; return c.fam->partner[size_t(i)]; }
+    if (c.fam && i >= 0 && i < c.fam->n && c.fam->partner[size_t(i)] >= 0 && !passed(c.fam->partner[size_t(i)])) { if (stage) *stage = kMarried; return c.fam->partner[size_t(i)]; }  // (widowed: free)
     return -1;
   }
   // Could a and b court? Both grown and single, not too far apart in age, not kin.
@@ -3154,6 +3160,137 @@ struct Village {
       snprintf(t, sizeof t, "the traveller married %s; ask how married life is, %s looks very happy.", o, o);
     }
     s = {w, t, {o}, -1};
+    return true;
+  }
+  // ---- growing old, passing on ----
+  // Everyone ages a year a season (main.cpp sets their looks; c.ages is their age now). Workers retire at
+  // kRetireAge and hand their work on (main.cpp); now and then the very old pass on (passingOn: a game option).
+  std::vector<int> passedDay;       // per villager: the day they passed on (-1: here)
+  std::vector<int> passedAge;       // and how old they were
+  std::vector<int> passings;        // who, in order (what villagers have spoken of: NpcMemory::lossHeard)
+  std::vector<int> retiredJob;      // per villager: the job they retired from (kJobNone: none; set by main.cpp)
+  std::vector<int> heirOf;          // the one who took it over (-1: nobody)
+  std::vector<int> tookFrom;        // per villager: whose work they took over (-1: none)
+  bool passingOn = true;            // a game option: the very old pass on
+  int sweetLost = -1, sweetLostWho = -1;  // the day your partner passed on (-1: no), and who
+  bool youGrow = false; float youAge0 = 30.f; int youFrom = 0;  // a game option: you grow old too (from age youAge0 on day youFrom)
+  bool passed(int i) const { return i >= 0 && size_t(i) < passedDay.size() && passedDay[size_t(i)] >= 0; }
+  // The age villager i passes on at, if passingOn: 84 to 95
+  static int lifeSpan(uint32_t seed, int i) { return 84 + int(talkHash(seed * 0x2545F491u + uint32_t(i) * 2654435761u + 17u) % 12u); }
+  void growOld(int n) {
+    passedDay.resize(size_t(n), -1); passedAge.resize(size_t(n), 0);
+    retiredJob.resize(size_t(n), kJobNone); heirOf.resize(size_t(n), -1); tookFrom.resize(size_t(n), -1);
+  }
+  // Villager i passes on today, at age: everything waiting on them is let go; their kin and friends grieve
+  void passOn(const VillageCtx &c, int i, int age) {
+    if (i < 0 || size_t(i) >= c.names.size() || passed(i)) return;
+    growOld(int(c.names.size()));
+    passedDay[size_t(i)] = c.day; passedAge[size_t(i)] = age; passings.push_back(i);
+    couples.erase(std::remove_if(couples.begin(), couples.end(), [&](const Couple &k) { return k.a == i || k.b == i; }), couples.end());
+    if (match.a == i || match.b == i) match = Match{};
+    if (sweet == i) { sweet = -1; sweetLost = c.day; sweetLostWho = i; }
+    queued.erase(std::remove_if(queued.begin(), queued.end(), [&](const Errand &e) { return e.giver == i || e.target == i; }), queued.end());
+    if (errand.kind != kErrNone && (errand.giver == i || errand.target == i)) {  // (the next one waiting, if any)
+      errand = Errand{};
+      if (!queued.empty()) { errand = queued.front(); queued.erase(queued.begin()); }
+    }
+    if (news.giver == i || news.target == i) news.kind = kErrNone;
+    for (size_t j = 0; j < needs.size(); ++j) if (int(j) == i || needs[j].other == i) needs[j] = NpcNeed{};
+    quarrels.erase(std::remove_if(quarrels.begin(), quarrels.end(), [&](const Quarrel &q) { return q.a == i || q.b == i; }), quarrels.end());
+    expecting.erase(std::remove_if(expecting.begin(), expecting.end(), [&](const Expecting &e) { return e.a == i || e.b == i; }), expecting.end());
+    if (visitor == i) visitor = -1;
+    if (meetA == i || meetB == i) meetA = meetB = -1;
+    const float now = float(c.day) * 24.f + c.hour;
+    for (int j = 0; j < int(c.names.size()); ++j)
+      if (j != i && size_t(j) < mem.size() && !passed(j) && (mourns(c, j, i) || c.groupOf(j) == c.groupOf(i))) addLift(j, now, mourns(c, j, i) ? -40 : -12, kMoodSad);
+  }
+  // Is j close to i, by family or friendship (they speak of it themselves)?
+  bool mourns(const VillageCtx &c, int j, int i) const {
+    return (c.fam && i < c.fam->n && j < c.fam->n && c.fam->kin(j, i) != kKinNone) || rel(c, j, i) >= 60;
+  }
+  // Their word on someone gone this season, the first time you talk after (in greetingLine): family and friends, then anyone
+  bool lossLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || mem[size_t(i)].talks < 1 || young(c, i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    for (size_t k = size_t(std::max(m.lossHeard, 0)); k < passings.size(); ++k) {
+      const int p = passings[k];
+      if (c.day - passedDay[size_t(p)] > kSeasonDays) { m.lossHeard = int(k) + 1; continue; }  // (long ago now: not news)
+      const bool mine = mourns(c, i, p);
+      m.lossHeard = int(k) + 1;
+      const char *nm = c.names[size_t(p)];
+      const int kin = c.fam && i < c.fam->n && p < c.fam->n ? c.fam->kin(i, p) : kKinNone;
+      const int age = passedAge[size_t(p)];
+      char w[200], tk[300];
+      if (p == sweetLostWho && kin == kKinNone) {  // (yours)
+        snprintf(w, sizeof w, "I'm so sorry about %s. They loved you very much, you know. Come and sit by the fire with us any time.", nm);
+        snprintf(tk, sizeof tk, "the traveller's partner %s passed on this season; comfort them warmly and invite them to the fire.", nm);
+      } else if (kin == kKinPartner) {
+        snprintf(w, sizeof w, "The house is so quiet without %s. I keep turning to tell them something. Thank you for coming by.", nm);
+        snprintf(tk, sizeof tk, "your partner %s passed on a few days ago; you miss them terribly. Thank the traveller for coming by.", nm);
+      } else if (kin != kKinNone) {
+        snprintf(w, sizeof w, "We lost %s this season. My %s, and %d good years. I'm glad they had them.", nm, kKinWord[kin], age);
+        snprintf(tk, sizeof tk, "%s, your %s, passed on this season at %d; you're sad but glad of their long life.", nm, kKinWord[kin], age);
+      } else if (mine) {
+        snprintf(w, sizeof w, "I miss %s. We'd sit by the fire of an evening and put the world to rights. %d years, and sharp to the end.", nm, age);
+        snprintf(tk, sizeof tk, "your old friend %s passed on this season at %d; you miss your evenings by the fire together.", nm, age);
+      } else {
+        snprintf(w, sizeof w, "Did you hear about %s? Passed on in their sleep, at %d. We said goodbye by the fire. A good long life.", nm, age);
+        snprintf(tk, sizeof tk, "%s passed on peacefully at %d, and the village said goodbye by the fire; tell the traveller gently.", nm, age);
+      }
+      s = {w, tk, {nm}, age};
+      if (kin == kKinPartner || (p == sweetLostWho && kin == kKinNone)) s.number = -1;  // (no age in those)
+      s.writtenOnly = true;
+      return true;
+    }
+    return false;
+  }
+  // Handing work on, said once each (in greetingLine): the one who retired, the one who took it over
+  bool workLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || size_t(i) >= retiredJob.size() || mem[size_t(i)].talks < 1) return false;
+    NpcMemory &m = mem[size_t(i)];
+    char w[200], tk[300];
+    if (retiredJob[size_t(i)] != kJobNone && !(m.workTold & 1)) {
+      m.workTold |= 1;
+      const int h = heirOf[size_t(i)];
+      static const char *kWork[] = {"", "fishing", "farming", "felling trees", "sweeping the green"};
+      const char *jn = kJobName[retiredJob[size_t(i)]], *wk = kWork[std::clamp(retiredJob[size_t(i)], 0, 4)];
+      if (h >= 0 && size_t(h) < c.names.size()) {
+        snprintf(w, sizeof w, "I've stopped work - %s is the %s now. I just go and tell them how I used to do it. They love that!", c.names[size_t(h)], jn);
+        snprintf(tk, sizeof tk, "you've retired as the %s and %s does the work now; you still give them advice, which they put up with.", jn, c.names[size_t(h)]);
+        s = {w, tk, {c.names[size_t(h)]}, -1};
+      } else {
+        snprintf(w, sizeof w, "I've stopped work at last. No more %s for me - just the bench, the sun and whoever stops to talk.", wk);
+        snprintf(tk, sizeof tk, "you've retired as the %s; you enjoy the bench, the sun and a chat.", jn);
+        s = {w, tk, {}, -1};
+      }
+      return true;
+    }
+    if (size_t(i) < tookFrom.size() && tookFrom[size_t(i)] >= 0 && !(m.workTold & 2)) {
+      m.workTold |= 2;
+      const int f = tookFrom[size_t(i)];
+      const char *fn = c.names[size_t(f)];
+      snprintf(w, sizeof w, "I'm the %s now - %s handed it on to me. Big boots to fill, but I'm learning.", kJobName[job(i)], fn);
+      snprintf(tk, sizeof tk, "you've taken over as the %s from %s; it's a lot to learn but you're proud.", kJobName[job(i)], fn);
+      s = {w, tk, {fn}, -1};
+      return true;
+    }
+    return false;
+  }
+  // An elder's memory of the old days, now and then (in secondLine: 70 and over)
+  bool elderLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || ageOf(c, i) < 70.f || mem[size_t(i)].talks < 2) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const uint32_t h = talkHash(c.seed * 977u + uint32_t(i) * 131u + uint32_t(c.day) * 7919u);
+    if (m.elderDay == c.day || (h & 3u)) return false;  // (one day in four, once that day)
+    m.elderDay = c.day;
+    static const char *kOld[][2] = {
+      {"In my day we rowed across to the city for flour. Took all morning, and we sang the whole way.", "remember rowing to the city for flour when you were young, singing the whole way"},
+      {"When I was young this green was all bramble. We cleared it by hand, a summer's work.", "remember clearing the green of brambles by hand when you were young"},
+      {"The winters were harder when I was a child. Snow to the windows, and we loved every bit of it.", "remember the hard snowy winters of your childhood, fondly"},
+      {"Slow down, young one. The island's not going anywhere, and neither am I. Not yet, anyway!", "tell the traveller to slow down and enjoy the island; joke that you're not going anywhere yet"}};
+    const int k = int((h >> 4) % 4u);
+    s = {kOld[k][0], std::string(kOld[k][1]) + "; you're an elder, fond of the old days.", {}, -1};
+    s.writtenOnly = true;
     return true;
   }
   // ---- children ----
@@ -3505,7 +3642,7 @@ struct Village {
   std::vector<KinFact> familyFacts(const VillageCtx &c, int i) const {
     std::vector<KinFact> v;
     if (!c.fam || i < 0 || i >= c.fam->n) return v;
-    for (int j = 0; j < c.fam->n; ++j) if (const int k = c.fam->kin(i, j)) v.push_back({k, j, -1});
+    for (int j = 0; j < c.fam->n; ++j) if (const int k = c.fam->kin(i, j); k && !passed(j)) v.push_back({k, j, -1});  // (passed on: told as gone)
     std::stable_sort(v.begin(), v.end(), [](const KinFact &x, const KinFact &y) { return x.kind < y.kind; });
     for (size_t g = 0; g < c.fam->gone[size_t(i)].size(); ++g) v.push_back({c.fam->gone[size_t(i)][g].kin, -1, int(g)});
     return v;
@@ -3553,7 +3690,11 @@ struct Village {
     } else {
       const Absent &g = c.fam->gone[size_t(i)][size_t(f.gone)];
       const char *nm = g.name.c_str();
-      if (g.kin == kKinPartner && g.where == kGoneLate) {
+      if (g.where == kGoneLate && g.day >= 0) {  // (passed on since you came)
+        if (g.kin == kKinPartner) snprintf(w, sizeof w, "Some mornings I still set out two cups for %s. Silly, maybe. It keeps them close.", nm);
+        else snprintf(w, sizeof w, "My %s %s is gone now, but I tell their stories to anyone who'll listen. You've heard a few!", kKinWord[g.kin], nm);
+        snprintf(t, sizeof t, "your %s %s passed on not long ago; you keep their memory close.", kKinWord[g.kin], nm);
+      } else if (g.kin == kKinPartner && g.where == kGoneLate) {
         snprintf(w, sizeof w, "My partner %s passed on some years ago. I still set out two cups some mornings.", nm);
         snprintf(t, sizeof t, "your partner %s died some years ago; you still miss them. Say so gently.", nm);
       } else if (g.kin == kKinPartner) {

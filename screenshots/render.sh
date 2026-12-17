@@ -97,6 +97,8 @@ SHOTS=(
   "102_your_wedding|SAVE=screenshots/fixtures/your_wedding_save.txt NOPAUSE=1 PVC_SWEET=8,1 PVC_DUMP_FRAMES=700"
   "103_children|PVC_GAME=0 PVC_BABY=2,-1,3 PVC_TIME=10 PVC_CAM=-10.3,3.45,14.9,-55,-8"
   "103_growing_up|PVC_GAME=0 PVC_NOKIDS=1 PVC_LINEUP=-6,27,0 PVC_TIME=10 PVC_CAM=-6,3.8,30.4,180,-9"
+  "104_growing_old|PVC_GAME=0 PVC_NOKIDS=1 PVC_LINEUP=-6,27,0 PVC_LINEUPOLD=1 PVC_TIME=10 PVC_CAM=-6,3.75,30.2,180,-8"
+  "104_remembrance|PVC_GAME=0 PVC_DAY=420 PVC_TIME=17.4 PVC_CAM=-10.2,3.9,23.3,72,-15"
 )
 
 for v in "${SHOTS[@]}"; do

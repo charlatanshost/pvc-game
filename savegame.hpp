@@ -125,6 +125,12 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (const Child &k : v.children)
     if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born);
   for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
+  // growing old: the options (elders pass on; you grow old, from what age and day), who has passed on (in order: day, age)
+  fprintf(f, "aging %d %d %.2f %d %d %d\n", int(v.passingOn), int(v.youGrow), v.youAge0, v.youFrom, v.sweetLost, v.sweetLostWho);
+  for (int i : v.passings)
+    if (size_t(i) < v.passedDay.size()) fprintf(f, "passed %d %d %d\n", i, v.passedDay[size_t(i)], v.passedAge[size_t(i)]);
+  for (size_t i = 0; i < v.mem.size(); ++i)
+    if (v.mem[i].lossHeard || v.mem[i].workTold) fprintf(f, "elder %zu %d %d\n", i, v.mem[i].lossHeard, v.mem[i].workTold);
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
       fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
@@ -275,6 +281,25 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &i, &a, &b) >= 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].kidHeard = a; d.village.mem[size_t(i)].kidBorn = b;
+      }
+    }
+    else if (!strcmp(key, "aging")) {
+      int po = 1, yg = 0;
+      sscanf(v, "%d %d %f %d %d %d", &po, &yg, &d.village.youAge0, &d.village.youFrom, &d.village.sweetLost, &d.village.sweetLostWho);
+      d.village.passingOn = po != 0; d.village.youGrow = yg != 0;
+    }
+    else if (!strcmp(key, "passed")) {
+      int i = -1, dy = -1, ag = 0;
+      if (sscanf(v, "%d %d %d", &i, &dy, &ag) == 3 && i >= 0 && i < 256 && dy >= 0) {
+        Village &vg = d.village; vg.growOld(i + 1);
+        if (vg.passedDay[size_t(i)] < 0) { vg.passedDay[size_t(i)] = dy; vg.passedAge[size_t(i)] = ag; vg.passings.push_back(i); }
+      }
+    }
+    else if (!strcmp(key, "elder")) {
+      int i = -1, a = 0, b = 0;
+      if (sscanf(v, "%d %d %d", &i, &a, &b) == 3 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].lossHeard = a; d.village.mem[size_t(i)].workTold = b;
       }
     }
     else if (!strcmp(key, "kids")) sscanf(v, "%d %d", &d.village.kidsBegun, &d.village.familyNo);

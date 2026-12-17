@@ -17,6 +17,7 @@ struct WardrobeView {
   std::string dyeTip[8];                            // each dye's name and what it's made from (shown on hover)
   const char *sewWhat = "";                         // what sewing takes, said (when no dye is hovered)
   int slot = 0;                                     // the slot DYE and SEW work on (kept by the caller)
+  int *youAge = nullptr, *elders = nullptr;         // growing old (game options; null: not shown): you age, the old pass on
 };
 struct CustomizerResult {
   bool randomize = false, save = false, done = false;
@@ -99,6 +100,8 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     if (tab == kTabBody) {
       sliderRow(20, "SEX M-F", c.sex, 0.f, 1.f);
       sliderRow(21, "AGE", c.age, 18.f, 85.f);
+      if (wd && wd->youAge) { static const char *kNoYes[2] = {"NO", "YES"}; choiceRow(170, "YOU AGE", kNoYes, 2, *wd->youAge); }
+      if (wd && wd->elders) { static const char *kElders[2] = {"LIVE ON", "PASS ON"}; choiceRow(175, "ELDERS", kElders, 2, *wd->elders); }
       sliderRow(1, "HEIGHT", c.height, 1.45f, 2.05f);
       sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
       sliderRow(22, "MUSCLE", c.muscle, 0.f, 1.f);

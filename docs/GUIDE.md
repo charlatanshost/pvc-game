@@ -202,11 +202,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_SWEET` | unset | test aid: `i[,stage]`: villager i is your sweetheart (`1` engaged, the wedding today; `2` married) |
 | `PVC_EXPECT` | unset | test aid: `a,b[,d]`: villagers a and b (`-2`: you) have a baby on the way, born in d days (`0` at the next new day, `-1` at once) |
 | `PVC_BABY` | unset | test aid: `a,b,d`: a child of a and b (`-2`: you) born d days ago (7 days a year) |
+| `PVC_LIST_AGES` | off | `1`: print every villager's age and work at startup, who has passed on (and when), and who retired, handing their work to whom (with `PVC_DAY` to look ahead) |
+| `PVC_AGELOG` | off | `1`: print passings, retirements and your age at each turn of a season |
 | `PVC_LIST_KIDS` | off | `1`: print the children at startup (name, age, parents, house, villager index, where) |
 | `PVC_NOKIDS` | off | `1`: no children of the island's own at the start |
 | `PVC_CHILD` | unset | test views: the player as a child of that age (`PVC_CHILDSEED` varies the child) |
 | `PVC_PLAYERCARRY` | unset | test views: the player carrying a load (character.hpp `kCarry`, 5: a baby) |
-| `PVC_LINEUP` | unset | test views: `x,z,yaw`: one child at 1, 3, 6, 9, 12, 15 and 18 in a row there, facing yaw degrees (`PVC_LINEUPSEX=0` a boy) |
+| `PVC_LINEUP` | unset | test views: `x,z,yaw`: one child at 1, 3, 6, 9, 12, 15 and 18 in a row there, facing yaw degrees (`PVC_LINEUPSEX=0` a boy; `PVC_LINEUPOLD=1`: the same grown one at 20, 32, 44, 56, 68, 80 and 92) |
 | `PVC_LIST_FAMILY` | off | `1`: print everyone's family (surname, relatives, those not on the island) at startup |
 | `PVC_LOVELOG` | off | `1`: print the wedding's and the date's progress, and how the asking went |
 | `PVC_AUTOWALK_FRAMES` | unset | `n`: with `PVC_AUTOWALK`, stop walking after n frames (test views) |
@@ -706,7 +708,7 @@ carries it about, a bundle in their arms. Children grow a year a season (7 days)
 out and about on their own feet, keeping near a parent (to work too) till they're four. After
 that they wander the green like anyone, early to bed. They talk the way children do, and they
 don't send you on errands, have jobs or call on you. From 13 they talk like anyone else, and
-they stop growing at 18. A couple has three children at most, two years apart at least, and the
+they stop growing at 18; then they're grown, and can take up work someone has handed on. A couple has three children at most, two years apart at least, and the
 island has room for 28 people.
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
@@ -714,6 +716,22 @@ on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no 
 ask again for a season). Yes, and a baby arrives 5 days later. Type a name for them, then Enter
 (or Enter alone keeps the one suggested). Your partner carries the baby for its first year, and
 then your child lives in your house with you both.
+
+**Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
+they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their
+work to a grown child of theirs (else another relative, else anyone free in their village). If
+nobody is old enough, the work waits for the next one to grow up. Each tells you about it once.
+Retired, they have time for stories, and from 70 an elder now and then tells you about the old
+days. Rarely, the very old (84 to 95) pass on, at the turn of a season. A word on screen says so,
+and that evening their village gathers at the fire to remember them (19:00 to 21:00). A
+remembrance stone with flowers stands at the edge of their green after that. Their family and
+friends speak of them when you next talk, and later as a relative they miss. A widowed villager
+may court again in time. If your partner passes on, the village comforts you.
+
+Two options for this are in the customizer's BODY tab (TAB), under AGE. YOU AGE: NO (the
+default) keeps you the age you are. YES makes you a year older each season, from the age you set
+there (up to 90; you don't pass on). ELDERS: PASS ON (the default) or LIVE ON, so nobody passes
+on from then. Both are saved with the game.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

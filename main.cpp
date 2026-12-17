@@ -595,6 +595,7 @@ int main(int argc, char **argv) {
   // autumn, shoveled snow in winter, growing with each spell there, gone when the season turns
   struct JobPlace { V3 sp[4], fc[4]; int n = 0; };
   std::vector<JobPlace> jobPlace;
+  std::vector<V3> memSite, memDir;  // each village's remembrance stones: where the row starts (y -1e9: nowhere), and along it
   std::vector<WorkThing> piles;
   int workSeason = -1;
   // what each villager's story leaves (errand.hpp kStory, scene.hpp shapes 23-26, 35-40), placed with the
@@ -1111,6 +1112,8 @@ int main(int argc, char **argv) {
         return true;
       };
     }
+    for (int i : village.passings)  // (passed on: no village, no age; left out of needs, errands and courting like the young)
+      if (size_t(i) < c.ages.size()) { c.ages[size_t(i)] = -1.f; if (size_t(i) < c.group.size()) c.group[size_t(i)] = -1; }
     return c;
   };
   // The book's rows: your errands (kind 0; idx 0 the one you're on, k + 1 waiting one k), then the villagers
@@ -1403,6 +1406,18 @@ int main(int argc, char **argv) {
       const bool animal = (kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds) || (kind >= 55 && kind <= 57);
       if (got >= 3) push(x, terrain->heightAt(x, z) - (animal ? 0.02f : 0.01f), z, ty * 0.0174533f, kind, animal ? -6 : -1, ta);
     }
+    if (crowd && terrain) {  // remembrance stones, a row per village, facing its green (growing old: those who've passed on)
+      std::vector<int> row(memSite.size(), 0);
+      for (int i : village.passings) {
+        const int g = crowd->groupOf(i);
+        if (size_t(g) >= memSite.size() || memSite[size_t(g)].y < -1e8f) continue;
+        const V3 d = memDir[size_t(g)], hm = crowd->group(g).home, out{d.z, 0.f, -d.x};  // (out: away from the green)
+        const int k = row[size_t(g)]++ % 10;
+        const V3 s = memSite[size_t(g)] + d * (1.2f * float(k % 5)) + out * (1.4f * float(k / 5));
+        if (std::hypot(s.x - at.x, s.z - at.z) > 90.f) continue;
+        push(s.x, terrain->heightAt(s.x, s.z) - 0.02f, s.z, std::atan2(hm.x - s.x, hm.z - s.z), 58, -3, float(i));  // (-3: at kFurnScale)
+      }
+    }
     if (petsOn && game) {  // your pets (and the strays), the stick in the air or on the ground
       for (const Pet &p : pets.pets)
         if (std::hypot(p.x - at.x, p.z - at.z) < 120.f) push(p.x, p.y + p.hop - 0.01f, p.z, p.yaw, 55 + p.kind, -6, p.pose());
@@ -1620,6 +1635,25 @@ int main(int argc, char **argv) {
         printf("job %s: %s, %d spots, first at %.1f %.1f %.1f facing %.1f %.1f (%.0f m from the green)\n", crowd->name(i), n ? kJobName[jb] : "none", n,
                sp[0].x, sp[0].y, sp[0].z, fc[0].x, fc[0].z, n ? std::hypot(sp[0].x - c.x, sp[0].z - c.z) : 0.f);
       }
+    }
+    // the remembrance stones (growing old, settleAge): a quiet spot just off each green, a row along its edge
+    memSite.assign(size_t(crowd->groups()), V3{0.f, -1e9f, 0.f}); memDir.assign(size_t(crowd->groups()), V3{1.f, 0.f, 0.f});
+    for (int g = 0; g < crowd->groups(); ++g) {
+      const V3 c = crowd->group(g).home; bool found = false;
+      for (float r = crowd->group(g).radius * 0.8f + 3.f; r < crowd->group(g).radius + 30.f && !found; r += 1.5f)
+        for (int a = 0; a < 48 && !found; ++a) {
+          const float an = 6.2831853f * (float(a) + 0.5f * float(g)) / 48.f, x = c.x + r * std::cos(an), z = c.z + r * std::sin(an);
+          const V3 tg{-std::sin(an), 0.f, std::cos(an)};
+          bool ok = true;  // room for two rows of 5 stones along the edge (the second behind, away from the green)
+          for (int k = 0; k < 10 && ok; ++k) {
+            const float sx = x + tg.x * 1.2f * float(k % 5) + std::cos(an) * 1.4f * float(k / 5), sz = z + tg.z * 1.2f * float(k % 5) + std::sin(an) * 1.4f * float(k / 5);
+            ok = terrain->clearSpot(sx, sz, 0.8f, 0.35f) && H(sx, sz) > water + 0.6f && clearOf(sx, sz, 1.2f) && apart(sx, sz, 3.f) && offPath(sx, sz, 2.f);
+          }
+          if (!ok || !pathOk(c, x, z)) continue;
+          memSite[size_t(g)] = V3{x, H(x, z), z}; memDir[size_t(g)] = tg; found = true;
+          for (int k = 0; k < 10; ++k) taken.push_back(V3{x + tg.x * 1.2f * float(k % 5) + std::cos(an) * 1.4f * float(k / 5), 0.f, z + tg.z * 1.2f * float(k % 5) + std::sin(an) * 1.4f * float(k / 5)});
+        }
+      if (getenv("PVC_LIST_OBJ")) printf("memorial %d: %.1f %.1f %.1f\n", g, memSite[size_t(g)].x, memSite[size_t(g)].y, memSite[size_t(g)].z);
     }
     // the work to see (WorkThing): beside each farmer's furrow, by the fire, behind each fisher
     const float now = float(day) + hour / 24.f;
@@ -2261,9 +2295,110 @@ int main(int argc, char **argv) {
       const Child &c = village.children[k];
       if (c.npc < 0 || c.npc >= crowd->count()) continue;
       const float age = childAgeAt(c, day, hour);
-      crowd->setLook(c.npc, childAt(kidGrown[k], age));
+      CharacterParams look = childAt(kidGrown[k], age);
+      look.age = std::fmax(look.age, std::fmin(age, 99.f));  // (grown: older still, a year a season)
+      crowd->setLook(c.npc, look);
       float wake, bed, speed; kidDay(age, wake, bed, speed); crowd->setDay(c.npc, wake, bed, speed);
     }
+  };
+  // Growing old (errand.hpp): everyone ages a year a season. Looks, days and work follow it: a worker of
+  // kRetireAge hands their work to a grown child (else kin, else anyone free) or it lapses, and (if
+  // village.passingOn) the very old pass on at their span. All of it worked out again from day 0's villagers
+  // on a load or a new game, so nothing but the passings needs saving. live: in play (a passing is news).
+  std::vector<CharacterParams> look0; std::vector<float> age0, walk0, bed0, wake0;  // the grown villagers on day 0
+  std::vector<int> jobs0; std::vector<JobPlace> jobPlace0;
+  int agedSeason = -1;
+  std::vector<int> passedNow;  // (live: who has just passed on, for the word on screen)
+  auto ageAtDay = [&](int i, int d) -> float {
+    if (i < int(age0.size())) return age0[size_t(i)] + float(d / kSeasonDays);
+    const int k = village.childOf(i);
+    return k >= 0 ? childAgeAt(village.children[size_t(k)], d, 0.f) : 30.f;
+  };
+  auto settleAge = [&](bool live) {
+    if (!crowd || age0.empty()) return;
+    kidsGrow();
+    const int n = crowd->count(), base = std::min(int(age0.size()), n);
+    village.growOld(n);
+    agedSeason = day / kSeasonDays;
+    const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
+    for (int i = 0; i < base && village.passingOn; ++i) {  // passings due: on the first day of the season they reach their span
+      if (village.passed(i)) continue;
+      const int span = Village::lifeSpan(seed, i), s = int(std::ceil(float(span) - age0[size_t(i)]));
+      int dp = s * kSeasonDays;
+      if (s < 1 || dp > day) continue;
+      if (live) dp = std::max(dp, day - day % kSeasonDays);  // (the option was off till now: this season, not back then)
+      VillageCtx c = villageCtx(); c.day = dp; c.hour = 6.f;
+      village.passOn(c, i, span);
+      if (live) passedNow.push_back(i);
+    }
+    families.forgetPassings();
+    for (int i : village.passings) if (i < n) { crowd->setGone(i, true); families.passOn(i, crowd->name(i), village.passedDay[size_t(i)]); }
+    if (village.passed(trackNpc)) trackNpc = -1;  // (the compass: nobody to find)
+    for (int i = 0; i < n; ++i) if (!village.passed(i) && crowd->gone(i)) crowd->setGone(i, false);  // (a load from before it)
+    for (int i = 0; i < base; ++i) {  // looks and days: grey and slower, to bed earlier
+      if (village.passed(i)) continue;
+      const float a0 = age0[size_t(i)], a = std::fmin(ageAtDay(i, day), 99.f);
+      CharacterParams look = look0[size_t(i)]; look.age = a;
+      crowd->setLook(i, look);
+      const float slow = (std::fmax(a - 55.f, 0.f) - std::fmax(a0 - 55.f, 0.f)) / 25.f, early = (std::fmax(a - 50.f, 0.f) - std::fmax(a0 - 50.f, 0.f)) / 35.f;
+      crowd->setDay(i, wake0[size_t(i)], bed0[size_t(i)] - early, std::fmax(walk0[size_t(i)] - 0.25f * slow, 0.55f));
+    }
+    if (village.youGrow) charParams.age = std::clamp(village.youAge0 + float((day - village.youFrom) / kSeasonDays), 18.f, 90.f);
+    // the work: replayed season by season from day 0's jobs
+    std::vector<int> jb(size_t(n), kJobNone), from(size_t(n), -1);
+    for (int i = 0; i < base && i < int(jobs0.size()); ++i) { jb[size_t(i)] = jobs0[size_t(i)]; from[size_t(i)] = i; }
+    std::fill(village.retiredJob.begin(), village.retiredJob.end(), int(kJobNone));
+    std::fill(village.heirOf.begin(), village.heirOf.end(), -1);
+    std::fill(village.tookFrom.begin(), village.tookFrom.end(), -1);
+    auto here = [&](int j, int d) {  // on the island and not passed on, that day
+      const int k = village.childOf(j);
+      return !(village.passed(j) && village.passedDay[size_t(j)] <= d) && (k < 0 || village.children[size_t(k)].born <= d);
+    };
+    struct Open { int job, from, was; };  // work nobody was there to take on: the next to grow up takes it
+    std::vector<Open> open;
+    for (int s = 1; s <= day / kSeasonDays; ++s) {
+      const int d = s * kSeasonDays;
+      for (size_t o = 0; o < open.size();) {  // grown up since: the first free (kin of the one who left it first)
+        const Open &w = open[o]; int who = -1, best = 1 << 30;
+        for (int j = 0; j < n; ++j) {
+          if (jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(w.was) || !here(j, d)) continue;
+          const float a = ageAtDay(j, d);
+          if (a < 18.f || a >= kRetireAge) continue;
+          const int score = (families.kin(w.was, j) != kKinNone ? 0 : 1) * 1000 + j;
+          if (score < best) { best = score; who = j; }
+        }
+        if (who < 0) { ++o; continue; }
+        jb[size_t(who)] = w.job; from[size_t(who)] = w.from; village.tookFrom[size_t(who)] = w.was;
+        if (village.retiredJob[size_t(w.was)] != kJobNone) village.heirOf[size_t(w.was)] = who;
+        open.erase(open.begin() + long(o));
+      }
+      for (int i = 0; i < n; ++i) {
+        if (jb[size_t(i)] == kJobNone) continue;
+        const bool gone = !here(i, d);
+        if (!gone && ageAtDay(i, d) < kRetireAge) continue;
+        int heir = -1, best = 1 << 30;
+        for (int j = 0; j < n; ++j) {
+          if (j == i || jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(i) || !here(j, d)) continue;
+          const float a = ageAtDay(j, d);
+          if (a < 18.f || a >= kRetireAge) continue;
+          const int kin = families.kin(i, j), score = (kin == kKinChild ? 0 : kin != kKinNone ? 1 : 2) * 1000 + j;
+          if (score < best) { best = score; heir = j; }
+        }
+        if (!gone) { village.retiredJob[size_t(i)] = jb[size_t(i)]; village.heirOf[size_t(i)] = heir; }
+        if (heir >= 0) { jb[size_t(heir)] = jb[size_t(i)]; from[size_t(heir)] = from[size_t(i)]; village.tookFrom[size_t(heir)] = i; }
+        else open.push_back({jb[size_t(i)], from[size_t(i)], i});
+        jb[size_t(i)] = kJobNone; from[size_t(i)] = -1;
+      }
+    }
+    village.jobs.assign(size_t(n), kJobNone); jobPlace.assign(size_t(n), JobPlace{});
+    for (int i = 0; i < n; ++i) {
+      if (from[size_t(i)] >= 0 && size_t(from[size_t(i)]) < jobPlace0.size()) jobPlace[size_t(i)] = jobPlace0[size_t(from[size_t(i)])];
+      village.jobs[size_t(i)] = jobPlace[size_t(i)].n ? jb[size_t(i)] : int(kJobNone);
+      const int w = village.jobs[size_t(i)];
+      if (w == kJobNone) { crowd->setJob(i, kWorkNone, 0.f, 0.f, nullptr, nullptr, 0); crowd->setLoads(i, 0, 0); }
+      else crowd->setLoads(i, jobLoad(w, seasonOf(day), false), jobLoad(w, seasonOf(day), true));
+    }
+    applySeason(seasonOf(day), false);
   };
   // the acts on a page of the social menu (some only with some people: your sweetheart, your partner; not asking a child out)
   auto shownActs = [&](int w, int page) {
@@ -2294,6 +2429,7 @@ int main(int argc, char **argv) {
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     syncKids(true);  // (the children of this save, walking in the order they did)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
+    settleAge(false);  // (their ages, work and passings as of this save's day)
     seedWardrobe();
     if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
       if (d.petsSaved) for (int k = 0; k < kPets; ++k) pets.pets[k] = d.pets[k];
@@ -2304,8 +2440,15 @@ int main(int argc, char **argv) {
     say("GAME LOADED");
     return true;
   };
+  if (crowd)  // day 0's grown villagers and their work, for growing old (settleAge)
+    for (int i = 0; i < crowd->baseCount(); ++i) {
+      look0.push_back(crowd->look(i)); age0.push_back(crowd->age(i));
+      walk0.push_back(crowd->brain(i).walkSpeed); bed0.push_back(crowd->brain(i).bed); wake0.push_back(crowd->brain(i).wake);
+    }
+  jobs0 = village.jobs; jobPlace0 = jobPlace;
   syncKids(true);
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
+  else settleAge(false);
   if (crowd && getenv("PVC_LIST_KIDS"))  // test aid: the children
     for (const Child &k : village.children)
       printf("child: %-6s %s born %d age %.1f parents %s %s house %d npc %d at %.1f %.1f\n", k.name.c_str(), k.woman ? "F" : "M", k.born, childAgeAt(k, day, hour),
@@ -2342,8 +2485,13 @@ int main(int argc, char **argv) {
     const float yaw = ly * 0.0174533f;
     const V3 right{std::cos(yaw), 0.f, -std::sin(yaw)};
     const CharacterParams grown = childLook(randomCharacter(11u * 2654435761u), randomCharacter(12u * 2654435761u), 77u, getenv("PVC_LINEUPSEX") ? atoi(getenv("PVC_LINEUPSEX")) : 1);
-    const float ages[7] = {1.f, 3.f, 6.f, 9.f, 12.f, 15.f, 18.f};
-    for (int k = 0; k < 7; ++k) crowd->addNpc(childAt(grown, ages[k]), "", 0, -1, V3{lx, 0.f, lz} - right * (0.75f * float(k - 3)), 7.f, 23.5f, 0.f, yaw);
+    const bool old = getenv("PVC_LINEUPOLD") != nullptr;  // (growing old: the same grown one at 20 to 92)
+    const float ages[7] = {1.f, 3.f, 6.f, 9.f, 12.f, 15.f, 18.f}, olds[7] = {20.f, 32.f, 44.f, 56.f, 68.f, 80.f, 92.f};
+    for (int k = 0; k < 7; ++k) {
+      CharacterParams look = childAt(grown, old ? 18.f : ages[k]);
+      if (old) look.age = olds[k];
+      crowd->addNpc(look, "", 0, -1, V3{lx, 0.f, lz} - right * ((old ? 0.9f : 0.75f) * float(k - 3)), 7.f, 23.5f, 0.f, yaw);
+    }
     village.resize(crowd->count());
   }
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
@@ -2409,7 +2557,12 @@ int main(int argc, char **argv) {
   }
   if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
   if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
-  if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
+  if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; syncKids(false); settleAge(false); }  // test aid: start on this day (the season, the feast)
+  if (crowd && getenv("PVC_LIST_AGES"))  // test aid: everyone's age, work, and who has passed on (growing old)
+    for (int i = 0; i < crowd->count(); ++i)
+      printf("age: %-7s %5.1f %-12s%s%s\n", crowd->name(i), double(village.passed(i) ? float(village.passedAge[size_t(i)]) : crowd->age(i)),
+             village.job(i) ? kJobName[village.job(i)] : "-", village.passed(i) ? (" passed on day " + std::to_string(village.passedDay[size_t(i)])).c_str() : "",
+             size_t(i) < village.retiredJob.size() && village.retiredJob[size_t(i)] ? (std::string(" retired from ") + kJobName[village.retiredJob[size_t(i)]] + (village.heirOf[size_t(i)] >= 0 ? std::string(", to ") + crowd->name(village.heirOf[size_t(i)]) : std::string(", nobody to take it"))).c_str() : "");
   applySeason(seasonOf(day), false);
   if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
   if (getenv("PVC_ROD")) village.rod = true;  // test aid: the fisher's rod already yours
@@ -2609,7 +2762,7 @@ int main(int argc, char **argv) {
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
-        village.reset(); syncKids(true); village.resize(crowd ? crowd->count() : 0);
+        village.reset(); syncKids(true); village.resize(crowd ? crowd->count() : 0); settleAge(false);
         if (petsOn) { pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]); petOpen = -1; naming = false; }
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
@@ -4007,6 +4160,25 @@ int main(int argc, char **argv) {
         static int grownAt = -1;
         const int hk = day * 24 + int(hour);
         if (hk != grownAt) { grownAt = hk; syncKids(false); kidsGrow(); }
+        static std::vector<std::string> passNews;  // (said once the screen is clear: the season's own word comes first)
+        if (!passNews.empty() && toastT <= 0.f) { say(passNews.front(), 7.f); passNews.erase(passNews.begin()); }
+        if (day / kSeasonDays != agedSeason) {  // a new season: everyone a year older; work handed on; the very old may pass on
+          passedNow.clear();
+          settleAge(true);
+          auto caps = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
+          for (int i : passedNow) {
+            const int age = village.passedAge[size_t(i)];
+            const std::string nm = crowd->name(i);
+            passNews.push_back(i == village.sweetLostWho && village.sweetLost == day ? caps("YOUR PARTNER " + nm + " HAS PASSED ON, AT " + std::to_string(age) + ". REST WELL.")
+                                                                                    : caps(nm + " HAS PASSED ON, AT " + std::to_string(age) + " - A GATHERING AT THE FIRE TONIGHT"));
+            if (getenv("PVC_LOVELOG") || getenv("PVC_AGELOG")) printf("passed: %s at %d, day %d\n", nm.c_str(), age, day);
+          }
+          if (getenv("PVC_AGELOG") && village.youGrow) printf("you: age %.0f\n", double(charParams.age));
+          if (getenv("PVC_AGELOG"))
+            for (int i = 0; i < crowd->count(); ++i)
+              if (size_t(i) < village.retiredJob.size() && village.retiredJob[size_t(i)] != kJobNone)
+                printf("retired: %s (%s), work to %s\n", crowd->name(i), kJobName[village.retiredJob[size_t(i)]], village.heirOf[size_t(i)] >= 0 ? crowd->name(village.heirOf[size_t(i)]) : "nobody");
+        }
       }
       std::vector<int> kidVisit(size_t(crowd->count()), -1);
       for (int i = 0; i < crowd->count(); ++i) crowd->setBabe(i, false);
@@ -4416,7 +4588,16 @@ int main(int argc, char **argv) {
           }
         }
         const bool gatherAll = festPhase == 3 || fp == 3 || mwPhase == 3;
-        if (((wph == 3 && wk >= 0) || wph3Sweet) && !gatherAll) crowd->setGather(true, wedC, kWedTo);
+        int remWho = -1;  // a remembrance: the evening someone passed on, their village round its fire
+        for (int i : village.passings) if (village.passedDay[size_t(i)] == day && hour >= kRememberFrom && hour < kRememberTo) remWho = i;
+        static int remSaid = -1;
+        if (remWho >= 0 && remSaid != day) { remSaid = day; say(caps("THE VILLAGE GATHERS AT THE FIRE TO REMEMBER " + std::string(crowd->name(remWho))), 5.f); }
+        if (remWho >= 0 && !gatherAll && !((wph == 3 && wk >= 0) || wph3Sweet)) {
+          std::vector<V3> rc(groupFire.size(), V3{0.f, -1e9f, 0.f});
+          const int g = crowd->groupOf(remWho);
+          if (size_t(g) < rc.size()) rc[size_t(g)] = groupFire[size_t(g)];
+          crowd->setGather(true, rc, kRememberTo);
+        } else if (((wph == 3 && wk >= 0) || wph3Sweet) && !gatherAll) crowd->setGather(true, wedC, kWedTo);
         else crowd->setGather(gatherAll, groupFire, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);  // (each village at its own fire)
         village.weddingsDone(lc);
         for (const Village::Couple &e : village.couples) {  // the newlyweds: the younger moves in with the other (and after a load)
@@ -4815,7 +4996,12 @@ int main(int argc, char **argv) {
           for (char &ch : wv.dyeTip[d]) ch = char(std::toupper((unsigned char)ch));
         }
         wv.sewWhat = "SEW: HERBS (STRAW: FLOWERS)";
+        int youAge = village.youGrow, elders = village.passingOn;  // growing old: the game's options
+        wv.youAge = game ? &youAge : nullptr; wv.elders = game ? &elders : nullptr;
         CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab, &wv);
+        if ((youAge != 0) != village.youGrow) { village.youGrow = youAge != 0; village.youAge0 = charParams.age; village.youFrom = day; }
+        else if (village.youGrow) village.youAge0 = charParams.age - float((day - village.youFrom) / kSeasonDays);  // (the slider moved: from there)
+        if ((elders != 0) != village.passingOn) { village.passingOn = elders != 0; say(village.passingOn ? "ELDERS WILL PASS ON IN TIME" : "ELDERS WILL LIVE ON", 3.f); }
         wardSlot = wv.slot;
         auto upper = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
         if (cr.wearSlot >= 0) {
@@ -5078,7 +5264,7 @@ int main(int argc, char **argv) {
             const int i = rows[k].idx, lv = village.level(i);
             const NpcMemory &m = village.mem[size_t(i)];
             std::string t = (trackNpc == i ? "> " : "  ") + pad(up(crowd->name(i)), 8) + pad(village.job(i) != kJobNone ? kJobTitle[village.job(i)] : "", 12) +
-                            pad(lv ? kFriendLevel[lv] : "STRANGER", 14);
+                            pad(village.passed(i) ? "REMEMBERED" : lv ? kFriendLevel[lv] : "STRANGER", 14);
             ls.push_back({t, trackNpc == i ? 0x40e0ffu : 0xd8d8d8u, m.friendship, int(k) == bookSel ? 1 : 0});
           }
           // the chosen one, in more detail
@@ -5087,6 +5273,10 @@ int main(int argc, char **argv) {
             const int i = rows[size_t(bookSel)].idx, lv = village.level(i);
             const NpcMemory &m = village.mem[size_t(i)];
             const NpcBody &nb = crowd->body(i);
+            if (village.passed(i)) {  // (passed on: remembered)
+              ls.push_back({up(std::string(crowd->name(i))) + " - PASSED ON AT " + std::to_string(village.passedAge[size_t(i)]) + ", ON DAY " + std::to_string(village.passedDay[size_t(i)] + 1), 0xffffff});
+              ls.push_back({"REMEMBERED WITH A STONE BY THE GREEN", 0xd8d8d8});
+            } else {
             std::string where = village.ailing(i) ? "UNWELL, KEEPING CLOSE TO HOME" : crowd->atWork(i) ? "AT WORK" : crowd->atHome(i, hour) ? "AT HOME, AT THE TABLE"
                               : nb.hidden ? "INDOORS" : "OUT AND ABOUT";
             const int dist = int(std::hypot(nb.pos.x - g.pos.x, nb.pos.z - g.pos.z) + 0.5f);
@@ -5156,6 +5346,7 @@ int main(int argc, char **argv) {
             ls.push_back({today, 0xd8d8d8});
             if (size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i))
               ls.push_back({"WANTS A HAND WITH SOMETHING - ASK THEM WHAT THEY NEED", 0xffd040});
+            }
           } else if (size_t(bookSel) < rows.size()) {
             ls.push_back({rows[size_t(bookSel)].idx == 0 ? (trackNpc < 0 ? "YOU'RE ON THIS ONE: THE COMPASS POINTS THE WAY" : "E  FOLLOW THIS ONE AGAIN") : "E  FOLLOW THIS ONE INSTEAD", 0xd8d8d8});
           }
