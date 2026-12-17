@@ -87,6 +87,7 @@ VIEWS=(
   "lend_a_hand|GOLDEN_SAVE=tests/golden/lend_save.txt NOPAUSE=1 PVC_ATWORK=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOASK=6 PVC_DUMP_FRAMES=300"
   "book|GOLDEN_SAVE=tests/golden/book_save.txt PVC_BOOK=1 PVC_BOOKSEL=7"
   "follow|GOLDEN_SAVE=tests/golden/book_save.txt PVC_TRACK=4"
+  "goals|GOLDEN_SAVE=tests/golden/goals_save.txt PVC_BOOK=1 PVC_BOOKPAGE=1"
   "deadwood|GOLDEN_SAVE=tests/golden/chop_save.txt NOPAUSE=1 PVC_AXE=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=100"
   "winter|PVC_GAME=0 PVC_SEASON=3.5 PVC_CLOUDS=0.97 PVC_CAM=-15,5.2,17,-30,-4 PVC_TIME=11"
   "frozen_lake|PVC_GAME=0 PVC_SEASON=3.5 PVC_CAM=10,2,90,40,1 PVC_TIME=15"

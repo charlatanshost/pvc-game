@@ -83,6 +83,7 @@ SHOTS=(
   "94_dancing_along|SAVE=tests/golden/emote_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_EMOTE=3 PVC_DUMP_FRAMES=110"
   "95_face_detail|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3"
   "97_wardrobe|SAVE=tests/golden/wardrobe_save.txt PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 PVC_WARDROBE=1"
+  "98_life_goals|SAVE=tests/golden/goals_save.txt PVC_BOOK=1 PVC_BOOKPAGE=1"
 )
 
 for v in "${SHOTS[@]}"; do

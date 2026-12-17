@@ -1093,6 +1093,55 @@ int main() {
     CHECK(w.greeting(cw, 2, s) && s.written.find("tee") != std::string::npos);
     printf("  greeting: %s\n", s.written.c_str());
   }
+  {  // life goals: milestones in order, rewards, a quiet catch-up, the villagers' word
+    printf("life goals:\n");
+    VillageCtx cg = c; cg.seed = 11; cg.day = 2; cg.hour = 12.f; cg.group = {0, 0, 1, 1}; cg.collected = 0; cg.orbsLeft = 25; cg.discovered = 0;
+    Village g; g.resize(4); g.bag.assign(size_t(kItemKinds), 0); g.needDay = cg.day; for (auto &n : g.needs) n = NpcNeed{};
+    CHECK(g.goalUpdate(cg).empty() && g.goalsDone() == 0);
+    CHECK(g.goalNext(cg, kGoalCook) == "Cook a dish" && g.goalNext(cg, kGoalExplore) == "Find 5 orbs  0/5");
+    // cooking: the first milestone, and its reward
+    g.bag[kItemMushrooms] = 1; g.bag[kItemCarrots] = 1;
+    CHECK(g.cook(0) == 0 && g.life.cooked == 1 && g.life.dishes == 1);
+    std::vector<int> d = g.goalUpdate(cg);
+    CHECK(d.size() == 1 && d[0] == kGoalCook * kGoalSteps && g.goalSteps[kGoalCook] == 1);
+    CHECK(g.bag[size_t(kGoals[kGoalCook][0].reward)] == kGoals[kGoalCook][0].rewardN);
+    CHECK(g.goalNext(cg, kGoalCook) == "Give someone a dish you cooked");
+    // in order: being friends with everyone reaches the first two, the third (peace) holds the rest back
+    for (auto &m : g.mem) { m.friendship = 85; m.talks = 2; }
+    d = g.goalUpdate(cg);
+    CHECK(g.goalSteps[kGoalFriends] == 2 && g.goalSteps[kGoalExplore] == 0);
+    g.life.peace = 1;
+    d = g.goalUpdate(cg);
+    CHECK(g.goalSteps[kGoalFriends] == kGoalSteps && (g.goalsDone() & (1 << kGoalFriends)) && d.size() == 3);
+    printf("  friend to all: done in %zu more\n", d.size());
+    // in a single village, "another village" is anyone
+    { Village o = g; VillageCtx c1 = cg; c1.group.clear(); CHECK(o.goalMetric(c1, kMetAwayFriend) == 4 && o.goalMetric(cg, kMetAwayFriend) == 2); }
+    // the word goes round: a friend remarks on it once; a stranger only remembers it
+    TalkSpecial s;
+    CHECK(g.goalLine(cg, 1, s) && !s.written.empty() && !g.goalLine(cg, 1, s));
+    printf("  said: %s\n", s.written.c_str());
+    { Village o = g; o.mem[2].friendship = 0; CHECK(!o.goalLine(cg, 2, s) && o.mem[2].goalHeard == o.goalsDone()); }
+    // and through a greeting
+    { Village o = g; o.mem[3].outfitSeen = o.outfitHash();  // (a close friend's present may come first)
+      for (int k = 0; k < 3 && o.mem[3].goalHeard != o.goalsDone(); ++k) CHECK(o.greeting(cg, 3, s));
+      CHECK(o.mem[3].goalHeard == o.goalsDone()); printf("  greeting: %s\n", s.written.c_str()); }
+    // a quiet catch-up (a loaded game): marked, no reward
+    Village q; q.resize(4); q.bag.assign(size_t(kItemKinds), 0);
+    for (auto &m : q.mem) m.friendship = 25;
+    CHECK(q.goalUpdate(cg, true).empty() && q.goalSteps[kGoalFriends] == 1 && q.bag[6] == 0);
+    // the explorer: orbs and places from the context
+    VillageCtx ce = cg; ce.collected = 25; ce.orbsLeft = 0; ce.discovered = 0x1f;
+    for (auto &m : q.mem) m.talks = 1;
+    q.goalUpdate(ce);
+    CHECK(q.goalSteps[kGoalExplore] == kGoalSteps);
+    // the counters: gathering bits, dyes, sewing
+    q.life.gathered = (1 << kItemHerbs) | (1 << kItemBerries) | (1 << kItemFirewood);
+    CHECK(q.goalMetric(cg, kMetGathered) == 2);
+    q.bag[kItemHerbs] = 2; CHECK(q.sew(kWearTop, 0) == 0 && q.life.sewn == 1);
+    q.bag[kItemBerries] = 1; CHECK(q.dye(kWearTop, 0) == 0 && q.goalMetric(cg, kMetDyes) == 1);
+    // a goal out of range is dropped on load
+    { Village o = q; o.lifeGoal = 9; o.goalSteps[2] = 12; o.validate(4, 2); CHECK(o.lifeGoal == -1 && o.goalSteps[2] == kGoalSteps); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -107,6 +107,7 @@ struct NpcMemory {
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
+  int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
 };
@@ -239,7 +240,50 @@ static inline int dyeOf(const float *rgb) {
     if (std::fabs(rgb[0] - kDyes[d].rgb[0]) + std::fabs(rgb[1] - kDyes[d].rgb[1]) + std::fabs(rgb[2] - kDyes[d].rgb[2]) < 0.06f) return d;
   return -1;
 }
-constexpr int kFriendOutfit = 3;  // wearing a friend's favorite color, or what they made you: once a day each
+constexpr int kFriendOutfit = 3;
+// Life goals: what you're making of your life here. Each is five milestones, done in order; each
+// is a count read from the game (Village::goalMetric) against a target. Progress counts for every
+// goal; the one you've chosen (Village::lifeGoal) is what the HUD follows. Each milestone gives a
+// reward (into the bag; the last a little more), and the villagers talk about a goal you finish.
+enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalKinds };
+constexpr int kGoalSteps = 5;
+enum { kMetFriendly, kMetFriends, kMetClose, kMetPeace, kMetAwayFriend, kMetHome, kMetPlaced, kMetShow, kMetGuests, kMetMeals,
+       kMetCooked, kMetDishGifts, kMetRecipes, kMetFeast, kMetGathered, kMetFish, kMetHarvests, kMetFishSeasons, kMetSewn,
+       kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll };
+struct GoalStep { const char *what; int metric, need; int reward, rewardN; };
+[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer"};
+[[maybe_unused]] static const char *kGoalAbout[kGoalKinds] = {"make friends here, and in the next village", "a home of your own, and guests in it",
+                                             "cook every dish, and share them", "live off the land and the lake",
+                                             "make your own clothes, in every color", "the glowing orbs, and every place on the island"};
+static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
+    {{"Be friendly with 3 villagers", kMetFriendly, 3, 6, 1}, {"Become friends with 2 villagers", kMetFriends, 2, 3, 2},
+     {"Help two who've quarreled make peace", kMetPeace, 1, 0, 2}, {"Make a friend in another village", kMetAwayFriend, 1, 5, 3},
+     {"Become close friends with 3 villagers", kMetClose, 3, 7, 1}},
+    {{"Get a house of your own", kMetHome, 1, 14, 4}, {"Make and place 2 pieces of furniture", kMetPlaced, 2, 14, 4},
+     {"Put 3 things you made on show", kMetShow, 3, 10, 3}, {"Have a friend call on you", kMetGuests, 1, 3, 2},
+     {"Share a meal at your table", kMetMeals, 1, 0, 3}},
+    {{"Cook a dish", kMetCooked, 1, 13, 2}, {"Give someone a dish you cooked", kMetDishGifts, 1, 8, 3},
+     {"Cook 10 dishes", kMetCooked, 10, 9, 3}, {"Cook every recipe", kMetRecipes, kDishCount, 12, 2},
+     {"Bring a dish to the harvest feast", kMetFeast, 1, 6, 3}},
+    {{"Gather 4 kinds of wild plants", kMetGathered, 4, 8, 3}, {"Catch a fish", kMetFish, 1, 11, 3},
+     {"Harvest your garden", kMetHarvests, 1, 10, 3}, {"Catch 10 fish", kMetFish, 10, 9, 4},
+     {"Catch fish in every season", kMetFishSeasons, 4, 0, 3}},
+    {{"Sew something", kMetSewn, 1, 8, 4}, {"Dye something", kMetDyes, 1, 11, 2},
+     {"Wear something a friend made you", kMetWornGift, 1, 8, 5}, {"Own 10 pieces of clothing", kMetClothes, 10, 25, 2},
+     {"Dye with every color", kMetDyes, kDyeCount, 8, 9}},
+    {{"Find 5 orbs", kMetOrbs, 5, 3, 2}, {"Discover 5 places", kMetPlaces, 5, 5, 3},
+     {"Meet someone from another village", kMetAwayMet, 1, 0, 2}, {"Find 15 orbs", kMetOrbs, 15, 6, 2},
+     {"Find every orb", kMetOrbsAll, 1, 7, 1}}};
+// What you've done that the goals count (saved as a `life` line)
+struct LifeStats {
+  int cooked = 0, dishes = 0;      // dishes cooked; which recipes (bits)
+  int dishGifts = 0, meals = 0;    // dishes given; meals shared at your table
+  int guests = 0, peace = 0;       // friends who called on you; quarrels you made peace in
+  int gathered = 0;                // wild things picked (bits by item kind)
+  int harvests = 0, fishSeasons = 0;  // garden beds harvested; seasons you've caught a fish in (bits)
+  int sewn = 0, dyes = 0;          // garments sewn; dyes used (bits)
+  int wornGift = 0, feasts = 0;    // worn something a villager made you; dishes brought to the feast
+};  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house (main.cpp places it): not bag things, made
 // straight into your arms to be put down anywhere inside. Up to kPieceMax of a kind, kPiecesMax in all.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceKinds = 3 };
@@ -676,6 +720,10 @@ struct Village {
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
   bool axe = false;                 // the woodcutter's old axe, given to a friend (deadwood: forage.hpp, main.cpp)
   int woodChopped = 0;              // bundles you've split with it
+  LifeStats life;                   // what the life goals count
+  int lifeGoal = -1;                // your chosen life goal (-1: none yet)
+  int goalSteps[kGoalKinds] = {};   // milestones done, per goal (in order: 0-5)
+  int goalsDone() const { int b = 0; for (int g = 0; g < kGoalKinds; ++g) if (goalSteps[g] >= kGoalSteps) b |= 1 << g; return b; }
 
   // A fish on the line, landed: into the bag (a big one is two); returns how many went in (0: no room)
   int landFish(bool big) {
@@ -693,7 +741,7 @@ struct Village {
     bag.resize(size_t(kItemKinds));
     if (g.ripe()) {
       if (bag[size_t(g.crop)] + kGardenYield > kBagMax) return kGardenFull;
-      bag[size_t(g.crop)] += kGardenYield; g = GardenBed{};
+      bag[size_t(g.crop)] += kGardenYield; g = GardenBed{}; ++life.harvests;
       return kGardenHarvested;
     }
     if (g.crop < 0) {
@@ -816,7 +864,11 @@ struct Village {
     }
   }
   bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
-  int cook(int r) { return r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1; }
+  int cook(int r) {
+    const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1;
+    if (res == 0) { ++life.cooked; life.dishes |= 1 << r; }
+    return res;
+  }
   bool canCraft(int r) const { return r >= 0 && r < kCraftCount && canMake(kCrafts[r]); }
   int craft(int r) { return r >= 0 && r < kCraftCount ? make(kCrafts[r], kItemCraft + r) : 1; }
   // What a recipe takes, for the menu ("2 VEGETABLES, FIREWOOD").
@@ -1008,6 +1060,8 @@ struct Village {
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
+    if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
+    for (int &g : goalSteps) g = std::min(std::max(g, 0), kGoalSteps);
     if (clothes.size() > size_t(kClothesMax)) clothes.resize(size_t(kClothesMax));
     for (Garment &g : clothes) {
       if (g.slot < 0 || g.slot >= kWearSlots) g.slot = kWearTop;
@@ -1297,7 +1351,7 @@ struct Village {
       for (int k = 0; k < kDishCount && dish < 0; ++k) if (bag[size_t(kItemDish + k)] > 0) dish = kItemDish + k;
       for (int k = kItemPumpkin; k >= kItemCarrots && dish < 0; --k) if (bag[size_t(k)] > 0) dish = k;  // (or from your garden)
       if (dish >= 0) {  // shared with everyone: a little more friendship all round
-        --bag[size_t(dish)]; feastShared = c.day; m.feastDay = c.day;
+        --bag[size_t(dish)]; feastShared = c.day; m.feastDay = c.day; ++life.feasts;
         for (NpcMemory &o : mem) o.friendship = std::min(100, o.friendship + kFriendFeast);
         char w[200];
         snprintf(w, sizeof w, "Is that %s %s? For the table? Everyone will want some. Thank you! Come, sit with us.",
@@ -1332,7 +1386,7 @@ struct Village {
     // a friend calling on you at home: a housewarming present
     if (visitor == i && visitDay == c.day && !visitDone && homeOwned() && size_t(i) < c.npcX.size() &&
         std::hypot(c.npcX[size_t(i)] - c.homeX, c.npcZ[size_t(i)] - c.homeZ) < 10.f) {
-      visitDone = 1;
+      visitDone = 1; ++life.guests;
       const int it = kGiftItems[talkHash(uint32_t(c.day) * 197u + uint32_t(i) * 31u + c.seed) % uint32_t(kGiftCount)];
       addToBag(it, i);
       giftItem = -1;  // (the line says it)
@@ -1551,7 +1605,8 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
-    if (outfitLine(c, i, s)) return true;  // your clothes: something they made you, or noticing what's new
+    if (outfitLine(c, i, s)) return true;
+    if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village  // your clothes: something they made you, or noticing what's new
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -1621,6 +1676,7 @@ struct Village {
     if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;
     bringForward(i);
     --bag[size_t(item)];
+    if (isDish(item)) ++life.dishGifts;
     NpcMemory &m = mem[size_t(i)];
     const char *what = kErrandItems[item][0], *word = kErrandItems[item][1];
     char w[200], t[256];
@@ -2367,7 +2423,7 @@ struct Village {
     const int other = act == kSocPeace ? quarrelWith(i) : -1;
     if (good && act == kSocPeace && other >= 0) {  // made up, thanks to you: the other's grateful too
       makeUp(c, i, other, true);
-      r.other = other;
+      r.other = other; ++life.peace;
       if (size_t(other) < mem.size()) mem[size_t(other)].friendship = std::min(100, mem[size_t(other)].friendship + 3);
     }
     if (good && act == kSocPicnic && !invited && (r.food = picnicFood()) >= 0) --bag[size_t(r.food)];
@@ -2759,7 +2815,7 @@ struct Village {
     const int k = addGarment(slot, style, slot == kWearHat && style == 3 ? kStraw : kLinen, -1);
     if (k < 0) return 2;
     bag[size_t(item)] -= n;
-    worn[slot] = k; newest = slot;
+    worn[slot] = k; newest = slot; ++life.sewn;
     return 0;
   }
   // Dye what you wear in that slot with dye d (one of its makings from the bag): 0 done, 1 not in the bag,
@@ -2774,7 +2830,7 @@ struct Village {
     if (bag[size_t(kDyes[d].item)] <= 0) return 1;
     --bag[size_t(kDyes[d].item)];
     for (int c = 0; c < 3; ++c) g.rgb[c] = kDyes[d].rgb[c];
-    newest = slot;
+    newest = slot; life.dyes |= 1 << d;
     return 0;
   }
   // Villager i's favorite color (a dye)
@@ -2842,6 +2898,107 @@ struct Village {
     const char *word = strrchr(what, ' ') ? strrchr(what, ' ') + 1 : what;  // (the word a reply must hold: "shirt", "hat"...)
     const char *col = strrchr(kDyes[fd].name, ' ') + 1;                    // ("blue", "yellow"...)
     s = {w, t, {theirs ? std::string("made") : fav ? std::string(col) : std::string(word)}, -1};
+    return true;
+  }
+  // ---- life goals (kGoals) ----
+  // How far along a goal's measure you are
+  int goalMetric(const VillageCtx &c, int metric) const {
+    auto level = [&](int lv, bool away) {
+      bool others = false;
+      for (size_t i = 0; i < c.group.size(); ++i) others = others || c.group[i] != 0;
+      int n = 0;
+      for (size_t i = 0; i < mem.size(); ++i)
+        if (friendLevel(mem[i].friendship) >= lv && (!away || !others || (i < c.group.size() && c.group[i] != 0))) ++n;
+      return n;
+    };
+    switch (metric) {
+      case kMetFriendly: return level(1, false);
+      case kMetFriends: return level(2, false);
+      case kMetClose: return level(3, false);
+      case kMetPeace: return life.peace;
+      case kMetAwayFriend: return level(1, true);
+      case kMetHome: return homeOwned() ? 1 : 0;
+      case kMetPlaced: { int n = 0; for (const HomePiece &p : pieces) n += p.placed; return n; }
+      case kMetShow: { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
+      case kMetGuests: return life.guests;
+      case kMetMeals: return life.meals;
+      case kMetCooked: return life.cooked;
+      case kMetDishGifts: return life.dishGifts;
+      case kMetRecipes: return __builtin_popcount(unsigned(life.dishes));
+      case kMetFeast: return life.feasts;
+      case kMetGathered: return __builtin_popcount(unsigned(life.gathered) & (0xfu << kItemHerbs));
+      case kMetFish: return fishCaught;
+      case kMetHarvests: return life.harvests;
+      case kMetFishSeasons: return __builtin_popcount(unsigned(life.fishSeasons) & 0xfu);
+      case kMetSewn: return life.sewn;
+      case kMetDyes: return __builtin_popcount(unsigned(life.dyes));
+      case kMetWornGift: return life.wornGift;
+      case kMetClothes: return int(clothes.size());
+      case kMetOrbs: return c.collected;
+      case kMetPlaces: return __builtin_popcount(c.discovered);
+      case kMetAwayMet: {
+        bool others = false;
+        for (size_t i = 0; i < c.group.size(); ++i) others = others || c.group[i] != 0;
+        for (size_t i = 0; i < mem.size(); ++i)
+          if (mem[i].talks > 0 && (!others || (i < c.group.size() && c.group[i] != 0))) return 1;
+        return 0;
+      }
+      case kMetOrbsAll: return c.collected > 0 && c.orbsLeft == 0 ? 1 : 0;
+    }
+    return 0;
+  }
+  // The next milestone of goal g, with how far along ("Cook 10 dishes  3/10"); empty when it's done
+  std::string goalNext(const VillageCtx &c, int g) const {
+    if (g < 0 || g >= kGoalKinds || goalSteps[g] >= kGoalSteps) return "";
+    const GoalStep &st = kGoals[g][goalSteps[g]];
+    std::string t = st.what;
+    if (st.need > 1) t += "  " + std::to_string(std::min(goalMetric(c, st.metric), st.need)) + "/" + std::to_string(st.need);
+    return t;
+  }
+  // Check every goal's next milestones (in order); each one reached is marked and its reward put in
+  // the bag (as much as fits). Returns them as goal * kGoalSteps + step. quiet: only mark them (a game
+  // just loaded: what was done before the goals came in, or before the save, isn't news).
+  std::vector<int> goalUpdate(const VillageCtx &c, bool quiet = false) {
+    for (int sl = 0; sl < kWearSlots; ++sl)  // (wearing a friend's work: remembered)
+      if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size() && clothes[size_t(worn[sl])].from >= 0) life.wornGift = 1;
+    std::vector<int> done;
+    bag.resize(size_t(kItemKinds));
+    for (int g = 0; g < kGoalKinds; ++g)
+      while (goalSteps[g] < kGoalSteps) {
+        const GoalStep &st = kGoals[g][goalSteps[g]];
+        if (goalMetric(c, st.metric) < st.need) break;
+        if (quiet) { ++goalSteps[g]; continue; }
+        if (st.reward >= 0 && st.reward < kItemKinds) bag[size_t(st.reward)] = std::min(kBagMax, bag[size_t(st.reward)] + st.rewardN);
+        done.push_back(g * kGoalSteps + goalSteps[g]);
+        ++goalSteps[g];
+      }
+    return done;
+  }
+  // A villager's word about a life goal you've finished since they last remarked on one (greetingLine)
+  bool goalLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const int fresh = goalsDone() & ~m.goalHeard;
+    if (!fresh) return false;
+    m.goalHeard |= fresh;
+    if (!m.talks || friendLevel(m.friendship) < 1) return false;  // (strangers don't hear, or don't say)
+    int g = 0;
+    while (!(fresh & (1 << g))) ++g;
+    static const char *kSaid[kGoalKinds][2] = {
+        {"Everyone speaks well of you, you know. Here and over the hill. You've a gift for friendship.",
+         "the traveller has become a friend to nearly everyone, even in the next village. Say how well everyone speaks of them."},
+        {"Your house is a proper home now, isn't it? Furniture, guests, a meal on the table. You've settled in.",
+         "the traveller has made their house a real home: furniture, guests, meals. Say they've truly settled in."},
+        {"They say you've cooked every dish there is, and fed half the village. I'd ask for a recipe, but I'd burn it.",
+         "the traveller has become a fine cook, cooking every dish and sharing them. Admire it, with a joke about your own cooking."},
+        {"Fish in every season, a garden, the woods' harvest... You live off the land like you were born to it.",
+         "the traveller lives off the land now: fishing in every season, gardening, gathering. Admire it."},
+        {"Did you make that yourself? Every color I've seen you in, you dyed with your own hands. You've quite a wardrobe.",
+         "the traveller makes and dyes all their own clothes now. Admire their wardrobe."},
+        {"Every orb on the island found! People will be telling that story for years.",
+         "the traveller has found every glowing orb on the island. Be amazed, say it will be told for years."}};
+    s = {kSaid[g][0], kSaid[g][1], {}, -1};
+    (void)c;
     return true;
   }
   // Something to share at a picnic from the bag: a dish first, then bread, apples, berries... (-1: nothing)

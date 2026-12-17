@@ -103,6 +103,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/96_outfits.png"><img src="screenshots/thumbs/96_outfits.jpg" alt="Five people side by side: a green jacket over a white shirt, a blue button-up shirt, a blue dress with a straw hat, a red hoodie with shorts, a white tee with jeans"></a><br><sub><b>Clothes with shape:</b> hems, cuffs and collars, trousers that hang straight, and new garments: a jacket, a dress and a straw hat.</sub></td>
 <td><a href="screenshots/life_sim/97_wardrobe.png"><img src="screenshots/thumbs/97_wardrobe.jpg" alt="The player in a blue jacket and straw hat before the wardrobe at home, the clothes panel listing their tops, bottoms, shoes and hats with dye swatches and sewing costs"></a><br><sub><b>Your wardrobe:</b> clothes you own, changed at home: sew them from herbs, dye them with what grows, get one from a friend in their favorite color. Villagers notice.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/98_life_goals.png"><img src="screenshots/thumbs/98_life_goals.jpg" alt="The villager book open at the life goals page: six goals with their progress, the Cook goal's five milestones and rewards, the top line showing the next step"></a><br><sub><b>Life goals:</b> choose what to make of your life: friends, a home, cooking, living off the land, making clothes, or the orbs. Milestones bring rewards, and the village hears of it.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

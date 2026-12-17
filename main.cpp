@@ -766,6 +766,10 @@ int main(int argc, char **argv) {
   // the villagers you've met (E: follow them on the compass, `trackNpc`). W/S or the arrows choose.
   bool bookOpen = getenv("PVC_BOOK") && atoi(getenv("PVC_BOOK")), bookPick = false;
   int bookSel = getenv("PVC_BOOKSEL") ? atoi(getenv("PVC_BOOKSEL")) : 0, bookMove = 0;
+  // the book's pages (A/D): 0 the villagers and errands, 1 your life goals (errand.hpp kGoals; W/S choose, E: pursue it)
+  int bookPage = getenv("PVC_BOOKPAGE") ? atoi(getenv("PVC_BOOKPAGE")) : 0, bookTurn = 0, goalSel = 0;
+  std::vector<std::string> goalNews;  // milestones reached, said one after another
+  if (getenv("PVC_GOALSEL")) goalSel = atoi(getenv("PVC_GOALSEL"));  // (test aid)
   int trackNpc = getenv("PVC_TRACK") ? atoi(getenv("PVC_TRACK")) : -1;  // (PVC_BOOK, PVC_BOOKSEL, PVC_TRACK: test aids)
   constexpr float kTalkHold = 20.f;    // a conversation ends after this long without a word (time to read the choices)
   int talkReq = 0;                     // model request in flight (0 none): the box shows "..."
@@ -1837,11 +1841,15 @@ int main(int argc, char **argv) {
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     seedWardrobe();
+    if (openWorld) village.goalUpdate(villageCtx(), true);
     say("GAME LOADED");
     return true;
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (openWorld) seedWardrobe();
+  if (openWorld && game) village.goalUpdate(villageCtx(), true);  // (milestones already reached: marked, not announced)
+  if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
+  if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
   applySeason(seasonOf(day), false);
   if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
@@ -1907,10 +1915,12 @@ int main(int argc, char **argv) {
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
         if (down && ks == XK_space) jumpPressed = true;
         if (down && ks == XK_e) talkPressed = true;
-        if (down && ks == XK_j && game && !customizing) bookOpen = !bookOpen;
+        if (down && ks == XK_j && game && !customizing) { bookOpen = !bookOpen; goalSel = std::max(village.lifeGoal, 0); }
         if (down && ks == XK_z && game && !customizing) emoteMode = !emoteMode;
         if (down && bookOpen && (ks == XK_w || ks == XK_Up)) --bookMove;
         if (down && bookOpen && (ks == XK_s || ks == XK_Down)) ++bookMove;
+        if (down && bookOpen && (ks == XK_a || ks == XK_Left)) --bookTurn;
+        if (down && bookOpen && (ks == XK_d || ks == XK_Right)) ++bookTurn;
         if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
@@ -2123,7 +2133,7 @@ int main(int argc, char **argv) {
             if (fullSpot != sp) m = std::string("NO ROOM FOR MORE ") + kErrandItems[f.kind][1];
             fullSpot = sp;
           } else {
-            forage.picked[size_t(sp)] = day; ++village.bag[size_t(f.kind)];
+            forage.picked[size_t(sp)] = day; ++village.bag[size_t(f.kind)]; village.life.gathered |= 1 << f.kind;
             m = std::string("PICKED A ") + kErrandItems[f.kind][0];
           }
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
@@ -2290,7 +2300,18 @@ int main(int argc, char **argv) {
         if (autoTalk && autoAsk > 0 && talkFrames == 70) giveKey = autoAsk - 1;
         static const int autoSwap = getenv("PVC_AUTOSWAP") ? atoi(getenv("PVC_AUTOSWAP")) : 0;  // test: then swap bag slot n (1-9)
         if (autoTalk && autoSwap > 0 && talkFrames == 100) giveKey = autoSwap - 1;
-        if (bookOpen) {  // the book takes E (follow), W/S (choose) and the number keys while it's open
+        bookPage = std::min(std::max(bookPage + bookTurn, 0), 1); bookTurn = 0;
+        if (bookOpen && bookPage == 1) {  // the goals page: W/S choose a goal, E pursues it
+          goalSel = std::min(std::max(goalSel + bookMove, 0), kGoalKinds - 1);
+          if (talkPressed) {
+            village.lifeGoal = goalSel;
+            std::string m = village.goalSteps[goalSel] >= kGoalSteps ? std::string("DONE ALREADY: ") + kGoalName[goalSel] + " - BUT IT'S YOURS"
+                                                                      : std::string("YOUR LIFE GOAL: ") + kGoalName[goalSel];
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 3.f);
+          }
+          talkPressed = false; giveKey = -1;
+        } else if (bookOpen) {  // the book takes E (follow), W/S (choose) and the number keys while it's open
           const std::vector<BookRow> rows = bookRows();
           bookSel = rows.empty() ? 0 : std::min(std::max(bookSel + bookMove, 0), int(rows.size()) - 1);
           if (talkPressed && !rows.empty()) {
@@ -2309,6 +2330,21 @@ int main(int argc, char **argv) {
           talkPressed = false; giveKey = -1;
         }
         bookMove = 0;
+        // life goals: milestones reached (checked twice a second), their rewards, said in turn
+        static int goalTick = 0;
+        if (++goalTick % 15 == 0) {
+          for (int gs : village.goalUpdate(villageCtx())) {
+            const int gl = gs / kGoalSteps, st = gs % kGoalSteps;
+            const GoalStep &stp = kGoals[gl][st];
+            std::string m = std::string(kGoalName[gl]) + ": " + stp.what + " - done!";
+            if (stp.reward >= 0) m += std::string("  +") + std::to_string(stp.rewardN) + " " + kErrandItems[stp.reward][1];
+            if (st == kGoalSteps - 1) m = std::string("Life goal done: ") + kGoalName[gl] + "!" + (stp.reward >= 0 ? m.substr(m.find("  +")) : "");
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            goalNews.push_back(m);
+            if (talkLog || getenv("PVC_GOALLOG")) printf("goal: %s\n", m.c_str());
+          }
+        }
+        if (!goalNews.empty() && toastT <= 0.f) { say(goalNews.front(), 4.f); goalNews.erase(goalNews.begin()); }
         if (trackNpc >= 0 && (trackNpc >= crowd->count() || nearNpc == trackNpc)) {  // found them
           if (trackNpc < crowd->count()) { std::string m = "YOU FOUND " + std::string(crowd->name(trackNpc)); for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); say(m, 3.f); }
           trackNpc = -1;
@@ -2481,7 +2517,7 @@ int main(int argc, char **argv) {
             else if ((chopT += dt) >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
               ++village.bag[size_t(kItemFirewood)];
-              ++village.woodChopped;
+              ++village.woodChopped; village.life.gathered |= 1 << kItemFirewood;
               say("SPLIT A BUNDLE OF FIREWOOD", 3.f);
               if (talkLog) printf("chop: spot %d done, firewood %d, chopped %d\n", chopSpot, village.bag[size_t(kItemFirewood)], village.woodChopped);
               chopSpot = -1;
@@ -2561,6 +2597,7 @@ int main(int argc, char **argv) {
               talkPressed = false;
               const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(fishJetty ? kBigFishOddsJetty : kBigFishOdds) == 0u;
               const int n = village.landFish(big);
+              if (n > 0) village.life.fishSeasons |= 1 << seasonOf(day);
               const std::string m = n == 0 ? "NO ROOM IN THE BAG FOR MORE FISH - YOU LET IT GO"
                                   : big ? "A BIG ONE! " + std::string(n == 2 ? "TWO FISH'S WORTH" : "ROOM IN THE BAG FOR ONE FISH OF IT")
                                   : "YOU CAUGHT A FISH";
@@ -3300,7 +3337,7 @@ int main(int argc, char **argv) {
             const bool both = crowd->seated(guestWho) && sitPiece == mealChair && charAnim.sitAmt > 0.9f;
             if (both) mealEaten += ndt / kMealSecs;
             if (mealEaten >= 1.f) {
-              mealDone = true; mealEaten = 1.f;
+              mealDone = true; mealEaten = 1.f; ++village.life.meals;
               NpcMemory &gm = village.mem[size_t(guestWho)];
               gm.friendship = std::min(100, gm.friendship + kFriendMeal); gm.giftDay = day;
               const char *t = mealDish == 3 ? "THAT WAS JUST WHAT I NEEDED. A CUP OF TEA AT A FRIEND'S TABLE." : "THAT WAS DELICIOUS. THANK YOU FOR HAVING ME - I'LL REMEMBER THIS.";
@@ -3852,13 +3889,25 @@ int main(int argc, char **argv) {
           custStatus = saveCharacter(charParams, charPath) ? "SAVED TO SAVES/CHARACTER.TXT" : "COULD NOT SAVE!";
         if (cr.done) { customizing = wardrobeOpen = false; resetAccum = true; }
       } else {
-        char l0[96], l1[96], l2[96];
+        char l0[200], l1[96], l2[96];
         char clock[48] = "";
         if (openWorld && game) snprintf(clock, sizeof clock, "   %s %d  %02d:%02d  %s", kSeasonName[seasonOf(day)], day % kSeasonDays + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), rain > 0.f && snowCover > 0.3f ? "SNOW" : kWeatherName[weather]);
         else if (openWorld) snprintf(clock, sizeof clock, "   %02d:%02d  %s", int(hour), int(std::fmod(hour, 1.f) * 60.f), kWeatherName[weather]);
         char favors[24] = "";
         if (village.favors) snprintf(favors, sizeof favors, "   FAVORS %d", village.favors);
-        snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");
+        if (openWorld) {  // your life goal's next step (errand.hpp kGoals); the orbs are one of them (refreshed twice a second)
+          static std::string gl; static int glFrame = 0, glGoal = -2, glStep = -1;
+          const int lg = village.lifeGoal, ls = lg >= 0 ? village.goalSteps[lg] : -1;
+          if (glFrame++ % 15 == 0 || lg != glGoal || ls != glStep) {
+            glGoal = lg; glStep = ls;
+            gl = lg < 0 ? std::string("J  CHOOSE A LIFE GOAL")
+               : ls >= kGoalSteps ? std::string(kGoalName[lg]) + " - DONE!  J  CHOOSE ANOTHER"
+               : std::string(kGoalName[lg]) + ": " + village.goalNext(villageCtx(), lg);
+            for (char &ch : gl) ch = char(std::toupper((unsigned char)ch));
+          }
+          snprintf(l0, sizeof l0, "%s%s%s%s", gl.c_str(), clock, favors, fly ? "   FLY" : "");
+        } else
+          snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");
         snprintf(l1, sizeof l1, "%s", g.won ? "ALL ORBS FOUND!  R = PLAY AGAIN"
                                     : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  F FLY  V VIEW  TAB CHARACTER"
                                                 : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
@@ -4023,6 +4072,28 @@ int main(int argc, char **argv) {
           std::vector<Ln> ls;
           auto up = [](std::string t) { for (char &ch : t) ch = char(std::toupper((unsigned char)ch)); return t; };
           auto pad = [](std::string t, size_t n) { if (t.size() < n) t.resize(n, ' '); return t; };
+          if (bookPage == 1) {  // your life goals: how far along each, the chosen one's milestones
+            ls.push_back({"LIFE GOALS", 0xffd040});
+            ls.push_back({"", 0});
+            for (int gl = 0; gl < kGoalKinds; ++gl) {
+              const int st = village.goalSteps[gl];
+              ls.push_back({(village.lifeGoal == gl ? "> " : "  ") + pad(up(kGoalName[gl]), 16) + (st >= kGoalSteps ? std::string("DONE") : std::to_string(st) + " OF " + std::to_string(kGoalSteps)),
+                            village.lifeGoal == gl ? 0xffe070u : st >= kGoalSteps ? 0x8ce070u : 0xd8d8d8u, -1, gl == goalSel ? 1 : 0});
+            }
+            ls.push_back({"", 0});
+            ls.push_back({up(std::string(kGoalName[goalSel]) + ": " + kGoalAbout[goalSel]), 0xffffff});
+            for (int k = 0; k < kGoalSteps; ++k) {
+              const GoalStep &stp = kGoals[goalSel][k];
+              const int st = village.goalSteps[goalSel];
+              std::string t = (k < st ? "  DONE   " : k == st ? "  NEXT   " : "         ") + up(k == st ? village.goalNext(vc, goalSel) : std::string(stp.what));
+              if (stp.reward >= 0) t += up("   +" + std::to_string(stp.rewardN) + " " + kErrandItems[stp.reward][1]);
+              ls.push_back({t, k < st ? 0x8ce070u : k == st ? 0xffe070u : 0xa0a0a0u});
+            }
+            ls.push_back({"", 0});
+            ls.push_back({village.lifeGoal == goalSel ? std::string("YOU'RE PURSUING THIS ONE: THE TOP LINE SHOWS ITS NEXT STEP") : std::string("E  PURSUE THIS ONE"), 0xd8d8d8});
+            ls.push_back({"", 0});
+            ls.push_back({"W S  CHOOSE    E  PURSUE    A  VILLAGERS    J  CLOSE", 0xc8ffe0});
+          } else {
           ls.push_back({"VILLAGER BOOK", 0xffd040});
           if (homeIdx >= 0 && !village.homeOwned())
             ls.push_back({village.friendlyCount() >= kHomeFriends ? std::string("TALK TO A FRIENDLY VILLAGER: THE EMPTY HOUSE IS YOURS NOW")
@@ -4091,7 +4162,8 @@ int main(int argc, char **argv) {
             ls.push_back({rows[size_t(bookSel)].idx == 0 ? (trackNpc < 0 ? "YOU'RE ON THIS ONE: THE COMPASS POINTS THE WAY" : "E  FOLLOW THIS ONE AGAIN") : "E  FOLLOW THIS ONE INSTEAD", 0xd8d8d8});
           }
           ls.push_back({"", 0});
-          ls.push_back({"W S  CHOOSE    E  FOLLOW    J  CLOSE", 0xc8ffe0});
+          ls.push_back({"W S  CHOOSE    E  FOLLOW    D  LIFE GOALS    J  CLOSE", 0xc8ffe0});
+          }
           const int barW = 40 * u, lh = 10 * u;
           int tw = 0;
           for (const Ln &l : ls) tw = std::max(tw, UiList::textWidth(l.t.c_str(), u) + (l.bar >= 0 ? barW + 6 * u : 0));

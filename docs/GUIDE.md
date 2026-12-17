@@ -35,7 +35,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 `./play.sh open` loads [assets/open.txt](../assets/open.txt): a procedural 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU at startup (about 50 ms).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
-- **Goal:** the same 25 orbs, now spread over about 160x160 m in front of the start.
+- **Goals:** a life goal of your choosing (see "Life goals" below). The 25 orbs, spread over about 160x160 m in front of the start, are one of them (Explorer).
 - **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
 - **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m. Most days someone from each village walks it to spend a few hours at the other's green from mid-morning (they'll tell you where they're from). Every seventh morning is market day, at each village in turn.
 - **Seed:** change `terrain 7` in the file for a different island.
@@ -54,7 +54,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes) |
+| J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
 | Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
@@ -75,7 +75,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | = / - | more / fewer samples per pixel (default 1) |
 | Esc | quit (saves the game) |
 
-**HUD:** stats top left, controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
+**HUD:** your life goal's next step top left (in the open world; the orb count and timer elsewhere), controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
 
 **Character customizer (Tab):**
 Four tabs:
@@ -91,7 +91,17 @@ The character blinks, and walks, jumps and swings its arms in the game.
 - **RANDOM:** a random look across all options (K does the same in the game).
 - **Saving:** SAVE writes `saves/character.txt`, and DONE saves and returns to the game. The saved character loads automatically at startup. The file is plain text, so you can edit it by hand.
 
-**Goal:** collect all 25 glowing orbs. The timer stops when you have them all; press R to play again.
+**Goal:** collect all 25 glowing orbs. The timer stops when you have them all; press R to play again. In the open world this is one of the life goals.
+
+**Life goals (open world).** Press J, then D, to choose what to make of your life here. Each goal has five milestones, done in order; the top line shows your chosen goal's next one, with how far along you are. Progress counts for every goal, whichever you're pursuing, and you can switch any time (E on the goals page).
+- **Friend to all:** be friendly with 3 villagers, friends with 2, help two who've quarreled make peace, make a friend in another village, close friends with 3.
+- **Homemaker:** get a house, make and place 2 pieces of furniture, put 3 things on show, have a friend call on you, share a meal at your table.
+- **Cook:** cook a dish, give one as a gift, cook 10, cook every recipe, bring a dish to the harvest feast.
+- **Naturalist:** gather 4 kinds of wild plants, catch a fish, harvest your garden, catch 10 fish, catch fish in every season.
+- **Tailor:** sew something, dye something, wear something a friend made you, own 10 pieces of clothing, dye with every color.
+- **Explorer:** find 5 orbs, discover 5 places, meet someone from another village, find 15 orbs, find every orb.
+
+Each milestone puts a reward in your bag (shown on the goals page), announced at the top of the screen. When you finish a goal, friends talk about it the next time you meet. Loading an older save marks the milestones you've already reached, without rewards.
 
 The window title shows render fps and display fps.
 
@@ -172,7 +182,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PATHCHECK` | off | `1`: print each footpath leg's lowest point above the water and steepest slope (marked WET or STEEP), for laying out `path` lines |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
-| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n (test views) |
+| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
+| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer; test aid) |
+| `PVC_GOALLOG` | off | `1`: print each milestone reached to the terminal |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
 | `PVC_TRIP` | off | `i,village[,from,until]`: villager i spends the day in village (index, in `npc` line order) from hour `from` (default 0) to `until` (24); no other trips are planned (test aid) |
 | `PVC_LIGHTCULL` | `1` | open world: `0` samples every light every frame, instead of only those within 230 m of the camera and lit (A/B tests) |

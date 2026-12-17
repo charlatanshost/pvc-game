@@ -89,6 +89,15 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (!v.clothes.empty()) fprintf(f, "worn %d %d %d %d\n", v.worn[0], v.worn[1], v.worn[2], v.worn[3]);  // which of them, per slot
   for (size_t i = 0; i < v.mem.size(); ++i)  // villager i: your clothes when they last saw you, they've made you some
     if (v.mem[i].outfitSeen || v.mem[i].sewnFor) fprintf(f, "outfit %zu %u %d\n", i, v.mem[i].outfitSeen, v.mem[i].sewnFor);
+  // life goals: the one chosen (-1: none), milestones done per goal; what they count; who's remarked on which finished goal
+  fprintf(f, "goal %d %d %d %d %d %d %d\n", v.lifeGoal, v.goalSteps[0], v.goalSteps[1], v.goalSteps[2], v.goalSteps[3], v.goalSteps[4], v.goalSteps[5]);
+  {
+    const LifeStats &l = v.life;
+    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
+            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts);
+  }
+  for (size_t i = 0; i < v.mem.size(); ++i)
+    if (v.mem[i].goalHeard) fprintf(f, "goalheard %zu %d\n", i, v.mem[i].goalHeard);
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -188,6 +197,22 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %u %d", &i, &seen, &sw) == 3 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].outfitSeen = seen; d.village.mem[size_t(i)].sewnFor = sw;
+      }
+    }
+    else if (!strcmp(key, "goal")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4], &vg.goalSteps[5]);
+    }
+    else if (!strcmp(key, "life")) {
+      LifeStats &l = d.village.life;
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
+             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts);
+    }
+    else if (!strcmp(key, "goalheard")) {
+      int i = -1, b = 0;
+      if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].goalHeard = b;
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;
