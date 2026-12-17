@@ -1484,6 +1484,111 @@ int main() {
       o.validate(16, 2); CHECK(o.couples.size() == 1 && o.match.stage == 4);
       o.match.b = 99; o.validate(16, 2); CHECK(o.match.stage == 0 && o.errand.kind == kErrNone); }
   }
+  {  // your own sweetheart: every step your choice
+    printf("your sweetheart:\n");
+    static const char *kNm[] = {"Mara", "Tomas", "Elin", "Erik", "Rosa", "Bram", "Ida", "Olav", "Nora", "Pieter", "Hanne", "Anton", "Lucia", "Jonas", "Greta", "Emil"};
+    std::vector<FamilyIn> in;
+    for (int i = 0; i < 16; ++i) in.push_back({kNm[i], i % 2 == 0, i == 3 ? 17.f : 25.f + float(i % 6) * 3.f, -1, i < 10 ? 0 : 1});
+    Families F; F.build(5u, in);
+    VillageCtx sc; sc.seed = 5; sc.day = 30; sc.hour = 11.f; sc.fam = &F; sc.home = true; sc.homeGroup = 0;
+    for (int i = 0; i < 16; ++i) { sc.names.push_back(kNm[i]); sc.ages.push_back(in[size_t(i)].age); sc.group.push_back(in[size_t(i)].group); sc.traits.push_back(kTraitWarm); }
+    sc.villages = {"Oakhollow", "Willowmere"};
+    Village v; v.resize(16); v.romanceBegun = true; v.romanceDay = sc.day; v.needDay = sc.day;
+    for (auto &m : v.mem) { m.talks = 2; m.friendship = 60; }
+    CHECK(!v.canCourtYou(sc, 3) && !v.canCourtYou(sc, 12) && v.canCourtYou(sc, 2));  // (too young; another village)
+    CHECK(v.romanceCan(sc, 2) == 1 && v.romanceCan(sc, 3) == 7);
+    SocialResult r; TalkSpecial s;
+    CHECK(v.social(sc, 2, kSocRomance, r) == 2 && v.sweet < 0); printf("  not yet: %s\n", r.line.c_str());
+    // asked out: yes more often the fonder they are; a no, and not again for 3 days
+    int yes = 0;
+    for (int k = 0; k < 100; ++k) { Village o = v; o.mem[2].friendship = 85; VillageCtx d = sc; d.day = 30 + k; yes += o.social(d, 2, kSocRomance, r) == 0 && o.sweet == 2; }
+    printf("  asked out at friendship 85: yes %d of 100\n", yes);
+    CHECK(yes > 40 && yes < 100);
+    { Village o = v; o.mem[2].friendship = 85;
+      for (int k = 0; k < 50; ++k) { VillageCtx d = sc; d.day = 30 + k; if (o.social(d, 2, kSocRomance, r) == 1) { CHECK(o.romanceCan(d, 2) == 8); { TalkSpecial t{r.line, "", {}, -1}; CHECK(say(kNm[2], t)); } d.day += 3; CHECK(o.romanceCan(d, 2) == 0); printf("  no: %s\n", r.line.c_str()); break; } } }
+    v.mem[2].friendship = 85;
+    for (int k = 0; k < 50 && v.sweet < 0; ++k) { VillageCtx d = sc; d.day = 30 + k; v.social(d, 2, kSocRomance, r); }
+    CHECK(v.sweet == 2 && v.sweetStage == kCourting); printf("  yes: %s\n", r.line.c_str());
+    CHECK(!v.canCourt(sc, 2, 4) && v.romanceCan(sc, 4) == 6 && v.familySummary(sc, 2).find("sweetheart") != std::string::npos);
+    sc.day = v.sweetDay;
+    // greeted as a sweetheart once a day; the village talks, once
+    CHECK(v.sweetLine(sc, 2, s) && say(kNm[2], s) && !v.sweetLine(sc, 2, s));
+    CHECK(v.sweetGossip(sc, 4, s) && say(kNm[4], s) && !v.sweetGossip(sc, 4, s));
+    // proposing: not too soon, not without a home, then yes; the wedding
+    v.mem[2].friendship = 96;
+    CHECK(v.romanceCan(sc, 2) == 10);
+    sc.day += Village::kSweetDays;
+    { VillageCtx nh = sc; nh.home = false; CHECK(v.romanceCan(nh, 2) == 9); }
+    CHECK(v.romanceCan(sc, 2) == 0);
+    for (int k = 0; k < 30 && v.sweetStage == kCourting; ++k) { VillageCtx d = sc; d.day = sc.day + k; v.mem[2].friendship = 96; v.social(d, 2, kSocRomance, r); if (v.sweetStage == kEngaged) sc.day = d.day; }
+    CHECK(v.sweetStage == kEngaged && v.sweetWed >= sc.day + kEngagedDays); printf("  engaged: %s\n", r.line.c_str());
+    CHECK(!isFeastDay(v.sweetWed) && !isMarketDay(v.sweetWed));
+    { VillageCtx d = sc; d.day = v.sweetWed - 1; CHECK(v.sweetWeddingPhase(d) == 1 && v.sweetLine(d, 2, s) && say(kNm[2], s));
+      CHECK(v.sweetGossip(d, 6, s) && say(kNm[6], s)); }
+    // a missed wedding: put off, and you hear about it
+    { Village o = v; VillageCtx d = sc; d.day = v.sweetWed + 1; o.needDay = -1; o.newDay(d);
+      CHECK(o.sweetStage == kEngaged && o.sweetWed > d.day && o.sweetLine(d, 2, s) && say(kNm[2], s) && s.written.find("weren't there") != std::string::npos); }
+    { VillageCtx d = sc; d.day = v.sweetWed; d.hour = 15.5f; CHECK(v.sweetWeddingPhase(d) == 3); v.sweetMarry(d); }
+    CHECK(v.sweetStage == kMarried && v.goalMetric(sc, kMetWedding) >= 1);
+    CHECK(v.social(sc, 2, kSocRomance, r) == 0 && r.npcGest == kGestHug); printf("  married: %s\n", r.line.c_str());
+    // they ask you: answered no, they don't ask again
+    { Village o; o.resize(16); o.needDay = sc.day; for (auto &m : o.mem) { m.talks = 2; m.friendship = 90; }
+      std::string line; int asked = -1;
+      int shy = -1, bold = -1;  // (the bold: cheerful or jokers, the hash's one in four of them: make them jokers, find an island with one)
+      VillageCtx bc = sc; for (int &t : bc.traits) t = kTraitJoker;
+      for (uint32_t sd = sc.seed; sd < sc.seed + 50 && bold < 0; ++sd) {
+        bc.seed = sd; shy = bold = -1;
+        for (int i = 0; i < 16; ++i) {
+          if (i == 6 || !o.canCourtYou(bc, i)) continue;
+          if (shy < 0 && !Village::romanceBold(bc, i)) shy = i;
+          if (bold < 0 && Village::romanceBold(bc, i)) bold = i;
+        }
+        if (shy < 0) bold = -1;
+      }
+      CHECK(shy >= 0 && bold >= 0 && shy != bold);
+      sc.seed = bc.seed; sc.traits = bc.traits; o.mem[size_t(shy)].friendship = 90;
+      for (int k = 0; k < 40 && asked < 0; ++k) { VillageCtx d = sc; d.day = 50 + k; if (o.romanceInvite(d, shy, line) == kSocRomance) asked = k; }
+      CHECK(asked >= 0); printf("  they ask: %s\n", line.c_str());
+      const std::string no = o.romanceDeclined(sc, shy); printf("  you say no: %s\n", no.c_str());
+      CHECK(o.romanceCan(sc, shy) != 8);  // (their asking doesn't stop you asking them)
+      int again = 0;
+      for (int k = 0; k < 120; ++k) { VillageCtx d = sc; d.day = 50 + k; o.mem[size_t(shy)].friendship = 100; again += o.romanceInvite(d, shy, line) >= 0; }
+      CHECK(again == 0 && o.mem[size_t(shy)].romanceNo == 1);
+      // the bold ask again: only very fond of you, after 10 days, then 20, and stop after the third no
+      { Village b2 = o; std::vector<int> asks; int fond = 0;
+        for (int k = 0; k < 200 && b2.mem[size_t(bold)].romanceNo < Village::kBoldTries; ++k) {
+          VillageCtx d = sc; d.day = 50 + k; b2.mem[size_t(bold)].friendship = k < 30 ? 90 : 96;
+          if (b2.romanceInvite(d, bold, line) >= 0) {
+            fond += b2.mem[size_t(bold)].friendship < Village::kSweetBold && b2.mem[size_t(bold)].romanceNo > 0;
+            asks.push_back(d.day); if (asks.size() > 1) printf("  they ask again: %s\n", line.c_str());
+            const std::string n2 = b2.romanceDeclined(d, bold); printf("  no again: %s\n", n2.c_str());
+            { TalkSpecial t1{line, "", {}, -1}, t2{n2, "", {}, -1}; CHECK(say(kNm[bold], t1) && say(kNm[bold], t2)); }
+          }
+        }
+        CHECK(asks.size() == 3 && fond == 0 && asks[1] - asks[0] >= Village::kBoldWait && asks[2] - asks[1] >= 2 * Village::kBoldWait);
+        int more = 0;
+        for (int k = 200; k < 400; ++k) { VillageCtx d = sc; d.day = k; more += b2.romanceInvite(d, bold, line) >= 0; }
+        CHECK(more == 0); }
+      // rare: only the cheerful and jokers, about one in four of them
+      { int n = 0, bolds = 0, wrong = 0;
+        for (uint32_t sd = 1; sd <= 400; ++sd) for (int i = 0; i < 16; ++i) {
+          VillageCtx d = sc; d.seed = sd; d.traits.assign(16, 0); for (int j = 0; j < 16; ++j) d.traits[size_t(j)] = int(talkHash(sd * 77u + uint32_t(j)) % 10u);
+          const bool b = Village::romanceBold(d, i); ++n; bolds += b;
+          wrong += b && d.traits[size_t(i)] != kTraitCheerful && d.traits[size_t(i)] != kTraitJoker; }
+        printf("  bold hearts: %d of %d villagers\n", bolds, n);
+        CHECK(wrong == 0 && bolds > n / 40 && bolds < n / 12); }  // (about 1 in 20)
+      // ... or yes
+      for (int k = 0; k < 40 && o.sweet < 0; ++k) { VillageCtx d = sc; d.day = 50 + k; if (o.romanceInvite(d, 6, line) >= 0) o.social(d, 6, kSocRomance, r, true); }
+      CHECK(o.sweet == 6);
+      { TalkSpecial t{r.line, "", {}, -1}; CHECK(say(kNm[6], t)); }
+      // neglected: they end it, and say so
+      o.mem[6].friendship = 40; { VillageCtx d = sc; d.day = 200; o.needDay = -1; o.newDay(d); }
+      CHECK(o.sweet < 0 && o.sweetLine(sc, 6, s) && say(kNm[6], s));
+      // ended by you, kindly
+      o.sweet = 6; o.sweetStage = kCourting; CHECK(o.social(sc, 6, kSocPart, r) == 1 && o.sweet < 0 && o.sweetEndBy == 1); { TalkSpecial t{r.line, "", {}, -1}; CHECK(say(kNm[6], t)); }
+      CHECK(o.sweetLine(sc, 6, s) && say(kNm[6], s)); }
+    { Village o = v; o.sweet = 40; o.validate(16, 2); CHECK(o.sweet == -1 && o.sweetWed == -1); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

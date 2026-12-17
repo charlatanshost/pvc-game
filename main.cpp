@@ -951,6 +951,7 @@ int main(int argc, char **argv) {
   // NPCs ("npc" lines; PVC_NPCS=0: none)
   std::unique_ptr<NpcCrowd> crowd;
   Families families;  // who's related (built with the crowd)
+  std::vector<int> npcHouse0;  // each villager's house at the start (a parting: back home from yours)
   auto jettyDeck = [](V3 p, float yaw) {  // a jetty's deck (scene.hpp shape 36: planks 0.356 m above the item, local +x out)
     return Deck{{p.x, p.y + 0.356f, p.z}, std::cos(yaw), -std::sin(yaw), 2.3f, 0.52f, 0.f};
   };
@@ -982,6 +983,7 @@ int main(int argc, char **argv) {
         std::vector<FamilyIn> fin;
         for (int i = 0; i < crowd->count(); ++i) fin.push_back({crowd->name(i), crowd->woman(i), crowd->age(i), crowd->house(i), crowd->groupOf(i)});
         families.build(terrainEntry ? terrainEntry->seed : 1u, fin);
+        for (int i = 0; i < crowd->count(); ++i) npcHouse0.push_back(crowd->house(i));
         if (getenv("PVC_LIST_FAMILY")) families.print(fin);
       }
       for (const HouseFurn &hf : houseFurn) {
@@ -2224,7 +2226,7 @@ int main(int argc, char **argv) {
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (openWorld) seedWardrobe();
-  if (crowd && (getenv("PVC_WEDDING") || getenv("PVC_DATE"))) {  // test aids: a wedding today (PVC_WEDDING=1, or =a,b); a date tonight (PVC_DATE=a,b)
+  if (crowd && (getenv("PVC_WEDDING") || getenv("PVC_DATE") || getenv("PVC_SWEET"))) {  // test aids: a wedding today (PVC_WEDDING=1, or =a,b); a date tonight (PVC_DATE=a,b)
     const VillageCtx vc = villageCtx();
     village.romanceBegun = true;
     int a = -1, b = -1;
@@ -2237,6 +2239,11 @@ int main(int argc, char **argv) {
     if (getenv("PVC_WEDDING") && a >= 0 && b >= 0) {
       village.couples.push_back(Village::Couple{std::min(a, b), std::max(a, b), kEngaged, day - 3, day});
       printf("wedding today: %s and %s\n", crowd->name(a), crowd->name(b));
+    }
+    if (getenv("PVC_SWEET") && sscanf(getenv("PVC_SWEET"), "%d,%d", &a, &b) >= 1 && a >= 0 && a < crowd->count()) {  // your sweetheart (b: 1 engaged, the wedding today; 2 married)
+      village.sweet = a; village.sweetStage = std::clamp(b, 0, 2); village.sweetDay = day - 5; village.sweetWed = b == 1 ? day : -1;
+      if (size_t(a) < village.mem.size()) village.mem[size_t(a)].friendship = std::max(village.mem[size_t(a)].friendship, 92);  // (close, or they'd leave)
+      printf("your sweetheart: %s\n", crowd->name(a));
     }
     if (getenv("PVC_DATE") && sscanf(getenv("PVC_DATE"), "%d,%d", &a, &b) == 2 && a != b && a >= 0 && b >= 0 && a < crowd->count() && b < crowd->count()) {
       village.match = Village::Match{a, b, 4, day - 1, day, -1};
@@ -3321,6 +3328,7 @@ int main(int argc, char **argv) {
         // react, and the longer ones (catch, a picnic, a song) start: they step to their place and it runs a while
         auto doSocial = [&](int w, int act, bool invited) {
           SocialResult r;
+          const int st0 = village.sweet == w ? village.sweetStage : -1;  // (romance: what it was before)
           village.social(soc, w, act, r, invited);
           talkText = r.line; talkT = kTalkHold;
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
@@ -3356,7 +3364,12 @@ int main(int argc, char **argv) {
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = secs(r.playerGest); socialWho = w;
             if (r.res == 0 && act == kSocDance) crowd->playerEmote(kGestDance, me, festive);  // (the others clap, or join in)
           }
-          if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
+          if (act == kSocRomance && r.res == 0 && village.sweet == w)  // you're walking out together, or engaged
+            say(caps(st0 < 0 ? "YOU AND " + std::string(crowd->name(w)) + " ARE SWEETHEARTS"
+                     : st0 == kCourting ? "ENGAGED! THE WEDDING IS IN " + std::to_string(village.sweetWed - day) + " DAYS, AT 3 ON THE GREEN"
+                     : std::string(crowd->name(w)) + " BLUSHES"), 4.f);
+          else if (act == kSocPart && r.res == 1) say(caps("YOU AND " + std::string(crowd->name(w)) + " ARE FRIENDS AGAIN"), 3.5f);
+          else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
           else if (r.res == 0 && r.food >= 0) say(caps(std::string("YOU SHARED THE ") + kErrandItems[r.food][0]), 2.5f);
           else if (r.res == 0 && r.friendDelta > 0 && dur <= 0.f) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
           else if (r.res == 1 && r.friendDelta < 0) say("THAT DIDN'T GO DOWN WELL", 2.5f);
@@ -3384,7 +3397,11 @@ int main(int argc, char **argv) {
         if (proposing && giveKey >= 0 && !talkReq) {
           const int w = proposeWho;
           if (giveKey == 0) doSocial(w, proposeAct, true);
-          else if (giveKey == 1) {
+          else if (giveKey == 1 && proposeAct == kSocRomance) {  // no to being asked out (or to marry): gently taken
+            talkText = village.romanceDeclined(soc, w); talkT = kTalkHold;
+            crowd->react(w, kExprShy, kGestNod, 2.5f);
+            if (talkLog) printf("talk %s (declined %s): %s\n", crowd->name(w), village.romanceName(w), talkText.c_str());
+          } else if (giveKey == 1) {
             village.declined(soc, w);
             talkText = village.level(w) >= 2 ? "Oh. Another time, then." : "Ah - no matter. Another time!"; talkT = kTalkHold;
             crowd->react(w, kExprSad, kGestShrug, 2.f);
@@ -4195,8 +4212,44 @@ int main(int argc, char **argv) {
         } else if (wedCouple[0] >= 0) {
           crowd->setDate(wedCouple[0], false); crowd->setDate(wedCouple[1], false); wedCouple[0] = wedCouple[1] = -1;
         }
+        bool wph3Sweet = false;  // (your wedding, now: the village gathers)
+        {  // your own wedding: your sweetheart under the arbor (an hour early), the village round it at three;
+           // stand with them and you're married. Married: they live in your house (a parting: back to theirs).
+          const int sw = village.sweet;
+          const bool justWed = sw >= 0 && village.sweetStage == kMarried && village.sweetDay == day && hour >= kWedFrom && hour < kWedTo;  // (the green celebrates on)
+          const int sph = justWed ? 3 : village.sweetWeddingPhase(lc);
+          static int sweetUnder = -1, sweetSaid = -1;
+          V3 at, side;
+          if (sph >= 2 && sw >= 0 && byFire(sw, 5.f, at, side)) {
+            const V3 f = groupFire[size_t(crowd->groupOf(sw))];
+            wedAt = at; wedYaw = std::atan2(at.x - f.x, at.z - f.z);
+            if (sph == 2 && sweetSaid != day * 4 + 2) { sweetSaid = day * 4 + 2; say("YOUR WEDDING IS TODAY - AT 3, BY THE FIRE ON THE GREEN", 4.5f); }
+            if (sph == 3 || hour >= kWedFrom - 1.f) { crowd->setDate(sw, true, at - side * 0.4f, at + side * 0.4f, kWedTo); sweetUnder = sw; }
+            if (sph == 3) {
+              wedC[size_t(crowd->groupOf(sw))] = at; wph3Sweet = true;
+              if (sweetSaid != day * 4 + 3 && !justWed) { sweetSaid = day * 4 + 3; say(caps("YOUR WEDDING - STAND WITH " + std::string(crowd->name(sw)) + " UNDER THE ARBOR"), 4.5f); }
+              const V3 me = game ? gameHost->pos : cam.pos;
+              if (!justWed && std::hypot(me.x - at.x, me.z - at.z) < 2.2f && crowd->atDate(sw)) {
+                village.sweetMarry(lc);
+                crowd->react(sw, kExprLaugh, kGestHug, 4.f);
+                playerExpr = kExprHappy; playerGest = kGestHug; playerReactT = 3.5f; socialWho = sw;
+                for (int i = 0; i < crowd->count(); ++i)
+                  if (i != sw && crowd->groupOf(i) == crowd->groupOf(sw)) crowd->react(i, kExprHappy, i % 3 ? kGestClap : kGestCheer, 4.f);
+                say(caps("YOU AND " + std::string(crowd->name(sw)) + " ARE MARRIED!"), 5.f);
+                if (loveLog) printf("wedding: you and %s are married\n", crowd->name(sw));
+              }
+            }
+          } else if (sweetUnder >= 0 && (sph == 0 || sweetUnder != sw)) {
+            crowd->setDate(sweetUnder, false); sweetUnder = -1;
+          }
+          for (int i = 0; i < crowd->count() && size_t(i) < npcHouse0.size(); ++i) {
+            const bool ours = i == sw && village.sweetStage == kMarried && homeIdx >= 0 && village.homeOwned();
+            if (ours) crowd->setHouse(i, homeIdx);
+            else if (homeIdx >= 0 && crowd->house(i) == homeIdx && npcHouse0[size_t(i)] != homeIdx) crowd->setHouse(i, npcHouse0[size_t(i)]);
+          }
+        }
         const bool gatherAll = festPhase == 3 || fp == 3 || mwPhase == 3;
-        if (wph == 3 && wk >= 0 && !gatherAll) crowd->setGather(true, wedC, kWedTo);
+        if (((wph == 3 && wk >= 0) || wph3Sweet) && !gatherAll) crowd->setGather(true, wedC, kWedTo);
         else crowd->setGather(gatherAll, groupFire, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);  // (each village at its own fire)
         village.weddingsDone(lc);
         for (const Village::Couple &e : village.couples) {  // the newlyweds: the younger moves in with the other (and after a load)
@@ -4918,6 +4971,10 @@ int main(int argc, char **argv) {
               } else if (p >= 0 && wed) ls.push_back({"NEWLY MARRIED TO " + up(crowd->name(p)), 0xffa0c0});
               const Village::Match &mt = village.match;
               if (mt.a == i && mt.stage >= 1 && mt.stage <= 4) ls.push_back({"SWEET ON " + up(crowd->name(mt.b)) + " - YOU'RE HELPING", 0xffa0c0});
+              if (village.sweet == i)
+                ls.push_back({village.sweetStage == kCourting ? "YOUR SWEETHEART" + std::string(village.romanceCan(vc, i) == 0 ? " - YOU COULD PROPOSE" : "")
+                              : village.sweetStage == kEngaged ? std::string("ENGAGED TO YOU - THE WEDDING IS ") + (village.sweetWed == day ? "TODAY AT 3" : village.sweetWed == day + 1 ? "TOMORROW AT 3" : "IN " + std::to_string(village.sweetWed - day) + " DAYS")
+                              : std::string("YOUR PARTNER - MARRIED ON DAY ") + std::to_string(village.sweetDay + 1), 0xff80b0});
             }
             const int sk = village.storyNow(vc, i);
             if (sk >= 0) {
@@ -5130,7 +5187,8 @@ int main(int argc, char **argv) {
               lines.push_back("DO WHAT?  E: BACK"); cols.push_back(0xffd040);
               const VillageCtx sc = villageCtx();
               for (int k = socialPage * kSocPage; k < std::min(int(kSocKinds), (socialPage + 1) * kSocPage); ++k) {
-                lines.push_back(std::to_string(k - socialPage * kSocPage + 1) + "  " + kSocName[k]);
+                if (k == kSocPart && village.sweet != talkNpc) continue;  // (only with your sweetheart; the last, so the numbers hold)
+                lines.push_back(std::to_string(k - socialPage * kSocPage + 1) + "  " + (k == kSocRomance ? village.romanceName(talkNpc) : kSocName[k]));
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
               lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
@@ -5182,7 +5240,8 @@ int main(int argc, char **argv) {
             if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];
             if (p.size() > 7 && crowd->groupOf(nearNpc) > 0 && !crowd->group(crowd->groupOf(nearNpc)).name.empty())  // another village's
               p += " OF " + [](std::string s) { for (char &ch : s) ch = char(std::toupper((unsigned char)ch)); return s; }(crowd->group(crowd->groupOf(nearNpc)).name);
-            if (village.level(nearNpc) > 0) p += std::string("  - ") + kFriendLevel[village.level(nearNpc)];  // (no brackets in the font)
+            if (village.sweet == nearNpc) p += village.sweetStage == kMarried ? "  - YOUR PARTNER" : village.sweetStage == kEngaged ? "  - YOUR FIANCE" : "  - YOUR SWEETHEART";
+            else if (village.level(nearNpc) > 0) p += std::string("  - ") + kFriendLevel[village.level(nearNpc)];  // (no brackets in the font)
             lines.push_back(p);
             col = 0xc8ffe0;
           }

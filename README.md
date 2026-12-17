@@ -122,6 +122,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/101_date_by_the_fire.png"><img src="screenshots/thumbs/101_date_by_the_fire.jpg" alt="Evening by the village fire: two villagers hugging after one asked the other out, the houses' windows lit behind them"></a><br><sub><b>Matchmaker:</b> a villager confides a crush. Find out what their sweetheart likes, carry the note, and see whether the answer by the fire is yes.</sub></td>
 <td><a href="screenshots/life_sim/101_family_book.png"><img src="screenshots/thumbs/101_family_book.jpg" alt="The villager book open at one villager: their family's surname, the relatives you've met, a late parent, and who they're courting"></a><br><sub><b>Family trees:</b> every villager has a family worked out from who lives with whom: partners, parents, siblings, cousins, in-laws, relatives in the city. They tell you a little at a time.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/102_your_wedding.png"><img src="screenshots/thumbs/102_your_wedding.jpg" alt="Your own wedding: you and your partner side by side under the flowered arbor, the village gathered on the green behind"></a><br><sub><b>Your own sweetheart (optional):</b> ask a close friend out, or answer when one asks you. Court, propose, and marry under the arbor; your partner moves in.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

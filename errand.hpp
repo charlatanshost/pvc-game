@@ -117,6 +117,12 @@ struct NpcMemory {
   int kinTold = 0;             // how many things about their family they've told you (Village::familyFacts)
   int matchTold = 0;           // they've thanked you for the evening by the fire (or told you how it went)
   int wedHeard = -1;           // the wedding day they last told you about (not saved)
+  int askNoDay = -1;           // the day they last said no to you asking them out (or to marry)
+  int youNoDay = -1;           // the day you last said no to them asking you out
+  int romanceNo = 0;           // how many times you said no when they asked you out (most won't again; the bold may: romanceBold)
+  int sweetSeen = 0;           // what they've said about you and your sweetheart (1 + kCourting.. stage)
+  int sweetDay = -1;           // your sweetheart: the day they last greeted you as one (not saved)
+  int sweetGone = 0;           // your courting ended: they've a word to say about it
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -126,11 +132,12 @@ static_assert(kMoodKinds == 7, "dialogue.hpp TalkInfo::mood: the same moods");
 [[maybe_unused]] static const char *kMoodName[] = {"CONTENT", "HAPPY", "IN HIGH SPIRITS", "SAD", "CROSS", "TIRED", "UNWELL"};
 [[maybe_unused]] static const char *kMoodWords[] = {"content", "happy", "in high spirits", "a little low", "cross", "tired", "unwell"};
 enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kSocAsk, kSocTease,
-       kSocHighFive, kSocCatch, kSocSing, kSocPicnic, kSocPeace, kSocKinds };
+       kSocHighFive, kSocCatch, kSocSing, kSocPicnic, kSocPeace, kSocRomance, kSocPart, kSocKinds };
 static_assert(kSocKinds <= 16, "NpcMemory::socialTimes");
 [[maybe_unused]] static const char *kSocName[] = {"CHAT A WHILE", "TELL A JOKE", "PAY A COMPLIMENT", "HUG", "DANCE",
                                                   "CHEER THEM UP", "ASK HOW THEY ARE", "TEASE",
-                                                  "HIGH FIVE", "PLAY CATCH", "SING A SONG", "HAVE A PICNIC", "MAKE PEACE"};
+                                                  "HIGH FIVE", "PLAY CATCH", "SING A SONG", "HAVE A PICNIC", "MAKE PEACE",
+                                                  "ASK THEM OUT", "END IT KINDLY"};  // (kSocRomance's name changes: Village::romanceName)
 constexpr int kSocPage = 8;  // the social menu's first page: acts 0..7; the second: the rest
 // Activities that take a while (main.cpp runs them: the pair placed, the gesture held): how long (s)
 static inline float socialSecs(int act) { return act == kSocCatch ? 12.f : act == kSocPicnic ? 14.f : act == kSocSing ? 10.f : 0.f; }
@@ -1097,6 +1104,7 @@ struct Village {
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
     romanceNewDay(c);
+    sweetNewDay(c);
     for (NpcMemory &m : mem)  // friends you stay away from drift apart
       if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kFriendAway) m.friendship = std::max(0, m.friendship - kFriendFade);
     int sick = 0;
@@ -1170,6 +1178,10 @@ struct Village {
       if (!who(e.a) || !who(e.b) || e.a == e.b || e.stage < kCourting || e.stage > kMarried || dup) couples.erase(couples.begin() + long(k));
     }
     if (match.stage < 0 || match.stage > 5 || (match.stage > 0 && (!who(match.a) || !who(match.b) || match.a == match.b))) match = Match{};
+    if (!who(sweet) || sweetStage < kCourting || sweetStage > kMarried) sweet = -1;
+    if (sweet >= 0) for (size_t k = couples.size(); k-- > 0;) if (couples[k].a == sweet || couples[k].b == sweet) couples.erase(couples.begin() + long(k));
+    if (sweet < 0) sweetWed = -1;
+    if (!who(sweetEndWho)) sweetEndWho = -1;
     garden.resize(size_t(kGardenBeds));
     auto ok = [&](const Errand &e) {
       switch (e.kind) {
@@ -1386,6 +1398,7 @@ struct Village {
     const char *me = c.names[i];
     char w[200], t[256];
     if (storyGreeting(c, i, s)) return true;  // a story moves on
+    if (sweetLine(c, i, s)) return true;      // your sweetheart
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -2232,7 +2245,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
     if (remind && reminder(c, i, s)) return true;
-    if (matchLine(c, i, s) || weddingLine(c, i, s)) return true;
+    if (matchLine(c, i, s) || weddingLine(c, i, s) || sweetGossip(c, i, s)) return true;
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];
@@ -2500,6 +2513,8 @@ struct Village {
   int socialCan(const VillageCtx &c, int i, int act) const {
     const int lv = level(i);
     const bool now = c.festival >= 3 || c.feast >= 3 || c.midwinter >= 3;
+    if (act == kSocRomance) return romanceCan(c, i) ? 1 : 0;
+    if (act == kSocPart) return sweet == i ? 0 : 1;
     if (act == kSocPeace) return quarrelWith(i) < 0 ? 3 : lv < 1 ? 1 : 0;
     if (act == kSocHug && lv < 2) return 1;
     if ((act == kSocTease || act == kSocDance || act == kSocCatch || act == kSocSing || act == kSocPicnic) && lv < 1) return 1;
@@ -2523,6 +2538,8 @@ struct Village {
     const uint32_t h = talkHash(c.seed * 0x2C1B3C6Du + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u + uint32_t(act) * 613u + uint32_t(m.socialN) * 31u);
     auto one = [&](std::initializer_list<const char *> l) { return std::string(*(l.begin() + (h >> 20) % l.size())); };
     r.npcMood = md.kind;
+    if (act == kSocRomance) return romanceAct(c, i, r, invited);
+    if (act == kSocPart) return romancePart(c, i, r);
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
       r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
       if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
@@ -2744,7 +2761,7 @@ struct Village {
   // Could a and b court? Both grown and single, not too far apart in age, not kin.
   bool canCourt(const VillageCtx &c, int a, int b) const {
     const int n = int(c.names.size());
-    if (a == b || a < 0 || b < 0 || a >= n || b >= n) return false;
+    if (a == b || a < 0 || b < 0 || a >= n || b >= n || a == sweet || b == sweet) return false;  // (yours is taken)
     if (c.groupOf(a) != c.groupOf(b) || ageOf(c, a) < 20.f || ageOf(c, b) < 20.f || std::fabs(ageOf(c, a) - ageOf(c, b)) > 15.f) return false;
     if (partnerOf(c, a) >= 0 || partnerOf(c, b) >= 0) return false;
     if (c.fam)  // (a partner working in the city: still married)
@@ -2801,6 +2818,7 @@ struct Village {
       const uint32_t h = talkHash(c.seed * 0x632BE5ABu + uint32_t(c.day) * 389u + uint32_t(e.a) * 7919u + uint32_t(e.b));
       if (e.stage == kCourting && c.day - e.day >= kCourtDays && r >= kRelClose - 10 && !atOdds(e.a, e.b) && (h & 0xffu) < 120u) {
         e.stage = kEngaged; e.day = c.day; e.wedDay = wedDayFrom(c.day);
+        if (e.wedDay == sweetWed) e.wedDay = wedDayFrom(e.wedDay);  // (not on yours)
         addGossip(kGossipEngaged, e.a, e.b, c.day);
       }
     }
@@ -2822,6 +2840,251 @@ struct Village {
       const uint32_t h = talkHash(c.seed * 0x1B873593u + uint32_t(c.day) * 7919u);
       if (ba >= 0 && (h & 0xffu) < 80u) { startCourting(c, ba, bb, c.day); romanceDay = c.day; }
     }
+  }
+  // ---- your own sweetheart (every step your choice: you ask, or they ask and you say yes or no) ----
+  // sweet: the villager you're with (-1: nobody); sweetStage kCourting, kEngaged, kMarried; since sweetDay;
+  // the wedding day sweetWed. sweetEnd/sweetEndWho: the day it ended and with whom (they tell you once);
+  // sweetMissed: you missed your own wedding (they tell you, once).
+  int sweet = -1, sweetStage = kCourting, sweetDay = 0, sweetWed = -1;
+  int sweetEnd = -1, sweetEndWho = -1, sweetEndBy = 0, sweetMissed = 0;  // sweetEndBy: 0 they ended it, 1 you did
+  // Could villager i be your sweetheart? Grown, single (a partner in the city counts), of your village.
+  bool canCourtYou(const VillageCtx &c, int i) const {
+    if (i < 0 || size_t(i) >= c.names.size() || ageOf(c, i) < 20.f || partnerOf(c, i) >= 0) return false;
+    if (c.groupOf(i) != (c.home ? c.homeGroup : 0)) return false;
+    if (match.stage >= 1 && match.stage <= 4 && (match.a == i || match.b == i)) return false;  // (sweet on someone already)
+    if (c.fam && i < c.fam->n)
+      for (const Absent &g : c.fam->gone[size_t(i)]) if (g.kin == kKinPartner && g.where == kGoneAway) return false;
+    return true;
+  }
+  // What the romance act is called with villager i now
+  const char *romanceName(int i) const {
+    return sweet != i ? "ASK THEM OUT" : sweetStage == kCourting ? "PROPOSE" : "A KISS ON THE CHEEK";
+  }
+  static constexpr int kSweetAsk = 80, kSweetPropose = 90, kSweetDays = 4, kSweetLeave = 55;
+  // 0 yes; else why not: 1 not close enough yet, 6 you're with someone, 7 they can't (taken, too young,
+  // another village), 8 they said no lately, 9 no home of your own (to propose), 10 too soon (to propose)
+  int romanceCan(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size()) return 1;
+    const NpcMemory &m = mem[size_t(i)];
+    if (sweet == i) {
+      if (sweetStage != kCourting) return 0;
+      if (c.day - sweetDay < kSweetDays) return 10;
+      if (m.friendship < kSweetPropose) return 1;
+      return c.home ? 0 : 9;
+    }
+    if (sweet >= 0) return 6;
+    if (!canCourtYou(c, i)) return 7;
+    if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
+    return m.friendship < kSweetAsk ? 1 : 0;
+  }
+  // The romance act with villager i (social's kSocRomance). invited: they asked you and you said yes.
+  int romanceAct(const VillageCtx &c, int i, SocialResult &r, bool invited) {
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10;
+    const Mood md = mood(c, i);
+    const float now = float(c.day) * 24.f + c.hour;
+    const uint32_t h = talkHash(c.seed * 0x51A7E5u + uint32_t(c.day) * 7919u + uint32_t(i) * 613u + uint32_t(m.socialN) * 31u);
+    auto one = [&](std::initializer_list<const char *> l) { return std::string(*(l.begin() + (h >> 20) % l.size())); };
+    const int can = invited ? 0 : romanceCan(c, i);
+    if (can) {
+      r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
+      r.line = can == 6 ? "Aren't you forgetting someone? Ha - go on with you."
+             : can == 7 ? (partnerOf(c, i) >= 0 || (c.fam && i < c.fam->n && !c.fam->gone[size_t(i)].empty() && ageOf(c, i) >= 20.f) ? "Oh! I'm flattered. But my heart's spoken for."
+                                                                                                                                   : "Oh! You're sweet. But no - not me.")
+             : can == 8 ? "We talked about this. Friends - and good ones."
+             : can == 9 ? "Marry? Oh... but where would we live? A home of our own first."
+             : can == 10 ? "Ha! Slow down. We've only just begun walking out together."
+             : sweet == i ? "Not yet... ask me again a little while on. I want to be sure."
+                          : "Ask me out? Oh - we hardly know each other well enough for that.";
+      if (can == 1 || can == 10) r.npcExpr = kExprShy;
+      return r.res;
+    }
+    ++m.socialN;
+    if (sweet == i && sweetStage != kCourting) {  // a kiss on the cheek: always welcome
+      r.res = 0; r.npcExpr = kExprShy; r.npcGest = kGestHug; r.playerGest = kGestHug; r.playerExpr = kExprHappy;
+      r.friendDelta = m.socialTimes[kSocRomance]++ ? 0 : 2;
+      m.friendship = std::min(100, m.friendship + r.friendDelta);
+      addLift(i, now, 14, kMoodHappy);
+      r.line = one({"Oh, you. Ha!", "And what was that for? ...Not that I mind.", "Mm. Again tomorrow, perhaps."});
+      return 0;
+    }
+    float p;
+    if (sweet == i) p = 0.75f + 0.02f * float(m.friendship - kSweetPropose);  // proposing
+    else p = 0.4f + 0.025f * float(m.friendship - kSweetAsk);                 // asking out
+    if (tr == kTraitWarm || tr == kTraitCheerful || tr == kTraitDreamy) p += 0.12f;
+    if (tr == kTraitGrumpy || tr == kTraitPractical) p -= 0.08f;
+    if (md.kind == kMoodHappy || md.kind == kMoodElated) p += 0.1f;
+    if (md.kind == kMoodSad || md.kind == kMoodTired) p -= 0.15f;
+    if (md.kind == kMoodCross || md.kind == kMoodUnwell) p -= 0.35f;
+    const bool yes = invited || float(h & 0xffffu) / 65536.f < std::clamp(p, 0.05f, 0.92f);
+    r.res = yes ? 0 : 1;
+    if (!yes) {
+      m.askNoDay = c.day;
+      r.npcExpr = kExprShy; r.npcGest = kGestShrug; r.playerExpr = kExprSad;
+      addLift(i, now, -4, kMoodSad);
+      r.line = sweet == i ? "Oh, my dear... not yet. Ask me again another day?"
+                          : tr == kTraitShy ? "Oh... I... you're very dear to me. But as a friend. I'm sorry."
+                          : one({"Oh! I'm flattered, truly. But you're a dear friend to me, and that's all.", "That's kind of you. But no - I'd rather we stayed friends. Is that all right?"});
+      return 1;
+    }
+    r.npcExpr = tr == kTraitShy ? kExprShy : kExprLaugh; r.npcGest = kGestHug; r.playerGest = kGestHug; r.playerExpr = kExprHappy;
+    addLift(i, now, 35, kMoodElated);
+    if (sweet == i) {  // engaged: the wedding on the green, a few days on
+      sweetStage = kEngaged; sweetDay = c.day; sweetWed = wedDayFrom(c.day);
+      for (const Couple &k : couples) if (k.stage == kEngaged && k.wedDay == sweetWed) sweetWed = wedDayFrom(sweetWed);
+      r.line = invited ? "You said yes! Oh - I've been carrying that question about for days!" : "Yes! Yes, of course! Oh, wait till everyone hears!";
+    } else {
+      sweet = i; sweetStage = kCourting; sweetDay = c.day; sweetWed = -1;
+      r.line = invited ? "Really? Oh, I hoped you'd say that!" : tr == kTraitShy ? "Oh! Yes. I mean - yes. I'd like that very much." : "Yes! I was beginning to wonder if you'd ever ask!";
+    }
+    r.friendDelta = 5;
+    m.friendship = std::min(100, m.friendship + 5);
+    for (NpcMemory &o : mem) o.sweetSeen = 0;
+    return 0;
+  }
+  // You end it, kindly
+  int romancePart(const VillageCtx &c, int i, SocialResult &r) {
+    r = SocialResult{};
+    if (sweet != i || size_t(i) >= mem.size()) { r.res = 2; r.line = "End what? Ha - you are a puzzle."; r.npcExpr = kExprSurprised; return 2; }
+    NpcMemory &m = mem[size_t(i)];
+    const bool wed = sweetStage == kMarried;
+    sweet = -1; sweetWed = -1; sweetEnd = c.day; sweetEndWho = i; sweetEndBy = 1;
+    m.askNoDay = c.day; m.sweetGone = 1;
+    m.friendship = std::max(0, m.friendship - (wed ? 25 : 15));
+    addLift(i, float(c.day) * 24.f + c.hour, -40, kMoodSad);
+    r.res = 1; r.friendDelta = -(wed ? 25 : 15); r.npcExpr = kExprSad; r.npcGest = kGestNone; r.playerExpr = kExprSad;
+    r.line = wed ? "...I see. I'll go back to my own house tonight. I hope we can still be kind to each other."
+                 : "Oh. ...I felt it too, I suppose. Friends, then? I'd like that, in time.";
+    return 1;
+  }
+  // They come to you with it (propose): ask you out, or ask you to marry them (-1: not today)
+  int romanceInvite(const VillageCtx &c, int i, std::string &line) const {
+    if (size_t(i) >= mem.size()) return -1;
+    const NpcMemory &m = mem[size_t(i)];
+    const uint32_t h = talkHash(c.seed * 0x7F4A7C15u + uint32_t(c.day) * 101u + uint32_t(i) * 37u);
+    if (sweet == i) {
+      if (sweetStage != kCourting || c.day - sweetDay < kSweetDays + 2 || m.friendship < kSweetPropose || !c.home || (h & 3u)) return -1;
+      if (m.askNoDay >= 0 && c.day - m.askNoDay < 4) return -1;
+      line = "I've been meaning to ask you something... will you marry me?";
+      return kSocRomance;
+    }
+    if (sweet >= 0 || !canCourtYou(c, i) || m.friendship < kSweetAsk + 5 || (h & 7u)) return -1;
+    if (m.romanceNo) {  // asked before: only the bold, very fond of you, after a while
+      if (!romanceBold(c, i) || m.romanceNo >= kBoldTries || m.friendship < kSweetBold || c.day - m.youNoDay < kBoldWait * m.romanceNo) return -1;
+      line = m.romanceNo == 1 ? "Ha - I know, I know, you said no once. But I had to ask again. Would you walk out with me?"
+                              : "Last time, I promise! Would you walk out with me? If not, I'll stop asking - and still be your friend.";
+      return kSocRomance;
+    }
+    line = c.traitOf(i) % 10 == kTraitShy ? "I... there's something I keep meaning to say. Would you walk out with me? Only if you'd like to."
+                                          : "Can I ask you something? Would you walk out with me? Be my sweetheart?";
+    return kSocRomance;
+  }
+  // A bold heart: a cheerful or joking villager, one in four of those (most islands have one at most). Told no,
+  // they may ask you out again once they're very fond of you (kSweetBold), after kBoldWait days, then 2x that;
+  // after kBoldTries noes they give up. Everyone else asks once.
+  static constexpr int kSweetBold = 95, kBoldWait = 10, kBoldTries = 3;
+  static bool romanceBold(const VillageCtx &c, int i) {
+    const int tr = c.traitOf(i) % 10;
+    return (tr == kTraitCheerful || tr == kTraitJoker) && talkHash(c.seed * 0x2C1B3C6Du + uint32_t(i) * 0x9E37u) % 4u == 0;
+  }
+  // You said no to their asking: they won't ask again (to marry: not for a while; the bold: see romanceBold)
+  std::string romanceDeclined(const VillageCtx &c, int i) {
+    NpcMemory &m = mem[size_t(i)];
+    addLift(i, float(c.day) * 24.f + c.hour, -8, kMoodSad);
+    if (sweet == i) { m.askNoDay = c.day; return "Oh. Too soon, perhaps. I'll wait - I don't mind waiting."; }
+    ++m.romanceNo; m.youNoDay = c.day;
+    if (romanceBold(c, i) && m.romanceNo < kBoldTries) return "Ha! Well - I won't give up hope just yet. Friends till then?";
+    if (romanceBold(c, i)) return "All right. I'll stop asking - I promise. Friends, and gladly.";
+    return "Oh. ...Of course. Friends, then - and I'm glad of that. Truly.";
+  }
+  // Once a day: a sweetheart neglected ends it; a missed wedding is put off a day or so.
+  void sweetNewDay(const VillageCtx &c) {
+    if (sweet < 0 || size_t(sweet) >= mem.size()) return;
+    NpcMemory &m = mem[size_t(sweet)];
+    if (sweetStage != kMarried && m.friendship < kSweetLeave) {
+      sweetEnd = c.day; sweetEndWho = sweet; sweetEndBy = 0; m.askNoDay = c.day; m.sweetGone = 1;
+      sweet = -1; sweetWed = -1;
+      return;
+    }
+    if (sweetStage == kEngaged && c.day > sweetWed) sweetMissedWedding(c);
+  }
+  void sweetMissedWedding(const VillageCtx &c) {
+    sweetWed = wedDayFrom(c.day - kEngagedDays + 1);
+    sweetMissed = 1;
+    NpcMemory &m = mem[size_t(sweet)];
+    m.friendship = std::max(0, m.friendship - 10);
+    addLift(sweet, float(c.day) * 24.f + c.hour, -30, kMoodSad);
+  }
+  // Your wedding: 0 none soon, 1 tomorrow, 2 today (later), 3 now
+  int sweetWeddingPhase(const VillageCtx &c) const {
+    if (sweet < 0 || sweetStage != kEngaged) return 0;
+    if (sweetWed == c.day + 1) return 1;
+    if (sweetWed == c.day) return c.hour < kWedFrom ? 2 : c.hour < kWedTo ? 3 : 0;
+    return 0;
+  }
+  // You were there, under the arbor: married
+  void sweetMarry(const VillageCtx &c) {
+    if (sweet < 0 || sweetStage != kEngaged) return;
+    sweetStage = kMarried; sweetDay = c.day; ++life.weddings;
+    if (size_t(sweet) < mem.size()) mem[size_t(sweet)].friendship = std::min(100, mem[size_t(sweet)].friendship + 10);
+    for (NpcMemory &o : mem) o.sweetSeen = 0;
+  }
+  // The first thing your sweetheart (or the one who ended it) says to you today (false: nothing special)
+  bool sweetLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.sweetGone) {
+      m.sweetGone = 0;
+      s = {sweetEndBy ? "Hello. ...It's all right. I'm glad we can still talk." : "I'm sorry. I couldn't go on, seeing so little of you. I hope you understand.",
+           sweetEndBy ? "you and the traveller stopped courting (their choice); be kind and a little sad, glad you can still talk."
+                      : "you ended your courtship with the traveller, who'd had little time for you; say sorry, kindly.", {}, -1};
+      return true;
+    }
+    if (sweet != i || m.sweetDay == c.day) return false;
+    m.sweetDay = c.day;
+    const char *kind = sweetStage == kCourting ? "sweetheart" : sweetStage == kEngaged ? "fiance" : "partner";
+    if (sweetMissed && sweetStage == kEngaged) {
+      sweetMissed = 0;
+      s = {"You weren't there. I stood under the arbor till the sun went down. ...We'll try again. Don't you dare miss it this time.",
+           "the traveller, your betrothed, missed your wedding yesterday. Tell them you waited, hurt, but you'll try again.", {"arbor"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    const uint32_t h = talkHash(uint32_t(c.day) * 977u + uint32_t(i));
+    static const char *kCourt[] = {"There you are! I was hoping I'd see you today.", "I've had you on my mind all morning. Isn't that silly?",
+                                   "Hello, you. Walk with me a while?"};
+    static const char *kWed[] = {"Good morning, love. Did you sleep well?", "There you are! I kept a seat for you by the fire.",
+                                 "Home's nicer with you in it, you know."};
+    if (sweetStage == kEngaged && sweetWed - c.day <= 1) {
+      s = {sweetWed == c.day ? "It's today! At three, on the green. Don't be late!" : "Tomorrow we'll be married! At three, on the green. Are you nervous? I am.",
+           "you're marrying the traveller at three o'clock on the green; say so, excited.", {"three"}, -1};
+      s.must.push_back("green");
+    } else s = {sweetStage == kMarried ? kWed[h % 3u] : kCourt[h % 3u], std::string("greet the traveller, your ") + kind + ", fondly.", {}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  // Others' word on you and your sweetheart, once each stage
+  bool sweetGossip(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (sweet < 0 || sweet == i || size_t(i) >= mem.size() || size_t(sweet) >= c.names.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.talks < 1 || m.sweetSeen == 1 + sweetStage) return false;
+    const int ph = sweetWeddingPhase(c);
+    if (sweetStage == kEngaged && ph == 0 && m.sweetSeen) return false;
+    m.sweetSeen = 1 + sweetStage;
+    const char *o = c.names[size_t(sweet)];
+    char w[200], t[260];
+    if (sweetStage == kCourting) {
+      snprintf(w, sizeof w, "You and %s! The whole village is talking. Isn't it lovely?", o);
+      snprintf(t, sizeof t, "the traveller is courting %s, and the village is talking; say it's lovely.", o);
+    } else if (sweetStage == kEngaged) {
+      snprintf(w, sizeof w, "Engaged to %s! I wouldn't miss that wedding for the world.", o);
+      snprintf(t, sizeof t, "the traveller is engaged to %s; say you wouldn't miss the wedding.", o);
+    } else {
+      snprintf(w, sizeof w, "How's married life? %s looks happier than I've ever seen them.", o);
+      snprintf(t, sizeof t, "the traveller married %s; ask how married life is, %s looks very happy.", o, o);
+    }
+    s = {w, t, {o}, -1};
+    return true;
   }
   // ---- the matchmaker (kStoryCrush) ----
   // Who villager i is sweet on (-1: nobody): someone they could court who they get on well with
@@ -3047,6 +3310,7 @@ struct Village {
     int st = 0;
     const int p = partnerOf(c, i, &st);
     if (p >= 0 && st != kMarried) o += (o.empty() ? "" : ", ") + std::string(c.names[size_t(p)]) + (st == kEngaged ? " (engaged to you)" : " (courting you)");
+    if (sweet == i) o += std::string(o.empty() ? "" : ", ") + "the traveller (" + (sweetStage == kCourting ? "your sweetheart" : sweetStage == kEngaged ? "engaged to you" : "your partner, married to you") + ")";
     return o;
   }
   // Families whose every member (3 or more on the island) you've talked to
@@ -3251,6 +3515,8 @@ struct Village {
     if (m.talks == 0 || md.kind == kMoodUnwell || md.kind == kMoodCross || md.kind == kMoodTired) return -1;
     if (lv < 1 && tr != kTraitCheerful && tr != kTraitCurious && tr != kTraitJoker) return -1;  // (strangers: only the outgoing)
     if (md.kind == kMoodSad && lv >= 2) { line = "Oh, it's you. ...I could really use a hug right now."; return kSocHug; }
+    if (const int ra = romanceInvite(c, i, line); ra >= 0) return ra;  // (asking you out: yours to answer)
+    if (sweet == i && !(talkHash(c.seed + uint32_t(c.day) * 53u + uint32_t(c.hour)) & 1u)) { line = "There you are! Come here - I've missed you."; return kSocHug; }
     const uint32_t h = talkHash(c.seed * 0x9E3779B9u + uint32_t(c.day) * 389u + uint32_t(c.hour) * 31u + uint32_t(i) * 7717u);
     int opt[8], no = 0;
     if (gathering && lv >= 1) opt[no++] = kSocDance;

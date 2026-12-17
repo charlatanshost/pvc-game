@@ -110,6 +110,14 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "match %d %d %d %d %d %d\n", v.match.a, v.match.b, v.match.stage, v.match.day, v.match.dateDay, v.match.result);
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].kinTold || v.mem[i].matchTold) fprintf(f, "kin %zu %d %d\n", i, v.mem[i].kinTold, v.mem[i].matchTold);
+  // your sweetheart: who (-1), stage, since, the wedding day; the last one's end (day, who, by you), a missed wedding;
+  // per villager: the day they said no to you, you said no to them, what they've said of it, a parting word due
+  if (v.sweet >= 0 || v.sweetEndWho >= 0)
+    fprintf(f, "sweet %d %d %d %d %d %d %d %d\n", v.sweet, v.sweetStage, v.sweetDay, v.sweetWed, v.sweetEnd, v.sweetEndWho, v.sweetEndBy, v.sweetMissed);
+  for (size_t i = 0; i < v.mem.size(); ++i) {
+    const NpcMemory &m = v.mem[i];
+    if (m.askNoDay >= 0 || m.romanceNo || m.sweetSeen || m.sweetGone) fprintf(f, "heart %zu %d %d %d %d %d\n", i, m.askNoDay, m.romanceNo, m.sweetSeen, m.sweetGone, m.youNoDay);
+  }
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
       fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
@@ -250,6 +258,18 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "match")) {
       Village::Match &m = d.village.match;
       sscanf(v, "%d %d %d %d %d %d", &m.a, &m.b, &m.stage, &m.day, &m.dateDay, &m.result);
+    }
+    else if (!strcmp(key, "sweet")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d %d", &vg.sweet, &vg.sweetStage, &vg.sweetDay, &vg.sweetWed, &vg.sweetEnd, &vg.sweetEndWho, &vg.sweetEndBy, &vg.sweetMissed);
+    }
+    else if (!strcmp(key, "heart")) {
+      int i = -1, a = -1, b = 0, c = 0, g = 0, y = -1;
+      if (sscanf(v, "%d %d %d %d %d %d", &i, &a, &b, &c, &g, &y) >= 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.askNoDay = a; m.romanceNo = std::clamp(b, 0, 9); m.sweetSeen = c; m.sweetGone = g; m.youNoDay = b ? y : -1;
+      }
     }
     else if (!strcmp(key, "kin")) {
       int i = -1, k = 0, t = 0;

@@ -94,6 +94,7 @@ SHOTS=(
   "101_wedding|NOPAUSE=1 PVC_WEDDING=1 PVC_GAME=0 PVC_TIME=15.0 PVC_CAM=-16.2,5.9,27.4,-134,-25 PVC_DUMP_FRAMES=1150"
   "101_date_by_the_fire|NOPAUSE=1 PVC_DATE=2,4 PVC_GAME=0 PVC_TIME=19.9 PVC_CAM=-18.4,3.9,23.6,-128,-12 PVC_DUMP_FRAMES=600"
   "101_family_book|SAVE=screenshots/fixtures/family_save.txt PVC_BOOK=1 PVC_BOOKSEL=4"
+  "102_your_wedding|SAVE=screenshots/fixtures/your_wedding_save.txt NOPAUSE=1 PVC_SWEET=8,1 PVC_DUMP_FRAMES=700"
 )
 
 for v in "${SHOTS[@]}"; do

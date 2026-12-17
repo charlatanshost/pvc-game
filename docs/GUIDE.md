@@ -198,6 +198,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PETLOG` | off | `1`: print each pet's state twice a second |
 | `PVC_WEDDING` | unset | test aid: a wedding today: `1` the two in Oakhollow who'd get on best, or `a,b` those two villagers |
 | `PVC_DATE` | unset | test aid: `a,b`: villager a asks villager b out by the fire this evening |
+| `PVC_SWEET` | unset | test aid: `i[,stage]`: villager i is your sweetheart (`1` engaged, the wedding today; `2` married) |
 | `PVC_LIST_FAMILY` | off | `1`: print everyone's family (surname, relatives, those not on the island) at startup |
 | `PVC_LOVELOG` | off | `1`: print the wedding's and the date's progress, and how the asking went |
 | `PVC_AUTOWALK_FRAMES` | unset | `n`: with `PVC_AUTOWALK`, stop walking after n frames (test views) |
@@ -389,7 +390,7 @@ going badly: a little less, and a sour mood for a while. Asking how they are alw
 they tell you why they feel the way they do.
 
 9 MORE... turns to the second page: HIGH FIVE (you step in, hands meet), PLAY CATCH, SING A
-SONG, HAVE A PICNIC and MAKE PEACE. Catch and picnics are for the daytime and dry weather,
+SONG, HAVE A PICNIC, MAKE PEACE and ASK THEM OUT (see "Your own sweetheart" below). Catch and picnics are for the daytime and dry weather,
 singing is for the evening (or a festival), and all three need you to be at least FRIENDLY.
 A picnic shares something from your bag (a dish first, then bread, apples, berries...):
 greyed out with nothing to share. When one goes well it runs for a while: for catch they step
@@ -669,6 +670,24 @@ out. How well they get on decides the answer, and being there (within 15 m) give
 nerve. A yes and they're courting, and both are much fonder of you; a no and the one who asked is
 sad for a while. Either way each tells you how it went the next time you talk. Only one secret
 at a time; a missed evening goes on without you.
+
+**Your own sweetheart (optional).** Nothing happens unless you choose it. On the social menu's
+second page, ASK THEM OUT is there for a single villager of your village, 20 or older, once
+you're CLOSE FRIENDs (friendship 80). How likely a yes is depends on how close you are, their
+nature and their mood; a no is gentle, and you can't ask them again for 3 days. A villager who's
+very fond of you (85+) may also come over and ask you out: 1 YES, 2 NO. Say no and they're a
+little sad, and most won't ask again. A rare few (about one villager in twenty, always a
+cheerful or joking one) are bolder: if they grow very fond of you (95) they may try again
+after 10 days, and once more 20 days after that, then they stop for good. Once you're courting, the talk hint and the book say so,
+the village gossips about it, and your sweetheart greets you warmly each day (and now and then
+comes over for a hug). After 4 days, at friendship 90 and with a home of your own, the act
+becomes PROPOSE (or they may ask you). Engaged, the wedding is a few days later at 3 pm on the
+green: your sweetheart waits under the arbor and the village gathers round. Stand with them
+under it and you're married; then they move into your house, and the act is A KISS ON THE CHEEK.
+Miss your wedding and it's put off a day or two, and they're hurt. While you're courting or
+engaged, let the friendship fall below 55 and they end it; you can end it yourself (END IT
+KINDLY, which only shows for your sweetheart): you stay friends, a little less close, and a
+partner goes back to their own house.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

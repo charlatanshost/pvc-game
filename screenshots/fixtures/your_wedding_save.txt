@@ -1,0 +1,12 @@
+# screenshot fixture (102_your_wedding): you by the arbor at Oakhollow's fire at 14:30, with PVC_SWEET=8,1 (Anton, the wedding today)
+pos -20.7 3.0 24.5
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 14.5
+weather 1
+fly 0
+thirdperson 1
+view 0.64 -0.12
+discovered 0
