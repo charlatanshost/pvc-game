@@ -91,6 +91,9 @@ SHOTS=(
   "100_walking_with_pets|SAVE=tests/golden/pet_save.txt NOPAUSE=1 PVC_PET=both PVC_AUTOWALK=1 PVC_AUTOWALK_FRAMES=120 PVC_DUMP_FRAMES=300"
   "100_fetch|SAVE=tests/golden/pet_save.txt NOPAUSE=1 PVC_PET=dog PVC_PETMODE=2 PVC_PETFRONT=1 PVC_AUTOPET=3 PVC_DUMP_FRAMES=165"
   "100_pets_at_home|SAVE=tests/golden/pet_home_save.txt NOPAUSE=1 PVC_PET=both PVC_DUMP_FRAMES=400"
+  "101_wedding|NOPAUSE=1 PVC_WEDDING=1 PVC_GAME=0 PVC_TIME=15.0 PVC_CAM=-16.2,5.9,27.4,-134,-25 PVC_DUMP_FRAMES=1150"
+  "101_date_by_the_fire|NOPAUSE=1 PVC_DATE=2,4 PVC_GAME=0 PVC_TIME=19.9 PVC_CAM=-18.4,3.9,23.6,-128,-12 PVC_DUMP_FRAMES=600"
+  "101_family_book|SAVE=screenshots/fixtures/family_save.txt PVC_BOOK=1 PVC_BOOKSEL=4"
 )
 
 for v in "${SHOTS[@]}"; do

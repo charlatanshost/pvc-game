@@ -46,6 +46,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "family.hpp"
 
 enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4, kErrBorrow = 5, kErrGather = 6, kErrMeal = 7,
        kErrBring = 8,   // a story chapter: bring `count` of `item` to the giver
@@ -113,6 +114,9 @@ struct NpcMemory {
   int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
+  int kinTold = 0;             // how many things about their family they've told you (Village::familyFacts)
+  int matchTold = 0;           // they've thanked you for the evening by the fire (or told you how it went)
+  int wedHeard = -1;           // the wedding day they last told you about (not saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -133,7 +137,14 @@ static inline float socialSecs(int act) { return act == kSocCatch ? 12.f : act =
 // How villagers get on among themselves (Village::rel, -100..100): kRelFriend and up seek each other
 // out for a chat; below kRelRival they're at odds.
 constexpr int kRelFriend = 35, kRelRival = -20, kRelClose = 70;
-enum { kGossipQuarrel = 0, kGossipMadeUp, kGossipFriends };
+enum { kGossipQuarrel = 0, kGossipMadeUp, kGossipFriends, kGossipCourting, kGossipEngaged, kGossipParted };
+// Love (Village::couples): courting, then engaged (the wedding kEngagedDays on, on the green from
+// kWedFrom to kWedTo), then married. Courting may lead on after kCourtDays.
+enum { kCourting = 0, kEngaged, kMarried };
+constexpr int kCourtDays = 4, kEngagedDays = 3;
+constexpr float kWedFrom = 15.f, kWedVows = 15.6f, kWedTo = 17.5f;
+constexpr float kDateFrom = 18.5f, kDateAsk = 20.5f, kDateTo = 21.5f;  // the evening by the fire (kStoryCrush)
+constexpr int kFriendMatch = 12;  // the two you brought together: this much more, each
 constexpr int kSocialFriendMax = 8;  // friendship from doing things together: at most this much a day, each
 constexpr float kMoodFade = 6.f;     // game hours for a lift to wear off
 // Traits (dialogue.hpp npcTrait): 0 cheerful, 1 grumpy, 2 shy, 3 curious, 4 dreamy, 5 practical,
@@ -248,20 +259,22 @@ constexpr int kFriendOutfit = 3;
 // is a count read from the game (Village::goalMetric) against a target. Progress counts for every
 // goal; the one you've chosen (Village::lifeGoal) is what the HUD follows. Each milestone gives a
 // reward (into the bag; the last a little more), and the villagers talk about a goal you finish.
-enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalYard, kGoalPet, kGoalKinds };
+enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalYard, kGoalPet, kGoalMatch, kGoalKinds };
 constexpr int kGoalSteps = 5;
 enum { kMetFriendly, kMetFriends, kMetClose, kMetPeace, kMetAwayFriend, kMetHome, kMetPlaced, kMetShow, kMetGuests, kMetMeals,
        kMetCooked, kMetDishGifts, kMetRecipes, kMetFeast, kMetGathered, kMetFish, kMetHarvests, kMetFishSeasons, kMetSewn,
        kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll, kMetProject, kMetProjHelp,
-       kMetYard, kMetYardLamp, kMetYardFence, kMetYardPraise, kMetPetAdopt, kMetPetFed, kMetPetPlay, kMetPetMet, kMetPetJoy };
+       kMetYard, kMetYardLamp, kMetYardFence, kMetYardPraise, kMetPetAdopt, kMetPetFed, kMetPetPlay, kMetPetMet, kMetPetJoy,
+       kMetFamily, kMetCrush, kMetAsked, kMetMatched, kMetWedding };
 struct GoalStep { const char *what; int metric, need; int reward, rewardN; };
-[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder", "Homesteader", "Animal friend"};
+[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder", "Homesteader", "Animal friend", "Matchmaker"};
 [[maybe_unused]] static const char *kGoalAbout[kGoalKinds] = {"make friends here, and in the next village", "a home of your own, and guests in it",
                                              "cook every dish, and share them", "live off the land and the lake",
                                              "make your own clothes, in every color", "the glowing orbs, and every place on the island",
                                              "help the village build a bridge across the narrows",
                                              "make your yard your own: fences, lamps and flowers",
-                                             "take in a stray, and make it the happiest pet on the island"};
+                                             "take in a stray, and make it the happiest pet on the island",
+                                             "the village's families, and a sweetheart or two brought together"};
 static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
     {{"Be friendly with 3 villagers", kMetFriendly, 3, 6, 1}, {"Become friends with 2 villagers", kMetFriends, 2, 3, 2},
      {"Help two who've quarreled make peace", kMetPeace, 1, 0, 2}, {"Make a friend in another village", kMetAwayFriend, 1, 5, 3},
@@ -289,7 +302,10 @@ static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
      {"Make your yard: 15 pieces", kMetYard, 15, 6, 3}},
     {{"Take in a stray", kMetPetAdopt, 1, 12, 3}, {"Feed your pet on 3 days", kMetPetFed, 3, 2, 4},
      {"Play with your pet 5 times", kMetPetPlay, 5, 17, 2}, {"Introduce your pet to 4 villagers", kMetPetMet, 4, 6, 3},
-     {"Make your pet overjoyed", kMetPetJoy, 1, 12, 5}}};
+     {"Make your pet overjoyed", kMetPetJoy, 1, 12, 5}},
+    {{"Meet every member of a family", kMetFamily, 1, 10, 3}, {"Hear someone's secret", kMetCrush, 1, 5, 3},
+     {"Help someone ask their sweetheart", kMetAsked, 1, 6, 2}, {"See your matchmaking come good", kMetMatched, 1, 0, 1},
+     {"Go to a wedding", kMetWedding, 1, 3, 3}}};
 // What you've done that the goals count (saved as a `life` line)
 struct LifeStats {
   int cooked = 0, dishes = 0;      // dishes cooked; which recipes (bits)
@@ -302,6 +318,8 @@ struct LifeStats {
   int projHelp = 0;                // spells of work you've put in at the village project
   int yardPraise = 0;              // villagers who've remarked on something in your yard
   int petMet = 0;                  // villagers who've met your pet (and said so)
+  int crushes = 0, asked = 0;      // secrets confided in you (a villager's sweetheart); dates you set up that happened
+  int matched = 0, weddings = 0;   // ... that ended in a yes; weddings you were at
 };
 // The village project: a bridge across the lake's narrows, on the way to the next village (main.cpp
 // places it from the scene's `bridge` line). The woodcutter (or a friend) brings it up; it's built in
@@ -539,7 +557,9 @@ static inline SeasonLook seasonLook(float ph) {
 // after the first ends: a jetty for the boat, bees by the crops, a well on the green, a bird
 // table by the old villager's door, a carved bear by the woodpile.
 enum { kStoryBoat = 0, kStoryScarecrow = 1, kStoryBench = 2, kStoryFriends = 3, kStorySignpost = 4, kStoryFirsts = 5,
-       kStoryJetty = 5, kStoryHive = 6, kStoryWell = 7, kStoryBirds = 8, kStoryBear = 9, kStoryKinds = 10 };
+       kStoryJetty = 5, kStoryHive = 6, kStoryWell = 7, kStoryBirds = 8, kStoryBear = 9,
+       kStoryCrush = 10,  // the matchmaker's (not a job's): a villager's sweetheart, asked out with your help
+       kStoryKinds = 11 };
 constexpr int kStoryChapters = 3, kFriendStory = 10;  // (the last chapter: this much more friendship)
 constexpr int kStoryRest = 2;  // days between the end of the first story and the offer of the second
 struct StoryStep {
@@ -550,7 +570,8 @@ struct StoryStep {
   const char *offer, *reminder, *reply, *thanks;  // {G} the giver, {T} the one to ask, {P} the place
 };
 static const char *kStoryTitle[] = {"a boat of my own", "the scarecrow", "a bench by the fire", "old friends", "the signpost",
-                                   "a jetty for the boat", "the bees", "a well on the green", "the bird table", "the carved bear"};
+                                   "a jetty for the boat", "the bees", "a well on the green", "the bird table", "the carved bear",
+                                   "a secret"};
 static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
     {{kErrBring, kItemFirewood, 2, false, "",
       "Can I tell you something? I've always wanted a little boat. The fish bite better out in the middle. Could you bring me 2 bundles of firewood? I'll pick out planks.",
@@ -681,7 +702,22 @@ static const StoryStep kStory[kStoryKinds][kStoryChapters] = {
      {kErrMeal, kItemDish + 2, 0, false, "",
       "He's finished, and every bear deserves a fish! So does a hungry carver. Would you grill one on the village fire?",
       "A grilled fish for me and my bear: a fish and some herbs, on the village fire.", "",
-      "Go and meet him by the woodpile, sitting up and keeping watch. Thank you, friend."}}};
+      "Go and meet him by the woodpile, sitting up and keeping watch. Thank you, friend."}},
+    // a secret ({T} the one they're sweet on, {P} what {T} likes): find out, bring it if it grows wild
+    // (else they've one put by: the chapter's skipped), carry the note; then the evening by the fire
+    {{kErrAsk, 0, 0, false, "answer",
+      "Can I tell you a secret? It's {T}. I can't get them out of my head. What do they like, I wonder? Would you find out? Don't say it's for me!",
+      "Have you found out what {T} likes yet? Not a word about me, mind.",
+      "What do I like? Oh, {P}, every time. Why do you ask? ...All right, keep your secrets.",
+      "Oh, {P}! Of course. I should have guessed. Thank you. Now, what to do next..."},
+     {kErrBring, 0, 2, false, "",
+      "Some {P} for {T}... Would you bring me 2 bunches? Picked fresh. Then I'll have something to give them.",
+      "2 bunches of {P}, picked fresh, for {T}. When you can.", "",
+      "They're perfect. Now I just have to find the nerve."},
+     {kErrDeliver, 1, 0, false, "",
+      "I've written {T} a note. It asks them to meet me by the fire this evening. Would you take it to them? My hands are shaking too much.",
+      "Did you give {T} my note? Oh, I can't bear it.",
+      "A note? From {G}? ...By the fire, this evening. Oh! Tell them I'll be there.", ""}}};
 static inline std::string storyText(const char *t, const char *g, const char *o, const std::string &p) {
   std::string s = t;
   for (auto [k, v] : {std::pair<const char *, std::string>{"{G}", g ? g : ""}, {"{T}", o ? o : ""}, {"{P}", p}})
@@ -713,6 +749,7 @@ struct VillageCtx {
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
   int petsYours = 0, petFedDays = 0, petPlays = 0, petJoy = 0;
+  const Families *fam = nullptr;     // who's related (main.cpp builds it from the crowd; null: no families)
   float homeX = 0.f, homeZ = 0.f;
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
   int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
@@ -1059,6 +1096,7 @@ struct Village {
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
+    romanceNewDay(c);
     for (NpcMemory &m : mem)  // friends you stay away from drift apart
       if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kFriendAway) m.friendship = std::max(0, m.friendship - kFriendFade);
     int sick = 0;
@@ -1124,6 +1162,14 @@ struct Village {
   // After loading: drop an errand or news that names villagers or places this scene doesn't have.
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
+    auto who = [&](int i) { return i >= 0 && i < nNpc; };
+    for (size_t k = couples.size(); k-- > 0;) {  // love: those that can't be (a smaller village, a broken save) are dropped
+      const Couple &e = couples[k];
+      bool dup = false;
+      for (size_t j = 0; j < k; ++j) dup = dup || couples[j].a == e.a || couples[j].b == e.a || couples[j].a == e.b || couples[j].b == e.b;
+      if (!who(e.a) || !who(e.b) || e.a == e.b || e.stage < kCourting || e.stage > kMarried || dup) couples.erase(couples.begin() + long(k));
+    }
+    if (match.stage < 0 || match.stage > 5 || (match.stage > 0 && (!who(match.a) || !who(match.b) || match.a == match.b))) match = Match{};
     garden.resize(size_t(kGardenBeds));
     auto ok = [&](const Errand &e) {
       switch (e.kind) {
@@ -1143,6 +1189,7 @@ struct Village {
     auto storyOk = [&](const Errand &e) {  // a story chapter: a real one, of the kind it says
       if (e.story < 0) return e.kind != kErrBring && e.kind != kErrAsk;
       const int k = e.story / 4, ch = e.story % 4;
+      if (k == kStoryCrush && (match.a != e.giver || match.stage != ch - 1)) return false;  // (the secret's: only with the match it's part of)
       return e.kind != kErrStory && k < kStoryKinds && ch >= 1 && ch <= kStoryChapters && kStory[k][ch - 1].kind == e.kind;
     };
     needs.resize(size_t(nNpc));
@@ -1947,7 +1994,8 @@ struct Village {
   // One of the story's lines for the current errand, with its names, place and number filled in.
   TalkSpecial storyLine(const VillageCtx &c, const char *text) const {
     const Errand &e = errand;
-    const std::string p = e.poi >= 0 && size_t(e.poi) < c.pois.size() ? c.pois[size_t(e.poi)] : "";
+    const std::string p = e.story / 4 == kStoryCrush ? std::string(kErrandItems[e.item][1])
+                          : e.poi >= 0 && size_t(e.poi) < c.pois.size() ? c.pois[size_t(e.poi)] : "";
     TalkSpecial s{storyText(text, c.names[size_t(e.giver)], e.target >= 0 ? c.names[size_t(e.target)] : "", p), "", {}, -1};
     if (s.written.find(p) != std::string::npos && !p.empty()) s.must.push_back(p);  // (a place called North Cape is no direction)
     if (e.count > 0) s.number = e.count;
@@ -1958,6 +2006,7 @@ struct Village {
   // A story chapter done (who: the villager it ends with). The last one: more friendship, a
   // present, and news for the village; for old friends, the friend comes to see them today.
   void finishStory(const VillageCtx &c, int who) {
+    if (errand.story / 4 == kStoryCrush) { finishCrush(c, who); return; }
     const int g = errand.giver, k = errand.story / 4, ch = errand.story % 4;
     NpcMemory &m = mem[size_t(g)];
     m.story = (k >= kStoryFirsts ? kStoryChapters : 0) + ch; m.storyDay = c.day;
@@ -2088,7 +2137,7 @@ struct Village {
     if (givesErrand(i) && reminder(c, i, s)) return true;
     if (!errandRoom() && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {
       s = {"I could use a hand, but you've enough on your plate already. Come back when you've done a few!", "", {}, -1};
-    } else if (storyOffer(c, i, s)) {
+    } else if (storyOffer(c, i, s) || crushOffer(c, i, s)) {
       return true;
     } else if (errandRoom() && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone && offer(c, i, s)) {
       ++mem[size_t(i)].errands;
@@ -2169,6 +2218,7 @@ struct Village {
         break;
       case kErrAsk:
         if (e.reached) snprintf(b, sizeof b, "bring them the %s", storyStep().thing);
+        else if (e.story / 4 == kStoryCrush) snprintf(b, sizeof b, "find out what %s likes", c.names[e.target]);
         else snprintf(b, sizeof b, "ask %s for the %s", c.names[e.target], storyStep().thing);
         break;
       default: return "";
@@ -2182,6 +2232,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
     if (remind && reminder(c, i, s)) return true;
+    if (matchLine(c, i, s) || weddingLine(c, i, s)) return true;
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];
@@ -2248,6 +2299,7 @@ struct Village {
       return true;
     }
     if (storyOffer(c, i, s)) return true;  // the next chapter of their story
+    if (crushOffer(c, i, s)) return true;  // ... or a secret
     if (errandRoom() && !givesErrand(i) && lastHelped_ != i && size_t(i) < needs.size() && needs[size_t(i)].kind != kNeedNone) {  // a new errand
       if (offer(c, i, s)) { ++m.errands; return true; }
     }
@@ -2291,6 +2343,7 @@ struct Village {
       d.hinted = 1;
       return true;
     }
+    if ((talkHash(c.seed + uint32_t(c.day) * 31u + uint32_t(i) * 7u) & 1u) && familyLine(c, i, s)) return true;  // their family, a little at a time
     if (relGossip(c, i, s)) return true;  // ... or who's fallen out, or made up
     // ... or what someone likes
     if (talkHash(uint32_t(m.talks) * 3u + uint32_t(i)) % 3u == 0u)
@@ -2664,6 +2717,351 @@ struct Village {
     return r.res;
   }
 
+  // ---- love and families (family.hpp: who's related, worked out from the island) ----
+  // Couples who get together in play (those married from the start are Families::partner):
+  // courting, engaged (the wedding on wedDay), married (the younger moves into the other's house:
+  // main.cpp). Two single villagers who get on very well now and then start courting on their own;
+  // a secret confided in you (kStoryCrush, `match`) can bring two together. A new game starts with
+  // one couple already courting a while, so there's a wedding in the first week or so.
+  struct Couple { int a = -1, b = -1, stage = kCourting, day = 0, wedDay = -1; };
+  std::vector<Couple> couples;
+  int romanceDay = -99;       // the last day two got together on their own (it's rare)
+  bool romanceBegun = false;  // the first couple's been chosen (a new game)
+  // the matchmaker: who's sweet on whom, the chapter they're on (1-3: kStory[kStoryCrush]; 4 the date
+  // set for dateDay's evening; 5 over), the day the last one was done, and the answer (1 yes, 0 no)
+  struct Match { int a = -1, b = -1, stage = 0, day = -1, dateDay = -1, result = -1; };
+  Match match;
+  int weddingSeen = -1;       // the last wedding day you were at (life.weddings counts it once)
+
+  float ageOf(const VillageCtx &c, int i) const { return size_t(i) < c.ages.size() ? c.ages[size_t(i)] : 40.f; }
+  // i's partner (-1: none) and how far along (kCourting, kEngaged, kMarried)
+  int partnerOf(const VillageCtx &c, int i, int *stage = nullptr) const {
+    for (const Couple &k : couples)
+      if (k.a == i || k.b == i) { if (stage) *stage = k.stage; return k.a == i ? k.b : k.a; }
+    if (c.fam && i >= 0 && i < c.fam->n && c.fam->partner[size_t(i)] >= 0) { if (stage) *stage = kMarried; return c.fam->partner[size_t(i)]; }
+    return -1;
+  }
+  // Could a and b court? Both grown and single, not too far apart in age, not kin.
+  bool canCourt(const VillageCtx &c, int a, int b) const {
+    const int n = int(c.names.size());
+    if (a == b || a < 0 || b < 0 || a >= n || b >= n) return false;
+    if (c.groupOf(a) != c.groupOf(b) || ageOf(c, a) < 20.f || ageOf(c, b) < 20.f || std::fabs(ageOf(c, a) - ageOf(c, b)) > 15.f) return false;
+    if (partnerOf(c, a) >= 0 || partnerOf(c, b) >= 0) return false;
+    if (c.fam)  // (a partner working in the city: still married)
+      for (int k : {a, b})
+        if (k < c.fam->n)
+          for (const Absent &g : c.fam->gone[size_t(k)]) if (g.kin == kKinPartner && g.where == kGoneAway) return false;
+    return !(c.fam && c.fam->blood(a, b));
+  }
+  void startCourting(const VillageCtx &c, int a, int b, int day) {
+    couples.push_back(Couple{std::min(a, b), std::max(a, b), kCourting, day, -1});
+    relAdd(c, a, b, 10);
+    addGossip(kGossipCourting, a, b, c.day);
+  }
+  // The wedding: 0 none soon, 1 tomorrow, 2 today (later), 3 now (kWedFrom to kWedTo); who: the couple's index
+  int weddingPhase(const VillageCtx &c, int *who = nullptr) const {
+    for (size_t k = 0; k < couples.size(); ++k) {
+      const Couple &e = couples[k];
+      if (e.stage != kEngaged) continue;
+      if (who) *who = int(k);
+      if (e.wedDay == c.day + 1) return 1;
+      if (e.wedDay == c.day) return c.hour < kWedFrom ? 2 : c.hour < kWedTo ? 3 : 0;
+    }
+    return 0;
+  }
+  // Engaged couples whose wedding is over are married (main.cpp: then one moves house). True if any.
+  bool weddingsDone(const VillageCtx &c) {
+    bool any = false;
+    for (Couple &e : couples)
+      if (e.stage == kEngaged && (c.day > e.wedDay || (c.day == e.wedDay && c.hour >= kWedTo))) { e.stage = kMarried; e.day = e.wedDay; any = true; }
+    return any;
+  }
+  // The one of a couple who moves into the other's house: the younger
+  int mover(const VillageCtx &c, const Couple &e) const { return ageOf(c, e.a) < ageOf(c, e.b) ? e.a : e.b; }
+  static int wedDayFrom(int day) {  // (not on a feast, lantern night, midwinter or market day)
+    int d = day + kEngagedDays;
+    while (isFeastDay(d) || isFestivalDay(d) || isMidwinter(d) || isMarketDay(d)) ++d;
+    return d;
+  }
+  // Once a day: courting couples who get on well get engaged; one who've fallen out badly part; now
+  // and then two single villagers who get on very well start courting.
+  void romanceNewDay(const VillageCtx &c) {
+    const int n = int(c.names.size());
+    if (!romanceBegun && n > 1) {
+      romanceBegun = true;
+      int ba = -1, bb = -1, br = kRelFriend - 1;
+      for (int a = 0; a < n; ++a)
+        for (int b = a + 1; b < n; ++b)
+          if (c.groupOf(a) == c.groupOf(b) && canCourt(c, a, b) && rel(c, a, b) > br) { br = rel(c, a, b); ba = a; bb = b; }
+      if (ba >= 0) { couples.push_back(Couple{ba, bb, kCourting, c.day - kCourtDays, -1}); relAdd(c, ba, bb, std::max(0, kRelClose - br)); }
+    }
+    weddingsDone(c);
+    for (Couple &e : couples) {
+      const int r = rel(c, e.a, e.b);
+      const uint32_t h = talkHash(c.seed * 0x632BE5ABu + uint32_t(c.day) * 389u + uint32_t(e.a) * 7919u + uint32_t(e.b));
+      if (e.stage == kCourting && c.day - e.day >= kCourtDays && r >= kRelClose - 10 && !atOdds(e.a, e.b) && (h & 0xffu) < 120u) {
+        e.stage = kEngaged; e.day = c.day; e.wedDay = wedDayFrom(c.day);
+        addGossip(kGossipEngaged, e.a, e.b, c.day);
+      }
+    }
+    for (size_t k = couples.size(); k-- > 0;) {
+      const Couple &e = couples[k];
+      if (e.stage == kCourting && atOdds(e.a, e.b) && rel(c, e.a, e.b) < 15) {
+        addGossip(kGossipParted, e.a, e.b, c.day);
+        couples.erase(couples.begin() + long(k));
+      }
+    }
+    if (match.stage == 4 && c.day > match.dateDay) dateAsk(c, false);  // (the evening passed: it went on without you)
+    if (c.day - romanceDay >= 6) {
+      int ba = -1, bb = -1, br = kRelClose - 1;
+      for (int a = 0; a < n; ++a)
+        for (int b = a + 1; b < n; ++b) {
+          if (match.stage > 0 && match.stage < 5 && (a == match.a || b == match.a || a == match.b || b == match.b)) continue;
+          if (canCourt(c, a, b) && rel(c, a, b) > br && !atOdds(a, b)) { br = rel(c, a, b); ba = a; bb = b; }
+        }
+      const uint32_t h = talkHash(c.seed * 0x1B873593u + uint32_t(c.day) * 7919u);
+      if (ba >= 0 && (h & 0xffu) < 80u) { startCourting(c, ba, bb, c.day); romanceDay = c.day; }
+    }
+  }
+  // ---- the matchmaker (kStoryCrush) ----
+  // Who villager i is sweet on (-1: nobody): someone they could court who they get on well with
+  int crushOf(const VillageCtx &c, int i) const {
+    int best = -1, br = kRelFriend + 5;
+    for (int j = 0; j < int(c.names.size()); ++j)
+      if (canCourt(c, i, j) && !atOdds(i, j) && rel(c, i, j) > br) { br = rel(c, i, j); best = j; }
+    return best;
+  }
+  bool matchOn() const { return match.stage >= 1 && match.stage <= 4; }
+  // their favorite grows wild and is in season: bring it (else they've one put by)
+  bool crushBring(const VillageCtx &c) const {
+    const int it = likes(c, match.b);
+    return c.forage && it >= kItemHerbs && it <= kItemBerries && inSeasonAhead(it, c.day);
+  }
+  // A secret villager i confides, or the next chapter of it (false: not now). One at a time; a few
+  // days between one ending and the next.
+  bool crushOffer(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (!errandRoom() || givesErrand(i) || friendLevel(m.friendship) < 1) return false;
+    int ch;
+    if (!matchOn()) {
+      if (match.stage == 5 && c.day - match.day < 3) return false;
+      if (lastHelped_ == i || (match.stage == 5 && match.a == i && match.result == 1)) return false;
+      const int b = crushOf(c, i);
+      const uint32_t h = talkHash(c.seed * 0x2C1B3C6Du + uint32_t(c.day) * 911u + uint32_t(i) * 131u);
+      if (b < 0 || (h & 3u) != 0u) return false;  // (a quarter of the days they might)
+      match = Match{i, b, 0, c.day, -1, -1};
+      ++life.crushes;
+      ch = 1;
+    } else if (match.a == i && match.stage < 3) {
+      if (!canCourt(c, match.a, match.b)) { match.stage = 5; match.result = -1; match.day = c.day; return false; }  // (someone else got there first)
+      ch = match.stage + 1;
+      if (ch == 2 && !crushBring(c)) ch = 3;
+      if (ch == 3 && match.day >= c.day) return false;  // (a night to find the nerve)
+    } else return false;
+    const StoryStep &st = kStory[kStoryCrush][ch - 1];
+    Errand e;
+    e.kind = st.kind; e.giver = i; e.story = kStoryCrush * 4 + ch; e.item = ch == 3 ? st.item : likes(c, match.b); e.count = ch == 2 ? st.count : 0;
+    if (ch != 2) e.target = match.b;
+    shelve();
+    errand = e;
+    s = storyLine(c, st.offer);
+    ++m.errands;
+    return true;
+  }
+  void finishCrush(const VillageCtx &c, int who) {
+    const int ch = errand.story % 4;
+    NpcMemory &m = mem[size_t(match.a)];
+    ++favors; ++m.helped;
+    m.friendship = std::min(100, m.friendship + kFriendHelp);
+    match.stage = ch; match.day = c.day;
+    if (ch == 3) { match.stage = 4; match.dateDay = c.hour < kDateAsk - 0.5f ? c.day : c.day + 1; }
+    lastHelped_ = who;
+    errand = Errand{};
+    promote();
+  }
+  // The evening by the fire (main.cpp has the two meet there from kDateFrom on dateDay)
+  bool dateTonight(const VillageCtx &c) const { return match.stage == 4 && match.dateDay == c.day && c.hour >= kDateFrom && c.hour < kDateTo; }
+  // ... and the asking: yes or no, from how well they get on (you nearby: a little more nerve)
+  bool dateAsk(const VillageCtx &c, bool youThere) {
+    if (match.stage != 4) return false;
+    const int a = match.a, b = match.b;
+    const int r = rel(c, a, b);
+    float p = 0.3f + 0.012f * float(r - kRelFriend) + (youThere ? 0.1f : 0.f);
+    if (!canCourt(c, a, b)) p = 0.f;
+    p = std::clamp(p, 0.f, 0.95f);
+    const uint32_t h = talkHash(c.seed * 0x7A3F1C2Bu + uint32_t(match.dateDay) * 613u + uint32_t(a) * 7919u + uint32_t(b));
+    const bool yes = float(h & 0xffffu) / 65536.f < p;
+    const float now = float(c.day) * 24.f + c.hour;
+    ++life.asked;
+    match.stage = 5; match.result = yes ? 1 : 0; match.day = c.day;
+    mem[size_t(a)].matchTold = mem[size_t(b)].matchTold = 0;
+    if (yes) {
+      ++life.matched;
+      startCourting(c, a, b, c.day);
+      for (int k : {a, b}) { mem[size_t(k)].friendship = std::min(100, mem[size_t(k)].friendship + kFriendMatch); addLift(k, now, 30, kMoodElated); }
+    } else {
+      addLift(a, now, -24, kMoodSad);
+      relAdd(c, a, b, -3);
+    }
+    return yes;
+  }
+  // What villager i says about how the evening went, once (false: nothing to say)
+  bool matchLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (match.stage != 5 || match.result < 0 || (i != match.a && i != match.b) || size_t(i) >= mem.size() || mem[size_t(i)].matchTold) return false;
+    mem[size_t(i)].matchTold = 1;
+    const char *o = c.names[size_t(i == match.a ? match.b : match.a)];
+    char w[220], t[300];
+    if (match.result == 1 && i == match.a) {
+      snprintf(w, sizeof w, "%s said yes! I still can't believe it. I'd never have found the nerve without you. Thank you, truly.", o);
+      snprintf(t, sizeof t, "%s said yes when you asked them out by the fire. Thank the traveller, overjoyed: you'd never have found the nerve without them.", o);
+    } else if (match.result == 1) {
+      snprintf(w, sizeof w, "So it was you who carried that note! %s and I... well. Thank you. I'd been hoping they'd ask.", o);
+      snprintf(t, sizeof t, "the traveller carried %s's note, and now you and %s are courting. Thank them shyly: you'd been hoping %s would ask.", o, o, o);
+    } else if (i == match.a) {
+      snprintf(w, sizeof w, "%s said no. Kindly, but no. ...It's all right. Thank you for helping me be brave.", o);
+      snprintf(t, sizeof t, "%s turned you down, kindly, by the fire. Tell the traveller it's all right, a little sad; thank them for helping you be brave.", o);
+    } else {
+      snprintf(w, sizeof w, "I had to tell %s no. I hope they're all right. It took courage to ask, I know.", o);
+      snprintf(t, sizeof t, "you turned %s down when they asked you out. Tell the traveller you hope %s is all right; it took courage.", o, o);
+    }
+    s = {w, t, {o}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  // The wedding: an invitation (the day before, or that morning), or a word at it (false: nothing new)
+  bool weddingLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    int k = -1;
+    const int ph = weddingPhase(c, &k);
+    if (ph == 0 || k < 0 || size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const Couple &e = couples[size_t(k)];
+    if (m.wedHeard == e.wedDay * 4 + ph) return false;
+    if (ph == 3 && m.wedHeard >= e.wedDay * 4) { m.wedHeard = e.wedDay * 4 + ph; return false; }  // (told already: no more)
+    m.wedHeard = e.wedDay * 4 + ph;
+    const char *a = c.names[size_t(e.a)], *b = c.names[size_t(e.b)];
+    const bool ours = i == e.a || i == e.b;
+    const char *o = ours ? c.names[size_t(i == e.a ? e.b : e.a)] : "";
+    const char *when = ph == 1 ? "tomorrow" : "this afternoon";
+    char w[220], t[300];
+    if (ph == 3 && ours) {
+      snprintf(w, sizeof w, "You came! Isn't it a beautiful day for it? %s looks wonderful.", o);
+      snprintf(t, sizeof t, "it's your wedding to %s, on the green right now, and the traveller came. Welcome them, glowing.", o);
+    } else if (ph == 3) {
+      snprintf(w, sizeof w, "Don't they look happy? %s and %s! I always knew those two would.", a, b);
+      snprintf(t, sizeof t, "%s and %s are being married on the green right now. Say how happy they look.", a, b);
+    } else if (ours) {
+      snprintf(w, sizeof w, "%s and I are getting married %s! On the green, by the fire, at three. You will come?", o, when);
+      snprintf(t, sizeof t, "you and %s are getting married %s, on the green by the fire at three o'clock. Invite the traveller.", o, when);
+    } else {
+      snprintf(w, sizeof w, "Have you heard? %s and %s are getting married %s, on the green at three! The whole village will be there.", a, b, when);
+      snprintf(t, sizeof t, "%s and %s are getting married %s on the green at three o'clock. Tell the traveller; the whole village will be there.", a, b, when);
+    }
+    s = {w, t, {ours ? o : a}, -1};
+    if (!ours) s.must.push_back(b);
+    if (ph != 3) s.must.push_back(ph == 1 ? "tomorrow" : "afternoon");
+    return true;
+  }
+  // ---- families ----
+  // What villager i would tell you about their family, in order (each once: NpcMemory::kinTold):
+  // first those on the island, then those who aren't. kind: kKin; who: the villager (or -1, then
+  // gone: the index into Families::gone).
+  struct KinFact { int kind, who, gone; };
+  std::vector<KinFact> familyFacts(const VillageCtx &c, int i) const {
+    std::vector<KinFact> v;
+    if (!c.fam || i < 0 || i >= c.fam->n) return v;
+    for (int j = 0; j < c.fam->n; ++j) if (const int k = c.fam->kin(i, j)) v.push_back({k, j, -1});
+    std::stable_sort(v.begin(), v.end(), [](const KinFact &x, const KinFact &y) { return x.kind < y.kind; });
+    for (size_t g = 0; g < c.fam->gone[size_t(i)].size(); ++g) v.push_back({c.fam->gone[size_t(i)][g].kin, -1, int(g)});
+    return v;
+  }
+  // The next thing villager i tells you about their family (false: nothing more, or not today)
+  bool familyLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (!c.fam || size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const std::vector<KinFact> v = familyFacts(c, i);
+    if (m.kinTold >= int(v.size()) || m.talks < 1) return false;
+    const KinFact f = v[size_t(m.kinTold)];
+    const std::string sur = c.fam->surnameOf(i);
+    char w[240], t[320];
+    if (f.who >= 0) {
+      const char *j = c.names[size_t(f.who)];
+      const std::string vj = c.villageOf(i, f.who);
+      const int years = 4 + int(talkHash(c.seed + uint32_t(std::min(i, f.who)) * 31u) % uint32_t(std::max(4.f, std::min(ageOf(c, i), ageOf(c, f.who)) - 22.f)));
+      switch (f.kind) {
+        case kKinPartner:
+          snprintf(w, sizeof w, "%s and I have been married %d years now. Still makes me laugh every single day.", j, years);
+          snprintf(t, sizeof t, "you and %s have been married %d years; they still make you laugh every day.", j, years);
+          break;
+        case kKinParent:
+          snprintf(w, sizeof w, vj.empty() ? "Have you met %s? My parent. Still tells me how to do everything, mind!" : "My parent %s lives over in %s. I should visit more.", j, vj.c_str());
+          snprintf(t, sizeof t, "%s is your parent%s%s. Say something fond about them.", j, vj.empty() ? "" : ", living in ", vj.c_str());
+          break;
+        case kKinChild:
+          snprintf(w, sizeof w, vj.empty() ? "%s's my child, you know. All grown up now. I'm so proud of them." : "My child %s lives over in %s now. All grown up!", j, vj.c_str());
+          snprintf(t, sizeof t, "%s is your grown child%s%s. Say you're proud of them.", j, vj.empty() ? "" : ", living in ", vj.c_str());
+          break;
+        case kKinSibling:
+          if (!vj.empty()) snprintf(w, sizeof w, "My sibling %s lives over in %s. We %ss are spread far and wide!", j, vj.c_str(), sur.c_str());
+          else snprintf(w, sizeof w, "%s's my sibling. We fought like cats as children. Now I couldn't do without them.", j);
+          snprintf(t, sizeof t, "%s is your sibling%s%s. You fought as children but are close now.", j, vj.empty() ? "" : ", living in ", vj.c_str());
+          break;
+        case kKinInLaw:
+          snprintf(w, sizeof w, "%s? Family, by marriage. We get on, most days!", j);
+          snprintf(t, sizeof t, "%s is your in-law, family by marriage. Say you get on, most days.", j);
+          break;
+        default:
+          snprintf(w, sizeof w, "Did you know %s is my %s? The %ss go back a long way on this island.", j, kKinWord[f.kind], sur.c_str());
+          snprintf(t, sizeof t, "%s is your %s; the %s family goes back a long way on the island.", j, kKinWord[f.kind], sur.c_str());
+      }
+      s = {w, t, {j}, f.kind == kKinPartner ? years : -1};
+    } else {
+      const Absent &g = c.fam->gone[size_t(i)][size_t(f.gone)];
+      const char *nm = g.name.c_str();
+      if (g.kin == kKinPartner && g.where == kGoneLate) {
+        snprintf(w, sizeof w, "My partner %s passed on some years ago. I still set out two cups some mornings.", nm);
+        snprintf(t, sizeof t, "your partner %s died some years ago; you still miss them. Say so gently.", nm);
+      } else if (g.kin == kKinPartner) {
+        snprintf(w, sizeof w, "My partner %s works in the city across the water. Letters every week, mind.", nm);
+        snprintf(t, sizeof t, "your partner %s works in the city across the water and writes every week.", nm);
+      } else if (g.where == kGoneLate) {
+        snprintf(w, sizeof w, "My parent %s taught me everything I know. Gone a long while now, but I miss them every day.", nm);
+        snprintf(t, sizeof t, "your parent %s died long ago; they taught you everything you know.", nm);
+      } else {
+        snprintf(w, sizeof w, "My parent %s moved to the city years ago. Writes every winter, without fail.", nm);
+        snprintf(t, sizeof t, "your parent %s moved to the city years ago and writes every winter.", nm);
+      }
+      s = {w, t, {nm}, -1};
+    }
+    ++m.kinTold;
+    return true;
+  }
+  // For the language model: villager i's family, as a list (empty: none)
+  std::string familySummary(const VillageCtx &c, int i) const {
+    std::string o;
+    for (const KinFact &f : familyFacts(c, i)) {
+      std::string one;
+      if (f.who >= 0) one = std::string(c.names[size_t(f.who)]) + " (your " + kKinWord[f.kind] + ")";
+      else { const Absent &g = c.fam->gone[size_t(i)][size_t(f.gone)]; one = g.name + " (your " + kKinWord[g.kin] + (g.where == kGoneLate ? ", died years ago)" : ", in the city)"); }
+      o += (o.empty() ? "" : ", ") + one;
+    }
+    int st = 0;
+    const int p = partnerOf(c, i, &st);
+    if (p >= 0 && st != kMarried) o += (o.empty() ? "" : ", ") + std::string(c.names[size_t(p)]) + (st == kEngaged ? " (engaged to you)" : " (courting you)");
+    return o;
+  }
+  // Families whose every member (3 or more on the island) you've talked to
+  int familiesMet(const VillageCtx &c) const {
+    if (!c.fam) return 0;
+    int got = 0;
+    for (size_t f = 0; f < c.fam->surname.size(); ++f) {
+      int n = 0; bool all = true;
+      for (int i = 0; i < c.fam->n; ++i)
+        if (c.fam->family[size_t(i)] == int(f)) { ++n; if (size_t(i) >= mem.size() || mem[size_t(i)].talks == 0) all = false; }
+      if (n >= 3 && all) ++got;
+    }
+    return got;
+  }
+
   // ---- villagers among themselves ----
   // How i and j get on (-100..100): where they started (relBase: chance, the same village, their
   // natures) moved by what's happened since (relD, saved). Chatting together brings them closer;
@@ -2690,6 +3088,10 @@ struct Village {
     if (pair(kTraitPractical, kTraitDreamy)) r -= 12;
     if (pair(kTraitCurious, kTraitWise)) r += 10;
     if (pair(kTraitShy, kTraitWarm)) r += 6;
+    if (c.fam && a < c.fam->n && b < c.fam->n) {  // family: closer (most of the time)
+      const int k = c.fam->kin(a, b);
+      r += k == kKinPartner ? 40 : k == kKinParent || k == kKinChild || k == kKinSibling ? 28 : k ? 14 : 0;
+    }
     return std::clamp(r, -60, 70);
   }
   int rel(const VillageCtx &c, int i, int j) const {
@@ -2821,6 +3223,15 @@ struct Village {
       } else if (g.kind == kGossipMadeUp) {
         snprintf(w, sizeof w, h & 1u ? "%s and %s have made up, I'm glad to say. Friends again." : "Good news: %s and %s are speaking again.", a, b);
         snprintf(t, sizeof t, "tell the traveller, glad, that %s and %s have made up after their quarrel.", a, b);
+      } else if (g.kind == kGossipCourting) {
+        snprintf(w, sizeof w, h & 1u ? "Have you heard? %s and %s are courting! I saw them walking out together." : "%s and %s, sweethearts! Who'd have thought it?", a, b);
+        snprintf(t, sizeof t, "tell the traveller, delighted gossip, that %s and %s have started courting.", a, b);
+      } else if (g.kind == kGossipEngaged) {
+        snprintf(w, sizeof w, "%s and %s are engaged! There'll be a wedding on the green. Isn't it wonderful?", a, b);
+        snprintf(t, sizeof t, "tell the traveller, thrilled, that %s and %s are engaged and will marry on the green.", a, b);
+      } else if (g.kind == kGossipParted) {
+        snprintf(w, sizeof w, "%s and %s aren't courting any more, I hear. Such a shame.", a, b);
+        snprintf(t, sizeof t, "tell the traveller, a little sad, that %s and %s have stopped courting.", a, b);
       } else {
         snprintf(w, sizeof w, h & 1u ? "Have you noticed %s and %s lately? Thick as thieves, those two." : "%s and %s are always off chatting together these days.", a, b);
         snprintf(t, sizeof t, "tell the traveller, as friendly gossip, that %s and %s have become close friends lately.", a, b);
@@ -3031,6 +3442,11 @@ struct Village {
       case kMetPetPlay: return c.petPlays;
       case kMetPetMet: return life.petMet;
       case kMetPetJoy: return c.petJoy;
+      case kMetFamily: return familiesMet(c);
+      case kMetCrush: return life.crushes;
+      case kMetAsked: return life.asked;
+      case kMetMatched: return life.matched;
+      case kMetWedding: return life.weddings;
       case kMetShow: { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
       case kMetGuests: return life.guests;
       case kMetMeals: return life.meals;
@@ -3116,7 +3532,9 @@ struct Village {
         {"People walk the long way round just to pass your yard. The fences, the lamps, the flowers: it's the prettiest in the village.",
          "the traveller's yard, with its fences, lamp posts and flowers, is the prettiest in the village. Say people go out of their way to pass it."},
         {"That stray you took in! Look at it now, glossy and happy. You've the knack with animals.",
-         "the traveller took in a stray and made it the happiest pet on the island. Say they have a knack with animals."}};
+         "the traveller took in a stray and made it the happiest pet on the island. Say they have a knack with animals."},
+        {"You know every family on the island by now, and half the sweethearts besides. A proper matchmaker, you are!",
+         "the traveller knows every family on the island and has brought sweethearts together. Tease them fondly as the village matchmaker."}};
     s = {kSaid[g][0], kSaid[g][1], {}, -1};
     (void)c;
     return true;

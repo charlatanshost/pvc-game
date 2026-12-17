@@ -103,6 +103,7 @@ The character blinks, and walks, jumps and swings its arms in the game.
 - **Builder:** hear about the bridge, see its posts put in, lend a hand at it, see its deck laid, finish it (see "The village project" below).
 - **Homesteader:** build something for your yard, light a lamp post, have a villager admire your yard, put up 8 fences or gates, make your yard 15 pieces (see "Your yard" below).
 - **Animal friend:** take in a stray, feed your pet on 3 days, play with it 5 times, introduce it to 4 villagers, make it overjoyed (see "Pets" below).
+- **Matchmaker:** talk to every member of a family (of 3 or more), hear someone's secret, help someone ask their sweetheart out, see your matchmaking come good (a yes), go to a wedding (see "Families and sweethearts" below).
 
 Each milestone puts a reward in your bag (shown on the goals page), announced at the top of the screen. When you finish a goal, friends talk about it the next time you meet. Loading an older save marks the milestones you've already reached, without rewards.
 
@@ -186,7 +187,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
-| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader, 8 Animal friend; test aid) |
+| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader, 8 Animal friend, 9 Matchmaker; test aid) |
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
@@ -195,6 +196,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PETLOOK` | unset | `coat,marks,ears,catcoat,catmarks`: your pets' looks (test views) |
 | `PVC_AUTOPET` | unset | test aid: open the menu of the pet in front of you, then press `n` (1-7); `61`-`63`: its looks page, then that key there. `PVC_PETNAME=name` types the name when asked |
 | `PVC_PETLOG` | off | `1`: print each pet's state twice a second |
+| `PVC_WEDDING` | unset | test aid: a wedding today: `1` the two in Oakhollow who'd get on best, or `a,b` those two villagers |
+| `PVC_DATE` | unset | test aid: `a,b`: villager a asks villager b out by the fire this evening |
+| `PVC_LIST_FAMILY` | off | `1`: print everyone's family (surname, relatives, those not on the island) at startup |
+| `PVC_LOVELOG` | off | `1`: print the wedding's and the date's progress, and how the asking went |
 | `PVC_AUTOWALK_FRAMES` | unset | `n`: with `PVC_AUTOWALK`, stop walking after n frames (test views) |
 | `PVC_GOALLOG` | off | `1`: print each milestone reached to the terminal |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
@@ -636,6 +641,34 @@ three makes it happier (+5). Feeding (+15), petting (+10, then +3 the same day) 
 then +3) cheer it up. A sulking pet won't play till you've fed and petted it. A villager who's
 talked to you before meets each of your pets once, by name, when it's with you. It's the Animal
 friend life goal.
+
+**Families and sweethearts.** Every villager belongs to a family, worked out from who shares a
+house and their ages: married couples, parents and their grown children (some living in another
+house), siblings, cousins, aunts and uncles, in-laws, now and then a pair of siblings
+in different villages. Relatives get on better from the start. Each family has a surname. Talk to
+someone and now and then they tell you about one of their relatives, among them those who aren't
+on the island: a partner who died, or one working in the city; a parent long gone. The villager
+book shows the family of whoever you choose: THE BERG FAMILY, then the relatives you've met
+(and the absent ones you've been told of), and how many more you haven't met.
+
+Single villagers court. Two who get on very well now and then start courting on their own (the
+village gossips about it). After a few days a courting couple who still get on may get engaged,
+and the wedding is a few days later (never on a feast, festival, market or midwinter day). The
+day before and that morning, villagers tell you about it. At 3 pm the couple stand under
+a flowered arbor by the fire and the whole village gathers round, clapping and cheering; be
+there (within 14 m) and it counts as going. Afterwards the younger moves into the elder's house.
+A couple who fall out badly while courting part. A new game starts with one couple already
+courting, so there's a wedding in the first week or two.
+
+A FRIENDLY villager may confide a secret: they're sweet on someone (single, about their age,
+in their village, not kin) and ask your help. First find out what that one likes (ask them;
+it's the same answer the book gives). If it's a wild plant that's in season, bring 2 for a gift.
+The next day they write a note: take it to their sweetheart, asking them to meet by the fire
+that evening. From 6:30 pm the two stand together by the fire, shy; at 8:30 one asks the other
+out. How well they get on decides the answer, and being there (within 15 m) gives a little more
+nerve. A yes and they're courting, and both are much fonder of you; a no and the one who asked is
+sad for a while. Either way each tells you how it went the next time you talk. Only one secret
+at a time; a missed evening goes on without you.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

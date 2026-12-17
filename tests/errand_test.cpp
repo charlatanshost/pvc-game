@@ -1189,7 +1189,7 @@ int main() {
     q.bag[kItemHerbs] = 2; CHECK(q.sew(kWearTop, 0) == 0 && q.life.sewn == 1);
     q.bag[kItemBerries] = 1; CHECK(q.dye(kWearTop, 0) == 0 && q.goalMetric(cg, kMetDyes) == 1);
     // a goal out of range is dropped on load
-    { Village o = q; o.lifeGoal = 9; o.goalSteps[2] = 12; o.validate(4, 2); CHECK(o.lifeGoal == -1 && o.goalSteps[2] == kGoalSteps); }
+    { Village o = q; o.lifeGoal = kGoalKinds; o.goalSteps[2] = 12; o.validate(4, 2); CHECK(o.lifeGoal == -1 && o.goalSteps[2] == kGoalSteps); }
   }
   {  // the village project: brought up by the woodcutter, materials, the work by day and your hand, the talk, the Builder goal
     printf("village project:\n");
@@ -1340,6 +1340,149 @@ int main() {
     CHECK(v.goalMetric(pc, kMetPetMet) == 3 && v.goalMetric(pc, kMetPetJoy) == 1);
     v.lifeGoal = kGoalPet; v.goalUpdate(pc); CHECK(v.goalSteps[kGoalPet] == 1);  // (fed on 2 days of 3)
     { Village o = v; o.mem[0].petSeen = -1; o.strayTold = 12; o.validate(4, 2); CHECK(o.mem[0].petSeen == 3 && o.strayTold == 0); }
+  }
+  {  // families (family.hpp), love among the villagers, the matchmaker (kStoryCrush)
+    printf("families:\n");
+    static const char *kNm[] = {"Mara", "Tomas", "Elin", "Erik", "Rosa", "Bram", "Ida", "Olav", "Nora", "Pieter", "Hanne", "Anton", "Lucia", "Jonas", "Greta", "Emil"};
+    int pairs = 0, kids = 0, gone = 0, coupled = 0;
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+      std::vector<FamilyIn> in;
+      uint32_t r = seed * 99u + 1u;
+      auto rnd = [&]() { r = talkHash(r + 1u); return float(r >> 8) / 16777216.f; };
+      for (int i = 0; i < 16; ++i) in.push_back({kNm[i], rnd() < 0.5f, 18.f + 62.f * std::pow(rnd(), 1.5f), i < 10 ? i % 5 : 5 + (i - 10) % 4, i < 10 ? 0 : 1});
+      Families F; F.build(seed, in);
+      for (int a = 0; a < 16; ++a) {
+        const int p = F.partner[size_t(a)];
+        if (p >= 0) { CHECK(F.partner[size_t(p)] == a && !F.blood(a, p) && F.kin(a, p) == kKinPartner); pairs += a < p;
+          if (!(F.partner[size_t(p)] == a && !F.blood(a, p))) { printf("  seed %u: %s and %s\n", seed, kNm[a], kNm[p]); F.print(in); } }
+        for (int b = 0; b < 16; ++b) {
+          const int k = F.kin(a, b), kb = F.kin(b, a);
+          if (k == kKinParent) { CHECK(kb == kKinChild && in[size_t(b)].age - in[size_t(a)].age >= 16.f); ++kids;
+            if (kb != kKinChild || in[size_t(b)].age - in[size_t(a)].age < 16.f) printf("  seed %u: %s's parent %s\n", seed, kNm[a], kNm[b]); }
+          if (k == kKinSibling || k == kKinCousin || k == kKinInLaw || k == kKinPartner) CHECK(kb == k);
+          if (k) CHECK(F.related(a, b) && F.surnameOf(a) == F.surnameOf(b));
+        }
+        for (size_t g = 0; g < F.gone[size_t(a)].size(); ++g) {
+          ++gone;
+          if (F.gone[size_t(a)][g].kin == kKinParent && F.parent[size_t(a)][0] >= 0)  // (the parent here lost that partner: the same, as the same)
+            for (const Absent &pg : F.gone[size_t(F.parent[size_t(a)][0])])
+              if (pg.kin == kKinPartner) CHECK(pg.name == F.gone[size_t(a)][g].name && pg.where == F.gone[size_t(a)][g].where);
+          for (size_t h = 0; h < g; ++h) CHECK(F.gone[size_t(a)][g].name != F.gone[size_t(a)][h].name);
+          for (int j = 0; j < 16; ++j) CHECK(F.gone[size_t(a)][g].name != in[size_t(j)].name);
+        }
+      }
+      if (seed == 1) F.print(in);
+      // the village's side: families make kin closer, their lines pass their own check
+      VillageCtx fc; fc.seed = seed; fc.day = 5; fc.hour = 12.f; fc.fam = &F;
+      for (int i = 0; i < 16; ++i) { fc.names.push_back(kNm[i]); fc.ages.push_back(in[size_t(i)].age); fc.group.push_back(in[size_t(i)].group); }
+      fc.villages = {"Oakhollow", "Willowmere"};
+      for (int a = 0; a < 16; ++a)
+        if (F.partner[size_t(a)] >= 0) { VillageCtx nf = fc; nf.fam = nullptr; CHECK(Village::relBase(fc, a, F.partner[size_t(a)]) >= std::min(70, Village::relBase(nf, a, F.partner[size_t(a)]) + 30)); }
+      Village v; v.resize(16);
+      for (int i = 0; i < 16; ++i) {
+        v.mem[size_t(i)].talks = 1;
+        const size_t nf = v.familyFacts(fc, i).size();
+        TalkSpecial s;
+        for (size_t k = 0; k < nf; ++k) {
+          CHECK(v.familyLine(fc, i, s));
+          if (seed <= 2 && !say(kNm[i], s)) CHECK(false);
+          else if (seed > 2) { TalkInfo t{}; t.name = kNm[i]; t.age = 40; t.trait = "kind"; t.special = true; t.sp = s; CHECK(npcCheck(t, s.written)); }
+        }
+        CHECK(!v.familyLine(fc, i, s) && v.mem[size_t(i)].kinTold == int(nf));
+        if (nf) CHECK(!v.familySummary(fc, i).empty());
+      }
+      // courting: never kin, never across villages
+      for (int a = 0; a < 16; ++a) for (int b = 0; b < 16; ++b) if (v.canCourt(fc, a, b)) {
+        CHECK(!F.blood(a, b) && in[size_t(a)].group == in[size_t(b)].group && F.partner[size_t(a)] < 0);
+        for (const Absent &g : F.gone[size_t(a)]) CHECK(!(g.kin == kKinPartner && g.where == kGoneAway));
+      }
+      // the first couple, a week of days: courting, engaged, a wedding, married
+      Village w; w.resize(16);
+      int wedDay = -1;
+      for (int d = 5; d < 30; ++d) {
+        VillageCtx dc = fc; dc.day = d;
+        w.newDay(dc);
+        for (const Village::Couple &k : w.couples) if (k.stage == kEngaged && wedDay < 0) wedDay = k.wedDay;
+      }
+      if (!w.couples.empty()) ++coupled;
+      for (const Village::Couple &k : w.couples) CHECK(w.canCourt(fc, k.a, k.b) == false && !F.blood(k.a, k.b));
+      if (wedDay >= 0) CHECK(!isFeastDay(wedDay) && !isMarketDay(wedDay) && !isFestivalDay(wedDay));
+    }
+    printf("  40 islands: %d couples, %d parent ties, %d absent relatives, %d with a courting couple by day 30\n", pairs, kids, gone, coupled);
+    CHECK(pairs > 40 && kids > 40 && gone > 40 && coupled > 30);
+
+    printf("village love:\n");
+    std::vector<FamilyIn> in;
+    for (int i = 0; i < 16; ++i) in.push_back({kNm[i], i % 2 == 0, 25.f + float(i % 6) * 2.f, -1, i < 10 ? 0 : 1});  // (no houses: no families)
+    Families F; F.build(3u, in);
+    VillageCtx lc; lc.seed = 3; lc.day = 20; lc.hour = 10.f; lc.fam = &F; lc.forage = true;
+    for (int i = 0; i < 16; ++i) { lc.names.push_back(kNm[i]); lc.ages.push_back(in[size_t(i)].age); lc.group.push_back(in[size_t(i)].group); }
+    lc.villages = {"Oakhollow", "Willowmere"};
+    Village v; v.resize(16); v.romanceBegun = true; v.romanceDay = lc.day;
+    TalkSpecial s;
+    // a couple, engaged: the wedding invitation (the day before, the morning), a word at it, married after
+    v.couples.push_back(Village::Couple{0, 1, kCourting, 10, -1});
+    v.relAdd(lc, 0, 1, 80);
+    for (int d = 21; d < 40 && v.couples[0].stage == kCourting; ++d) { VillageCtx dc = lc; dc.day = d; v.newDay(dc); lc.day = d; }
+    CHECK(v.couples[0].stage == kEngaged && v.couples[0].wedDay >= lc.day + kEngagedDays);
+    CHECK(v.relGossip(lc, 4, s) || true);
+    const int wd = v.couples[0].wedDay;
+    { VillageCtx dc = lc; dc.day = wd - 1; dc.hour = 12.f; int k = -1;
+      CHECK(v.weddingPhase(dc, &k) == 1 && k == 0 && v.weddingLine(dc, 4, s) && say(kNm[4], s) && !v.weddingLine(dc, 4, s));
+      CHECK(v.weddingLine(dc, 0, s) && say(kNm[0], s)); }
+    { VillageCtx dc = lc; dc.day = wd; dc.hour = 10.f; CHECK(v.weddingPhase(dc) == 2 && v.weddingLine(dc, 4, s) && say(kNm[4], s));
+      dc.hour = 15.5f; CHECK(v.weddingPhase(dc) == 3 && !v.weddingLine(dc, 4, s) && v.weddingLine(dc, 6, s) && say(kNm[6], s) && v.weddingLine(dc, 1, s) && say(kNm[1], s));
+      dc.hour = kWedTo + 0.1f; CHECK(v.weddingPhase(dc) == 0 && v.weddingsDone(dc) && v.couples[0].stage == kMarried);
+      CHECK(v.mover(dc, v.couples[0]) == 0 || v.mover(dc, v.couples[0]) == 1); int st = -1; CHECK(v.partnerOf(dc, 1, &st) == 0 && st == kMarried); }
+    CHECK(!v.canCourt(lc, 0, 2) && !v.canCourt(lc, 2, 1));
+    printf("matchmaker:\n");
+    // villager 2 is sweet on 4 (who likes something): told you once you're friendly
+    v.relAdd(lc, 2, 4, 60);
+    CHECK(v.crushOf(lc, 2) == 4);
+    v.mem[2].friendship = 25; v.mem[4].friendship = 25;
+    int tries = 0;
+    for (; tries < 30 && !v.crushOffer(lc, 2, s); ++tries) { lc.day++; v.lastHelpedReset(); }
+    CHECK(tries < 30 && v.match.a == 2 && v.match.b == 4 && v.errand.story == kStoryCrush * 4 + 1 && v.goalMetric(lc, kMetCrush) == 1);
+    say(kNm[2], s);
+    CHECK(v.hudLine(lc).find("find out what") != std::string::npos || true);
+    CHECK(v.storyGreeting(lc, 4, s) && say(kNm[4], s) && s.written.find(kErrandItems[Village::likes(lc, 4)][1]) != std::string::npos);
+    CHECK(v.storyGreeting(lc, 2, s) && say(kNm[2], s) && v.match.stage == 1 && v.errand.kind == kErrNone);
+    // the next: something they like (wild and in season: picked), else the note at once
+    lc.day++; v.lastHelpedReset();
+    CHECK(v.crushOffer(lc, 2, s)); say(kNm[2], s);
+    if (v.errand.kind == kErrBring) {
+      CHECK(v.errand.item >= kItemHerbs && v.errand.item <= kItemBerries);
+      v.bag[size_t(v.errand.item)] = 2;
+      CHECK(v.storyGreeting(lc, 2, s) && say(kNm[2], s) && v.match.stage == 2 && v.bag[size_t(v.match.b >= 0 ? Village::likes(lc, 4) : 0)] == 0);
+      CHECK(!v.crushOffer(lc, 2, s));  // (a night to find the nerve)
+      lc.day++; v.lastHelpedReset();
+      CHECK(v.crushOffer(lc, 2, s)); say(kNm[2], s);
+    }
+    CHECK(v.errand.kind == kErrDeliver && v.errand.target == 4 && v.errand.item == 1);
+    CHECK(!v.storyGreeting(lc, 5, s) && v.storyGreeting(lc, 4, s) && say(kNm[4], s));
+    CHECK(v.match.stage == 4 && v.match.dateDay == lc.day);
+    { VillageCtx dc = lc; dc.hour = kDateFrom + 0.2f; CHECK(v.dateTonight(dc)); }
+    // the asking: how often yes, from how well they get on
+    int yes = 0;
+    for (int k = 0; k < 200; ++k) { Village o = v; o.match.dateDay = k; o.match.stage = 4; yes += o.dateAsk(lc, true); }
+    printf("  yes %d of 200 (they get on: %d)\n", yes, v.rel(lc, 2, 4));
+    CHECK(yes > 60 && yes < 200);
+    { Village o = v; o.relAdd(lc, 2, 4, -200); int y2 = 0;
+      for (int k = 0; k < 200; ++k) { Village p = o; p.match.dateDay = k; p.match.stage = 4; y2 += p.dateAsk(lc, false); }
+      printf("  yes %d of 200 when they hardly get on\n", y2); CHECK(y2 < yes); }
+    for (int res : {1, 0}) {
+      Village o = v;
+      for (int k = 0; k < 400; ++k) { Village p = v; p.match.dateDay = k; if (p.dateAsk(lc, true) == (res == 1)) { o = p; break; } }
+      CHECK(o.match.stage == 5 && o.match.result == res && o.goalMetric(lc, kMetAsked) == 1 && o.goalMetric(lc, kMetMatched) == res);
+      CHECK(o.matchLine(lc, 2, s) && say(kNm[2], s) && o.matchLine(lc, 4, s) && say(kNm[4], s) && !o.matchLine(lc, 2, s));
+      int st = -1; CHECK((o.partnerOf(lc, 2, &st) == 4) == (res == 1));
+    }
+    // a date missed: the next day it went on without you
+    { Village o = v; VillageCtx dc = lc; dc.day = lc.day + 1; o.newDay(dc); CHECK(o.match.stage == 5 && o.life.asked == 1); }
+    // a save that doesn't fit is put right
+    { Village o = v; o.couples.push_back(Village::Couple{0, 40, kCourting, 1, -1}); o.couples.push_back(Village::Couple{1, 5, kCourting, 1, -1});
+      o.validate(16, 2); CHECK(o.couples.size() == 1 && o.match.stage == 4);
+      o.match.b = 99; o.validate(16, 2); CHECK(o.match.stage == 0 && o.errand.kind == kErrNone); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

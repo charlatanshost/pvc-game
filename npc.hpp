@@ -159,6 +159,8 @@ struct NpcBrain {
   bool toWork = false;        // the target is a work spot
   bool atWork = false;        // standing at it, working
   bool gatherSpot = false;    // the target is a spot in a gathering's ring
+  V3 dateSpot, dateFace; float dateUntil = -1.f;  // a time and place to be (setDate: a sweetheart by the fire, a wedding)
+  bool toDate = false;        // the target is dateSpot
   bool talking = false;
   float progBest = 1e30f, progT = 0.f;  // walking: the closest yet to the target, and for how long no closer
   bool appear = false;                  // (test aid) put them at the target at once
@@ -464,6 +466,20 @@ class NpcCrowd {
   const NpcBrain &brain(int i) const { return brains_[i]; }
   const char *name(int i) const { return npcs_[i].name.c_str(); }
   float age(int i) const { return npcs_[i].params.age; }
+  bool woman(int i) const { return npcs_[i].params.sex > 0.5f; }
+  int house(int i) const { return i >= 0 && i < n_ ? brains_[size_t(i)].house : -1; }
+  // Villager i moves into house h (newlyweds: errand.hpp Village::mover): home there from tonight
+  void setHouse(int i, int h) {
+    if (i < 0 || i >= n_ || h < 0 || h >= int(homes_.size()) || brains_[size_t(i)].house == h) return;
+    NpcBrain &b = brains_[size_t(i)];
+    const NpcHome &hm = homes_[size_t(h)];
+    b.house = h;
+    b.door = hm.door + hm.out * 1.4f;
+    b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
+    b.inside = hm.door - hm.out * 1.7f;
+    b.inside.y = hm.door.y;
+    b.doorOk = false;
+  }
   const char *trait(int i) const { return npcTrait(talkHash(uint32_t(i) * 7919u + seed_)); }
   int traitKind(int i) const { return int(talkHash(uint32_t(i) * 7919u + seed_) % 10u); }  // (npcTrait's index: errand.hpp kTrait)
   // the nearest NPC out of doors within maxDist of p (-1: nobody)
@@ -680,6 +696,28 @@ class NpcCrowd {
       b.wait = 1.f + npcRand(b.rng);
     }
   }
+  // Villager i is to be at spot, facing face, until the hour `until` (a date by the fire, their wedding);
+  // on: false, free again. They stay out past bedtime for it, and put work aside.
+  void setDate(int i, bool on, V3 spot = {}, V3 face = {}, float until = -1.f) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    if (on) {
+      spot.y = groundAt(spot.x, spot.z, b.home.y);
+      const bool moved = b.dateUntil < 0.f || len(b.dateSpot - spot) > 0.3f;
+      b.dateSpot = spot; b.dateFace = face; b.dateUntil = until;
+      if (moved && b.phase == kNpcOut && !b.talking) { b.toDate = false; b.wait = std::fmin(b.wait, 0.5f); }
+    } else if (b.dateUntil >= 0.f) {
+      b.dateUntil = -1.f;
+      if (b.toDate) b.wait = std::fmin(b.wait, 1.f);
+    }
+  }
+  bool dated(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].dateUntil >= 0.f; }
+  // there (standing at the spot)
+  bool atDate(int i) const {
+    if (!dated(i)) return false;
+    V3 d = brains_[size_t(i)].dateSpot - host_[i].pos; d.y = 0.f;
+    return len(d) < 0.8f;
+  }
   bool inActivity(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].act; }
   // Villager i's gesture time from outside (a game of catch: in step with yours; < 0: their own)
   void setGestT(int i, float t) { if (i >= 0 && i < n_) brains_[size_t(i)].gestSync = t; }
@@ -757,6 +795,8 @@ class NpcCrowd {
     WalkGrid g = *w; g.deck(e);
     return g.reachable(from, e.c);
   }
+  // Can a villager of village g walk from a to b? (On its walk grid; off it: yes.)
+  bool canWalk(int g, V3 a, V3 b) { return g < 0 || size_t(g) >= walk_.size() || !walk_[size_t(g)].ok() || walk_[size_t(g)].reachable(a, b); }
   void clearDecks() { for (WalkGrid &g : walk_) g.clearDecks(); }
   void setYard(const std::vector<WalkGrid::Block> &bs) {  // your yard's solid things
     for (size_t gi = 0; gi < walk_.size(); ++gi) {
@@ -1011,7 +1051,7 @@ class NpcCrowd {
   void setTarget(NpcBrain &b, V3 p, bool route = true) {
     if (route) routeTo(b, p);
     else { b.target = b.finalTarget = p; b.viaLeg = b.noRoute = false; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f; }
-    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = b.toBoat = b.takeHome = false; b.detours = 0;
+    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = b.toBoat = b.takeHome = b.toDate = false; b.detours = 0;
   }
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
@@ -1097,6 +1137,11 @@ class NpcCrowd {
       V3 c = player_ + (len(d) > 1e-3f ? norm(d) : V3{0, 0, 1}) * 1.4f;
       c.y = groundAt(c.x, c.z, player_.y);
       setTarget(b, c);
+      return;
+    }
+    if (dating(b) && b.phase == kNpcOut) {  // somewhere to be: there, and wait
+      setTarget(b, b.dateSpot);
+      b.toDate = true;
       return;
     }
     if (friendOut(b)) {  // visiting: a spot beside the friend
@@ -1483,7 +1528,8 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     const NpcBody &s = host_[i];
     NpcCmd &c = cmdHost_[i];
-    const float bed = gathers(b) ? std::fmax(b.bed, gatherUntil_) : b.bed;  // (a gathering: up late, even the early sleepers)
+    if (b.dateUntil >= 0.f && hour >= b.dateUntil) b.dateUntil = -1.f;  // (over)
+    const float bed = std::fmax(gathers(b) ? std::fmax(b.bed, gatherUntil_) : b.bed, b.dateUntil);  // (a gathering, a date: up late)
     const bool night = hour >= bed || hour < b.wake;
     const bool evening = !night && hour >= bed - 2.5f;
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
@@ -1499,6 +1545,7 @@ class NpcCrowd {
     if (b.act) { thinkAct(i); return; }
     {
       const bool w = b.nWork > 0 && !night && hour >= b.workFrom && hour < b.workTo && !b.ailing && b.visit < 0 && !b.calling && !b.trip && !tripDue(b, hour) &&
+                     !gathers(b) && !dating(b) &&
                      !(b.stallAt >= 0 && hour < b.stallTo);  // (market day: the stall, not the work)
       if (w && !b.workNow && b.phase == kNpcOut && !b.toWork) b.wait = std::fmin(b.wait, 0.5f);  // time for work: off at once
       b.workNow = w;
@@ -1515,6 +1562,7 @@ class NpcCrowd {
     if (boatDue(b) && !b.toBoat && b.phase == kNpcOut && !b.greet) b.wait = std::fmin(b.wait, 0.5f);  // out in the boat: off to it
     if (gathers(b) && !b.gatherSpot && b.phase == kNpcOut && !b.ailing && !b.calling && b.visit < 0 && !b.greet)
       b.wait = std::fmin(b.wait, 0.5f);  // a gathering: off to it soon
+    if (dating(b) && !b.toDate && b.phase == kNpcOut && !b.greet) b.wait = std::fmin(b.wait, 0.5f);  // somewhere to be: off
     if (b.guest) { thinkGuest(i, dt, player, talking); return; }
     if (b.companion) { thinkCompanion(i, dt, player, cam, talking); return; }
     if (b.phase == kNpcHome) { thinkHome(i, dt, hour, bed, night, talking); return; }
@@ -1628,6 +1676,7 @@ class NpcCrowd {
     if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
     if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
     if (!c.faceOn && gathers(b) && b.gatherSpot && b.wait > 0.f) { c.face = gatherC_[size_t(b.group)]; c.faceOn = 1; }  // in the ring, facing in
+    if (b.toDate && b.wait > 0.f) { c.face = b.dateFace; c.faceOn = 1; }  // (facing their sweetheart, over the reaction's look)
     if (!c.faceOn && b.atStall && b.wait > 0.f) { c.face = b.stallFace; c.faceOn = 1; }  // behind the stall, facing out
     if (!c.faceOn && b.browse && b.wait > 0.f) { c.face = b.browseAt; c.faceOn = 1; }  // looking over a stall
     if (b.wait > 0.f) {
@@ -1704,6 +1753,7 @@ class NpcCrowd {
           b.atStall = true; b.wait = 30.f + 30.f * npcRand(b.rng);
         } else if (b.browse) b.wait = 5.f + 9.f * npcRand(b.rng);  // looking over the goods
         else if (b.gatherSpot && gathers(b)) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
+        else if (b.toDate) b.wait = dating(b) ? 20.f : 1.f;                         // where they're to be: there till it's over
         else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
@@ -1762,6 +1812,7 @@ class NpcCrowd {
   int drawn_ = 0;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
+  bool dating(const NpcBrain &b) const { return b.dateUntil >= 0.f && !b.trip && !b.ailing; }
   bool gathers(const NpcBrain &b) const { return gatherOn_ && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
   V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;

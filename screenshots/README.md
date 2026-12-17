@@ -105,7 +105,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 94_dancing_along.png | Dancing (Z, 3): villagers turn to watch, clap and dance along (`PVC_EMOTE=3`) |
 | 96_outfits.png | Five outfits from `screenshots/outfits/`: a jacket over a shirt, a button-up shirt, a dress and straw hat, a hoodie and shorts, a tee and trousers |
 | 97_wardrobe.png | At the wardrobe at home (`tests/golden/wardrobe_save.txt`, `PVC_WARDROBE=1`): the clothes you own, dye swatches and what sewing each piece takes |
-| 98_life_goals.png | The book's life goals page (`tests/golden/goals_save.txt`, `PVC_BOOK=1 PVC_BOOKPAGE=1`): nine goals, the Cook goal's milestones and rewards |
+| 98_life_goals.png | The book's life goals page (`tests/golden/goals_save.txt`, `PVC_BOOK=1 PVC_BOOKPAGE=1`): ten goals, the Cook goal's milestones and rewards |
 | 99_bridge_building.png | The village project under way (`PVC_PROJECT=1.5`, `PVC_ATWORK=1`): the bridge's posts in across the bay, two villagers at work at its end, the timber brought to the site's notice board |
 | 99_bridge_done.png | The finished bridge (`PVC_PROJECT=3`), a villager from Willowmere crossing it on the way to Oakhollow (`PVC_TRIP=12,0`) |
 | 99_your_yard.png | Your yard (`tests/golden/yard_save.txt`): a white picket fence round the front of your house with a gate, two lamp posts, a flowered arbor over the path, planters and a garden bench |
@@ -113,6 +113,9 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 100_walking_with_pets.png | Your dog and cat (`tests/golden/pet_save.txt`, `PVC_PET=both`) sitting either side of you after a walk across the green |
 | 100_fetch.png | Fetch (`PVC_PETFRONT=1 PVC_AUTOPET=3`): the dog bringing the stick back |
 | 100_pets_at_home.png | Your house at night (`tests/golden/pet_home_save.txt`): the dog asleep before the stove, the cat curled up on the bed |
+| 101_wedding.png | A wedding on the green (`PVC_WEDDING=1`, 15:00 on): the couple under the arbor by the fire, the village gathered round, clapping and cheering after the vows |
+| 101_date_by_the_fire.png | The matchmaker's evening (`PVC_DATE=a,b`): the two by the fire hugging after a yes |
+| 101_family_book.png | The villager book (`screenshots/fixtures/family_save.txt`): a villager's family, a late parent they've told you of, and who they're courting |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 

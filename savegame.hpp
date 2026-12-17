@@ -99,9 +99,17 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "project %d %d %d %.3f %d\n", v.projStage, v.projGot[0], v.projGot[1], v.projWork, v.projDay);
   {
     const LifeStats &l = v.life;
-    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
-            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp, l.yardPraise, l.petMet);
+    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
+            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp, l.yardPraise, l.petMet, l.crushes, l.asked, l.matched, l.weddings);
   }
+  // love: the first couple chosen, the last day two got together, the last wedding you were at; couples
+  // (a b stage day wedDay); the matchmaker (a b stage day dateDay result); what each has told you of family
+  fprintf(f, "romance %d %d %d\n", int(v.romanceBegun), v.romanceDay, v.weddingSeen);
+  for (const Village::Couple &k : v.couples) fprintf(f, "couple %d %d %d %d %d\n", k.a, k.b, k.stage, k.day, k.wedDay);
+  if (v.match.stage > 0)
+    fprintf(f, "match %d %d %d %d %d %d\n", v.match.a, v.match.b, v.match.stage, v.match.day, v.match.dateDay, v.match.result);
+  for (size_t i = 0; i < v.mem.size(); ++i)
+    if (v.mem[i].kinTold || v.mem[i].matchTold) fprintf(f, "kin %zu %d %d\n", i, v.mem[i].kinTold, v.mem[i].matchTold);
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
       fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
@@ -216,9 +224,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "goal")) {
       Village &vg = d.village;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
-             &vg.goalSteps[5], &vg.goalSteps[6], &vg.goalSteps[7], &vg.goalSteps[8]);
-      static_assert(kGoalKinds == 9, "the goal line's fields");
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
+             &vg.goalSteps[5], &vg.goalSteps[6], &vg.goalSteps[7], &vg.goalSteps[8], &vg.goalSteps[9]);
+      static_assert(kGoalKinds == 10, "the goal line's fields");
     }
     else if (!strcmp(key, "project")) {
       Village &vg = d.village;
@@ -226,8 +234,29 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "life")) {
       LifeStats &l = d.village.life;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
-             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp, &l.yardPraise, &l.petMet);
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
+             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp, &l.yardPraise, &l.petMet,
+             &l.crushes, &l.asked, &l.matched, &l.weddings);
+    }
+    else if (!strcmp(key, "romance")) {
+      int b = 0;
+      Village &vg = d.village;
+      if (sscanf(v, "%d %d %d", &b, &vg.romanceDay, &vg.weddingSeen) >= 1) vg.romanceBegun = b != 0;
+    }
+    else if (!strcmp(key, "couple")) {
+      Village::Couple k;
+      if (sscanf(v, "%d %d %d %d %d", &k.a, &k.b, &k.stage, &k.day, &k.wedDay) == 5) d.village.couples.push_back(k);
+    }
+    else if (!strcmp(key, "match")) {
+      Village::Match &m = d.village.match;
+      sscanf(v, "%d %d %d %d %d %d", &m.a, &m.b, &m.stage, &m.day, &m.dateDay, &m.result);
+    }
+    else if (!strcmp(key, "kin")) {
+      int i = -1, k = 0, t = 0;
+      if (sscanf(v, "%d %d %d", &i, &k, &t) >= 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].kinTold = k; d.village.mem[size_t(i)].matchTold = t;
+      }
     }
     else if (!strcmp(key, "goalheard")) {
       int i = -1, b = 0, ph = 0, ys = 0, ps = 0;
