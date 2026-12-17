@@ -418,7 +418,8 @@ int main(int argc, char **argv) {
   float rain = 0.f, wetness = 0.f, snowCover = 0.f;  // snowCover: the season's (SkyState::snow): winter's rain falls as snow
   float cover = getenv("PVC_CLOUDS") ? atof(getenv("PVC_CLOUDS")) : kWeather[weather];
   const float grassR = getenv("PVC_GRASS") ? atof(getenv("PVC_GRASS")) : 40.f;
-  const float dayLength = 720.f;  // real seconds per 24 game hours
+  // real seconds per 24 game hours: 20 minutes (PVC_DAY_MINUTES to change it; the golden tests pin 12)
+  const float dayLength = 60.f * std::fmax(1.f, getenv("PVC_DAY_MINUTES") ? float(atof(getenv("PVC_DAY_MINUTES"))) : 20.f);
   static SkyState skyRing[8];
   uint32_t skySlot = 0;
   MarchLimits marchLimits;
@@ -974,6 +975,7 @@ int main(int argc, char **argv) {
     if (!groups.empty()) {
       std::vector<NpcHome> homes;
       for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home});
+      NpcCrowd::secPerHour = dayLength / 24.f;
       crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
                                          terrain ? std::function<float(float, float)>([&](float x, float z) {
                                            float h = terrain->heightAt(x, z);
@@ -2549,7 +2551,7 @@ int main(int argc, char **argv) {
           glow = 1.f;
           const float h = hour - (kFestivalRelease + 0.035f * float((k * 5) % kFestLanterns));  // game hours since this one was let go
           if (h > 0.f) {  // rising: faster at first, drifting with the wind, swaying
-            const float up = 14.f * h + 6.f * h * h;  // (a game hour is 30 s: slow enough to watch them go)
+            const float up = 14.f * h + 6.f * h * h;  // (a game hour is 30-50 s: slow enough to watch them go)
             p = p + V3{7.f * h + 0.4f * std::sin(tAnim * 0.7f + k), up, 3.f * h + 0.4f * std::cos(tAnim * 0.6f + 2.f * k)};
             glow = std::clamp(1.f - (up - 24.f) / 14.f, 0.f, 1.f);
           }

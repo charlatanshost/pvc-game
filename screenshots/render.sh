@@ -107,7 +107,7 @@ for v in "${SHOTS[@]}"; do
   [ -n "$save" ] && { cp "$save" "$TMP/save.txt"; newgame=; }
   [[ "$envs" == *NOPAUSE=1* ]] && pause=
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/shot.ppm" \
-       PVC_SAVE="$TMP/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 $envs \
+       PVC_SAVE="$TMP/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 $envs \
        timeout 300 ./pvcgame $SIZE >"$TMP/log" 2>&1 || [ ! -s "$TMP/shot.ppm" ]; then
     echo "FAIL $name (log below)"; tail -5 "$TMP/log"; continue
   fi

@@ -168,6 +168,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
+| `PVC_DAY_MINUTES` | `20` | real minutes per game day (the golden tests and screenshots use 12, the old length) |
 | `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
 | `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
 | `PVC_POST` | `1` | `0` starts with bloom, auto exposure and grading off (X toggles) |
@@ -349,7 +350,7 @@ Test assets in [assets/](../assets/), all Khronos glTF samples unless noted:
 
 ## Villagers' needs, errands and what they remember
 
-Every day (DAY on the HUD; a day lasts 12 minutes) some villagers come to need
+Every day (DAY on the HUD; a day lasts 20 minutes) some villagers come to need
 something. Talk to them and ask what they need (1, or E again for their news) and they'll
 ask you for help. You can hold three errands at once (ask while all three are open and they'll
 say to come back later):

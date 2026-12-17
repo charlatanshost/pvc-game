@@ -1519,10 +1519,13 @@ class NpcCrowd {
   static V3 bowOf(float yaw) { return V3{std::cos(yaw), 0.f, -std::sin(yaw)}; }  // (the item's +x: scene.hpp shape 23's bow)
   static constexpr float kRowSpeed = 1.1f, kWadeSpeed = 0.7f;  // m/s
   static constexpr const char *kBoatStage[7] = {"ashore", "-", "getting in", "rowing out", "fishing", "rowing back", "getting out"};
-  static float rowHours(const NpcBrain &b) {  // along the way, one way (and turning: game hours of 30 s)
+  public:
+  static inline float secPerHour = 30.f;  // real seconds per game hour (main.cpp sets it from the day length)
+  private:
+  static float rowHours(const NpcBrain &b) {  // along the way, one way (and turning), in game hours
     float way = 0.f; V3 a = b.boatHome;
     for (const V3 &w : b.boatWay) { way += std::hypot(w.x - a.x, w.z - a.z); a = w; }
-    return way * 1.15f / kRowSpeed / 30.f;
+    return way * 1.15f / kRowSpeed / secPerHour;
   }
   V3 boatSeat(const NpcBrain &b) const {  // on the forward thwart, facing the stern (rowers face back)
     const V3 f = bowOf(b.boatYaw);
@@ -1820,7 +1823,7 @@ class NpcCrowd {
           if (getenv("PVC_NPCLOG") || getenv("PVC_TALKLOG")) printf("boat: %s getting in at %.2f\n", name(i), hour);
           b.toBoat = false; b.boatK = 2; b.boatT = 0.f; b.boatWk = 0;
           b.boatP = b.boatHome; b.boatYaw = b.boatHomeYaw; b.drawP = s.pos; b.drawYaw = s.yaw;
-          b.boatTo = hour + 2.f * rowHours(b) + b.boatFish + 0.15f;  // (back in: out there, fishing, back; hours of 30 s)
+          b.boatTo = hour + 2.f * rowHours(b) + b.boatFish + 0.15f;  // (back in: out there, fishing, back)
           c.mode = kNpcHidden; c.target = b.target; c.serial = b.serial;
           return;
         } else if (b.meetGo) {                                      // beside the friend: a good chat (the village says how it goes)

@@ -133,7 +133,7 @@ Villagers can optionally word their lines with a 1-bit language model running on
 
 ## The island
 
-A 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU in about 50 ms. A full day takes 12 minutes under a physically based sky, with volumetric clouds, fog and rain.
+A 2 km island with meadows, forests, lakes, beaches and snowy mountains, generated on the GPU in about 50 ms. A full day takes 20 minutes under a physically based sky, with volumetric clouds, fog and rain.
 
 <table>
 <tr>

@@ -122,7 +122,7 @@ for v in "${VIEWS[@]}"; do
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   pause=PVC_PAUSE=1; [[ "$envs" == *NOPAUSE=1* ]] && pause=
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=$FRAMES \
-       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 $envs \
+       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 $envs \
        timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
   fi
