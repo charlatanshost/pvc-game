@@ -1,0 +1,13 @@
+# test fixture for tests/golden.sh (pet views): on the green by the fire, facing the houses, fish and eggs in the bag (the pets come from PVC_PET)
+pos -22 3.0 22
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 2.4 -0.25
+discovered 0
+bag 0 0 2 0 0 0 0 0 0 0 0 0 3 0 0 0 0 2 0 0 0 0 0 0 0 0 0

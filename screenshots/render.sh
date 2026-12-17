@@ -88,6 +88,9 @@ SHOTS=(
   "99_bridge_done|NOPAUSE=1 PVC_GAME=0 PVC_PROJECT=3 PVC_TRIP=12,0 PVC_CAM=279,2.6,134,-28,-7 PVC_DUMP_FRAMES=1180"
   "99_your_yard|SAVE=tests/golden/yard_save.txt"
   "99_yard_at_night|SAVE=tests/golden/yard_night_save.txt PVC_DUMP_FRAMES=60"
+  "100_walking_with_pets|SAVE=tests/golden/pet_save.txt NOPAUSE=1 PVC_PET=both PVC_AUTOWALK=1 PVC_AUTOWALK_FRAMES=120 PVC_DUMP_FRAMES=300"
+  "100_fetch|SAVE=tests/golden/pet_save.txt NOPAUSE=1 PVC_PET=dog PVC_PETMODE=2 PVC_PETFRONT=1 PVC_AUTOPET=3 PVC_DUMP_FRAMES=165"
+  "100_pets_at_home|SAVE=tests/golden/pet_home_save.txt NOPAUSE=1 PVC_PET=both PVC_DUMP_FRAMES=400"
 )
 
 for v in "${SHOTS[@]}"; do

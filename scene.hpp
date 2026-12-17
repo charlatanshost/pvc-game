@@ -102,6 +102,7 @@ struct ItemState {
 struct ItemsState {
   int n; float trampleX0, trampleZ0; int _p0;  // items it[0, n); the mask's corner
   V3 c; float r;                               // a sphere around all of them: rays that miss it skip the list
+  int petLook[4];                              // your pets' coats (pet.hpp): the dog's color and markings, the cat's
   ItemState it[kMaxItems];
   uint32_t trample[kTrampleN * kTrampleN / 32];  // bit: no grass blades in this texel (around the items, so they show)
 };
@@ -650,7 +651,8 @@ static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
        : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
-       : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
+       : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -783,6 +785,130 @@ static inline float creatureShape(int kind, V3 p, float pose, int &part) {
   add(len(p - V3{0.f, 0.13f, -0.16f - st} - b) - 0.035f, 1);  // the tail
   add(len(ex - (hc + V3{0.035f, 0.015f, 0.03f})) - 0.011f, 2);  // eyes
   return d;
+}
+// Your pets (pet.hpp; item shapes 55 dog, 56 cat), in meters, facing +z, standing on y = 0. The
+// pose (Pet::pose) packs: gait phase 0..1 + 2 x gait (0 stand, 1 walk, 2 run) + 8 x the head (0 up ..
+// 7 down) + 64 x (posture x 4 + how far into it, 0..3) + 2048 floppy ears + 4096 a stick in the mouth
+// + 8192 wagging (the phase swings the tail). Postures: 0 standing, 1 sitting, 2 lying (head down:
+// asleep, eyes shut), 3 a play bow (a cat: crouched to pounce), 4 leaping. The cat is the same build at
+// 0.52 the size with its own head, ears and tail. Parts: 0 coat, 1 the pale chest, 2 dark (nose, eyes;
+// the stick), 3 paws, 4 the muzzle.
+static inline float petShape(int cat, V3 pw, float pose, int &part) {
+  const float k = cat ? 0.52f : 1.f, ik = 1.f / k;
+  const V3 p = pw * ik;  // (in the dog's meters)
+  const float far = sdBox(p - V3{0.f, 0.52f, -0.06f}, {0.32f, 0.56f, 0.84f});
+  if (far > 0.05f) { part = 0; return far * k; }
+  const int I = int(sycl::floor(pose));
+  const float ph = pose - float(I), w = 6.2831853f * ph;
+  const int gait = (I >> 1) & 3, hl = (I >> 3) & 7, code = (I >> 6) & 31;
+  const bool floppy = !cat && ((I >> 11) & 1), stick = !cat && ((I >> 12) & 1), wag = (I >> 13) & 1;
+  const int post = sycl::min(code >> 2, 4);
+  const float b = float(code & 3) * (1.f / 3.f), head = float(hl) * (1.f / 7.f);
+  float d = 1e30f; part = 0;
+  auto add = [&](float di, int pi) { if (di < d) { d = di; part = pi; } };
+  auto mixv = [&](V3 a, V3 c) { return a + (c - a) * b; };
+  // the posture's key points (standing, and the one it's going into by b)
+  struct Pts { V3 hip, sh, hd, fTop, fKnee, fFoot, hTop, hKnee, hFoot, t0, t1, t2; };
+  Pts s{{0.f, 0.47f, -0.25f}, {0.f, 0.49f, 0.19f}, {0.f, 0.7f, 0.34f},
+        {0.075f, 0.42f, 0.2f}, {0.075f, 0.21f, 0.19f}, {0.075f, 0.f, 0.22f},
+        {0.08f, 0.43f, -0.27f}, {0.08f, 0.22f, -0.35f}, {0.08f, 0.f, -0.28f},
+        {0.f, 0.52f, -0.36f}, {0.f, 0.66f, -0.46f}, {0.f, 0.75f, -0.5f}};
+  if (cat) { s.t1 = {0.f, 0.8f, -0.52f}; s.t2 = {0.f, 1.02f, -0.46f}; s.hd = {0.f, 0.66f, 0.3f}; }
+  Pts g = s;
+  if (post == 1) {         // sitting
+    g = {{0.f, 0.17f, -0.17f}, {0.f, 0.47f, 0.1f}, {0.f, 0.74f, 0.22f},
+         {0.075f, 0.4f, 0.12f}, {0.075f, 0.2f, 0.16f}, {0.075f, 0.f, 0.19f},
+         {0.09f, 0.18f, -0.17f}, {0.125f, 0.14f, 0.04f}, {0.085f, 0.f, 0.f},
+         {0.f, 0.12f, -0.3f}, {0.f, 0.03f, -0.44f}, {0.05f, 0.025f, -0.58f}};
+    if (cat) { g.t1 = {0.16f, 0.03f, -0.3f}; g.t2 = {0.2f, 0.03f, 0.f}; g.hd = {0.f, 0.72f, 0.18f}; }
+  } else if (post == 2) {  // lying down, front paws forward
+    g = {{0.f, 0.15f, -0.27f}, {0.f, 0.17f, 0.15f}, {0.f, 0.36f, 0.33f},
+         {0.08f, 0.12f, 0.16f}, {0.08f, 0.06f, 0.3f}, {0.075f, 0.f, 0.45f},
+         {0.1f, 0.14f, -0.27f}, {0.155f, 0.09f, -0.1f}, {0.12f, 0.f, -0.3f},
+         {0.f, 0.14f, -0.37f}, {0.06f, 0.04f, -0.52f}, {0.16f, 0.03f, -0.62f}};
+    if (cat) { g.t1 = {0.18f, 0.04f, -0.38f}; g.t2 = {0.26f, 0.04f, -0.05f}; }
+  } else if (post == 3) {  // a play bow (the dog), crouched to pounce (the cat)
+    g = s;
+    g.sh = {0.f, 0.24f, 0.2f}; g.hd = {0.f, 0.36f, 0.38f};
+    g.fTop = {0.075f, 0.2f, 0.22f}; g.fKnee = {0.075f, 0.05f, 0.33f}; g.fFoot = {0.075f, 0.f, 0.48f};
+    g.t1 = {0.f, 0.74f, -0.48f}; g.t2 = {0.f, 0.86f, -0.5f};
+    if (cat) {  // low all over, haunches up a little, the tail out behind
+      g.hip = {0.f, 0.3f, -0.25f}; g.hTop = {0.08f, 0.28f, -0.27f}; g.hKnee = {0.13f, 0.12f, -0.12f}; g.hFoot = {0.08f, 0.f, -0.3f};
+      g.sh = {0.f, 0.22f, 0.17f}; g.hd = {0.f, 0.3f, 0.36f};
+      g.t0 = {0.f, 0.3f, -0.36f}; g.t1 = {0.f, 0.22f, -0.6f}; g.t2 = {0.f, 0.2f, -0.86f};
+    }
+  } else if (post == 4) {  // leaping: stretched out, front paws reaching
+    g = s;
+    g.hip = {0.f, 0.5f, -0.27f}; g.sh = {0.f, 0.58f, 0.2f}; g.hd = {0.f, 0.74f, 0.38f};
+    g.fTop = {0.075f, 0.52f, 0.22f}; g.fKnee = {0.075f, 0.42f, 0.38f}; g.fFoot = {0.075f, 0.36f, 0.56f};
+    g.hTop = {0.08f, 0.46f, -0.28f}; g.hKnee = {0.08f, 0.32f, -0.42f}; g.hFoot = {0.08f, 0.22f, -0.62f};
+    g.t0 = {0.f, 0.5f, -0.37f}; g.t1 = {0.f, 0.52f, -0.58f}; g.t2 = {0.f, 0.56f, -0.8f};
+  }
+  const V3 hip = mixv(s.hip, g.hip), sh = mixv(s.sh, g.sh);
+  // the head: up, or down to the ground (sniffing, eating; lying: asleep on the paws)
+  const V3 hdDown = post == 2 ? V3{0.f, 0.12f, 0.43f} : V3{0.f, 0.2f, 0.44f};
+  const V3 hd = mixv(s.hd, g.hd) + (hdDown - mixv(s.hd, g.hd)) * (head * (post == 2 ? b : 1.f));
+  const bool asleep = post == 2 && hl == 7 && b > 0.9f;
+  const float bob = gait == 2 ? 0.03f * sycl::sin(2.f * w) : 0.f;
+  const V3 B{0.f, bob, 0.f};
+  // the body: a tapered barrel, a deep chest, the haunches
+  const float rr = cat ? 0.115f : 0.135f;
+  float body = sdRoundCone(p, hip + B, sh + B, rr, rr + 0.015f);
+  body = smin(body, sdEllipsoid(p - (sh + B + V3{0.f, -0.04f, 0.03f}), {cat ? 0.115f : 0.13f, cat ? 0.15f : 0.17f, cat ? 0.12f : 0.14f}), 0.05f);
+  body = smin(body, sdEllipsoid(p - (hip + B), {cat ? 0.11f : 0.125f, cat ? 0.13f : 0.14f, cat ? 0.12f : 0.13f}), 0.05f);
+  // legs: walking (diagonal pairs) or running (a gallop) only when standing
+  const float A = post == 0 && gait > 0 ? (gait == 1 ? 0.09f : 0.17f) : 0.f, lift = gait == 1 ? 0.06f : 0.1f;
+  float lg = 1e30f;
+  const float side = sycl::fabs(p.x);
+  for (int f = 0; f < 2; ++f) {      // front, hind
+    for (int sd = 0; sd < 2; ++sd) {  // left, right
+      const float sg = sd ? -1.f : 1.f;
+      const float off = gait == 2 ? (f ? 0.5f : 0.f) + (sd ? 0.08f : 0.f) : (f ? 0.5f : 0.f) + (sd ? 0.5f : 0.f);
+      const float a = w + 6.2831853f * off, sw = A * sycl::sin(a), up = A > 0.f ? lift * sycl::fmax(sycl::cos(a), 0.f) : 0.f;
+      const V3 top = f ? mixv(s.hTop, g.hTop) : mixv(s.fTop, g.fTop), kn = f ? mixv(s.hKnee, g.hKnee) : mixv(s.fKnee, g.fKnee);
+      V3 ft = f ? mixv(s.hFoot, g.hFoot) : mixv(s.fFoot, g.fFoot);
+      ft = ft + V3{0.f, up, sw};
+      const V3 knee = kn + V3{0.f, 0.5f * up, 0.5f * sw};
+      const V3 T{sg * top.x, top.y + bob, top.z}, K{sg * knee.x, knee.y + bob * 0.5f, knee.z}, F{sg * ft.x, ft.y, ft.z};
+      const float r0 = f ? 0.062f : 0.052f;
+      lg = sycl::fmin(lg, sycl::fmin(sdRoundCone(p, T, K, r0, 0.037f), sdRoundCone(p, K, F + V3{0.f, 0.025f, 0.f}, 0.037f, 0.03f)));
+      lg = sycl::fmin(lg, sdEllipsoid(p - (F + V3{0.f, 0.022f, 0.02f}), {0.032f, 0.024f, 0.045f}));  // the paw
+    }
+  }
+  (void)side;
+  // the neck and head; the muzzle points along m (level, or down as the head goes down)
+  const V3 nb = sh + B + V3{0.f, 0.06f, 0.05f};
+  body = smin(body, sdRoundCone(p, nb, hd, cat ? 0.075f : 0.085f, cat ? 0.065f : 0.075f), 0.04f);
+  const float down = sycl::fmin(sycl::fmax((sh.y + 0.2f - hd.y) * 2.f, 0.f), 1.f);
+  const V3 m = norm(V3{0.f, -0.15f - 0.75f * down, 1.f - 0.5f * down});
+  const V3 up{0.f, m.z, -m.y};
+  const float hr = cat ? 0.105f : 0.1f;
+  body = smin(body, sdEllipsoid(p - hd, {hr, hr * 0.95f, hr * 1.1f}), 0.03f);
+  const float mz = cat ? 0.06f : 0.17f;
+  const float muzzle = sdRoundCone(p, hd + m * 0.04f - up * 0.015f, hd + m * mz - up * (cat ? 0.03f : 0.025f), cat ? 0.05f : 0.055f, cat ? 0.035f : 0.038f);
+  const V3 ex{side, p.y, p.z};
+  // ears: pricked (the dog's up, the cat's pointed), or floppy, hanging at the sides
+  float ears;
+  if (floppy) ears = sdEllipsoid(ex - (hd + up * 0.02f - m * 0.02f + V3{0.085f, -0.035f, 0.f}), {0.02f, 0.075f, 0.045f});
+  else ears = sdRoundCone(ex, hd + up * (cat ? 0.07f : 0.05f) - m * 0.02f + V3{cat ? 0.055f : 0.045f, 0.f, 0.f},
+                          hd + up * (cat ? 0.17f : 0.15f) - m * 0.04f + V3{cat ? 0.075f : 0.065f, 0.f, 0.f}, cat ? 0.04f : 0.03f, 0.005f);
+  // the tail: three points, swung side to side when wagging (the phase)
+  const float wg = wag ? sycl::sin(w) : 0.f;
+  const V3 t0 = mixv(s.t0, g.t0) + B, t1 = mixv(s.t1, g.t1) + B + V3{0.08f * wg, 0.f, 0.f}, t2 = mixv(s.t2, g.t2) + B + V3{0.16f * wg, 0.f, 0.f};
+  const float tr = cat ? 0.035f : 0.032f;
+  const float tail = sycl::fmin(sdRoundCone(p, t0, t1, tr, tr * 0.9f), sdRoundCone(p, t1, t2, tr * 0.9f, cat ? tr * 0.8f : tr * 0.6f));
+  // pale: a bib down the chest
+  const V3 rc = p - (sh + B);
+  const int bodyPart = rc.z > 0.08f && rc.y < 0.04f && rc.y > -0.24f && sycl::fabs(p.x) < 0.075f ? 1 : 0;  // (a bib down the front of the chest: a pale band underneath reads as a diaper)
+  add(smin(body, lg, 0.04f), lg < body ? (p.y < 0.13f ? 3 : 0) : bodyPart);
+  add(muzzle, 4);
+  add(ears, 0);
+  add(tail, cat && post != 1 && post != 2 ? 0 : 0);
+  add(len(p - (hd + m * (mz + 0.015f) - up * 0.01f)) - (cat ? 0.014f : 0.022f), 2);  // the nose
+  if (!asleep) add(len(ex - (hd + m * 0.06f + up * 0.035f + V3{cat ? 0.05f : 0.042f, 0.f, 0.f})) - (cat ? 0.018f : 0.014f), 2);  // eyes
+  else add(sdRoundCone(ex, hd + m * 0.065f + up * 0.03f + V3{0.03f, 0.f, 0.f}, hd + m * 0.055f + up * 0.03f + V3{0.06f, 0.f, 0.f}, 0.006f, 0.006f), 2);
+  if (stick) add(sdRoundCone(p, hd + m * 0.12f - up * 0.04f + V3{-0.22f, 0.f, 0.f}, hd + m * 0.12f - up * 0.04f + V3{0.22f, 0.f, 0.f}, 0.018f, 0.015f), 2);
+  return d * k;
 }
 static inline float itemShape(int kind, V3 q, float amt, int &part) {
   float d = 1e30f; part = 0;
@@ -1587,6 +1713,16 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
                      sycl::fmax(sdBox(p - V3{0.17f, 0.47f, 0.27f}, {0.04f, 0.05f, 0.012f}), sycl::fabs(p.y - 0.47f) - (p.x - 0.13f) * 1.2f)) * u, 3);
       break;
     }
+    case 55: case 56: {  // your pets (petShape), in meters at kFurnScale
+      d = petShape(kind - 55, q * kFurnScale, amt, part) * (1.f / kFurnScale);
+      break;
+    }
+    case 57: {  // a stick to fetch, along local x (thrown, or dropped at your feet)
+      const V3 p = q * kFurnScale;
+      d = sdRoundCone(p, V3{-0.22f, 0.02f, 0.f}, V3{0.22f, 0.02f, 0.01f}, 0.02f, 0.016f) * (1.f / kFurnScale);
+      part = 2;
+      break;
+    }
     case 42: case 43: case 44: {  // the animals (creatureShape), in meters at kFurnScale
       d = creatureShape(kind - 42, q * kFurnScale, amt, part) * (1.f / kFurnScale);
       break;
@@ -1693,6 +1829,30 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind == 57) return {0.32f, 0.22f, 0.12f};  // the stick
+  if (it.kind == 55 || it.kind == 56) {  // your pets: their coat (kPetCoats) and markings
+    const int pi = it.kind - 55, coat = sycl::clamp(is.petLook[2 * pi], 0, 7), marks = is.petLook[2 * pi + 1];
+    const V3 kCoat[8] = {{0.035f, 0.032f, 0.03f}, {0.72f, 0.62f, 0.45f}, {0.6f, 0.4f, 0.16f}, {0.66f, 0.3f, 0.08f},
+                         {0.22f, 0.12f, 0.065f}, {0.33f, 0.33f, 0.34f}, {0.48f, 0.34f, 0.2f}, {0.82f, 0.81f, 0.77f}};
+    const V3 white{0.84f, 0.82f, 0.77f}, c = kCoat[coat];
+    const V3 m = lq * (kFurnScale / (pi ? 0.52f : 1.f));  // (in the dog's meters)
+    if (part == 2) return sycl::fabs(m.x) > 0.075f && pi == 0 ? V3{0.32f, 0.22f, 0.12f} : V3{0.03f, 0.025f, 0.022f};  // the stick; nose, eyes
+    const V3 pale = coat == 0 || coat == 4 ? c * 1.6f + V3{0.04f, 0.03f, 0.02f} : c + (white - c) * 0.45f;
+    // the muzzle: the cat's pale; the dog's only a shade lighter (a pale round muzzle head-on, with the nose
+    // in it, looks like one big eye)
+    if (part == 4) return pi ? pale : coat == 0 || coat == 4 ? pale : c + (white - c) * 0.15f;
+    if (marks == 1) return part == 0 ? c : white;  // socks and a white chest
+    if (marks == 2) {  // patches
+      const float n = sycl::sin(m.x * 9.f + 1.3f) * sycl::sin(m.y * 7.f + 0.7f) * sycl::sin(m.z * 6.f + 2.1f);
+      return part == 1 || part == 3 || n > 0.12f ? white : c;
+    }
+    if (marks == 3) {  // stripes (a tabby's, a brindle's): darker bands across the back and legs
+      if (part == 1) return pale;
+      const float st = sycl::sin(m.z * 38.f + m.y * 14.f + 2.f * sycl::sin(m.x * 20.f));
+      return st > 0.25f ? c * 0.45f : c;
+    }
+    return part == 1 ? pale : c;  // plain, a little paler underneath
   }
   if (it.kind >= 42 && it.kind <= 44) {  // the animals: coats by season (a deer greyer in winter)
     const float snow = gWorld.get().sky.snow;

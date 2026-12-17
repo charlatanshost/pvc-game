@@ -4,6 +4,7 @@
 #pragma once
 #include "game.hpp"
 #include "errand.hpp"
+#include "pet.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -20,6 +21,7 @@ struct SaveData {
   std::vector<std::pair<int, int>> picked;  // forage spots picked (spot, day) that haven't grown back
   std::vector<std::pair<float, float>> work; // the work to see, in placing order (main.cpp WorkThing): amount, day sown
   std::vector<float> piles;                  // the keepers' heaps of leaves or snow, in placing order: how big
+  Pet pets[kPets]; bool petsSaved = false;   // the dog and the cat (pet.hpp): strays, or yours
 };
 
 inline std::string saveGamePath() {
@@ -97,12 +99,20 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "project %d %d %d %.3f %d\n", v.projStage, v.projGot[0], v.projGot[1], v.projWork, v.projDay);
   {
     const LifeStats &l = v.life;
-    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
-            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp, l.yardPraise);
+    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
+            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp, l.yardPraise, l.petMet);
   }
   for (size_t i = 0; i < v.mem.size(); ++i)
-    if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen)  // (and the kinds in your yard they've remarked on)
-      fprintf(f, "goalheard %zu %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen);
+    if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
+      fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
+  if (v.strayTold) fprintf(f, "strays %d\n", v.strayTold);  // the strays you've been told of
+  for (int i = 0; i < kPets && d.petsSaved; ++i) {  // the dog, the cat: stray (0) or yours (1 following, 2 staying, 3 at home); name (- none); coat,
+    const Pet &p = d.pets[i];        // markings, ears; where; its haunt or where it stays; days fed as a stray; the days last fed,
+    fprintf(f, "pet %d %d %s %d %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.3f %d %d %d %d %d %.2f %d %d %d\n", i, p.mode,  // played with,
+            p.name.empty() ? "-" : p.name.c_str(), p.coat, p.marks, p.ears, p.x, p.y, p.z, p.yaw,        // petted, moods counted;
+            p.spotX, p.spotY, p.spotZ, p.trust, p.fedDay, p.playDay, p.pettedDay, p.moodDay, p.happy,     // happiness; plays, days fed,
+            p.plays, p.fedDays, p.joy);                                                                   // ever overjoyed
+  }
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -206,9 +216,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "goal")) {
       Village &vg = d.village;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
-             &vg.goalSteps[5], &vg.goalSteps[6], &vg.goalSteps[7]);
-      static_assert(kGoalKinds == 8, "the goal line's fields");
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
+             &vg.goalSteps[5], &vg.goalSteps[6], &vg.goalSteps[7], &vg.goalSteps[8]);
+      static_assert(kGoalKinds == 9, "the goal line's fields");
     }
     else if (!strcmp(key, "project")) {
       Village &vg = d.village;
@@ -216,14 +226,30 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "life")) {
       LifeStats &l = d.village.life;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
-             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp, &l.yardPraise);
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
+             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp, &l.yardPraise, &l.petMet);
     }
     else if (!strcmp(key, "goalheard")) {
-      int i = -1, b = 0, ph = 0, ys = 0;
-      if (sscanf(v, "%d %d %d %d", &i, &b, &ph, &ys) >= 2 && i >= 0 && i < 256) {
+      int i = -1, b = 0, ph = 0, ys = 0, ps = 0;
+      if (sscanf(v, "%d %d %d %d %d", &i, &b, &ph, &ys, &ps) >= 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].goalHeard = b; d.village.mem[size_t(i)].projHeard = ph; d.village.mem[size_t(i)].yardSeen = ys;
+        d.village.mem[size_t(i)].petSeen = ps;
+      }
+    }
+    else if (!strcmp(key, "strays")) sscanf(v, "%d", &d.village.strayTold);
+    else if (!strcmp(key, "pet")) {
+      int i = -1; Pet p; char nm[32] = {};
+      if (sscanf(v, "%d %d %31s %d %d %d %f %f %f %f %f %f %f %d %d %d %d %d %f %d %d %d", &i, &p.mode, nm, &p.coat, &p.marks, &p.ears, &p.x, &p.y, &p.z,
+                 &p.yaw, &p.spotX, &p.spotY, &p.spotZ, &p.trust, &p.fedDay, &p.playDay, &p.pettedDay, &p.moodDay, &p.happy, &p.plays, &p.fedDays,
+                 &p.joy) == 22 && i >= 0 && i < kPets) {
+        p.kind = i;
+        p.mode = std::clamp(p.mode, 0, 3); p.coat = std::clamp(p.coat, 0, kPetCoats - 1); p.marks = std::clamp(p.marks, 0, kPetMarks - 1);
+        p.ears = p.ears ? 1 : 0; p.happy = std::clamp(p.happy, 0.f, 100.f);
+        p.name = strcmp(nm, "-") ? petName(nm) : "";
+        if (p.mode != kPetStray && p.name.empty()) p.name = kPetKindName[i];
+        p.post = p.postGoal = p.mode == kPetFollow ? kPoStand : kPoSit; p.postB = 1.f; p.rng = 0x9E3779B1u + 77u * uint32_t(i);
+        d.pets[i] = p; d.petsSaved = true;
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;

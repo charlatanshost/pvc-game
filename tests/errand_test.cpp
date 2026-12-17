@@ -3,6 +3,7 @@
 // the same checks as the language model's replies (npcCheck).
 // Build and run: tests/errand_test.sh
 #include "../errand.hpp"
+#include "../pet.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -1232,6 +1233,113 @@ int main() {
     // validate: out-of-range state comes back in range
     { Village o = b; o.projStage = 7; o.projWork = 3.f; o.validate(4, 2); CHECK(o.projStage == kProjStages && o.projWork < 1.f && o.projGot[0] == 0); }
     { Village o = b; o.projStage = 1; o.projGot[0] = 3; o.projWork = -1.f; o.validate(4, 2); CHECK(o.projStage == 1 && o.projGot[0] == 3 && o.projWork == 0.f); }
+  }
+  {  // your pets (pet.hpp): a stray taken in by feeding, moods by the day, following your footsteps
+    PetWorld w;
+    w.ground = [](float, float) { return 0.f; };
+    w.wet = [](float x, float) { return x > 50.f; };                                   // the sea past x = 50
+    w.clear = [](float x, float z, float r) { return !(std::fabs(x - 20.f) < 1.f + r && z > -3.f && z < 3.f); };  // a post at x = 20
+    w.inHouse = [](float, float) { return false; };
+    w.seen = [](float, float, float) { return true; };
+    CHECK(petName("Biscuit the 2nd!") == "BISCUITTHE" && petName("rex") == "REX" && petName("42").empty());
+    {
+      std::vector<int> bag(size_t(kItemKinds), 0);
+      bag[2] = 1; bag[12] = 1;
+      CHECK(PetPack::foodFor(kPetDog, bag) == 12 && PetPack::foodFor(kPetCat, bag) == 12);
+      bag[12] = 0; bag[17] = 1;
+      CHECK(PetPack::foodFor(kPetDog, bag) == 17 && PetPack::foodFor(kPetCat, bag) == 17);
+      bag[17] = 0; CHECK(PetPack::foodFor(kPetCat, bag) == 2);
+      bag[2] = 0; CHECK(PetPack::foodFor(kPetDog, bag) == -1);
+    }
+    PetPack pk; pk.strays(0.f, 0.f, 0.f, 5.f, 0.f, 0.f);
+    auto word = [](int) { return std::string("FISH"); };
+    std::vector<int> bag(size_t(kItemKinds), 0); bag[kItemFish] = 9;
+    bool adopted = false;
+    // a stray at trust 0 backs off when you reach for it; fed once a day, it's yours on the third
+    CHECK(pk.pat(kPetDog, 0).find("BACKS AWAY") != std::string::npos && pk.pets[kPetDog].idle < 0.f);
+    pk.pets[kPetDog].act = kPaNone;
+    CHECK(pk.feed(kPetDog, bag, 0, word, adopted).find("WARY") != std::string::npos && !adopted && pk.pets[kPetDog].trust == 1);
+    CHECK(pk.feed(kPetDog, bag, 0, word, adopted).find("TOMORROW") != std::string::npos && bag[kItemFish] == 8);
+    CHECK(pk.play(kPetDog, 0, 0, 0, 0, 5, 0, 0, true).find("ISN'T SURE") != std::string::npos);
+    pk.feed(kPetDog, bag, 1, word, adopted); CHECK(!adopted && pk.pets[kPetDog].trust == 2);
+    printf("  %s\n", pk.feed(kPetDog, bag, 2, word, adopted).c_str());
+    CHECK(adopted && pk.pets[kPetDog].mode == kPetFollow && pk.pets[kPetDog].fedDays == 1 && !pk.pets[kPetCat].yours());
+    Pet &d = pk.pets[kPetDog];
+    d.name = "REX"; d.act = kPaNone; d.happy = 70.f;
+    // the day's care: fed, played with and petted yesterday, happier; none of it, lonelier, then sulking
+    d.fedDay = 2; d.playDay = 2; d.pettedDay = 2; d.moodDay = 2;
+    pk.newDay(3); CHECK(std::fabs(d.happy - 75.f) < 0.01f && d.moodDay == 3);
+    pk.newDay(3); CHECK(std::fabs(d.happy - 75.f) < 0.01f);  // (the same day twice: nothing)
+    d.fedDay = 3; pk.newDay(4); CHECK(std::fabs(d.happy - 55.f) < 0.01f);  // fed, not played with or petted
+    pk.newDay(6); CHECK(d.happy == 0.f && d.sulking() && std::string(d.moodWord()) == "SULKING");  // two days of nothing
+    CHECK(pk.play(kPetDog, 6, 0, 0, 0, 5, 0, 0, true).find("TURNS AWAY") != std::string::npos);
+    pk.pat(kPetDog, 6); CHECK(d.happy == 10.f && d.pettedDay == 6); d.act = kPaNone;
+    pk.pat(kPetDog, 6); CHECK(d.happy == 13.f); d.act = kPaNone;  // (again the same day: a little)
+    pk.feed(kPetDog, bag, 6, word, adopted); CHECK(d.happy == 28.f && d.fedDays == 2 && !d.sulking()); d.act = kPaNone;
+    // fetch: thrown 6 m ahead, out, grab, back to your feet
+    CHECK(pk.play(kPetDog, 6, 0, 0, 0, 0, 0, 6, false).find("NO ROOM") != std::string::npos);
+    d.x = 0.8f; d.z = 0.f; d.post = d.postGoal = kPoSit;
+    CHECK(pk.play(kPetDog, 6, 0, 0, 0, 0, 0, 6, true).find("THROW") != std::string::npos && pk.stickOut);
+    bool held = false;
+    for (int f = 0; f < 600 && d.act != kPaNone; ++f) { pk.update(1.f / 60.f, 0, 0, 0, 0.f, false, 12.f, 6, w); held |= d.stick; }
+    CHECK(held && !d.stick && !pk.stickOut && d.plays == 1 && d.playDay == 6 && std::hypot(d.x, d.z) < 1.5f);
+    CHECK(std::fabs(d.happy - 36.f) < 0.01f);
+    // following: walk 30 m along z; the dog keeps up on your trail, then sits at your side when you stop
+    d.x = 0.f; d.z = -2.f; d.act = kPaNone; d.cur = -1.0; d.free = true; pk.trail.clear();
+    float pz = 0.f, worst = 0.f;
+    for (int f = 0; f < 60 * 20; ++f) {  // 1.5 m/s for 20 s
+      pz += 1.5f / 60.f;
+      pk.record(0.f, 0.f, pz, true, w);
+      pk.update(1.f / 60.f, 0.f, 0.f, pz, 0.f, true, 12.f, 6, w);
+      if (f > 120) worst = std::max(worst, std::hypot(d.x, d.z - pz));
+    }
+    printf("  following at a walk: at most %.2f m behind\n", worst);
+    CHECK(worst < 4.5f && d.z < pz);
+    for (int f = 0; f < 60 * 6; ++f) pk.update(1.f / 60.f, 0.f, 0.f, pz, 0.f, false, 12.f, 6, w);
+    const float side = std::hypot(d.x, d.z - pz);
+    printf("  stopped: %.2f m away, %.2f m to the side, posture %d\n", side, std::fabs(d.x), d.post);
+    CHECK(side > 0.8f && side < 1.4f && std::fabs(d.x) > 0.7f && d.post == kPoSit);
+    CHECK(pk.near(0.f, pz, 0.f, 1.f) < 0);                                   // at your side: turn to it for E
+    CHECK(pk.near(0.f, pz, d.x / side, (d.z - pz) / side) == kPetDog);
+    // the shore: walk out to sea (x > 50) and the dog waits on the beach
+    d.x = 40.f; d.z = 0.f; d.cur = -1.0; d.free = true; d.beside = false; pk.trail.clear();
+    float px = 40.f;
+    for (int f = 0; f < 60 * 15; ++f) {
+      px = std::min(px + 1.5f / 60.f, 60.f);
+      pk.record(px, 0.f, 0.f, true, w);
+      pk.update(1.f / 60.f, px, 0.f, 0.f, 1.5708f, px < 60.f, 12.f, 6, w);
+    }
+    printf("  you at x %.1f in the sea, the dog at x %.2f\n", px, d.x);
+    CHECK(d.x <= 50.f && d.x > 47.f);
+    // stay: walk away and it's still there
+    d.x = 0.f; d.z = 0.f; d.beside = false;
+    CHECK(pk.setMode(kPetDog, kPetStay, w).find("STAYS") != std::string::npos && d.mode == kPetStay);
+    for (int f = 0; f < 300; ++f) pk.update(1.f / 60.f, 0.f, 0.f, 10.f + f * 0.05f, 0.f, true, 12.f, 6, w);
+    CHECK(std::hypot(d.x, d.z) < 0.01f);
+    CHECK(pk.setMode(kPetDog, kPetHome, w).find("NO HOME") != std::string::npos && d.mode == kPetStay);
+    // overjoyed: the goal's step
+    d.happy = 90.f; pk.update(1.f / 60.f, 0.f, 0.f, 0.f, 0.f, false, 12.f, 6, w); CHECK(d.joy == 1);
+    // villagers: one who knows you meets your dog once; a stranger doesn't; a stray's told of once
+    Village v; v.resize(4); TalkSpecial s;
+    VillageCtx pc = c; pc.petNear = kPetDog; pc.petName = "Rex"; pc.strays = 1 << kPetCat; pc.petsYours = 1; pc.petFedDays = 2; pc.petPlays = 1; pc.petJoy = 1;
+    v.mem[0].talks = 1; v.mem[1].talks = 0; v.mem[2].talks = 3;
+    CHECK(!v.petLine(pc, 1, s));
+    CHECK(v.petLine(pc, 0, s) && s.written.find("Rex") != std::string::npos && say(c.names[0], s) && v.mem[0].petSeen == 1 && v.life.petMet == 1);
+    CHECK(!v.petLine(pc, 0, s));  // (only one talk with them so far: no stray news either)
+    CHECK(v.petLine(pc, 2, s) && say(c.names[2], s) && v.life.petMet == 2);
+    CHECK(v.petLine(pc, 2, s) && s.written.find("cat") != std::string::npos && say(c.names[2], s) && v.strayTold == 2);
+    CHECK(!v.petLine(pc, 2, s));
+    { VillageCtx cc = pc; cc.petNear = kPetCat; cc.petName = "Milo"; CHECK(v.petLine(cc, 2, s) && say(c.names[2], s) && v.mem[2].petSeen == 3); }
+    for (int i = 0; i < 3; ++i)  // every way of meeting each pet passes its own check
+      for (int k = 0; k < 2; ++k) {
+        Village o; o.resize(4); o.mem[size_t(i)].talks = 1;
+        VillageCtx cc = pc; cc.petNear = k; cc.petName = k ? "Milo" : "Rex";
+        CHECK(o.petLine(cc, i, s) && s.written.find(cc.petName) != std::string::npos && say(c.names[i], s));
+      }
+    CHECK(v.goalMetric(pc, kMetPetAdopt) == 1 && v.goalMetric(pc, kMetPetFed) == 2 && v.goalMetric(pc, kMetPetPlay) == 1);
+    CHECK(v.goalMetric(pc, kMetPetMet) == 3 && v.goalMetric(pc, kMetPetJoy) == 1);
+    v.lifeGoal = kGoalPet; v.goalUpdate(pc); CHECK(v.goalSteps[kGoalPet] == 1);  // (fed on 2 days of 3)
+    { Village o = v; o.mem[0].petSeen = -1; o.strayTold = 12; o.validate(4, 2); CHECK(o.mem[0].petSeen == 3 && o.strayTold == 0); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

@@ -1,0 +1,13 @@
+# test fixture for tests/golden.sh (stray view): a new day near the stray dog's haunt by the green, fish in the bag
+pos -20.35 3.0 25.99
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.78 -0.3
+discovered 0
+bag 0 0 0 0 0 0 0 0 0 0 0 0 3 0 0 0 0 0 0 0 0 0 0 0 0 0 0

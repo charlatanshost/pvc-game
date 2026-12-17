@@ -56,10 +56,10 @@ Pick a window that fits your screen (the title bar needs some room too).
 | R | new game: all orbs back, timer and discoveries reset |
 | J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
 | Q | beside a piece of furniture or a yard piece you made: pick it up (the only way to pick up a chair or garden bench, since E sits on it) |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
-| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -102,6 +102,7 @@ The character blinks, and walks, jumps and swings its arms in the game.
 - **Explorer:** find 5 orbs, discover 5 places, meet someone from another village, find 15 orbs, find every orb.
 - **Builder:** hear about the bridge, see its posts put in, lend a hand at it, see its deck laid, finish it (see "The village project" below).
 - **Homesteader:** build something for your yard, light a lamp post, have a villager admire your yard, put up 8 fences or gates, make your yard 15 pieces (see "Your yard" below).
+- **Animal friend:** take in a stray, feed your pet on 3 days, play with it 5 times, introduce it to 4 villagers, make it overjoyed (see "Pets" below).
 
 Each milestone puts a reward in your bag (shown on the goals page), announced at the top of the screen. When you finish a goal, friends talk about it the next time you meet. Loading an older save marks the milestones you've already reached, without rewards.
 
@@ -185,10 +186,16 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
-| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader; test aid) |
+| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader, 8 Animal friend; test aid) |
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
+| `PVC_PETS` | `1` | `0`: no pets or strays (open world) |
+| `PVC_PET` | unset | test aid: `dog`, `cat` or `both` yours at the start (named REX and MILO), following you; `PVC_PETMODE=2` staying, `3` sent home; `PVC_PETFRONT=1` puts them in front of you, facing you |
+| `PVC_PETLOOK` | unset | `coat,marks,ears,catcoat,catmarks`: your pets' looks (test views) |
+| `PVC_AUTOPET` | unset | test aid: open the menu of the pet in front of you, then press `n` (1-7); `61`-`63`: its looks page, then that key there. `PVC_PETNAME=name` types the name when asked |
+| `PVC_PETLOG` | off | `1`: print each pet's state twice a second |
+| `PVC_AUTOWALK_FRAMES` | unset | `n`: with `PVC_AUTOWALK`, stop walking after n frames (test views) |
 | `PVC_GOALLOG` | off | `1`: print each milestone reached to the terminal |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
 | `PVC_TRIP` | off | `i,village[,from,until]`: villager i spends the day in village (index, in `npc` line order) from hour `from` (default 0) to `until` (24); no other trips are planned (test aid) |
@@ -600,6 +607,35 @@ arbor. Q beside a piece picks it up again (E too, except for the bench).
 
 A villager you're FRIENDLY with who's talked to you before mentions each kind of thing in your
 yard once, the newest first. It's the Homesteader life goal.
+
+**Pets.** Two strays live in the village: a golden dog that hangs about near the green and a
+grey striped cat by the door of the house nearest the fire. A villager who's talked to you twice
+tells you about one. Go up to it and press E (facing it) for its menu:
+- 1 pet it: a stray that's never eaten from your hand backs away.
+- 2 feed it, from your bag: a dog prefers a dish, then fish or eggs; a cat prefers fish, then a
+  dish or eggs. Once a day. Feed a stray on 3 different days and it's yours. Name it (type the
+  name, Enter; Backspace rubs out; up to 10 letters; Enter on its own: SCOUT for the dog, MISTY
+  for the cat).
+
+Your pet follows you, walking where you walked, so it goes through doors and round whatever you
+went round; across open ground it cuts straight to you. When you stop, it comes round to sit at
+your side, then lies down, then falls asleep. It waits at the shore rather than swim, and if it
+falls far behind out of sight it catches up. At night, when you're home, it goes to its bed: the
+dog lies in front of the stove, the cat curls up on your bed. With your own pet, the menu has:
+- 1 pet it, 2 feed it (once a day).
+- 3 play: throw a stick for the dog, which bounds after it and brings it back (it needs a few
+  metres of open ground ahead of you); the cat crouches, tail twitching, and pounces.
+- 4 stay (it sits where it is till you come back and press 4 again: come along).
+- 5 go home (if you have a house): it waits there, and follows you about your yard.
+- 6 its looks: 1 coat (8 colors), 2 markings (plain, white socks and a bib, patches, stripes),
+  3 the dog's ears (pricked or floppy). 7 a new name.
+
+Its mood shows on the menu and the E prompt: OVERJOYED, HAPPY, CONTENT, LONELY or SULKING. Each
+day it hasn't been fed (-25), played with (-10) or petted (-10) it's less happy; a day with all
+three makes it happier (+5). Feeding (+15), petting (+10, then +3 the same day) and playing (+8,
+then +3) cheer it up. A sulking pet won't play till you've fed and petted it. A villager who's
+talked to you before meets each of your pets once, by name, when it's with you. It's the Animal
+friend life goal.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

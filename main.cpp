@@ -35,6 +35,7 @@ using namespace sycl;
 #include "errand.hpp"
 #include "forage.hpp"
 #include "creatures.hpp"
+#include "pet.hpp"
 #include "footprints.hpp"
 #include "llm.hpp"
 #include "world.hpp"
@@ -1026,6 +1027,10 @@ int main(int argc, char **argv) {
   auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
   Forage forage;  // things growing wild to pick (built below)
   Creatures creatures; CreatureWorld creatureWorld;  // the animals (creatures.hpp; built below, drawn as items)
+  PetPack pets; PetWorld petWorld; bool petsOn = false;  // your pets (pet.hpp): the stray dog and cat, till they're yours
+  float petStrayAt[6] = {};                             // the strays' haunts (a new game puts them back)
+  int nearPet = -1, petOpen = -1, petDay = -1;          // the pet in reach; the one whose menu is open
+  bool petLooks = false, naming = false; int namingPet = -1; std::string nameBuf;  // its looks page; typing a name
   // the village's view of the world, for errands and memories
   auto villageCtx = [&]() {
     VillageCtx c;
@@ -1055,6 +1060,16 @@ int main(int argc, char **argv) {
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
     c.bridge = bridge.on;
+    if (petsOn) {  // your pets: the one with you, the strays still about, what the Animal friend goal counts
+      float bd = 6.f;
+      for (int k = 0; k < kPets; ++k) {
+        const Pet &p = pets.pets[k];
+        if (!p.yours()) { c.strays |= 1 << k; continue; }
+        ++c.petsYours; c.petFedDays += p.fedDays; c.petPlays += p.plays; c.petJoy |= p.joy;
+        const float d = std::hypot(p.x - gameHost->pos.x, p.z - gameHost->pos.z);
+        if (d < bd) { bd = d; c.petNear = k; c.petName = titleCase(p.name); }
+      }
+    }
     if (homeIdx >= 0) { c.home = true; c.homeX = world.houses[size_t(homeIdx)].door.x; c.homeZ = world.houses[size_t(homeIdx)].door.z; }
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
@@ -1140,8 +1155,10 @@ int main(int argc, char **argv) {
     if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG")) printf("yard: %zu pieces, %d solids, %d lamps\n", now.size() / 4, ss.n, lamps);
     return true;
   };
+  std::array<int, 4> petLookNow{2, 1, 5, 3};  // your pets' coats for the items (pet.hpp: the dog's color and markings, the cat's)
   auto uploadItems = [&](V3 at, const Camera *view) {
     ItemsState is{};
+    for (int k = 0; k < 4; ++k) is.petLook[k] = petLookNow[size_t(k)];
     V3 vf{0, 0, 1};
     if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
     // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see, -5 your fishing float, -6 an animal
@@ -1358,8 +1375,13 @@ int main(int argc, char **argv) {
     for (const char *tp = test; tp && terrain; tp = strchr(tp, ';') ? strchr(tp, ';') + 1 : nullptr) {
       float ty = 0.f, ta = 0.f;
       const int got = sscanf(tp, "%d,%f,%f,%f,%f", &kind, &x, &z, &ty, &ta);
-      if (got >= 3) push(x, terrain->heightAt(x, z) - (kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds ? 0.02f : 0.01f), z, ty * 0.0174533f, kind,
-                         kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds ? -6 : -1, ta);
+      const bool animal = (kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds) || (kind >= 55 && kind <= 57);
+      if (got >= 3) push(x, terrain->heightAt(x, z) - (animal ? 0.02f : 0.01f), z, ty * 0.0174533f, kind, animal ? -6 : -1, ta);
+    }
+    if (petsOn && game) {  // your pets (and the strays), the stick in the air or on the ground
+      for (const Pet &p : pets.pets)
+        if (std::hypot(p.x - at.x, p.z - at.z) < 120.f) push(p.x, p.y + p.hop - 0.01f, p.z, p.yaw, 55 + p.kind, -6, p.pose());
+      if (pets.stickOut) push(pets.stickX, pets.stickY, pets.stickZ, pets.stickYaw + 1.5708f, 57, -6);
     }
     if (!creatures.all.empty()) {  // the animals near you (before the plants: these come and go)
       static std::vector<int> nearC;
@@ -1986,6 +2008,84 @@ int main(int argc, char **argv) {
       for (const Creature &c : creatures.all)
         printf("animal %s at %.1f %.1f %.1f (%.0f m)\n", c.kind == kDeer ? "deer" : c.kind == kFox ? "fox" : "rabbit", c.x, c.y, c.z, std::hypot(c.x, c.z));
   }
+  // your pets (pet.hpp): what they know of the island; the stray dog's haunt near the green, the cat's by a house
+  if (terrain && openWorld && fireOn && !(getenv("PVC_PETS") && !atoi(getenv("PVC_PETS")))) {  // PVC_PETS=0: none
+    PetWorld &pw = petWorld;
+    auto onDeck = [&](float x, float z) {
+      for (int k = 0; k < decksUp.n; ++k) {
+        const Deck &e = decksUp.d[k]; const float dx = x - e.c.x, dz = z - e.c.z;
+        if (std::fabs(dx * e.ux + dz * e.uz) < e.hl + 0.1f && std::fabs(dz * e.ux - dx * e.uz) < e.hw + 0.1f) return true;
+      }
+      return false;
+    };
+    pw.ground = [&](float x, float z) { return terrain->heightAt(x, z); };
+    pw.wet = [&, onDeck](float x, float z) { return terrain->heightAt(x, z) < terrain->waterLevel() - 0.05f && !onDeck(x, z); };
+    pw.clear = [&](float x, float z, float r) {
+      if (terrain->heightAt(x, z) < terrain->waterLevel() + 0.05f || !terrain->trunkClear(x, z, r) || nearFireAt(x, z, 1.5f)) return false;
+      for (const HousePlaced &h : world.houses) {  // (outside the walls: the house's box and a little)
+        const float lx = std::fabs(dot(V3{x, 0.f, z} - h.center, V3{h.out.z, 0.f, -h.out.x})), lz = std::fabs(dot(V3{x, 0.f, z} - h.center, h.out));
+        if (lx < h.info.w * 0.5f + 0.3f + r && lz < h.info.d * 0.5f + 0.3f + r) return false;
+      }
+      for (int i = 0; i < world.state.nProps; ++i) {
+        const PropInstance &pr = world.state.props[i];
+        const float dx = x - pr.pos.x, dz = z - pr.pos.z, e = pr.radius + r;
+        if (dx * dx + dz * dz < e * e) return false;
+      }
+      const Solids &ss = world.state.solids;  // (your yard's fences and posts)
+      for (int k = 0; k < ss.n; ++k) {
+        const Solid &b = ss.s[k]; const float dx = x - b.c.x, dz = z - b.c.z;
+        if (std::fabs(dx * b.ux + dz * b.uz) < b.hx + r && std::fabs(dz * b.ux - dx * b.uz) < b.hz + r) return false;
+      }
+      return true;
+    };
+    pw.inHouse = [&](float x, float z) {
+      if (homeIdx < 0) return false;
+      const V3 d{x - homeC.x, 0.f, z - homeC.z};
+      return std::fabs(dot(d, homeSide)) < homeW && std::fabs(dot(d, homeOut)) < homeD;
+    };
+    pw.seen = [&](float x, float y, float z) {
+      const V3 d = V3{x, y + 0.3f, z} - cam.pos; const float l = len(d);
+      if (l > 90.f) return false;
+      if (l < 1.f) return true;
+      const float cp = std::cos(cam.pitch);
+      return dot(d, V3{std::sin(cam.yaw) * cp, std::sin(cam.pitch), std::cos(cam.yaw) * cp}) > 0.5f * l;
+    };
+    if (homeIdx >= 0) {  // where each sleeps at home: the dog before the stove, the cat at the foot of your bed
+      pw.homeX = homeC.x; pw.homeZ = homeC.z; pw.homeR = kYardR;
+      const V3 db = furn[kFurnStove].p + homeOut * 0.85f, cb = furn[kFurnBed].p + homeSide * 0.5f;  // (on the quilt, 0.52 m up)
+      pw.bedX[kPetDog] = db.x; pw.bedY[kPetDog] = furn[kFurnStove].p.y; pw.bedZ[kPetDog] = db.z; pw.bedYaw[kPetDog] = homeYaw + 1.3f;
+      pw.bedX[kPetCat] = cb.x; pw.bedY[kPetCat] = furn[kFurnBed].p.y + 0.52f; pw.bedZ[kPetCat] = cb.z; pw.bedYaw[kPetCat] = homeYaw - 0.6f;
+    }
+    // the dog: on open ground 9-15 m from the fire, the side away from the houses' middle if it can
+    bool got = false;
+    for (int ring = 0; ring < 4 && !got; ++ring)
+      for (int a = 0; a < 16 && !got; ++a) {
+        const float r = 9.f + 2.f * ring, an = 0.4f + 6.2831853f * a / 16.f;
+        const float x = fireP.x + r * std::sin(an), z = fireP.z + r * std::cos(an);
+        if (!pw.clear(x, z, 0.8f) || !terrain->clearSpot(x, z, 0.6f, 0.3f)) continue;
+        petStrayAt[0] = x; petStrayAt[1] = terrain->heightAt(x, z); petStrayAt[2] = z; got = true;
+      }
+    // the cat: beside the front door of the villagers' house nearest the fire
+    const HousePlaced *ch = nullptr; float hd = 1e9f;
+    for (const HousePlaced &h : world.houses)
+      if (!h.home && std::hypot(h.door.x - fireP.x, h.door.z - fireP.z) < hd) { hd = std::hypot(h.door.x - fireP.x, h.door.z - fireP.z); ch = &h; }
+    bool gotCat = false;
+    if (ch) {
+      const V3 side{ch->out.z, 0.f, -ch->out.x};
+      for (float sd : {1.3f, -1.3f, 2.f, -2.f})
+        for (float o : {1.f, 1.6f})
+          if (!gotCat) {
+            const V3 c = ch->door + ch->out * o + side * sd;
+            if (!terrain->clearSpot(c.x, c.z, 0.3f, 0.3f)) continue;
+            petStrayAt[3] = c.x; petStrayAt[4] = terrain->heightAt(c.x, c.z); petStrayAt[5] = c.z; gotCat = true;
+          }
+    }
+    petsOn = got && gotCat;
+    if (petsOn) pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]);
+    if (getenv("PVC_LIST_OBJ"))
+      printf("pets: %s; the stray dog at %.1f %.1f %.1f, the cat at %.1f %.1f %.1f\n", petsOn ? "on" : "off", petStrayAt[0], petStrayAt[1], petStrayAt[2],
+             petStrayAt[3], petStrayAt[4], petStrayAt[5]);
+  }
   if (getenv("PVC_LIST_OBJ") && !forage.spots.empty()) {  // test aid: the plants nearest the start
     std::vector<int> near;
     forage.nearest(0.f, 0.f, 120.f, 0, 20, near);
@@ -2002,6 +2102,7 @@ int main(int argc, char **argv) {
       if (forage.picked[k] >= 0 && day - forage.picked[k] < regrowDays(forage.spots[k].kind)) d.picked.push_back({int(k), forage.picked[k]});
     for (const WorkThing &w : workThings) d.work.push_back({w.amt, w.sown});
     for (const WorkThing &w : piles) d.piles.push_back(w.amt);
+    if (petsOn) { for (int k = 0; k < kPets; ++k) d.pets[k] = pets.pets[k]; d.petsSaved = true; }
     bool ok = writeSave(d, savePath);
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
@@ -2102,12 +2203,46 @@ int main(int argc, char **argv) {
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     seedWardrobe();
+    if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
+      if (d.petsSaved) for (int k = 0; k < kPets; ++k) pets.pets[k] = d.pets[k];
+      else pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]);
+      pets.trail.clear(); pets.stickOut = false; petOpen = -1; naming = false;
+    }
     if (openWorld) village.goalUpdate(villageCtx(), true);
     say("GAME LOADED");
     return true;
   };
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (openWorld) seedWardrobe();
+  if (petsOn && getenv("PVC_PET")) {  // test aid: dog, cat or both yours at the start, following you (PVC_PETMODE=2 staying, 3 at home)
+    const std::string w = getenv("PVC_PET");
+    const int mode = getenv("PVC_PETMODE") ? std::clamp(atoi(getenv("PVC_PETMODE")), 1, 3) : kPetFollow;
+    for (int k = 0; k < kPets; ++k) {
+      if (w != "both" && w != kPetKindName[k] && w != (k ? "cat" : "dog")) continue;
+      Pet &p = pets.pets[k];
+      p.mode = mode; p.name = k ? "MILO" : "REX"; p.happy = 70.f; p.moodDay = day; p.trust = kPetTrust;
+      const V3 me = gameHost->pos;
+      static const bool front = getenv("PVC_PETFRONT") != nullptr;  // test: in front of you, facing you
+      const float a = cam.yaw + (front ? (w == "both" && k ? -0.45f : 0.45f) : k ? 2.6f : 3.6f), r = front ? 1.7f : 1.8f;  // (behind you)
+      p.x = me.x + r * std::sin(a); p.z = me.z + r * std::cos(a); p.y = terrain->heightAt(p.x, p.z);
+      if (petWorld.inHouse(me.x, me.z)) p.y = me.y;
+      p.yaw = front ? cam.yaw + 3.14159f : cam.yaw; p.spotX = p.x; p.spotY = p.y; p.spotZ = p.z; p.cur = -1.0; p.free = true;
+    }
+  }
+  auto finishName = [&]() {  // the name typed (none: it keeps the one it had, or its kind's)
+    naming = false;
+    if (namingPet < 0 || namingPet >= kPets) return;
+    Pet &p = pets.pets[namingPet];
+    if (!petName(nameBuf).empty()) p.name = petName(nameBuf);
+    if (p.name.empty()) p.name = namingPet == kPetDog ? "SCOUT" : "MISTY";
+    say("YOUR " + std::string(p.word()) + " IS CALLED " + p.name, 3.f);
+  };
+  if (petsOn && getenv("PVC_PETLOOK")) {  // test aid: dogCoat,dogMarks,dogEars,catCoat,catMarks
+    int v[5] = {pets.pets[0].coat, pets.pets[0].marks, pets.pets[0].ears, pets.pets[1].coat, pets.pets[1].marks};
+    sscanf(getenv("PVC_PETLOOK"), "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]);
+    pets.pets[0].coat = std::clamp(v[0], 0, kPetCoats - 1); pets.pets[0].marks = std::clamp(v[1], 0, kPetMarks - 1); pets.pets[0].ears = v[2] ? 1 : 0;
+    pets.pets[1].coat = std::clamp(v[3], 0, kPetCoats - 1); pets.pets[1].marks = std::clamp(v[4], 0, kPetMarks - 1);
+  }
   if (openWorld && game) village.goalUpdate(villageCtx(), true);  // (milestones already reached: marked, not announced)
   if (const char *pj = getenv("PVC_PROJECT")) {  // test aid: the bridge at stage n (-1..3), "n.f" with its materials in and f of the work done
     village.projStage = std::min(std::max(atoi(pj), -1), kProjStages);
@@ -2148,6 +2283,12 @@ int main(int argc, char **argv) {
       if (e.type == KeyPress || e.type == KeyRelease) {
         KeySym ks = XLookupKeysym(&e.xkey, 0);
         bool down = e.type == KeyPress;
+        if (naming && down) {  // naming a pet: letters, Backspace rubs one out, Enter (or Escape) is done
+          if (ks >= XK_a && ks <= XK_z) nameBuf = petName(nameBuf + char('A' + (ks - XK_a)));
+          else if (ks == XK_BackSpace && !nameBuf.empty()) nameBuf.pop_back();
+          else if (ks == XK_Return || ks == XK_KP_Enter || ks == XK_Escape) finishName();
+          continue;
+        }
         if (ks == XK_Escape) running = false;
         if (ks == XK_Shift_L || ks == XK_Shift_R) shiftDown = down;
         if (down && ks == XK_bracketleft) { hour -= 0.5f; resetAccum = true; }
@@ -2283,7 +2424,10 @@ int main(int argc, char **argv) {
     auto submitTick = [&](bool early) {
       const V3 fw{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, rt{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
       V3 wish{0, 0, 0};
-      static const bool autoWalk = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W
+      static const bool autoWalkOn = getenv("PVC_AUTOWALK") != nullptr;  // test: hold W (PVC_AUTOWALK_FRAMES=n: for n frames)
+      static const int autoWalkN = getenv("PVC_AUTOWALK_FRAMES") ? atoi(getenv("PVC_AUTOWALK_FRAMES")) : 1 << 30;
+      static int autoWalkF = 0;
+      const bool autoWalk = autoWalkOn && autoWalkF++ < autoWalkN;
       if (!customizing && sitPiece < 0 && !bookOpen) {  // (sitting: a move key stands you up first; the book: W/S choose)
         if (keys['w'] || autoWalk) wish = wish + fw;
         if (keys['s']) wish = wish - fw;
@@ -2310,6 +2454,7 @@ int main(int argc, char **argv) {
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
         village.reset(); village.resize(crowd ? crowd->count() : 0);
+        if (petsOn) { pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]); petOpen = -1; naming = false; }
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
       }
@@ -2557,6 +2702,26 @@ int main(int argc, char **argv) {
       last = me;
       creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
     }
+    if (petsOn && game) {  // your pets: your footsteps, a new day's mood, a step each; what happened, said
+      const V3 me = gameHost->pos;
+      const float pdt = (animPaused || customizing) ? 0.f : dt;
+      petWorld.home = homeIdx >= 0 && village.homeOwned();
+      pets.record(me.x, me.y, me.z, gameHost->onGround && !fly, petWorld);
+      static double lastS = -1.0; static float still = 0.f;  // you're on the move while your trail grows (not pushing at a wall)
+      const double sNow = pets.trail.empty() ? 0.0 : pets.trail.back().s;
+      if (std::fabs(sNow - lastS) > 1e-4) { lastS = sNow; still = 0.f; } else still += pdt;
+      const bool moving = still < 0.45f;
+      if (day != petDay) { pets.newDay(day); petDay = day; }
+      pets.update(pdt, me.x, me.y, me.z, cam.yaw, moving, hour, day, petWorld);
+      for (const std::string &m : pets.said) say(m, 3.f);
+      pets.said.clear();
+      petLookNow = {pets.pets[0].coat, pets.pets[0].marks, pets.pets[1].coat, pets.pets[1].marks};
+      static const bool petLog = getenv("PVC_PETLOG") != nullptr;  // test aid: where they are and what they're doing, twice a second
+      if (petLog && frames % 30 == 0)
+        for (const Pet &p : pets.pets)
+          printf("pet %s mode %d at %.2f %.2f %.2f yaw %.2f speed %.2f post %d/%.2f act %d free %d cur %.1f trail %.1f | you %.2f %.2f %.2f (%.2f m) pose %.2f hop %.2f\n", p.word(), p.mode, p.x, p.y,
+                 p.z, p.yaw, p.speed, p.post, p.postB, p.act, int(p.free), p.cur, pets.trail.empty() ? 0.0 : pets.trail.back().s, me.x, me.y, me.z, std::hypot(p.x - me.x, p.z - me.z), p.pose(), p.hop);
+    }
     // NPCs: move on the GPU, then pose and bake the ones worth drawing
     static const bool matSort = getenv("PVC_MATSORT") && atoi(getenv("PVC_MATSORT"));  // experiment, see FINDINGS
     if (wf) wf->matSort = matSort;
@@ -2628,6 +2793,77 @@ int main(int argc, char **argv) {
         if (trackNpc >= 0 && (trackNpc >= crowd->count() || nearNpc == trackNpc)) {  // found them
           if (trackNpc < crowd->count()) { std::string m = "YOU FOUND " + std::string(crowd->name(trackNpc)); for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); say(m, 3.f); }
           trackNpc = -1;
+        }
+        // your pets (pet.hpp): E with one in front of you (nobody to talk to, nothing in your arms) opens
+        // what you can do with it; 1-7 do it; its looks page and typing its name are pages of the same
+        nearPet = -1;
+        // (last frame's fire, furniture, garden, fishing, wood and pieces come first: a pet sitting beside
+        // you shouldn't take E from them)
+        const bool elseInReach = nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || (nearWood >= 0 && chopSpot < 0) || nearSite || nearPiece >= 0;
+        if (petsOn && talkNpc < 0 && nearNpc < 0 && !bookOpen && !elseInReach && !(homeIdx >= 0 && village.homeOwned() && village.carried() >= 0) && sitPiece < 0)
+          nearPet = pets.near(me.x, me.z, std::sin(cam.yaw), std::cos(cam.yaw));
+        if (petOpen >= 0 && (std::hypot(pets.pets[petOpen].x - me.x, pets.pets[petOpen].z - me.z) > 4.f || talkNpc >= 0)) { petOpen = -1; petLooks = false; }
+        static const int autoPet = getenv("PVC_AUTOPET") ? atoi(getenv("PVC_AUTOPET")) : 0;  // test: open the nearest pet's menu, then press n (1-7; 61-63: looks)
+        static int autoPetT = 0;
+        if (autoPet && nearPet >= 0 && petOpen < 0 && ++autoPetT == 40) talkPressed = true;
+        if (autoPet && petOpen >= 0 && ++autoPetT == 70) { giveKey = (autoPet > 9 ? autoPet / 10 : autoPet) - 1; }
+        if (autoPet > 9 && petLooks && ++autoPetT == 100) giveKey = autoPet % 10 - 1;
+        if (naming && getenv("PVC_PETNAME")) { static int nt = 0; if (++nt == 40) { nameBuf = getenv("PVC_PETNAME"); finishName(); } }  // test: type it
+        if (naming) talkPressed = false;
+        if (!naming && talkPressed && petOpen >= 0) { if (petLooks) petLooks = false; else petOpen = -1; talkPressed = false; giveKey = -1; }
+        else if (!naming && talkPressed && nearPet >= 0) { petOpen = nearPet; petLooks = false; talkPressed = false; giveKey = -1; }
+        if (petOpen >= 0 && giveKey >= 0 && !naming) {
+          Pet &p = pets.pets[petOpen];
+          const int k = giveKey + 1;
+          std::string m;
+          auto word = [&](int it) {  // (a dish by its full name: the grilled fish, not the fish)
+            std::string w = kErrandItems[it][it >= kItemDish && it < kItemDish + kDishCount ? 0 : 1];
+            if (w.find(" of ") != std::string::npos) w = w.substr(w.find(" of ") + 4);
+            for (char &ch : w) ch = char(std::toupper((unsigned char)ch)); return w; };
+          if (petLooks) {  // its looks: coat, markings, the dog's ears
+            if (k == 1) { p.coat = (p.coat + 1) % kPetCoats; m = std::string("COAT: ") + kPetCoatName[p.coat]; }
+            if (k == 2) { p.marks = (p.marks + 1) % kPetMarks; m = std::string("MARKINGS: ") + kPetMarkName[p.marks]; }
+            if (k == 3 && p.kind == kPetDog) { p.ears = !p.ears; m = p.ears ? "EARS: FLOPPY" : "EARS: PRICKED"; }
+            if (!m.empty()) say(m, 2.f);
+          } else if (!p.yours()) {  // a stray: pet it, or feed it
+            if (k == 1) m = pets.pat(petOpen, day);
+            if (k == 2) {
+              bool adopted = false;
+              village.bag.resize(size_t(kItemKinds));
+              m = pets.feed(petOpen, village.bag, day, word, adopted);
+              if (adopted) { naming = true; namingPet = petOpen; nameBuf.clear(); petOpen = -1; }
+            }
+            if (!m.empty()) say(m, 3.5f);
+          } else {
+            if (k == 1) m = pets.pat(petOpen, day);
+            if (k == 2) { bool adopted = false; village.bag.resize(size_t(kItemKinds)); m = pets.feed(petOpen, village.bag, day, word, adopted); }
+            if (k == 3) {  // play: the stick off to one side ahead (where you can see the chase past yourself), as far
+                           // as there's open ground to 7 m; the other side next time (the cat: a pounce toward you)
+              static int throwSide = 1;
+              throwSide = -throwSide;
+              float lx = me.x, lz = me.z; bool room = false;
+              for (float ang : {0.5f * float(throwSide), -0.5f * float(throwSide), 0.f})
+                for (float dd = 7.f; dd >= 3.f && !room && p.kind == kPetDog; dd -= 1.f) {
+                  const float fx = std::sin(cam.yaw + ang), fz = std::cos(cam.yaw + ang);
+                  room = true;
+                  for (float t = 0.5f; t <= dd && room; t += 0.5f) room = petWorld.clear(me.x + fx * t, me.z + fz * t, 0.2f) && !petWorld.wet(me.x + fx * t, me.z + fz * t);
+                  if (room) { lx = me.x + fx * dd; lz = me.z + fz * dd; }
+                }
+              if (p.kind == kPetCat) {
+                const float dx = me.x - p.x, dz = me.z - p.z, dd = std::max(std::hypot(dx, dz), 0.1f), go = std::clamp(dd - 0.6f, 0.f, 1.f);
+                lx = p.x + dx / dd * go; lz = p.z + dz / dd * go; room = true;
+              }
+              m = pets.play(petOpen, day, me.x, me.y, me.z, lx, terrain ? terrain->heightAt(lx, lz) : me.y, lz, room);
+            }
+            if (k == 4) m = pets.setMode(petOpen, p.mode == kPetFollow ? kPetStay : kPetFollow, petWorld);
+            if (k == 5 && p.mode != kPetHome) m = pets.setMode(petOpen, kPetHome, petWorld);
+            if (k == 6) { petLooks = true; m.clear(); }
+            if (k == 7) { naming = true; namingPet = petOpen; nameBuf = p.name; petOpen = -1; }
+            if (!m.empty()) say(m, 3.f);
+            if (k >= 3 && k <= 5) petOpen = -1;
+          }
+          if (talkLog && !m.empty()) printf("pet %d key %d: %s\n", petOpen, k, m.c_str());
+          giveKey = -1;
         }
         // the cooking fire: E beside it (with nobody to talk to) opens the recipes; 1-5 cooks one
         nearFurn = -1;  // at home: the bed, stove or chest in reach (the nearest)
@@ -4539,7 +4775,7 @@ int main(int argc, char **argv) {
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
         if (game && village.bagSlot(0) >= 0) {
-          std::string b = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0)) ? "GIVE:" : "BAG:";
+          std::string b = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE:" : "BAG:";
           for (int k = 0; k < 9; ++k) {
             const int it = village.bagSlot(k);
             if (it < 0) break;
@@ -4556,11 +4792,40 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0)) {
+        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
-          if (talkNpc < 0 && emoteMode) {  // Z: what to do (the villagers about will see)
+          if (naming && namingPet >= 0) {  // typing a pet's name
+            lines.push_back("NAME YOUR " + std::string(pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf)); cols.push_back(0xffd040);
+            lines.push_back("TYPE IT, THEN ENTER    BACKSPACE  RUB OUT"); cols.push_back(0xc8ffe0);
+          } else if (petOpen >= 0 && talkNpc < 0) {  // what you can do with a pet (the stray, or yours)
+            const Pet &p = pets.pets[petOpen];
+            const int food = PetPack::foodFor(p.kind, village.bag);
+            std::string fw = food >= 0 ? kErrandItems[food][1] : "";
+            for (char &ch : fw) ch = char(std::toupper((unsigned char)ch));
+            if (petLooks) {
+              lines.push_back(p.title() + ": LOOKS - PRESS A NUMBER    E  BACK"); cols.push_back(0xffd040);
+              lines.push_back(std::string("1  COAT: ") + kPetCoatName[p.coat]); cols.push_back(0xc8ffe0);
+              lines.push_back(std::string("2  MARKINGS: ") + kPetMarkName[p.marks]); cols.push_back(0xc8ffe0);
+              if (p.kind == kPetDog) { lines.push_back(p.ears ? "3  EARS: FLOPPY" : "3  EARS: PRICKED"); cols.push_back(0xc8ffe0); }
+            } else if (!p.yours()) {
+              lines.push_back(p.title() + " - FED ON " + std::to_string(p.trust) + " OF " + std::to_string(kPetTrust) + " DAYS    E  CLOSE"); cols.push_back(0xffd040);
+              lines.push_back(p.trust ? "1  PET IT" : "1  PET IT - IT ISN'T SURE OF YOU"); cols.push_back(p.trust ? 0xc8ffe0 : 0x8a8a8a);
+              lines.push_back(p.fedDay == day ? "2  FEED IT - IT'S EATEN TODAY" : food >= 0 ? "2  FEED IT: " + fw : "2  FEED IT - NOTHING IN YOUR BAG FOR IT");
+              cols.push_back(p.fedDay != day && food >= 0 ? 0xc8ffe0 : 0x8a8a8a);
+            } else {
+              lines.push_back(p.title() + " - YOUR " + p.word() + " - " + p.moodWord() + "    E  CLOSE"); cols.push_back(0xffd040);
+              lines.push_back(p.pettedDay == day ? "1  PET - PETTED TODAY" : "1  PET"); cols.push_back(0xc8ffe0);
+              lines.push_back(p.fedDay == day ? "2  FEED - FED TODAY" : food >= 0 ? "2  FEED: " + fw : "2  FEED - NOTHING IN YOUR BAG FOR IT");
+              cols.push_back(p.fedDay != day && food >= 0 ? 0xc8ffe0 : 0x8a8a8a);
+              lines.push_back(std::string(p.kind == kPetDog ? "3  PLAY FETCH" : "3  PLAY WITH A GRASS STALK") + (p.playDay == day ? " - PLAYED TODAY" : ""));
+              cols.push_back(p.sulking() ? 0x8a8a8a : 0xc8ffe0);
+              lines.push_back(p.mode == kPetFollow ? "4  STAY HERE" : "4  COME ALONG"); cols.push_back(0xc8ffe0);
+              if (p.mode != kPetHome) { lines.push_back("5  GO HOME"); cols.push_back(petWorld.home ? 0xc8ffe0 : 0x8a8a8a); }
+              lines.push_back("6  LOOKS    7  NAME"); cols.push_back(0xc8ffe0);
+            }
+          } else if (talkNpc < 0 && emoteMode) {  // Z: what to do (the villagers about will see)
             lines.push_back("EMOTE - PRESS A NUMBER    Z  CLOSE"); cols.push_back(0xffd040);
             lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
             lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
@@ -4655,7 +4920,7 @@ int main(int argc, char **argv) {
             lines.push_back(fishState == kFishBite ? "A BITE!  E  PULL" : fishState != kFishOff ? "WAITING FOR A BITE...  E  REEL IN"
                             : village.bag[size_t(kItemFish)] >= kBagMax ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
             col = fishState == kFishBite ? 0xffd040 : 0xc8ffe0;
-          } else if (talkNpc < 0 && nearNpc < 0) {
+          } else if (talkNpc < 0 && nearNpc < 0 && nearPet < 0) {
             lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"
                             : nearFurn == kFurnBench ? "E  WORK AT THE BENCH" : nearFurn == kFurnShelf ? "E  YOUR SHELF"
                             : nearFurn == kFurnWardrobe ? "E  YOUR WARDROBE" : "E  COOK AT THE FIRE");
@@ -4727,6 +4992,9 @@ int main(int argc, char **argv) {
                 lines.push_back(walkWho == talkNpc ? "6  YOU CAN HEAD HOME NOW" : "6  COME FOR A WALK?"); cols.push_back(0xc8ffe0);
               }
             }
+          } else if (talkNpc < 0 && nearNpc < 0 && nearPet >= 0) {  // a pet in front of you
+            const Pet &p = pets.pets[nearPet];
+            lines.push_back("E  " + p.title() + (p.yours() ? std::string(" - ") + p.moodWord() : std::string(""))); col = 0xc8ffe0;
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
             if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];
@@ -4738,8 +5006,10 @@ int main(int argc, char **argv) {
           }
           int tw = 0;
           for (auto &l : lines) tw = std::max(tw, UiList::textWidth(l.c_str(), u));
-          const int lh = 10 * u, bh = int(lines.size()) * lh + 3 * u, bx = W / 2 - tw / 2 - 4 * u,
-                    by = std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
+          const bool petBox = talkNpc < 0 && (petOpen >= 0 || naming);  // (up on the left: the pet's on the ground near you, low on the screen)
+          const int lh = 10 * u, bh = int(lines.size()) * lh + 3 * u, bx = petBox ? std::max(4 * u, W / 4 - tw / 2 - 4 * u) : W / 2 - tw / 2 - 4 * u,
+                    by = petBox ? std::min(112 * u, bottomTop - 2 * u - bh)  // (below the top lines and messages)
+                                : std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
           L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
           for (size_t k = 0; k < lines.size(); ++k)
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);

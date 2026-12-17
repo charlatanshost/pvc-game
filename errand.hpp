@@ -109,6 +109,7 @@ struct NpcMemory {
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
   int projHeard = 0;           // the village project's stages they've remarked on being done (Village::projStage)
   int yardSeen = 0;            // the kinds of thing in your yard they've remarked on (bits by kind - kPieceYard0)
+  int petSeen = 0;             // your pets they've met (bits by pet.hpp PetKind)
   int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
@@ -247,19 +248,20 @@ constexpr int kFriendOutfit = 3;
 // is a count read from the game (Village::goalMetric) against a target. Progress counts for every
 // goal; the one you've chosen (Village::lifeGoal) is what the HUD follows. Each milestone gives a
 // reward (into the bag; the last a little more), and the villagers talk about a goal you finish.
-enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalYard, kGoalKinds };
+enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalYard, kGoalPet, kGoalKinds };
 constexpr int kGoalSteps = 5;
 enum { kMetFriendly, kMetFriends, kMetClose, kMetPeace, kMetAwayFriend, kMetHome, kMetPlaced, kMetShow, kMetGuests, kMetMeals,
        kMetCooked, kMetDishGifts, kMetRecipes, kMetFeast, kMetGathered, kMetFish, kMetHarvests, kMetFishSeasons, kMetSewn,
        kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll, kMetProject, kMetProjHelp,
-       kMetYard, kMetYardLamp, kMetYardFence, kMetYardPraise };
+       kMetYard, kMetYardLamp, kMetYardFence, kMetYardPraise, kMetPetAdopt, kMetPetFed, kMetPetPlay, kMetPetMet, kMetPetJoy };
 struct GoalStep { const char *what; int metric, need; int reward, rewardN; };
-[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder", "Homesteader"};
+[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder", "Homesteader", "Animal friend"};
 [[maybe_unused]] static const char *kGoalAbout[kGoalKinds] = {"make friends here, and in the next village", "a home of your own, and guests in it",
                                              "cook every dish, and share them", "live off the land and the lake",
                                              "make your own clothes, in every color", "the glowing orbs, and every place on the island",
                                              "help the village build a bridge across the narrows",
-                                             "make your yard your own: fences, lamps and flowers"};
+                                             "make your yard your own: fences, lamps and flowers",
+                                             "take in a stray, and make it the happiest pet on the island"};
 static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
     {{"Be friendly with 3 villagers", kMetFriendly, 3, 6, 1}, {"Become friends with 2 villagers", kMetFriends, 2, 3, 2},
      {"Help two who've quarreled make peace", kMetPeace, 1, 0, 2}, {"Make a friend in another village", kMetAwayFriend, 1, 5, 3},
@@ -284,7 +286,10 @@ static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
      {"Finish the bridge", kMetProject, 4, 6, 3}},
     {{"Build something for your yard", kMetYard, 1, 14, 3}, {"Light a lamp post", kMetYardLamp, 1, 10, 3},
      {"Have a villager admire your yard", kMetYardPraise, 1, 3, 2}, {"Put up 8 fences or gates", kMetYardFence, 8, 14, 4},
-     {"Make your yard: 15 pieces", kMetYard, 15, 6, 3}}};
+     {"Make your yard: 15 pieces", kMetYard, 15, 6, 3}},
+    {{"Take in a stray", kMetPetAdopt, 1, 12, 3}, {"Feed your pet on 3 days", kMetPetFed, 3, 2, 4},
+     {"Play with your pet 5 times", kMetPetPlay, 5, 17, 2}, {"Introduce your pet to 4 villagers", kMetPetMet, 4, 6, 3},
+     {"Make your pet overjoyed", kMetPetJoy, 1, 12, 5}}};
 // What you've done that the goals count (saved as a `life` line)
 struct LifeStats {
   int cooked = 0, dishes = 0;      // dishes cooked; which recipes (bits)
@@ -296,6 +301,7 @@ struct LifeStats {
   int wornGift = 0, feasts = 0;    // worn something a villager made you; dishes brought to the feast
   int projHelp = 0;                // spells of work you've put in at the village project
   int yardPraise = 0;              // villagers who've remarked on something in your yard
+  int petMet = 0;                  // villagers who've met your pet (and said so)
 };
 // The village project: a bridge across the lake's narrows, on the way to the next village (main.cpp
 // places it from the scene's `bridge` line). The woodcutter (or a friend) brings it up; it's built in
@@ -703,6 +709,10 @@ struct VillageCtx {
   float fireX = 0.f, fireZ = 0.f;
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
   bool bridge = false;               // there's a bridge to be built (the village project; a `bridge` line)
+  // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
+  // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
+  int petNear = -1; std::string petName; int strays = 0;
+  int petsYours = 0, petFedDays = 0, petPlays = 0, petJoy = 0;
   float homeX = 0.f, homeZ = 0.f;
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
   int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
@@ -760,6 +770,7 @@ struct Village {
   int goalsDone() const { int b = 0; for (int g = 0; g < kGoalKinds; ++g) if (goalSteps[g] >= kGoalSteps) b |= 1 << g; return b; }
   // the village project (kProj): the stage under way (-1: not begun; kProjStages: done), what's been
   // brought for it, how far the work is (0-1, once everything's there), the day it was finished
+  int strayTold = 0;  // the strays someone has told you about (bits by pet.hpp PetKind)
   int projStage = -1;
   int projGot[2] = {};
   float projWork = 0.f;
@@ -1144,7 +1155,8 @@ struct Village {
     chest.resize(size_t(kItemKinds));
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
-    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceKinds - kPieceYard0)) - 1; }
+    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceKinds - kPieceYard0)) - 1; m.petSeen &= 3; }
+    strayTold &= 3;
     if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
     projStage = std::min(std::max(projStage, -1), kProjStages);
     if (!projBuilding()) projGot[0] = projGot[1] = 0, projWork = 0.f;
@@ -1697,6 +1709,7 @@ struct Village {
     if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village
     if (projLine(c, i, s)) return true;    // the village project: brought up, or a stage done
     if (yardLine(c, i, s)) return true;    // something new in your yard
+    if (petLine(c, i, s)) return true;     // your pet, met; or word of a stray
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -3013,6 +3026,11 @@ struct Village {
       case kMetYardLamp: return yardPlaced(kPieceLamp);
       case kMetYardFence: return yardPlaced(kPieceFence) + yardPlaced(kPieceGate);
       case kMetYardPraise: return life.yardPraise;
+      case kMetPetAdopt: return c.petsYours;
+      case kMetPetFed: return c.petFedDays;
+      case kMetPetPlay: return c.petPlays;
+      case kMetPetMet: return life.petMet;
+      case kMetPetJoy: return c.petJoy;
       case kMetShow: { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
       case kMetGuests: return life.guests;
       case kMetMeals: return life.meals;
@@ -3096,9 +3114,49 @@ struct Village {
         {"Without you that bridge would still be talk. Everyone knows whose hands were in it.",
          "the traveller helped build the bridge across the narrows from start to finish. Say everyone knows it."},
         {"People walk the long way round just to pass your yard. The fences, the lamps, the flowers: it's the prettiest in the village.",
-         "the traveller's yard, with its fences, lamp posts and flowers, is the prettiest in the village. Say people go out of their way to pass it."}};
+         "the traveller's yard, with its fences, lamp posts and flowers, is the prettiest in the village. Say people go out of their way to pass it."},
+        {"That stray you took in! Look at it now, glossy and happy. You've the knack with animals.",
+         "the traveller took in a stray and made it the happiest pet on the island. Say they have a knack with animals."}};
     s = {kSaid[g][0], kSaid[g][1], {}, -1};
     (void)c;
+    return true;
+  }
+  // Your pet in conversation: a villager who's talked to you before makes a fuss of a pet of yours they
+  // haven't met (NpcMemory::petSeen; c.petNear: the one with you), once. Else, while a stray's still
+  // about, the first villager who knows you tells you of it (Village::strayTold).
+  bool petLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (!m.talks) return false;
+    if (c.petNear >= 0 && c.petNear < 2 && !(m.petSeen & (1 << c.petNear)) && !c.petName.empty()) {
+      m.petSeen |= 1 << c.petNear;
+      ++life.petMet;
+      m.friendship = std::min(100, m.friendship + 1);
+      const std::string n = c.petName;
+      switch ((c.petNear == 0 ? 0 : 3) + i % 3) {  // (a few ways of saying it, by who's saying it)
+        case 0: s = {"Is that your dog? Hello, " + n + "! Who's a good dog, then? Yes, you are.",
+                     "the traveller's dog, " + n + ", is with them. Greet the dog by name and make a fuss of it.", {"dog"}, -1}; break;
+        case 1: s = {"And who's this? " + n + ", is it? What a handsome dog. Mind, those paws are muddy!",
+                     "the traveller has a dog called " + n + ". Say it's a handsome dog, with muddy paws.", {"dog"}, -1}; break;
+        case 2: s = {"Oh, you've got a dog now! " + n + " - that's a fine name. I had a dog when I was young.",
+                     "the traveller has a dog now, called " + n + ". Say it's a fine name; you had a dog once.", {"dog"}, -1}; break;
+        case 3: s = {"A cat that walks with you? Hello, " + n + ". Cats don't follow just anybody, you know.",
+                     "the traveller's cat, " + n + ", walks with them. Greet the cat by name; say cats don't follow just anybody.", {"cat"}, -1}; break;
+        case 4: s = {"Is that cat following you? " + n + "! Well, you've been chosen. There's no arguing with a cat.",
+                     "the traveller's cat, " + n + ", follows them about. Say they've been chosen; nobody argues with a cat.", {"cat"}, -1}; break;
+        default: s = {"Hello, " + n + ". What a fine cat - look at those whiskers. Keeps the mice down, I'll bet.",
+                      "the traveller has a cat called " + n + ". Admire its whiskers; say it keeps the mice down.", {"cat"}, -1}; break;
+      }
+      return true;
+    }
+    const int tell = c.strays & ~strayTold;
+    if (!tell || m.talks < 2) return false;
+    const int k = tell & 1 ? 0 : 1;
+    strayTold |= 1 << k;
+    if (k == 0) s = {"Have you seen the stray dog by the green? Thin as a rake, poor thing. Someone ought to feed it, and keep at it.",
+                     "there's a thin stray dog that hangs about the village green. Say someone ought to feed it, and keep feeding it.", {"dog"}, -1};
+    else s = {"There's a stray cat about the houses, grey and striped. Won't let anyone near, but I'd wager a fish would change its mind.",
+              "a grey striped stray cat lives about the houses and won't let anyone near. Say a fish might change its mind.", {"cat"}, -1};
     return true;
   }
   // Your yard in conversation: a FRIENDLY villager who's talked to you remarks on a kind of thing in
