@@ -126,6 +126,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born);
   for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
   // growing old: the options (elders pass on; you grow old, from what age and day), who has passed on (in order: day, age)
+  fprintf(f, "base %d\n", v.base);  // grown villagers on the island (the children's indices come after them)
   fprintf(f, "aging %d %d %.2f %d %d %d\n", int(v.passingOn), int(v.youGrow), v.youAge0, v.youFrom, v.sweetLost, v.sweetLostWho);
   for (int i : v.passings)
     if (size_t(i) < v.passedDay.size()) fprintf(f, "passed %d %d %d\n", i, v.passedDay[size_t(i)], v.passedAge[size_t(i)]);
@@ -283,6 +284,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
         d.village.mem[size_t(i)].kidHeard = a; d.village.mem[size_t(i)].kidBorn = b;
       }
     }
+    else if (!strcmp(key, "base")) sscanf(v, "%d", &d.village.base);
     else if (!strcmp(key, "aging")) {
       int po = 1, yg = 0;
       sscanf(v, "%d %d %f %d %d %d", &po, &yg, &d.village.youAge0, &d.village.youFrom, &d.village.sweetLost, &d.village.sweetLostWho);

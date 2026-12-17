@@ -130,6 +130,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/104_growing_old.png"><img src="screenshots/thumbs/104_growing_old.jpg" alt="One villager shown at seven ages in a row on the green, from twenty to ninety-two, the hair greying along the row"></a><br><sub><b>Growing old:</b> everyone ages a year a season. Workers retire at 66 and hand their trade to a grown child, and elders tell of the old days.</sub></td>
 <td><a href="screenshots/life_sim/104_remembrance.png"><img src="screenshots/thumbs/104_remembrance.jpg" alt="Two rows of grey remembrance stones with flowers laid on them at the edge of the village green in the late afternoon"></a><br><sub><b>Remembrance:</b> rarely, the very old pass on. The village gathers at the fire that evening, and a stone stands by the green. Optional.</sub></td>
+<td><a href="screenshots/life_sim/105_heronwick.png"><img src="screenshots/thumbs/105_heronwick.jpg" alt="Heronwick: four houses round a green on the sands by the water, villagers by the fire and a path through the meadow toward it"></a><br><sub><b>Five villages:</b> Heronwick, Brackenford and Ashcombe join Oakhollow and Willowmere, each with its own green, fire, trades and families, linked by paths found over the land.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/105_brackenford.png"><img src="screenshots/thumbs/105_brackenford.jpg" alt="Brackenford: houses round a green under a pine-covered mountain, villagers by the lamps"></a><br><sub><b>Brackenford:</b> over the hills on the far southern shore.</sub></td>
+<td><a href="screenshots/life_sim/105_ashcombe.png"><img src="screenshots/thumbs/105_ashcombe.jpg" alt="Ashcombe from above: four houses round a green in a valley, villagers gathered in the middle"></a><br><sub><b>Ashcombe:</b> in a green valley in the east. Up to 64 people live on the island, and the nearest 28 are drawn.</sub></td>
 </tr>
 </table>
 

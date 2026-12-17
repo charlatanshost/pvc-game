@@ -234,7 +234,7 @@ class NpcCrowd {
         if (!homes_[h].mine && len(d) < g.radius + 25.f) near.push_back({len(d), h});
       }
       std::sort(near.begin(), near.end());
-      for (int k = 0; k < g.count && int(init.size()) < kMaxNpcs; ++k) {
+      for (int k = 0; k < g.count && int(init.size()) < kMaxVillagers; ++k) {
         NpcBody s{};
         NpcBrain b{};
         float a = 6.2831853f * rnd(), d = g.radius * std::sqrt(rnd()) * 0.8f;
@@ -250,12 +250,15 @@ class NpcCrowd {
         // routine: early birds and night owls; the old turn in a little earlier
         b.wake = 5.5f + 3.f * rnd();
         b.bed = 20.f + 3.5f * rnd() - std::fmax(npc.params.age - 50.f, 0.f) / 35.f;
-        static const char *kWomen[] = {"Mara", "Elin", "Rosa", "Ida", "Nora", "Hanne", "Lucia", "Greta", "Tova", "Agnes", "Maud", "Signe"};
-        static const char *kMen[] = {"Tomas", "Erik", "Bram", "Olav", "Pieter", "Anton", "Jonas", "Emil", "Hugo", "Leif", "Arne", "Felix"};
+        static const char *kWomen[] = {"Mara", "Elin", "Rosa", "Ida", "Nora", "Hanne", "Lucia", "Greta", "Tova", "Agnes", "Maud", "Signe",
+                                       "Liv", "Karin", "Britta", "Selma", "Edda", "Runa", "Hedda", "Malin", "Vera", "Dagny", "Inga", "Tilde"};
+        static const char *kMen[] = {"Tomas", "Erik", "Bram", "Olav", "Pieter", "Anton", "Jonas", "Emil", "Hugo", "Leif", "Arne", "Felix",
+                                     "Gustav", "Viggo", "Harald", "Sven", "Axel", "Oskar", "Ivar", "Magnus", "Torben", "Rolf", "Casper", "Lars"};
+        constexpr int kNames = 24;  // (each; the first 12 as before, so the first villages keep their names)
         const bool woman = npc.params.sex > 0.5f;
-        int pickN = int(rnd() * 12.f) % 12;
-        for (int k = 0; k < 12; ++k) {  // no two with the same name
-          const char *nm = (woman ? kWomen : kMen)[(pickN + k) % 12];
+        int pickN = int(rnd() * 12.f) % 12;  // (as before: the first 12 first)
+        for (int k = 0; k < kNames; ++k) {  // no two with the same name
+          const char *nm = (woman ? kWomen : kMen)[k < 12 ? (pickN + k) % 12 : k];
           if (std::none_of(npcs_.begin(), npcs_.end(), [&](const Npc &o) { return o.name == nm; })) { npc.name = nm; break; }
         }
         b.walkSpeed = 1.1f + 0.35f * rnd() - 0.25f * std::fmax(npc.params.age - 55.f, 0.f) / 25.f;
@@ -277,13 +280,13 @@ class NpcCrowd {
     }
     n_ = int(init.size());
     if (!n_) return;
-    // (room for kMaxNpcs: children are added later, addNpc)
-    dev_ = sycl::malloc_device<NpcBody>(kMaxNpcs, gq_);
-    host_ = sycl::malloc_host<NpcBody>(kMaxNpcs, gq_);
-    hostNext_ = sycl::malloc_host<NpcBody>(kMaxNpcs, gq_);
-    cmdDev_ = sycl::malloc_device<NpcCmd>(kMaxNpcs, gq_);
-    cmdHost_ = sycl::malloc_host<NpcCmd>(kMaxNpcs, gq_);
-    cmdStage_ = sycl::malloc_host<NpcCmd>(kMaxNpcs, gq_);
+    // (room for kMaxVillagers: children are added later, addNpc; kMaxNpcs grids: the nearest drawn)
+    dev_ = sycl::malloc_device<NpcBody>(kMaxVillagers, gq_);
+    host_ = sycl::malloc_host<NpcBody>(kMaxVillagers, gq_);
+    hostNext_ = sycl::malloc_host<NpcBody>(kMaxVillagers, gq_);
+    cmdDev_ = sycl::malloc_device<NpcCmd>(kMaxVillagers, gq_);
+    cmdHost_ = sycl::malloc_host<NpcCmd>(kMaxVillagers, gq_);
+    cmdStage_ = sycl::malloc_host<NpcCmd>(kMaxVillagers, gq_);
     base_ = n_;
     gq_.memcpy(dev_, init.data(), sizeof(NpcBody) * n_).wait();
     std::copy(init.begin(), init.end(), host_);
@@ -317,9 +320,9 @@ class NpcCrowd {
   int baseCount() const { return base_; }  // the island's own people (the rest: children added since, addNpc)
 
   // A newcomer (a child): looks, name, village, house (-1: none), where they appear, their day.
-  // Returns their index, or -1 when there's no room (kMaxNpcs).
+  // Returns their index, or -1 when there's no room (kMaxVillagers).
   int addNpc(const CharacterParams &look, const std::string &name, int group, int house, V3 at, float wake, float bed, float walkSpeed, float yaw = 0.f) {
-    if (!dev_ || n_ >= kMaxNpcs || group < 0 || size_t(group) >= groups_.size()) return -1;
+    if (!dev_ || n_ >= kMaxVillagers || group < 0 || size_t(group) >= groups_.size()) return -1;
     gq_.wait(); q_.wait();
     if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
     const NpcGroup &g = groups_[size_t(group)];
@@ -455,7 +458,7 @@ class NpcCrowd {
       if (d < kDrawDist && (!s.hidden || boat)) order.push_back({d, i});
     }
     std::sort(order.begin(), order.end());
-    const int m = int(order.size());
+    const int m = std::min(int(order.size()), kMaxNpcs);  // (the nearest: room for kMaxNpcs grids)
     // posing and grid planning are CPU work (~0.1 ms each, mostly placing the face): all cores
     tbb::parallel_for(0, m, [&](int k) {
       auto [d, i] = order[k];

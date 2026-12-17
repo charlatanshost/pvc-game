@@ -37,7 +37,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 - **Day and night:** a full day takes 12 real minutes. The sky is a physically based atmosphere, so you get sunrise and sunset colors, a moon, and stars at night.
 - **Goals:** a life goal of your choosing (see "Life goals" below). The 25 orbs, spread over about 160x160 m in front of the start, are one of them (Explorer).
 - **Speed:** depends on the view: in the game view on the village green about 68 fps at 1280x720, 74 at 1760x940 and 65 at 1920x1080 (both upscaled); by the lake 105, 110 and 99.
-- **Villages:** Oakhollow, the green beside the start, and Willowmere, a hamlet up the lake shore 360 m north-east. The footpath from the end of the lamps follows the lake shore there, about 450 m. Most days someone from each village walks it to spend a few hours at the other's green from mid-morning (they'll tell you where they're from). Every seventh morning is market day, at each village in turn.
+- **Villages:** five. Oakhollow, the green beside the start; Willowmere, a hamlet up the lake shore 360 m north-east (the footpath from the end of the lamps follows the shore there, about 450 m); Heronwick, on the sands north of Willowmere (a path on from Willowmere, about 290 m); Brackenford, on the far shore 460 m south, over the hills (a path from the start of the lamps, about 740 m); and Ashcombe, in a green valley 600 m east (a path off the Willowmere road at the bay, about 470 m). Each has its green, fire, lamps, houses and people (37 grown villagers in all, and their children), and its place on the compass. Most days someone from each village walks to another's green for a few hours from mid-morning (they'll tell you where they're from). Every seventh morning is market day: every other one at Oakhollow, and between them at the other villages in turn.
 - **Seed:** change `terrain 7` in the file for a different island.
 
 ## Controls
@@ -202,6 +202,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_SWEET` | unset | test aid: `i[,stage]`: villager i is your sweetheart (`1` engaged, the wedding today; `2` married) |
 | `PVC_EXPECT` | unset | test aid: `a,b[,d]`: villagers a and b (`-2`: you) have a baby on the way, born in d days (`0` at the next new day, `-1` at once) |
 | `PVC_BABY` | unset | test aid: `a,b,d`: a child of a and b (`-2`: you) born d days ago (7 days a year) |
+| `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
+| `PVC_ROUTE` | unset | `x0,z0,x1,z1,...`: print the ground along those points every 10 m: the lowest point (WET under the water) and the steepest step (STEEP) |
+| `PVC_ROUTEFIND` | unset | `x0,z0,x1,z1`: print the gentlest dry way between, as a scene `path` line (a 10 m grid, no water, no step steeper than 1 in 2) |
 | `PVC_LIST_AGES` | off | `1`: print every villager's age and work at startup, who has passed on (and when), and who retired, handing their work to whom (with `PVC_DAY` to look ahead) |
 | `PVC_AGELOG` | off | `1`: print passings, retirements and your age at each turn of a season |
 | `PVC_LIST_KIDS` | off | `1`: print the children at startup (name, age, parents, house, villager index, where) |
@@ -228,7 +231,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
 | `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
-| `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere) |
+| `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere, 19 Heronwick, 33 Brackenford, 47 Ashcombe) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
 | `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
 | `PVC_SIT` | off | `1`: with a guest (`PVC_GUEST=1`), you're sitting on the free chair nearest theirs (test views) |
@@ -709,7 +712,7 @@ out and about on their own feet, keeping near a parent (to work too) till they'r
 that they wander the green like anyone, early to bed. They talk the way children do, and they
 don't send you on errands, have jobs or call on you. From 13 they talk like anyone else, and
 they stop growing at 18; then they're grown, and can take up work someone has handed on. A couple has three children at most, two years apart at least, and the
-island has room for 28 people.
+island has room for 64 people (the nearest 28 are drawn at once).
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
@@ -799,10 +802,10 @@ the village gathers there till four. Bring a dish you cooked: the first villager
 takes it for the table, and everyone likes you a little more.
 
 Every seventh day (days 5, 12, 19, 26 and so on) is market day, from 9 to 1, and the
-villages take turns to hold it (the first, day 5, at Willowmere). On the host's green each
+villages take turns to hold it: every other one at Oakhollow, and between them each of the others in turn (the first, day 5, at Willowmere). On the host's green each
 village's fisher, farmer, woodcutter and keeper of the green stand behind a stall with a
 striped awning: fish; vegetables with eggs (apples in autumn); firewood and carved spoons;
-bread with honey (jam in summer and autumn). The far village's stall-keepers walk over early
+bread with honey (jam in summer and autumn). The other villages' stall-keepers walk over early
 with two of their neighbours, and everyone else looks round the stalls. Talk to a stall-keeper
 and choose 6 or 7 to swap something from your bag for their goods: one for one, or two for
 the thing they like best, or for something you cooked, grew or made. They won't take what

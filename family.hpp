@@ -131,11 +131,12 @@ class Families {
       ++nf;
     }
     static const char *kSurnames[] = {"Lind", "Berg", "Holm", "Dahl", "Strand", "Moss", "Fenwick", "Ashby", "Thorne", "Hale", "Brook",
-                                      "Marsh", "Wren", "Hollis", "Dunmore", "Fairley", "Bell", "Carrow", "Oakes", "Penn"};
+                                      "Marsh", "Wren", "Hollis", "Dunmore", "Fairley", "Bell", "Carrow", "Oakes", "Penn",
+                                      "Vale", "Rowe", "Kerr", "Lowe", "Ford", "Hart", "Nash", "Crane", "Garrow", "Sorensen", "Pike", "Tarn", "Ellery"};
     constexpr int kS = int(sizeof kSurnames / sizeof *kSurnames);
     surname.clear();
     const int s0 = int(hash(seed * 31u + 5u) % uint32_t(kS));
-    for (int f = 0; f < nf; ++f) surname.push_back(kSurnames[(s0 + f * 7) % kS]);  // (7 and 20 share no factor: all different)
+    for (int f = 0; f < nf; ++f) surname.push_back(kSurnames[(s0 + f * 7) % kS]);  // (7 and 33 share no factor: all different, up to 33 families)
     // relatives not here: a late partner; parents long gone (or moved to the city) for those with none here
     static const char *kGoneW[] = {"Annika", "Brita", "Karin", "Lena", "Marit", "Solveig", "Edith", "Vera", "Astrid", "Ingrid"};
     static const char *kGoneM[] = {"Johan", "Gustav", "Henrik", "Lars", "Nils", "Sven", "Walter", "Oskar", "Harald", "Viktor"};

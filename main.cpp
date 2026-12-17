@@ -1,3 +1,4 @@
+#include <queue>
 // PVC compute-rendered game: the renderer runs entirely as SYCL kernels on the
 // Intel Data Center GPU Max; finished frames are shown by the display GPU
 // (Vulkan zero-copy, on its own thread).
@@ -959,7 +960,7 @@ int main(int argc, char **argv) {
   Families families;  // who's related (built with the crowd)
   std::vector<int> npcHouse0;  // each villager's house at the start (a parting: back home from yours)
   std::vector<Child> islandKids;  // the island's own young (errand.hpp islandChildren; added to the crowd by syncKids)
-  static_assert(Village::kVillagerCap == kMaxNpcs, "room for the children");
+  static_assert(Village::kVillagerCap == kMaxVillagers, "room for the children");
   auto jettyDeck = [](V3 p, float yaw) {  // a jetty's deck (scene.hpp shape 36: planks 0.356 m above the item, local +x out)
     return Deck{{p.x, p.y + 0.356f, p.z}, std::cos(yaw), -std::sin(yaw), 2.3f, 0.52f, 0.f};
   };
@@ -2154,6 +2155,7 @@ int main(int argc, char **argv) {
     }
   }
   auto saveGame = [&]() {
+    if (crowd) village.base = crowd->baseCount();
     SaveData d;
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
     d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
@@ -2427,6 +2429,8 @@ int main(int argc, char **argv) {
       for (size_t k = 0; k < workThings.size(); ++k) { workThings[k].amt = d.work[k].first; workThings[k].sown = d.work[k].second; }
     for (size_t k = 0; k < piles.size(); ++k) piles[k].amt = k < d.piles.size() ? d.piles[k] : 0.f;
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
+    if (crowd && village.base > 0 && village.base < crowd->baseCount()) village.shiftFrom(village.base, crowd->baseCount() - village.base);  // (villages added since)
+    if (crowd) village.base = crowd->baseCount();
     syncKids(true);  // (the children of this save, walking in the order they did)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
@@ -2558,6 +2562,98 @@ int main(int argc, char **argv) {
   if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
   if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; syncKids(false); settleAge(false); }  // test aid: start on this day (the season, the feast)
+  if (terrain && getenv("PVC_ROUTE")) {  // test aid: x0,z0,x1,z1[,...]: the ground along a footpath's points, every 10 m (where it's wet or steep)
+    std::vector<float> pt; for (const char *s = getenv("PVC_ROUTE"); s && *s;) { pt.push_back(float(atof(s))); s = strchr(s, ','); if (s) ++s; }
+    const float water = terrain->waterLevel();
+    for (size_t k = 0; k + 3 < pt.size(); k += 2) {
+      const float x0 = pt[k], z0 = pt[k + 1], x1 = pt[k + 2], z1 = pt[k + 3], L = std::hypot(x1 - x0, z1 - z0);
+      float lo = 1e9f, steep = 0.f, prev = terrain->heightAt(x0, z0), atLo = 0.f;
+      for (float s = 10.f; s <= L; s += 10.f) {
+        const float h = terrain->heightAt(x0 + (x1 - x0) * s / L, z0 + (z1 - z0) * s / L);
+        if (h < lo) { lo = h; atLo = s; }
+        steep = std::max(steep, std::fabs(h - prev) / 10.f); prev = h;
+      }
+      printf("route %.0f %.0f -> %.0f %.0f: %.0f m, lowest %.1f (water %.1f) at %.0f m, steepest %.2f%s\n", x0, z0, x1, z1, L, lo, water, atLo, steep,
+             lo < water + 0.3f ? "  WET" : steep > 0.45f ? "  STEEP" : "");
+    }
+  }
+  if (terrain && getenv("PVC_ROUTEFIND")) {  // test aid: x0,z0,x1,z1: the gentlest dry way between, as a path line (10 m grid, Dijkstra)
+    float x0, z0, x1, z1;
+    if (sscanf(getenv("PVC_ROUTEFIND"), "%f,%f,%f,%f", &x0, &z0, &x1, &z1) == 4) {
+      const float cs = 10.f, m = 250.f, water = terrain->waterLevel();
+      const float ax = std::min(x0, x1) - m, az = std::min(z0, z1) - m;
+      const int nx = int((std::max(x0, x1) + m - ax) / cs) + 1, nz = int((std::max(z0, z1) + m - az) / cs) + 1;
+      std::vector<float> h(size_t(nx * nz)), dist(size_t(nx * nz), 1e30f); std::vector<int> from(size_t(nx * nz), -1);
+      for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) h[size_t(j * nx + i)] = terrain->heightAt(ax + cs * i, az + cs * j);
+      auto id = [&](float x, float z) { return std::clamp(int(std::lround((z - az) / cs)), 0, nz - 1) * nx + std::clamp(int(std::lround((x - ax) / cs)), 0, nx - 1); };
+      const int s = id(x0, z0), e = id(x1, z1);
+      std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> pq;
+      dist[size_t(s)] = 0.f; pq.push({0.f, s});
+      while (!pq.empty()) {
+        auto [d, u] = pq.top(); pq.pop();
+        if (d > dist[size_t(u)] || u == e) { if (u == e) break; continue; }
+        const int ui = u % nx, uj = u / nx;
+        for (int dj = -1; dj <= 1; ++dj) for (int di = -1; di <= 1; ++di) {
+          const int vi = ui + di, vj = uj + dj;
+          if ((!di && !dj) || vi < 0 || vj < 0 || vi >= nx || vj >= nz) continue;
+          const int v = vj * nx + vi; const float l = cs * std::hypot(float(di), float(dj)), sl = std::fabs(h[size_t(v)] - h[size_t(u)]) / l;
+          if (h[size_t(v)] < water + 0.5f || sl > 0.5f) continue;
+          const float c = d + l * (1.f + 30.f * sl * sl);
+          if (c < dist[size_t(v)]) { dist[size_t(v)] = c; from[size_t(v)] = u; pq.push({c, v}); }
+        }
+      }
+      if (from[size_t(e)] < 0) printf("routefind: no way\n");
+      else {
+        std::vector<int> way; for (int u = e; u >= 0; u = from[size_t(u)]) way.push_back(u);
+        std::reverse(way.begin(), way.end());
+        std::string line = "path"; float L = 0.f, last = -1e9f;
+        for (size_t k = 0; k < way.size(); ++k) {
+          if (k) L += cs * std::hypot(float(way[k] % nx - way[k - 1] % nx), float(way[k] / nx - way[k - 1] / nx));
+          if (k == 0 || k + 1 == way.size() || L - last >= 30.f) { char b[32]; snprintf(b, sizeof b, "   %.0f %.0f", ax + cs * (way[k] % nx), az + cs * (way[k] / nx)); line += b; last = L; }
+        }
+        printf("routefind: %.0f m\n%s\n", L, line.c_str());
+      }
+    }
+  }
+  if (terrain && getenv("PVC_SITES")) {  // test aid: flat, dry, open ground for a village green (40 m across), away from the villages there are
+    struct Site { float x, z, h, rough; int clear; };
+    std::vector<Site> v;
+    const float water = terrain->waterLevel();
+    for (float x = -900.f; x <= 900.f; x += 20.f)
+      for (float z = -900.f; z <= 900.f; z += 20.f) {
+        bool far = true;
+        if (crowd) for (int g = 0; g < crowd->groups(); ++g) far = far && std::hypot(x - crowd->group(g).home.x, z - crowd->group(g).home.z) > 220.f;
+        if (!far) continue;
+        const float h0 = terrain->heightAt(x, z);
+        if (h0 < water + 1.5f || h0 > water + 90.f) continue;
+        float lo = 1e9f, hi = -1e9f; int clear = 0;
+        for (int a = 0; a < 16; ++a)
+          for (float r : {8.f, 16.f, 24.f, 32.f}) {
+            const float px = x + r * std::cos(0.3927f * a), pz = z + r * std::sin(0.3927f * a), h = terrain->heightAt(px, pz);
+            lo = std::min(lo, h); hi = std::max(hi, h); clear += terrain->clearSpot(px, pz, 2.f, 0.5f);
+          }
+        static int nDry = 0, nFlat = 0, nClear = 0;
+        if (lo >= water + 0.8f) ++nDry;
+        if (lo >= water + 0.8f && hi - lo <= 4.f) ++nFlat;
+        if (lo >= water + 0.8f && hi - lo <= 4.f && clear >= 52) ++nClear;
+        if (x == 900.f && z == 900.f) printf("sites: dry %d, flat %d, clear %d\n", nDry, nFlat, nClear);
+        float inLo = 1e9f;  // (the middle dry; water at the edge is fine: a shore village)
+        for (int a = 0; a < 16; ++a) for (float r : {8.f, 16.f}) inLo = std::min(inLo, terrain->heightAt(x + r * std::cos(0.3927f * a), z + r * std::sin(0.3927f * a)));
+        if (inLo < water + 0.6f || lo < water - 1.5f || hi - lo > 6.f || clear < 40) continue;
+        v.push_back({x, z, h0, hi - lo, clear});
+      }
+    for (auto [x, z] : {std::pair{-18.f, 24.f}, std::pair{262.f, 246.f}}) {  // (the villages there are, for comparison)
+      float lo = 1e9f, hi = -1e9f; int clear = 0;
+      for (int a = 0; a < 16; ++a)
+        for (float r : {8.f, 16.f, 24.f, 32.f}) {
+          const float px = x + r * std::cos(0.3927f * a), pz = z + r * std::sin(0.3927f * a), h = terrain->heightAt(px, pz);
+          lo = std::min(lo, h); hi = std::max(hi, h); clear += terrain->clearSpot(px, pz, 2.f, 0.5f);
+        }
+      printf("site (village) %.0f %.0f low %.1f rise %.1f clear %d/64\n", x, z, lo, hi - lo, clear);
+    }
+    std::sort(v.begin(), v.end(), [](const Site &a, const Site &b) { return a.rough - a.clear * 0.05f < b.rough - b.clear * 0.05f; });
+    for (size_t k = 0; k < v.size() && k < 60; ++k) printf("site %.0f %.0f height %.1f (water %.1f) rise %.1f clear %d/64\n", v[k].x, v[k].z, v[k].h, water, v[k].rough, v[k].clear);
+  }
   if (crowd && getenv("PVC_LIST_AGES"))  // test aid: everyone's age, work, and who has passed on (growing old)
     for (int i = 0; i < crowd->count(); ++i)
       printf("age: %-7s %5.1f %-12s%s%s\n", crowd->name(i), double(village.passed(i) ? float(village.passedAge[size_t(i)]) : crowd->age(i)),

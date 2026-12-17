@@ -859,6 +859,7 @@ int main() {
     CHECK(isMarketDay(5) && isMarketDay(12) && !isMarketDay(6) && !isFestivalDay(5) && !isFeastDay(12) && !isMidwinter(26));
     for (int d = 0; d < 4 * kYearDays; ++d) if (isMarketDay(d)) CHECK(!isFeastDay(d) && !isMidwinter(d));
     CHECK(marketHost(5, 2) == 1 && marketHost(12, 2) == 0 && marketHost(19, 2) == 1 && marketHost(5, 1) == 0);
+    CHECK(marketHost(5, 5) == 1 && marketHost(12, 5) == 0 && marketHost(19, 5) == 2 && marketHost(33, 5) == 3 && marketHost(47, 5) == 4 && marketHost(61, 5) == 1 && marketHost(26, 5) == 0);
     CHECK(marketPhase(5, 8.f) == 2 && marketPhase(5, 10.f) == 3 && marketPhase(5, 14.f) == 0 && marketPhase(4, 10.f) == 1);
     VillageCtx mc = c; mc.day = 5; mc.seed = 11;
     Village v; v.resize(4); v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
@@ -1680,6 +1681,20 @@ int main() {
       { VillageCtx d2 = dc; d2.day = o.expecting[0].due; o.needDay = -1; o.newDay(d2); CHECK(o.children.size() == 1 && o.children[0].pb == kYou && o.takeBirths().size() == 1);
         d2.day += 1; CHECK(o.kidNews(d2, 12, s) && say(kNm[12], s)); CHECK(o.kidGossip(d2, 3, s) && say(kNm[3], s)); }
       CHECK(o.familyCan(dc, 12) == 2); }  // (a baby under two)
+  }
+  {  // more villages since a save: the children's indices (after the grown villagers) move up, the rest stay
+    printf("more villages:\n");
+    Village v; v.resize(20); v.relGrow(20);
+    v.mem[17].talks = 5; v.mem[3].talks = 2; v.mem[3].metFriend = 18;
+    v.couples.push_back({3, 17, kCourting, 0, -1}); v.quarrels.push_back({17, 2, 1});
+    Child k; k.name = "Otto"; k.pa = 3; k.pb = 17; v.children.push_back(k);
+    v.relD[size_t(3 * 20 + 17)] = v.relD[size_t(17 * 20 + 3)] = 9;
+    v.errand.kind = kErrDeliver; v.errand.giver = 16; v.errand.target = 4; v.sweet = 19; v.growOld(20); v.passedDay[18] = 5; v.passings.push_back(18);
+    v.shiftFrom(16, 21);
+    CHECK(v.mem.size() == 41 && v.mem[38].talks == 5 && v.mem[3].talks == 2 && v.mem[17].talks == 0 && v.mem[3].metFriend == 39);
+    CHECK(v.couples[0].a == 3 && v.couples[0].b == 38 && v.quarrels[0].a == 38 && v.quarrels[0].b == 2 && v.children[0].pb == 38 && v.children[0].pa == 3);
+    CHECK(v.relN == 41 && v.relD[size_t(3 * 41 + 38)] == 9 && v.relD[size_t(38 * 41 + 3)] == 9 && v.relD[size_t(3 * 41 + 17)] == 0);
+    CHECK(v.errand.giver == 37 && v.errand.target == 4 && v.sweet == 40 && v.passed(39) && !v.passed(18) && v.passings[0] == 39 && v.base == 37);
   }
   {  // growing old: passing on (everything waiting on them let go), grief and remembrance once each, retiring, the old days
     printf("growing old:\n");

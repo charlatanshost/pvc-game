@@ -42,6 +42,42 @@ house 279  261  -131  3
 path  0 64   50 66   100 64   130 70   165 84   205 98   240 106   270 128   292 150   305 157   318 168   320 185   310 203   292 220   266 236
 bridge 273 127   273 194   from 270 128   to 272 227   266 236   # the village project: a bridge across the mouth of the bay, a short way to Willowmere (its ends on land; once open, the ways from them to the path: round the house there)
 
+# Brackenford: south, past the hills: a farming village on the far shore
+npc  -20 -460  7 10  Brackenford
+lamp -26.0 ground -460.4
+lamp -23.3 ground -455.0
+lamp -15.5 ground -462.2
+fire -15.0 -456.7
+house -13.2 -441.2 -160 1
+house -0.3 -456.5 -100 3
+house -7.1 -475.3 -40 5
+house -26.8 -478.8 20 2
+path   0 -8   -30 -10   -60 -10   -90 0   -120 -10   -150 -30   -150 -60   -150 -90   -150 -120   -140 -150   -130 -180   -130 -210   -120 -240   -110 -270   -120 -300   -130 -330   -160 -360   -160 -390   -130 -420   -100 -440   -70 -440   -40 -450   -20 -460
+
+# Heronwick: north of Willowmere, along the water
+npc  40 380  7 10  Heronwick
+lamp 46.0 ground 379.5
+lamp 42.5 ground 374.6
+lamp 35.9 ground 382.9
+fire 34.6 377.5
+house 33.2 361.2 20 4
+house 20.3 376.5 80 2
+house 27.1 395.3 140 1
+house 46.8 398.8 -160 3
+path   266 236   240 256   210 286   180 306   150 316   120 336   90 336   60 366   40 380
+
+# Ashcombe: east, over the rise from the bay road
+npc  580 -60  7 10  Ashcombe
+lamp 575.1 ground -56.5
+lamp 580.6 ground -54.0
+lamp 582.1 ground -64.6
+fire 586.0 -60.6
+house 597.3 -50.0 -120 5
+house 597.3 -70.0 -60 1
+house 580.0 -80.0 0 3
+house 562.7 -70.0 60 4
+path   270 128   300 140   330 150   360 150   390 140   420 130   450 110   470 80   500 80   530 60   540 30   540 0   570 -30   580 -60
+
 # points of interest: on the compass; walk within 12 m to discover them
 poi   504 -432  High Peak
 poi  -640 -512  West Spire
@@ -51,3 +87,7 @@ poi   448  448  Northern Heights
 poi   128  704  North Cape
 poi  -200  110  Mirror Lake
 poi   262  246  Willowmere
+# the newer villages (after the rest: a save's places found are bits in this order)
+poi  -20 -460  Brackenford
+poi  40 380  Heronwick
+poi  580 -60  Ashcombe

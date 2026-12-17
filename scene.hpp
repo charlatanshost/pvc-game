@@ -71,7 +71,8 @@ struct CharacterSDF {
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
 // them so rays far from the crowd skip it with one test.
-constexpr int kMaxNpcs = 28;
+constexpr int kMaxNpcs = 28;       // drawn at once (the nearest; a ray's NPC mask is 32 bits)
+constexpr int kMaxVillagers = 64;  // living on the island (npc.hpp simulates them all)
 struct alignas(16) NpcBound { V3 c; float r; int n, _p[3]; };
 
 // An instance of a baked SDF in the world. kind 1: drawn as SDF and solid

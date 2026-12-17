@@ -474,7 +474,7 @@ static inline int feastPhase(int day, float hour) {
   return isFeastDay(day + 1) ? 1 : 0;
 }
 // Market day: every kMarketEvery days (days 5, 12, 19, 26), in the morning. The villages take turns
-// to hold it (marketHost; the first, day 5, away from home). The workers of every village set out a
+// to hold it (marketHost: every other one at home, the first, day 5, away). The workers of every village set out a
 // stall on its green (main.cpp, scene.hpp shape 45), the far village's walking over for it with a
 // few of their neighbours, and swap their goods for what you bring (Village::swap).
 constexpr int kMarketEvery = 7, kMarketDayOf = 5, kStallStock = 4;
@@ -485,7 +485,10 @@ static inline int marketPhase(int day, float hour) {
   if (isMarketDay(day)) return hour >= kMarketFrom && hour < kMarketTo ? 3 : hour < kMarketFrom ? 2 : 0;
   return isMarketDay(day + 1) ? 1 : 0;
 }
-static inline int marketHost(int day, int villages) { return villages < 2 ? 0 : (day / kMarketEvery + 1) % villages; }
+static inline int marketHost(int day, int villages) {  // every other week the first village's; between, the others in turn (2 villages: by turns)
+  const int w = day / kMarketEvery + 1;
+  return villages < 2 || w % 2 == 0 ? 0 : 1 + (w / 2) % (villages - 1);
+}
 // What a worker sells: good k (0, 1; -1: none), by the season. The farmer's eggs (apples in autumn),
 // the woodcutter's spoons, the keeper's bread and honey (jam in summer and autumn).
 static inline int stallGood(int job, int season, int k) {
@@ -1238,6 +1241,32 @@ struct Village {
     }
   }
   // After loading: drop an errand or news that names villagers or places this scene doesn't have.
+  // A save from an island with fewer grown villagers (`base` of them: more villages since): those after them,
+  // the children, move up by d so the save's indices name the same people (main.cpp, at a load).
+  int base = 0;  // grown villagers when saved (0: unknown, an older save)
+  void shiftFrom(int b, int d) {
+    if (d <= 0 || b < 0) return;
+    auto f = [&](int &i) { if (i >= b) i += d; };
+    if (mem.size() > size_t(b)) mem.insert(mem.begin() + b, size_t(d), NpcMemory{});
+    if (needs.size() > size_t(b)) needs.insert(needs.begin() + b, size_t(d), NpcNeed{});
+    for (NpcNeed &n : needs) f(n.other);
+    for (NpcMemory &m : mem) f(m.metFriend);
+    if (relN > b) {
+      std::vector<int> o(size_t((relN + d) * (relN + d)), 0);
+      for (int x = 0; x < relN; ++x) for (int y = 0; y < relN; ++y) { int X = x, Y = y; f(X); f(Y); o[size_t(X * (relN + d) + Y)] = relD[size_t(x * relN + y)]; }
+      relD.swap(o); relN += d;
+    }
+    for (Couple &k : couples) { f(k.a); f(k.b); }
+    for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
+    for (Expecting &e : expecting) { f(e.a); f(e.b); }
+    for (Child &k : children) { f(k.pa); f(k.pb); }
+    for (int &i : passings) f(i);
+    if (passedDay.size() > size_t(b)) { passedDay.insert(passedDay.begin() + b, size_t(d), -1); passedAge.insert(passedAge.begin() + b, size_t(d), 0); }
+    for (Errand *e : {&errand, &news}) { f(e->giver); f(e->target); }
+    for (Errand &e : queued) { f(e.giver); f(e.target); }
+    f(sweet); f(sweetEndWho); f(sweetLostWho); f(visitor); f(meetA); f(meetB); f(match.a); f(match.b);
+    base = b + d;
+  }
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
@@ -3299,7 +3328,7 @@ struct Village {
   std::vector<int> births;          // children born at the last newDay (indices; main.cpp takes them: takeBirths)
   int kidsBegun = 0;                // a new game: the first couple has told their news
   int familyNo = -1;                // the day you and your partner last said not yet to a family
-  static constexpr int kExpectDays = 5, kKidsMax = 3, kVillagerCap = 28;  // (kVillagerCap: scene.hpp kMaxNpcs)
+  static constexpr int kExpectDays = 5, kKidsMax = 3, kVillagerCap = 64;  // (kVillagerCap: scene.hpp kMaxVillagers)
   float kidAge(const VillageCtx &c, int k) const { return childAgeAt(children[size_t(k)], c.day, c.hour); }
   int childOf(int npc) const { for (size_t k = 0; k < children.size(); ++k) if (children[k].npc == npc && npc >= 0) return int(k); return -1; }
   bool young(const VillageCtx &c, int i) const { return ageOf(c, i) < 14.f; }  // (no errands, jobs, stories or callers)
