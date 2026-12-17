@@ -1,0 +1,18 @@
+# test fixture for tests/golden.sh (bridge_site) and the screenshot: at the bridge's building site, the project begun (the posts: firewood wanted), firewood in the bag
+pos 273.9 1.3 129.4
+vel 0 0 0
+orbs 0 0
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.35 -0.22
+discovered 0
+day 2
+favors 2
+villager 2 6 -1 -1 1 0 1 -1
+friend 2 30 1 0 -1 -1 -1 -1
+bag 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7 0 0 0 0 0 0 0 0 0 0 0 0
+project 0 0 0 0.000 -1

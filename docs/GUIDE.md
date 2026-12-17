@@ -100,6 +100,7 @@ The character blinks, and walks, jumps and swings its arms in the game.
 - **Naturalist:** gather 4 kinds of wild plants, catch a fish, harvest your garden, catch 10 fish, catch fish in every season.
 - **Tailor:** sew something, dye something, wear something a friend made you, own 10 pieces of clothing, dye with every color.
 - **Explorer:** find 5 orbs, discover 5 places, meet someone from another village, find 15 orbs, find every orb.
+- **Builder:** hear about the bridge, see its posts put in, lend a hand at it, see its deck laid, finish it (see "The village project" below).
 
 Each milestone puts a reward in your bag (shown on the goals page), announced at the top of the screen. When you finish a goal, friends talk about it the next time you meet. Loading an older save marks the milestones you've already reached, without rewards.
 
@@ -183,7 +184,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
-| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer; test aid) |
+| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder; test aid) |
+| `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
+| `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_GOALLOG` | off | `1`: print each milestone reached to the terminal |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
 | `PVC_TRIP` | off | `i,village[,from,until]`: villager i spends the day in village (index, in `npc` line order) from hour `from` (default 0) to `until` (24); no other trips are planned (test aid) |
@@ -272,6 +275,7 @@ prop    assets/DamagedHelmet.glb             -6    -1    0      30   1.2
   ```
   house  -38 24  90 3
   ```
+- **`bridge <x0> <z0> <x1> <z1> [from <x> <z> ...] [to <x> <z> ...]`:** the village project (open world, one per scene): a footbridge to be built across the water between these two points, each on land. It's laid out from the ground: a level deck 0.55 m above the water from where one bank reaches that height to where the other does, in 8 m sections, with the building site (a notice board and the timber brought) on clear ground beside the first end. Once it's finished the villagers' road between villages goes over it: `from` gives the way from the first end to a footpath, `to` the way from the second (the last point of each on the path; by default straight to the nearest path point). `assets/open.txt` has one across the mouth of the lake's bay, on the way to Willowmere: 56 m, which cuts the road between the villages from 507 m to 462 m.
 - **`home <x> <z> [yaw] [style]`:** a house like `house`, but nobody lives in it: it's yours once the villagers give it to you, then furnished with a bed, a stove, a chest, a workbench, a shelf and a lantern inside (its windows are clear glass). One per scene. `assets/open.txt` has one by the path, east of the green.
   ```
   home  -6 38  225 6
@@ -658,6 +662,21 @@ spells) the woodcutter shoulders a bundle of logs, the farmer takes a basket of 
 (logs from the woodpile in winter, nothing yet while sowing) and the fisher a string of fish
 to their door. On market mornings the stall-keepers carry their goods to the stalls: fish,
 a basket of vegetables, logs, a basket of loaves.
+
+**The village project.** The village has long talked of a bridge across the mouth of the
+lake's bay, a short way to the next village. Once you're FRIENDLY with the woodcutter (or
+friends with anyone), they bring it up and ask for your help. It's built in three stages: the
+posts, the deck and the railings. Each needs materials brought to the building site by the
+near shore: 6 firewood for the posts, 8 for the deck, and 4 firewood and 4 herbs for the
+railings. Press E at the site's notice board to put in what you have (the prompt says what's
+still wanted; the villager book's first page shows the project too). Once everything's there
+the work goes on by day, from 7 to 6: the woodcutter and someone from the other village work
+at the bridge's end instead of their own jobs, and a stage takes about 8 working hours. Press
+E at the site to lend a hand (a spell of a few seconds, like splitting deadwood, which moves the
+work on by a good part of a day). The posts go in first, then you can walk out on the deck, and
+when the railings are up the bridge is finished: the villagers' road between the two villages
+goes over it from then on. Each villager who knows you mentions each stage once, and when the
+bridge is done they thank you. It's the Builder life goal.
 
 Villagers remember what they told you (the orb or place they pointed you to) and ask
 about it next time, remember your help, and gossip: after you finish an errand,

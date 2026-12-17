@@ -105,7 +105,9 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 94_dancing_along.png | Dancing (Z, 3): villagers turn to watch, clap and dance along (`PVC_EMOTE=3`) |
 | 96_outfits.png | Five outfits from `screenshots/outfits/`: a jacket over a shirt, a button-up shirt, a dress and straw hat, a hoodie and shorts, a tee and trousers |
 | 97_wardrobe.png | At the wardrobe at home (`tests/golden/wardrobe_save.txt`, `PVC_WARDROBE=1`): the clothes you own, dye swatches and what sewing each piece takes |
-| 98_life_goals.png | The book's life goals page (`tests/golden/goals_save.txt`, `PVC_BOOK=1 PVC_BOOKPAGE=1`): six goals, the Cook goal's milestones and rewards |
+| 98_life_goals.png | The book's life goals page (`tests/golden/goals_save.txt`, `PVC_BOOK=1 PVC_BOOKPAGE=1`): seven goals, the Cook goal's milestones and rewards |
+| 99_bridge_building.png | The village project under way (`PVC_PROJECT=1.5`, `PVC_ATWORK=1`): the bridge's posts in across the bay, two villagers at work at its end, the timber brought to the site's notice board |
+| 99_bridge_done.png | The finished bridge (`PVC_PROJECT=3`), a villager from Willowmere crossing it on the way to Oakhollow (`PVC_TRIP=12,0`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |
 

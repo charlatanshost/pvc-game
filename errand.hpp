@@ -107,6 +107,7 @@ struct NpcMemory {
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
+  int projHeard = 0;           // the village project's stages they've remarked on being done (Village::projStage)
   int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
@@ -245,16 +246,17 @@ constexpr int kFriendOutfit = 3;
 // is a count read from the game (Village::goalMetric) against a target. Progress counts for every
 // goal; the one you've chosen (Village::lifeGoal) is what the HUD follows. Each milestone gives a
 // reward (into the bag; the last a little more), and the villagers talk about a goal you finish.
-enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalKinds };
+enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalKinds };
 constexpr int kGoalSteps = 5;
 enum { kMetFriendly, kMetFriends, kMetClose, kMetPeace, kMetAwayFriend, kMetHome, kMetPlaced, kMetShow, kMetGuests, kMetMeals,
        kMetCooked, kMetDishGifts, kMetRecipes, kMetFeast, kMetGathered, kMetFish, kMetHarvests, kMetFishSeasons, kMetSewn,
-       kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll };
+       kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll, kMetProject, kMetProjHelp };
 struct GoalStep { const char *what; int metric, need; int reward, rewardN; };
-[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer"};
+[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder"};
 [[maybe_unused]] static const char *kGoalAbout[kGoalKinds] = {"make friends here, and in the next village", "a home of your own, and guests in it",
                                              "cook every dish, and share them", "live off the land and the lake",
-                                             "make your own clothes, in every color", "the glowing orbs, and every place on the island"};
+                                             "make your own clothes, in every color", "the glowing orbs, and every place on the island",
+                                             "help the village build a bridge across the narrows"};
 static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
     {{"Be friendly with 3 villagers", kMetFriendly, 3, 6, 1}, {"Become friends with 2 villagers", kMetFriends, 2, 3, 2},
      {"Help two who've quarreled make peace", kMetPeace, 1, 0, 2}, {"Make a friend in another village", kMetAwayFriend, 1, 5, 3},
@@ -273,7 +275,10 @@ static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
      {"Dye with every color", kMetDyes, kDyeCount, 8, 9}},
     {{"Find 5 orbs", kMetOrbs, 5, 3, 2}, {"Discover 5 places", kMetPlaces, 5, 5, 3},
      {"Meet someone from another village", kMetAwayMet, 1, 0, 2}, {"Find 15 orbs", kMetOrbs, 15, 6, 2},
-     {"Find every orb", kMetOrbsAll, 1, 7, 1}}};
+     {"Find every orb", kMetOrbsAll, 1, 7, 1}},
+    {{"Hear about the bridge", kMetProject, 1, 14, 3}, {"See the posts put in", kMetProject, 2, 8, 3},
+     {"Lend a hand at the bridge", kMetProjHelp, 1, 3, 2}, {"See the deck laid", kMetProject, 3, 0, 2},
+     {"Finish the bridge", kMetProject, 4, 6, 3}}};
 // What you've done that the goals count (saved as a `life` line)
 struct LifeStats {
   int cooked = 0, dishes = 0;      // dishes cooked; which recipes (bits)
@@ -283,7 +288,18 @@ struct LifeStats {
   int harvests = 0, fishSeasons = 0;  // garden beds harvested; seasons you've caught a fish in (bits)
   int sewn = 0, dyes = 0;          // garments sewn; dyes used (bits)
   int wornGift = 0, feasts = 0;    // worn something a villager made you; dishes brought to the feast
-};  // wearing a friend's favorite color, or what they made you: once a day each
+  int projHelp = 0;                // spells of work you've put in at the village project
+};
+// The village project: a bridge across the lake's narrows, on the way to the next village (main.cpp
+// places it from the scene's `bridge` line). The woodcutter (or a friend) brings it up; it's built in
+// kProjStages stages, each of materials you bring to the site (E there), then a day's work by the
+// village (kProjHours of daylight), less for each spell you lend a hand there (kProjLend).
+constexpr int kProjStages = 3;
+struct ProjStage { const char *name; int item[2], n[2]; };
+static const ProjStage kProj[kProjStages] = {{"the posts", {kItemFirewood, -1}, {6, 0}},
+                                            {"the deck", {kItemFirewood, -1}, {8, 0}},
+                                            {"the railings", {kItemFirewood, kItemHerbs}, {4, 4}}};
+constexpr float kProjHours = 8.f, kProjLend = 0.3f;  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house (main.cpp places it): not bag things, made
 // straight into your arms to be put down anywhere inside. Up to kPieceMax of a kind, kPiecesMax in all.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceKinds = 3 };
@@ -669,6 +685,7 @@ struct VillageCtx {
   bool cooking = false;              // there's a fire to cook at (meal needs), at fireX, fireZ
   float fireX = 0.f, fireZ = 0.f;
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
+  bool bridge = false;               // there's a bridge to be built (the village project; a `bridge` line)
   float homeX = 0.f, homeZ = 0.f;
   int festival = 0;                  // lantern night (festivalPhase): 0 not soon, 1 tomorrow, 2 tonight, 3 now
   int feast = 0;                     // the harvest feast (feastPhase): 0 not soon, 1 tomorrow, 2 today, 3 now
@@ -724,6 +741,53 @@ struct Village {
   int lifeGoal = -1;                // your chosen life goal (-1: none yet)
   int goalSteps[kGoalKinds] = {};   // milestones done, per goal (in order: 0-5)
   int goalsDone() const { int b = 0; for (int g = 0; g < kGoalKinds; ++g) if (goalSteps[g] >= kGoalSteps) b |= 1 << g; return b; }
+  // the village project (kProj): the stage under way (-1: not begun; kProjStages: done), what's been
+  // brought for it, how far the work is (0-1, once everything's there), the day it was finished
+  int projStage = -1;
+  int projGot[2] = {};
+  float projWork = 0.f;
+  int projDay = -1;
+  bool projBuilding() const { return projStage >= 0 && projStage < kProjStages; }
+  bool projReady() const {  // everything for this stage is there: the work's going on
+    if (!projBuilding()) return false;
+    for (int k = 0; k < 2; ++k) if (kProj[projStage].item[k] >= 0 && projGot[k] < kProj[projStage].n[k]) return false;
+    return true;
+  }
+  // E at the site: what's still wanted goes in from the bag (how many in all; 0: nothing to give)
+  int projGive() {
+    if (!projBuilding() || projReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kProj[projStage].item[k];
+      if (it < 0) continue;
+      const int n = std::min(bag[size_t(it)], kProj[projStage].n[k] - projGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; projGot[k] += n; given += n; }
+    }
+    return given;
+  }
+  // The work going on (hours of daylight passed; lend: a spell of yours): true when the stage is done
+  bool projWorkOn(float hours, bool lend, int day) {
+    if (!projReady()) return false;
+    projWork += hours / kProjHours + (lend ? kProjLend : 0.f);
+    if (lend) ++life.projHelp;
+    if (projWork < 1.f) return false;
+    ++projStage; projGot[0] = projGot[1] = 0; projWork = 0.f;
+    if (projStage >= kProjStages) projDay = day;
+    return true;
+  }
+  // What the site wants now, said ("6 bundles of firewood" / "4 firewood and 2 herbs"); empty when it's all there
+  std::string projWants() const {
+    std::string t;
+    if (!projBuilding()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kProj[projStage].item[k], n = it >= 0 ? kProj[projStage].n[k] - projGot[k] : 0;
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[it][1];
+    }
+    return t;
+  }
 
   // A fish on the line, landed: into the bag (a big one is two); returns how many went in (0: no room)
   int landFish(bool big) {
@@ -1061,6 +1125,9 @@ struct Village {
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
     for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
     if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
+    projStage = std::min(std::max(projStage, -1), kProjStages);
+    if (!projBuilding()) projGot[0] = projGot[1] = 0, projWork = 0.f;
+    projWork = std::min(std::max(projWork, 0.f), 0.999f);
     for (int &g : goalSteps) g = std::min(std::max(g, 0), kGoalSteps);
     if (clothes.size() > size_t(kClothesMax)) clothes.resize(size_t(kClothesMax));
     for (Garment &g : clothes) {
@@ -1605,8 +1672,9 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
-    if (outfitLine(c, i, s)) return true;
-    if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village  // your clothes: something they made you, or noticing what's new
+    if (outfitLine(c, i, s)) return true;  // your clothes: something they made you, or noticing what's new
+    if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village
+    if (projLine(c, i, s)) return true;    // the village project: brought up, or a stage done
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -2944,6 +3012,8 @@ struct Village {
         return 0;
       }
       case kMetOrbsAll: return c.collected > 0 && c.orbsLeft == 0 ? 1 : 0;
+      case kMetProject: return projStage + 1;
+      case kMetProjHelp: return life.projHelp;
     }
     return 0;
   }
@@ -2996,9 +3066,41 @@ struct Village {
         {"Did you make that yourself? Every color I've seen you in, you dyed with your own hands. You've quite a wardrobe.",
          "the traveller makes and dyes all their own clothes now. Admire their wardrobe."},
         {"Every orb on the island found! People will be telling that story for years.",
-         "the traveller has found every glowing orb on the island. Be amazed, say it will be told for years."}};
+         "the traveller has found every glowing orb on the island. Be amazed, say it will be told for years."},
+        {"Without you that bridge would still be talk. Everyone knows whose hands were in it.",
+         "the traveller helped build the bridge across the narrows from start to finish. Say everyone knows it."}};
     s = {kSaid[g][0], kSaid[g][1], {}, -1};
     (void)c;
+    return true;
+  }
+  // The village project in conversation: the woodcutter (FRIENDLY), or anyone you're friends with,
+  // brings the bridge up; once a stage is done each villager who knows you remarks on it once.
+  bool projLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (!c.bridge || size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const int lv = friendLevel(m.friendship);
+    if (projStage < 0) {
+      if (!m.talks || !((job(i) == kJobWoodcutter && lv >= 1) || lv >= 2)) return false;
+      projStage = 0; m.projHeard = 0;
+      s = {"You know the way to the next village goes right round the lake? For years we've talked of a bridge across the "
+           "narrows. Let's build it! Timber first: bring firewood to the site by the narrows, and we'll put the posts in.",
+           "tell the traveller the village has long wanted a bridge across the lake's narrows, the way to the next village, and "
+           "ask for their help: bring firewood to the building site by the narrows for the posts.", {"bridge"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (m.projHeard >= projStage || !m.talks || lv < 1) return false;
+    const int st = projStage;
+    m.projHeard = st;
+    static const char *kSaid[kProjStages][2] = {
+        {"The posts are in at the narrows! Next the deck: more timber, and we'll have planks across.",
+         "the bridge's posts are in. Say so, and that the deck is next: more timber for the planks."},
+        {"You can walk out on the bridge already! Railings next: timber, and herbs for the rope.",
+         "the bridge's deck is laid; people can walk on it. The railings are next: timber, and herbs twisted into rope."},
+        {"The bridge is open! Half the walk to the next village, and you helped build it. Thank you.",
+         "the bridge across the narrows is finished. Celebrate, thank the traveller for their help."}};
+    s = {kSaid[st - 1][0], kSaid[st - 1][1], {"bridge"}, -1};
+    if (st >= kProjStages) m.friendship = std::min(100, m.friendship + 3);
     return true;
   }
   // Something to share at a picnic from the bag: a dish first, then bread, apples, berries... (-1: nothing)

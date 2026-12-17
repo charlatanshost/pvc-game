@@ -56,6 +56,8 @@ struct SceneEntry {
   bool poi = false;        // a "poi" line: pos.x, pos.z and its name in `file`
   bool path = false;       // a "path" line: points in `points` (x, z)
   bool fire = false;       // a "fire" line: pos.x, pos.z
+  bool bridge = false;     // a "bridge" line: its two ends (x, z) in `points`, then the ways from them to the path (the village project, errand.hpp kProj)
+  int bridgeFrom = 0;      // (how many of those are the first end's: the rest are the second's)
   bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`, the village's name in `file`
   bool home = false;       // a "home" line: a house like "house", the player's (empty until it's given to them)
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
@@ -90,6 +92,25 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       while (ss >> word) e.file += (e.file.empty() ? "" : " ") + word;
       for (char &c : e.file) c = char(toupper((unsigned char)c));
       if (e.file.empty()) e.file = "PLACE";
+      out.push_back(e);
+      continue;
+    }
+    if (kind == "bridge") {
+      e.bridge = true;
+      float x0, z0, x1, z1;
+      if (!(ss >> x0 >> z0 >> x1 >> z1)) { fprintf(stderr, "%s:%d: expected: bridge x0 z0 x1 z1 [from x z ...] [to x z ...]\n", path.c_str(), ln); continue; }
+      e.points = {V3{x0, 0.f, z0}, V3{x1, 0.f, z1}};
+      // optional: "from x z ...", "to x z ...": the way from each end to the footpath once it's open (else
+      // straight to the nearest path point), the last point on the path; into points after the ends
+      std::string w; std::vector<V3> from, to, *into = nullptr; float x, z;
+      while (ss >> w) {
+        if (w == "from") into = &from; else if (w == "to") into = &to;
+        else if (into && (std::istringstream(w) >> x) && (ss >> z)) into->push_back(V3{x, 0.f, z});
+        else { fprintf(stderr, "%s:%d: bridge: expected from x z ... to x z ...\n", path.c_str(), ln); break; }
+      }
+      e.bridgeFrom = int(from.size());
+      e.points.insert(e.points.end(), from.begin(), from.end());
+      e.points.insert(e.points.end(), to.begin(), to.end());
       out.push_back(e);
       continue;
     }

@@ -1142,6 +1142,49 @@ int main() {
     // a goal out of range is dropped on load
     { Village o = q; o.lifeGoal = 9; o.goalSteps[2] = 12; o.validate(4, 2); CHECK(o.lifeGoal == -1 && o.goalSteps[2] == kGoalSteps); }
   }
+  {  // the village project: brought up by the woodcutter, materials, the work by day and your hand, the talk, the Builder goal
+    printf("village project:\n");
+    VillageCtx cb = c; cb.seed = 11; cb.day = 3; cb.hour = 12.f; cb.group = {0, 0, 1, 1}; cb.bridge = true;
+    Village b; b.resize(4); b.bag.assign(size_t(kItemKinds), 0); b.needDay = cb.day; for (auto &n : b.needs) n = NpcNeed{};
+    b.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
+    TalkSpecial s;
+    for (auto &m : b.mem) { m.talks = 2; m.friendship = 0; }
+    CHECK(!b.projLine(cb, 2, s) && b.projStage == -1);                 // a stranger woodcutter: not yet
+    { VillageCtx nb = cb; nb.bridge = false; Village o = b; o.mem[2].friendship = 30; CHECK(!o.projLine(nb, 2, s)); }  // (no bridge line)
+    b.mem[0].friendship = 30; CHECK(!b.projLine(cb, 0, s));            // friendly, not the woodcutter: not yet
+    b.mem[2].friendship = 30;
+    CHECK(b.projLine(cb, 2, s) && b.projStage == 0 && s.writtenOnly && s.written.find("bridge") != std::string::npos);
+    CHECK(b.goalMetric(cb, kMetProject) == 1 && b.goalUpdate(cb).size() == 1 && b.goalSteps[kGoalBuild] == 1);
+    CHECK(b.bag[kItemFirewood] == kGoals[kGoalBuild][0].rewardN); b.bag[kItemFirewood] = 0;  // (the step's reward: firewood for it)
+    CHECK(b.projWants() == "6 " + std::string(kErrandItems[kItemFirewood][1]) && !b.projReady());
+    printf("  wants: %s\n", b.projWants().c_str());
+    CHECK(b.projGive() == 0 && !b.projWorkOn(1.f, true, cb.day) && b.life.projHelp == 0);  // nothing in the bag; no work till it's all there
+    b.bag[kItemFirewood] = 4; CHECK(b.projGive() == 4 && b.bag[kItemFirewood] == 0 && b.projGot[0] == 4 && !b.projReady());
+    b.bag[kItemFirewood] = 5; CHECK(b.projGive() == 2 && b.bag[kItemFirewood] == 3 && b.projReady() && b.projWants().empty());
+    CHECK(b.projGive() == 0);
+    CHECK(!b.projWorkOn(4.f, false, cb.day) && b.projWork > 0.49f && b.projWork < 0.51f);  // half a day's work by the builders
+    CHECK(!b.projWorkOn(0.f, true, cb.day) && b.life.projHelp == 1);                       // your hand
+    CHECK(b.projWorkOn(2.f, false, cb.day) && b.projStage == 1 && b.projGot[0] == 0 && b.projWork == 0.f);
+    CHECK(b.goalMetric(cb, kMetProject) == 2);
+    b.goalUpdate(cb); CHECK(b.goalSteps[kGoalBuild] == 3);  // (heard, posts in, lent a hand)
+    // the stage done: each villager who knows you says so once (strangers don't)
+    CHECK(b.projLine(cb, 0, s) && s.written.find("posts") != std::string::npos && !b.projLine(cb, 0, s) && !b.projLine(cb, 1, s));
+    { Village o = b; o.mem[1].friendship = 30; CHECK(o.greeting(cb, 1, s)); printf("  greeting: %s\n", s.written.c_str()); }
+    // the deck, the railings (firewood and herbs): done
+    b.bag[kItemFirewood] = 8; CHECK(b.projGive() == 8 && b.projWorkOn(8.f, false, cb.day) && b.projStage == 2);
+    b.goalUpdate(cb); CHECK(b.goalSteps[kGoalBuild] == 4);
+    b.bag[kItemFirewood] = 4; b.bag[kItemHerbs] = 1; CHECK(b.projGive() == 5 && !b.projReady());
+    CHECK(b.projWants() == "3 " + std::string(kErrandItems[kItemHerbs][1]));
+    b.bag[kItemHerbs] = 3; CHECK(b.projGive() == 3 && b.projReady());
+    cb.day = 5; CHECK(b.projWorkOn(9.f, false, cb.day) && b.projStage == kProjStages && b.projDay == 5 && !b.projBuilding() && !b.projReady());
+    CHECK(!b.projWorkOn(9.f, true, cb.day) && b.projGive() == 0 && b.life.projHelp == 1);  // (finished: nothing more to do)
+    b.goalUpdate(cb); CHECK(b.goalSteps[kGoalBuild] == kGoalSteps);
+    const int f0 = b.mem[2].friendship;
+    CHECK(b.projLine(cb, 2, s) && s.written.find("open") != std::string::npos && b.mem[2].friendship == f0 + 3 && !b.projLine(cb, 2, s));
+    // validate: out-of-range state comes back in range
+    { Village o = b; o.projStage = 7; o.projWork = 3.f; o.validate(4, 2); CHECK(o.projStage == kProjStages && o.projWork < 1.f && o.projGot[0] == 0); }
+    { Village o = b; o.projStage = 1; o.projGot[0] = 3; o.projWork = -1.f; o.validate(4, 2); CHECK(o.projStage == 1 && o.projGot[0] == 3 && o.projWork == 0.f); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

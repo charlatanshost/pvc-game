@@ -40,6 +40,7 @@ house 282  248   -90  4
 house 264  229    -7  1
 house 279  261  -131  3
 path  0 64   50 66   100 64   130 70   165 84   205 98   240 106   270 128   292 150   305 157   318 168   320 185   310 203   292 220   266 236
+bridge 273 127   273 194   from 270 128   to 272 227   266 236   # the village project: a bridge across the mouth of the bay, a short way to Willowmere (its ends on land; once open, the ways from them to the path: round the house there)
 
 # points of interest: on the compass; walk within 12 m to discover them
 poi   504 -432  High Peak

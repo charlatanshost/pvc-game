@@ -612,6 +612,8 @@ int main(int argc, char **argv) {
   // for kChopTime (you're drawn beside it, lendAt / lendYaw, in the kWorkSplit pose), then a bundle of firewood
   constexpr float kChopTime = 6.f;
   int nearWood = -1, chopSpot = -1; float chopT = 0.f;
+  constexpr int kSiteSpot = 1 << 20;  // chopSpot while you lend a hand at the village project (the bridge)
+  bool nearSite = false;              // by the bridge's building site: E brings it what it wants, or lends a hand
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -698,6 +700,69 @@ int main(int argc, char **argv) {
     hf.seat[1] = {at(tx - s * 1.5f, tz), hf.f[4].p, endYaw, 0.49f};
     houseFurn.push_back(hf);
   }
+  // the village project (errand.hpp kProj): a bridge across the lake's narrows (a `bridge` line: its ends,
+  // on land either side). Laid out from the terrain: a flat deck kBridgeAbove the water, from where the
+  // bank reaches its height on one side to the other, in 8 m sections (scene.hpp shape 48, centered on
+  // the crossing); the building site (shape 49: a notice board, the timber) beside the near end, where E
+  // brings what it wants and, while the work's on, lends a hand. Its deck is walked on once laid, and
+  // when it's finished the villagers' road to the next village goes over it (npc.hpp setRoads).
+  struct Bridge { bool on = false; V3 a{}, b{}, u{}, mid{}, site{}; float y = 0.f, yaw = 0.f, siteYaw = 0.f, half = 0.f; int n = 0;
+                  bool decked = false, roaded = false; V3 work[2], face[2], lend, lendFace; std::vector<V3> from, to; };
+  Bridge bridge;
+  int bridgeCrew[2] = {-1, -1}; bool bridgeReady = false;  // who works at it (while everything's there: applySeason)
+  auto upperS = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
+  auto projDoneSaid = [&](int st) {  // a stage done: the news
+    return st + 1 >= kProjStages ? std::string("THE BRIDGE IS FINISHED - A SHORT WAY TO THE NEXT VILLAGE")
+                                 : upperS(kProj[st].name) + (st == 1 ? " IS LAID - YOU CAN WALK OUT ON IT" : " ARE IN AT THE NARROWS");
+  };
+  constexpr float kBridgeAbove = 0.55f;
+  for (const SceneEntry &e : entries) {
+    if (!e.bridge || !terrain || bridge.on) continue;
+    Bridge &br = bridge;
+    const V3 A = e.points[0], B = e.points[1];
+    const float L0 = std::hypot(B.x - A.x, B.z - A.z);
+    if (L0 < 4.f) continue;
+    br.u = V3{(B.x - A.x) / L0, 0.f, (B.z - A.z) / L0};
+    const float top = terrain->waterLevel() + kBridgeAbove;
+    const V3 m0 = (A + B) * 0.5f;
+    auto bank = [&](float dir) {  // from the middle toward one end: where the ground reaches the deck
+      float t = 0.f;
+      while (t < L0 * 0.5f && terrain->heightAt(m0.x + br.u.x * t * dir, m0.z + br.u.z * t * dir) < top - 0.05f) t += 0.25f;
+      return t;
+    };
+    const float ta = bank(-1.f), tb = bank(1.f), L = ta + tb + 1.f;  // (half a meter onto each bank)
+    br.n = std::max(1, int(std::ceil(L / 8.f)));
+    br.half = 4.f * float(br.n);
+    br.mid = m0 + br.u * (0.5f * (tb - ta));
+    br.a = br.mid - br.u * br.half; br.b = br.mid + br.u * br.half;
+    br.y = top - 0.404f;  // (the item: the planks' top 0.404 m above it)
+    br.yaw = std::atan2(-br.u.z, br.u.x);
+    const V3 side{-br.u.z, 0.f, br.u.x};
+    const V3 nearEnd = br.mid - br.u * (ta + 0.5f);  // (the bank toward A: the way from the first village)
+    br.site = nearEnd - br.u * 3.5f + side * 2.6f;  // (beside the way onto it, on clear ground: one side, else the other, farther back)
+    for (int k = 0; k < 16; ++k) {
+      static const float kSide[4] = {2.6f, -2.6f, 4.f, -4.f};
+      const V3 c = nearEnd - br.u * (3.5f + 1.5f * float(k / 4)) + side * kSide[k & 3];
+      if (terrain->clearSpot(c.x, c.z, 1.2f, 0.6f)) { br.site = c; break; }
+    }
+    br.site.y = terrain->heightAt(br.site.x, br.site.z);
+    br.siteYaw = std::atan2(-br.u.x, -br.u.z);  // (the board faces back along the way: local +z = -u)
+    const float away = dot(br.site - nearEnd, side) > 0.f ? -1.f : 1.f;  // (the side the site isn't)
+    for (int k = 0; k < 2; ++k) {  // where a builder works: on the bank beside the end, facing the posts
+      br.work[k] = nearEnd - br.u * (k ? -0.3f : 1.1f) + side * (away * (k ? 2.3f : 1.4f));
+      br.work[k].y = terrain->heightAt(br.work[k].x, br.work[k].z);
+      br.face[k] = nearEnd + br.u * 1.5f + side * (away * 1.f); br.face[k].y = br.work[k].y;
+    }
+    br.lend = nearEnd - br.u * 1.f - side * (away * 1.6f); br.lend.y = terrain->heightAt(br.lend.x, br.lend.z);  // (yours: the site's side)
+    br.lendFace = nearEnd + br.u * 1.5f - side * away;
+    br.from.assign(e.points.begin() + 2, e.points.begin() + 2 + e.bridgeFrom);
+    br.to.assign(e.points.begin() + 2 + e.bridgeFrom, e.points.end());
+    br.on = true;
+    if (getenv("PVC_LIST_OBJ"))
+      printf("bridge: %d sections, %.1f m (banks %.1f, %.1f from the middle), deck %.2f, from %.1f %.1f to %.1f %.1f, site %.1f %.1f\n",
+             br.n, 2.f * br.half, ta, tb, top, br.a.x, br.a.z, br.b.x, br.b.z, br.site.x, br.site.z);
+  }
+  auto bridgeDeck = [&]() { return Deck{{bridge.mid.x, bridge.y + 0.404f, bridge.mid.z}, bridge.u.x, bridge.u.z, bridge.half, 1.08f, 0.f}; };
   auto pieceHalf = [](int kind, float &hx, float &hz) {
     hx = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.58f : 0.9f;
     hz = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.38f : 0.55f;
@@ -917,6 +982,7 @@ int main(int argc, char **argv) {
     c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
+    c.bridge = bridge.on;
     if (homeIdx >= 0) { c.home = true; c.homeX = world.houses[size_t(homeIdx)].door.x; c.homeZ = world.houses[size_t(homeIdx)].door.z; }
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.npcX.push_back(crowd->body(i).pos.x); c.npcZ.push_back(crowd->body(i).pos.z); }
     if (terrain) {  // fetch errands: items lie on open ground near the places
@@ -1070,6 +1136,61 @@ int main(int argc, char **argv) {
                            (village.stallLeft(day, t.who, 0) > 0 || (stallGood(village.job(t.who), seasonOf(day), 1) >= 0 && village.stallLeft(day, t.who, 1) > 0));
         push(t.p.x, t.p.y, t.p.z, t.yaw, 45, -4, (goods ? t.amt : 0.f) + 8.f * float(k % 4));
       }
+    if (bridge.on) {  // the village project: the bridge as far as it's built, the site while it's going on
+      const int built = std::min(village.projStage, kProjStages);
+      if (built < 2 && bridge.decked) {  // a new game: the deck gone again (the jetties' kept)
+        bridge.decked = false;
+        decksUp.n = 0;
+        if (crowd) crowd->clearDecks();
+        for (const StoryThing &o : storyThings)
+          if (o.decked) { decksUp.d[decksUp.n++] = jettyDeck(o.p, o.yaw); if (crowd) crowd->addDeck(decksUp.d[decksUp.n - 1]); }
+        q.memcpy(gWorld, stage(&decksUp, sizeof decksUp), sizeof decksUp, offsetof(WorldState, decks));
+      }
+      if (built < kProjStages && bridge.roaded && crowd) {  // and the way round the lake again
+        bridge.roaded = false;
+        std::vector<std::vector<V3>> paths;
+        for (auto &e : entries) if (e.path) paths.push_back(e.points);
+        crowd->setRoads(paths);
+      }
+      if (built >= 2 && !bridge.decked && decksUp.n < kMaxDecks) {  // the deck laid: walked on
+        bridge.decked = true;
+        decksUp.d[decksUp.n++] = bridgeDeck();
+        q.memcpy(gWorld, stage(&decksUp, sizeof decksUp), sizeof decksUp, offsetof(WorldState, decks));
+        if (crowd) crowd->addDeck(decksUp.d[decksUp.n - 1]);
+        if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("bridge deck laid\n");
+      }
+      if (built >= kProjStages && !bridge.roaded && crowd && terrain) {  // finished: the way to the next village goes over it
+        bridge.roaded = true;
+        std::vector<std::vector<V3>> paths;
+        for (auto &e : entries) if (e.path) paths.push_back(e.points);
+        std::vector<V3> from = bridge.from, to = bridge.to;  // (the ways the line gives, else straight to the nearest path point)
+        V3 na = bridge.a, nb = bridge.b; float bf = 1e9f, bt = 1e9f;
+        for (const auto &pl : paths)
+          for (const V3 &pp : pl) {
+            const float da = std::hypot(pp.x - bridge.a.x, pp.z - bridge.a.z), db = std::hypot(pp.x - bridge.b.x, pp.z - bridge.b.z);
+            if (da < bf) { bf = da; na = pp; }
+            if (db < bt) { bt = db; nb = pp; }
+          }
+        if (from.empty()) from = {na};
+        if (to.empty()) to = {nb};
+        std::vector<V3> way(from.rbegin(), from.rend());
+        for (const V3 &p : {bridge.a - bridge.u * 1.f, bridge.a + bridge.u * 1.f, bridge.b - bridge.u * 1.f, bridge.b + bridge.u * 1.f}) way.push_back(p);
+        way.insert(way.end(), to.begin(), to.end());
+        paths.push_back(way);
+        crowd->setRoads(paths);
+      }
+      if (std::hypot(at.x - bridge.mid.x, at.z - bridge.mid.z) < 150.f) {
+        for (int k = 0; k < bridge.n && built >= 1; ++k) {
+          const V3 c = bridge.a + bridge.u * (4.f + 8.f * float(k));
+          push(c.x, bridge.y, c.z, bridge.yaw, 48, -4, float(built) + (k == bridge.n - 1 ? 4.f : 0.f));
+        }
+        if (village.projBuilding()) {
+          float want = 0.f, got = 0.f;
+          for (int k = 0; k < 2; ++k) if (kProj[village.projStage].item[k] >= 0) { want += float(kProj[village.projStage].n[k]); got += float(village.projGot[k]); }
+          push(bridge.site.x, bridge.site.y, bridge.site.z, bridge.siteYaw, 49, -4, want > 0.f ? got / want : 0.f);
+        }
+      }
+    }
     for (StoryThing &t : storyThings) {  // the boat, scarecrow, bench, flowers...: once their story is done
       const bool built = storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who));
       if (built && t.shape == 36 && !t.decked && decksUp.n < kMaxDecks) {  // a jetty: its deck is walked on, and the fisher works at its end
@@ -1081,7 +1202,7 @@ int main(int argc, char **argv) {
         if (getenv("PVC_LIST_OBJ") || getenv("PVC_NPCLOG")) printf("jetty deck at %.1f %.2f %.1f (along %.2f %.2f)\n", e.c.x, e.c.y, e.c.z, e.ux, e.uz);
       } else if (!built && t.decked) {  // gone again (a new game): the decks left, and the fisher's spot there
         t.decked = false;
-        decksUp.n = 0;
+        decksUp.n = 0; bridge.decked = false;  // (the bridge's, if laid, goes back next time)
         if (crowd) { crowd->clearDecks(); crowd->removeWorkSpot(t.who, jettyEnd(t)); }
         for (const StoryThing &o : storyThings)
           if (o.decked) { decksUp.d[decksUp.n++] = jettyDeck(o.p, o.yaw); if (crowd) crowd->addDeck(decksUp.d[decksUp.n - 1]); }
@@ -1796,6 +1917,23 @@ int main(int argc, char **argv) {
       }
     }
     if (turned) for (WorkThing &p : piles) p.amt = 0.f;
+    bridgeCrew[0] = bridgeCrew[1] = -1;
+    if (bridge.on && village.projReady()) {  // the village project under way: the woodcutter nearest it, and someone
+      for (int k = 0; k < 2; ++k) {          // with a job from the other village, work at the bridge by day instead
+        float bd = 1e9f;
+        for (int i = 0; i < crowd->count(); ++i) {
+          const int jb = village.job(i);
+          if (jb == kJobNone || i == bridgeCrew[0] || (k == 0 && jb != kJobWoodcutter)) continue;
+          if (k == 1 && bridgeCrew[0] >= 0 && crowd->groupOf(i) == crowd->groupOf(bridgeCrew[0])) continue;
+          const float d = std::hypot(crowd->brain(i).home.x - bridge.site.x, crowd->brain(i).home.z - bridge.site.z);
+          if (d < bd) { bd = d; bridgeCrew[k] = i; }
+        }
+        if (bridgeCrew[k] < 0) continue;
+        crowd->setJob(bridgeCrew[k], kWorkChop, 7.f, 18.f, &bridge.work[k], &bridge.face[k], 1);
+        if (getenv("PVC_NPCLOG")) printf("bridge: %s works there, at %.1f %.1f\n", crowd->name(bridgeCrew[k]), bridge.work[k].x, bridge.work[k].z);
+      }
+    }
+    bridgeReady = bridge.on && village.projReady();
   };
   // your clothes (errand.hpp Village::clothes, worn): the first time, what you have on is what you own;
   // after that what you wear is the wardrobe's (applied to the character every frame)
@@ -1848,6 +1986,13 @@ int main(int argc, char **argv) {
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   if (openWorld) seedWardrobe();
   if (openWorld && game) village.goalUpdate(villageCtx(), true);  // (milestones already reached: marked, not announced)
+  if (const char *pj = getenv("PVC_PROJECT")) {  // test aid: the bridge at stage n (-1..3), "n.f" with its materials in and f of the work done
+    village.projStage = std::min(std::max(atoi(pj), -1), kProjStages);
+    if (strchr(pj, '.') && village.projBuilding()) {
+      for (int k = 0; k < 2; ++k) village.projGot[k] = kProj[village.projStage].item[k] >= 0 ? kProj[village.projStage].n[k] : 0;
+      village.projWork = std::min(0.999f, float(atof(strchr(pj, '.')) ));
+    }
+  }
   if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
   if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; }  // test aid: start on this day (the season, the feast)
@@ -1950,7 +2095,16 @@ int main(int argc, char **argv) {
     frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
     if (!animPaused) tAnim += dt;
-    if (openWorld && dayCycle && !animPaused && !customizing) hour += dt * 24.f / dayLength;
+    if (openWorld && dayCycle && !animPaused && !customizing) {
+      hour += dt * 24.f / dayLength;
+      if (bridge.on && village.projReady() && hour >= 7.f && hour < 18.f) {  // the builders at work by day, once everything is there
+        const int st = village.projStage;
+        if (village.projWorkOn(dt * 24.f / dayLength, false, day)) {
+          say(projDoneSaid(st), 4.f);
+          if (getenv("PVC_TALKLOG")) printf("bridge: stage %d done by the builders, day %d\n", st, day);
+        }
+      }
+    }
     if (hour >= 24.f) ++day;  // (also when [ ] skip past midnight)
     hour = std::fmod(hour + 24.f, 24.f);
     // lantern night (errand.hpp): which part of it, and the lanterns: hung in a ring over the fire,
@@ -2075,6 +2229,7 @@ int main(int argc, char **argv) {
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
         if (crowd && seasonOf(day) != workSeason) applySeason(seasonOf(day), true);  // the season turned: its work
+        else if (crowd && bridge.on && village.projReady() != bridgeReady) applySeason(workSeason, false);  // the bridge's builders start or stop
         if (crowd) {  // the work to see: what the spells of work just finished change
           static std::vector<std::pair<int, V3>> done;
           crowd->takeWorkDone(done);
@@ -2150,7 +2305,7 @@ int main(int argc, char **argv) {
       const bool atWork = (lendWho >= 0 || chopSpot >= 0) && !customizing;  // lending a hand, or splitting deadwood
       lendAmt = atWork ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
       if (animPaused && atWork) lendAmt = 1.f;
-      if (atWork) { charAnim.work = chopSpot >= 0 ? kWorkSplit : lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
+      if (atWork) { charAnim.work = chopSpot == kSiteSpot ? kWorkChop : chopSpot >= 0 ? kWorkSplit : lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
       if (together.act == kSocPicnic && !customizing && crowd) {  // a picnic: sitting on the blanket where you stand, facing them
@@ -2513,8 +2668,16 @@ int main(int argc, char **argv) {
           }
           if (chopSpot >= 0) {
             const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing || !noTalk;
-            if (moved) { chopSpot = -1; say("YOU STOP CHOPPING", 2.f); if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
-            else if ((chopT += dt) >= kChopTime) {
+            if (moved) { say(chopSpot == kSiteSpot ? "YOU STOP WORKING" : "YOU STOP CHOPPING", 2.f); chopSpot = -1; if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
+            else if (chopSpot == kSiteSpot) {
+              if ((chopT += dt) >= kChopTime) {  // a spell's work at the bridge: a good part of a day's
+                chopSpot = -1;
+                const int st = village.projStage;
+                const bool done = village.projWorkOn(0.f, true, day);
+                say(done ? projDoneSaid(st) : "YOU LENT A HAND AT THE BRIDGE", 3.5f);
+                if (talkLog) printf("bridge: lent a hand, stage %d work %.2f, helped %d\n", village.projStage, village.projWork, village.life.projHelp);
+              }
+            } else if ((chopT += dt) >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
               ++village.bag[size_t(kItemFirewood)];
               ++village.woodChopped; village.life.gathered |= 1 << kItemFirewood;
@@ -2535,6 +2698,31 @@ int main(int argc, char **argv) {
               lendYaw = std::atan2(f.x - lendAt.x, f.z - lendAt.z);
               chopSpot = nearWood; chopT = 0.f;
               if (talkLog) printf("chop: spot %d at %.2f %.2f %.2f\n", chopSpot, f.x, f.y, f.z);
+            }
+          }
+        }
+        {  // the bridge's building site: E puts in what it wants from the bag; when it's all there, lends a hand
+          nearSite = false;
+          if (bridge.on && village.projBuilding() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0)
+            nearSite = std::hypot(me.x - bridge.site.x, me.z - bridge.site.z) < 3.f && std::fabs(me.y - bridge.site.y) < 1.5f;
+          static const bool autoSite = getenv("PVC_AUTOSITE") != nullptr;  // test: press E at the site every 90 frames
+          static int siteFrames = 0;
+          if (autoSite && nearSite && ++siteFrames % 90 == 0) talkPressed = true;
+          if (nearSite && talkPressed) {
+            talkPressed = false;
+            const int st = village.projStage;
+            if (village.projReady()) {  // to work beside the near end, facing the posts
+              lendAt = bridge.lend; lendAt.y += me.y - terrain->heightAt(me.x, me.z);
+              lendYaw = std::atan2(bridge.lendFace.x - lendAt.x, bridge.lendFace.z - lendAt.z);
+              chopSpot = kSiteSpot; chopT = 0.f;
+              if (talkLog) printf("bridge: lending a hand at %.2f %.2f\n", lendAt.x, lendAt.z);
+            } else {
+              const std::string before = village.projWants();
+              const int n = village.projGive();
+              say(n > 0 ? (village.projReady() ? "YOU BROUGHT THE LAST OF IT - WORK ON " + upperS(kProj[st].name) + " CAN START"
+                                               : "YOU BROUGHT " + std::to_string(n) + " - STILL WANTED: " + upperS(village.projWants()))
+                        : "FOR " + upperS(kProj[st].name) + " THE SITE WANTS " + upperS(before), 3.5f);
+              if (talkLog) printf("bridge: gave %d, stage %d got %d %d\n", n, st, village.projGot[0], village.projGot[1]);
             }
           }
         }
@@ -4098,6 +4286,11 @@ int main(int argc, char **argv) {
           if (homeIdx >= 0 && !village.homeOwned())
             ls.push_back({village.friendlyCount() >= kHomeFriends ? std::string("TALK TO A FRIENDLY VILLAGER: THE EMPTY HOUSE IS YOURS NOW")
                           : "FRIENDLY WITH " + std::to_string(village.friendlyCount()) + " OF " + std::to_string(kHomeFriends) + " VILLAGERS - THEN THE EMPTY HOUSE IS YOURS", 0xffe0a0});
+          if (bridge.on && village.projStage >= 0)  // the village project, once it's been brought up
+            ls.push_back({"THE BRIDGE: " + (!village.projBuilding() ? std::string("FINISHED")
+                                            : upperS(kProj[village.projStage].name) + " - " +
+                                              (village.projReady() ? "BEING BUILT - " + std::to_string(int(village.projWork * 10.f)) + "/10 DONE"
+                                                                   : "THE SITE WANTS " + upperS(village.projWants()))), 0xffe0a0});
           ls.push_back({"", 0});
           ls.push_back({"ERRANDS  " + std::to_string(village.errandCount()) + " OF " + std::to_string(kErrandMax), 0xff90ff});
           if (village.errandCount() == 0) ls.push_back({"  NONE - ASK SOMEONE WHAT THEY NEED", 0x8a8a8a});
@@ -4200,7 +4393,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0)) {
+        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
@@ -4284,6 +4477,10 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearSite) {  // the bridge's building site
+            lines.push_back(village.projReady() ? "E  LEND A HAND WITH " + upperS(kProj[village.projStage].name)
+                                                : "E  THE BRIDGE SITE - WANTS " + upperS(village.projWants()));
+            col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearWood >= 0 && chopSpot < 0) {  // deadwood in reach
             lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= kBagMax ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
             col = village.axe ? 0xc8ffe0 : 0x8a8a8a;
@@ -4381,7 +4578,7 @@ int main(int argc, char **argv) {
             L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
         }
         if ((lendWho >= 0 || chopSpot >= 0) && crowd && !bookOpen) {  // lending a hand, splitting deadwood: how far along, above the talk box
-          std::string h = chopSpot >= 0 ? std::string("SPLITTING DEADWOOD    W  STOP") : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
+          std::string h = chopSpot == kSiteSpot ? std::string("WORKING ON THE BRIDGE    W  STOP") : chopSpot >= 0 ? std::string("SPLITTING DEADWOOD    W  STOP") : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
           for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
           const int tw = std::max(UiList::textWidth(h.c_str(), u), 90 * u), bw = tw + 8 * u, bh = 19 * u;
           const int bx = W / 2 - bw / 2, by = std::max(4 * u, int(H * 0.72f) - 60 * u - bh);
