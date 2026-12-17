@@ -1755,6 +1755,37 @@ int main() {
     for (int d = 31; d < 60; ++d) { VillageCtx dc = pc; dc.day = d; TalkSpecial t; if (v.elderLine(dc, 15, t)) CHECK(false); if (v.elderLine(dc, 8, t)) CHECK(false);
       VillageCtx oc = dc; oc.ages[15] = 72.f; if (v.elderLine(oc, 15, t)) { ++memories; CHECK(say(kNm[15], t) && !v.elderLine(oc, 15, t)); } }
     CHECK(memories > 2 && memories < 20);
+
+    printf("asking about:\n");
+    auto quiet = [](const char *who, const TalkSpecial &t) {
+      TalkInfo ti{}; ti.name = who; ti.age = 40; ti.trait = "kind"; ti.special = true; ti.sp = t;
+      const bool ok = npcCheck(ti, t.written) && t.written.size() <= 170 && t.writtenOnly;
+      if (!ok) printf("  %-6s %s   <- FAILS\n", who, t.written.c_str());
+      return ok;
+    };
+    Child otto; otto.name = "Otto"; otto.pa = 0; otto.pb = -1; otto.born = 20;  // (a baby of Mara's, before Tomas passed)
+    v.children.push_back(otto);
+    v.couples.push_back({12, 13, kEngaged, 25, -1});
+    v.mem[14].friendship = 0; v.mem[14].talks = 1;
+    for (int i = 0; i < 16; ++i) {
+      if (v.passed(i)) continue;
+      for (int k = 0; k < kAskKinds; ++k) { TalkSpecial t; v.askAbout(pc, i, k, t); CHECK(quiet(kNm[i], t)); }
+      CHECK(v.mem[size_t(i)].kinTold == int(v.familyFacts(pc, i).size()));  // (all told: the villager book shows them)
+    }
+    v.askAbout(pc, 0, kAskFamily, s); CHECK(say(kNm[0], s) && s.written.find("Otto") != std::string::npos && s.written.find("lost") != std::string::npos);
+    v.askAbout(pc, 0, kAskSelf, s); CHECK(say(kNm[0], s) && s.number == 30 && s.written.find("30") != std::string::npos);
+    v.askAbout(pc, 8, kAskSelf, s); CHECK(say(kNm[8], s) && s.written.find("retired") != std::string::npos);
+    v.askAbout(pc, 4, kAskFriends, s); CHECK(say(kNm[4], s));
+    v.askAbout(pc, 14, kAskYou, s); CHECK(say(kNm[14], s) && s.written.find("barely") != std::string::npos);
+    v.askAbout(pc, 14, kAskCourting, s); CHECK(say(kNm[14], s) && s.written.find("Lucia and Jonas, engaged") != std::string::npos);
+    v.askAbout(pc, 12, kAskCourting, s); CHECK(say(kNm[12], s) && s.written.find("Jonas and me") == 0);
+    { Village o = v; o.sweet = 4; o.sweetStage = kMarried; o.askAbout(pc, 4, kAskFamily, s); CHECK(say(kNm[4], s) && s.written.find("there's you") != std::string::npos);
+      o.askAbout(pc, 4, kAskYou, s); CHECK(say(kNm[4], s) && s.written.find("heart") != std::string::npos); }
+    // a big family still fits in a breath
+    { std::vector<std::string> many = {"Alva", "Bram", "Cora", "Dag", "Ebba"};
+      CHECK(Village::nameList(many) == "Alva, Bram, Cora and others" && Village::nameList({"Alva", "Bram"}) == "Alva and Bram");
+      Village o = v; for (int k = 0; k < 6; ++k) { Child b; b.name = kBabyNames[k & 1][k]; b.pa = 0; b.pb = -1; b.born = 25; o.children.push_back(b); }
+      o.askAbout(pc, 0, kAskFamily, s); CHECK(quiet(kNm[0], s) && s.written.find("and others") != std::string::npos); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

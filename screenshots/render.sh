@@ -102,6 +102,7 @@ SHOTS=(
   "105_heronwick|PVC_GAME=0 PVC_TIME=11 PVC_CAM=52,3.5,368,-45,-6"
   "105_brackenford|PVC_GAME=0 PVC_TIME=16.5 PVC_CAM=-35,3.3,-451,120,-4"
   "105_ashcombe|PVC_GAME=0 PVC_TIME=10 PVC_CAM=610,22,-30,-135,-28"
+  "106_ask_about|SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOABOUT=1 PVC_DUMP_FRAMES=110"
 )
 
 for v in "${SHOTS[@]}"; do

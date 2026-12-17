@@ -143,6 +143,9 @@ static_assert(kSocKinds <= 16, "NpcMemory::socialTimes");
                                                   "HIGH FIVE", "PLAY CATCH", "SING A SONG", "HAVE A PICNIC", "MAKE PEACE",
                                                   "ASK THEM OUT", "END IT KINDLY", "START A FAMILY"};  // (kSocRomance's name changes: Village::romanceName)
 constexpr int kSocPage = 8;  // the social menu's first page: acts 0..7; the second: the rest
+// ASK ABOUT... in the talk menu (Village::askAbout): what you can ask a villager about, 1-5
+enum { kAskFamily = 0, kAskSelf, kAskFriends, kAskYou, kAskCourting, kAskKinds };
+[[maybe_unused]] static const char *kAskName[] = {"YOUR FAMILY", "YOURSELF", "YOUR FRIENDS", "WHAT THEY MAKE OF YOU", "WHO'S COURTING WHO"};
 // Activities that take a while (main.cpp runs them: the pair placed, the gesture held): how long (s)
 static inline float socialSecs(int act) { return act == kSocCatch ? 12.f : act == kSocPicnic ? 14.f : act == kSocSing ? 10.f : 0.f; }
 // How villagers get on among themselves (Village::rel, -100..100): kRelFriend and up seek each other
@@ -3755,6 +3758,173 @@ struct Village {
     if (p >= 0 && st != kMarried) o += (o.empty() ? "" : ", ") + std::string(c.names[size_t(p)]) + (st == kEngaged ? " (engaged to you)" : " (courting you)");
     if (sweet == i) o += std::string(o.empty() ? "" : ", ") + "the traveller (" + (sweetStage == kCourting ? "your sweetheart" : sweetStage == kEngaged ? "engaged to you" : "your partner, married to you") + ")";
     return o;
+  }
+  // ---- asked about (ASK ABOUT... in the talk menu: kAsk) ----
+  // "Alva", "Alva and Bram", "Alva, Bram and Cora", "Alva, Bram, Cora and others"
+  static std::string nameList(const std::vector<std::string> &v) {
+    std::string o;
+    const size_t n = std::min<size_t>(v.size(), 3);
+    for (size_t k = 0; k < n; ++k) o += (k == 0 ? "" : k + 1 == n && v.size() <= 3 ? " and " : ", ") + v[k];
+    if (v.size() > 3) o += " and others";
+    return o;
+  }
+  // Joins phrases: "a", "a and b", "a, b and c"
+  static std::string andList(const std::vector<std::string> &v) {
+    std::string o;
+    for (size_t k = 0; k < v.size(); ++k) o += (k == 0 ? "" : k + 1 == v.size() ? " and " : ", ") + v[k];
+    return o;
+  }
+  // Villager i's family as they'd name it, kind by kind (kKin; by[kind]: names): their kin on the island
+  // (Families), the children they've had and, for one of the young, their parents and siblings
+  // (Village::children). youParent: you're one of their parents.
+  void kinByKind(const VillageCtx &c, int i, std::vector<std::vector<std::string>> &by, bool &youParent) const {
+    by.assign(11, {});
+    youParent = false;
+    const int n = int(c.names.size());
+    auto nm = [&](int j) { return std::string(c.names[size_t(j)]); };
+    for (const KinFact &f : familyFacts(c, i)) if (f.who >= 0 && f.kind > 0 && f.kind < 11) by[size_t(f.kind)].push_back(nm(f.who));
+    const int k0 = childOf(i);
+    if (k0 >= 0) {
+      const Child &ch = children[size_t(k0)];
+      for (const int p : {ch.pa, ch.pb})
+        if (p == kYou) youParent = true;
+        else if (p >= 0 && p < n && !passed(p)) by[kKinParent].push_back(nm(p));
+      for (size_t k = 0; k < children.size(); ++k) {
+        const Child &o = children[k];
+        if (int(k) == k0 || !(parentOf(o, ch.pa) || (ch.pb != -1 && parentOf(o, ch.pb))) || (o.npc >= 0 && passed(o.npc))) continue;
+        by[kKinSibling].push_back(o.npc >= 0 && o.npc < n ? nm(o.npc) : o.name);
+      }
+    }
+    for (const Child &o : children)
+      if (parentOf(o, i) && !(o.npc >= 0 && passed(o.npc))) by[kKinChild].push_back(o.npc >= 0 && o.npc < n ? nm(o.npc) : o.name);
+  }
+  // Asked about their family: everyone, in a breath (and they've told you all of it: NpcMemory::kinTold)
+  void askFamily(const VillageCtx &c, int i, TalkSpecial &s) {
+    static const char *kPlural[] = {"", "partners", "parents", "children", "siblings", "grandparents", "grandchildren",
+                                    "aunts and uncles", "nieces and nephews", "cousins", "in-laws"};
+    std::vector<std::vector<std::string>> by; bool youParent = false;
+    kinByKind(c, i, by, youParent);
+    std::vector<std::vector<std::string>> byLost(11), byAway(11);
+    if (c.fam && i >= 0 && i < c.fam->n)
+      for (const Absent &g : c.fam->gone[size_t(i)]) if (g.kin > 0 && g.kin < 11) (g.where == kGoneLate ? byLost : byAway)[size_t(g.kin)].push_back(g.name);
+    if (const int k0 = childOf(i); k0 >= 0)  // (one of the young: a parent who's passed on)
+      for (const int p : {children[size_t(k0)].pa, children[size_t(k0)].pb})
+        if (p >= 0 && size_t(p) < c.names.size() && passed(p)) byLost[kKinParent].push_back(c.names[size_t(p)]);
+    std::string first;
+    auto phrases = [&](const std::vector<std::vector<std::string>> &b) {  // "my parents Elin and Gustav", kind by kind
+      std::vector<std::string> o;
+      for (int k = 1; k < 11; ++k) {
+        if (b[size_t(k)].empty()) continue;
+        if (first.empty()) first = b[size_t(k)][0];
+        o.push_back(std::string("my ") + (b[size_t(k)].size() > 1 ? kPlural[k] : kKinWord[k]) + " " + nameList(b[size_t(k)]));
+      }
+      return o;
+    };
+    const std::vector<std::string> here = phrases(by), lost = phrases(byLost), away = phrases(byAway);
+    const bool yours = sweet == i;
+    std::string open = youParent ? "You're my parent, silly! " : yours && sweetStage == kMarried ? "Well, there's you, love! "
+                     : yours && sweetStage == kEngaged ? "There's you, soon enough! " : "";
+    auto say = [&](size_t nh, bool l, bool a, bool more) {
+      std::string o = open;
+      if (nh) o += std::string(open.empty() ? "There's " : "And there's ") + andList(std::vector<std::string>(here.begin(), here.begin() + long(nh))) + (more ? ", and more besides." : ".");
+      else if (open.empty() && lost.empty() && away.empty()) o += "No family on the island, I'm afraid. Just me and my neighbours!";
+      if (l && !lost.empty()) o += std::string(o.empty() ? "" : " ") + "I lost " + andList(lost) + ". I miss them still.";
+      if (a && !away.empty()) o += std::string(o.empty() ? "" : " ") + "Then " + andList(away) + (away.size() > 1 || away[0].find(" and ") != std::string::npos ? " live" : " lives") + " across the water.";
+      return o;
+    };
+    std::string w = say(here.size(), true, true, false);
+    if (w.size() > 168) w = say(here.size(), true, false, false);
+    if (w.size() > 168) w = say(here.size(), false, false, false);
+    for (size_t nh = here.size(); w.size() > 168 && nh > 1; ) w = say(--nh, false, false, true);
+    s = {w, "", {}, -1};
+    if (!first.empty() && w.find(first) != std::string::npos) s.must.push_back(first);
+    s.writtenOnly = true;
+    if (size_t(i) < mem.size()) mem[size_t(i)].kinTold = std::max(mem[size_t(i)].kinTold, int(familyFacts(c, i).size()));
+  }
+  // Asked about themselves: their age, their work and their village (the age the one number)
+  void askSelf(const VillageCtx &c, int i, TalkSpecial &s) {
+    static const char *kNature[] = {"a cheerful sort", "a bit of a grump", "on the shy side", "curious about everything", "a dreamer",
+                                    "a practical sort", "soft-hearted", "a joker", "wiser than I look", "a worrier"};
+    const int age = int(ageOf(c, i));
+    const int g = c.groupOf(i);
+    const std::string vil = size_t(g) < c.villages.size() && !c.villages[size_t(g)].empty() ? c.villages[size_t(g)] : std::string("the village");
+    const char *nature = kNature[std::clamp(c.traitOf(i), 0, 9)];
+    char w[240];
+    if (age < 14) {
+      snprintf(w, sizeof w, age < 4 ? "Me! I'm %d! ...Is it nap time?" : "I'm %d! I live in %s and I'm going to be the fastest runner on the whole island.",
+               age, vil.c_str());
+    } else {
+      const int jb = job(i), rj = size_t(i) < retiredJob.size() ? retiredJob[size_t(i)] : kJobNone;
+      std::string work = jb != kJobNone ? std::string("the ") + kJobName[jb] + " here in " + vil
+                       : rj != kJobNone ? std::string("the old ") + kJobName[rj] + " of " + vil + ", retired now"
+                       : age < 20 ? "still finding my way, here in " + vil : "happy keeping a quiet life here in " + vil;
+      snprintf(w, sizeof w, "Me? I'm %d, and I'm %s. Folk say I'm %s.", age, work.c_str(), nature);
+    }
+    s = {w, "", {}, age};
+    s.writtenOnly = true;
+  }
+  // Asked who their friends are (and, once you're friendly, who they don't get on with)
+  void askFriends(const VillageCtx &c, int i, TalkSpecial &s) {
+    std::vector<std::string> fr, rv;
+    for (const int j : friendsOf(c, i)) if (!passed(j) && j != sweet) fr.push_back(c.names[size_t(j)]);
+    for (const int j : rivalsOf(c, i)) if (!passed(j)) rv.push_back(c.names[size_t(j)]);
+    const int q = quarrelWith(i);
+    std::string w = fr.empty() ? "Friends? I keep to myself, mostly. Folk are kind enough, mind."
+                  : fr.size() == 1 ? "There's " + fr[0] + ". We look out for each other."
+                  : "Oh, " + nameList(fr) + ". Couldn't ask for better.";
+    if (level(i) < 1) { if (!rv.empty() || q >= 0) w += " The rest I keep to myself, till I know you better."; }
+    else if (q >= 0 && !passed(q)) w += std::string(" ") + c.names[size_t(q)] + " and I had words lately. I'd rather not talk about it.";
+    else if (!rv.empty()) w += std::string(" As for ") + rv[0] + "... we just don't see eye to eye.";
+    s = {w, "", {}, -1};
+    if (!fr.empty()) s.must.push_back(fr[0]);
+    s.writtenOnly = true;
+  }
+  // Asked what they make of you: how well you know each other, and anything more
+  void askYou(const VillageCtx &c, int i, TalkSpecial &s) {
+    const int lv = level(i), f = size_t(i) < mem.size() ? mem[size_t(i)].friendship : 0;
+    const int k0 = childOf(i);
+    std::string w;
+    if (k0 >= 0 && children[size_t(k0)].pb == kYou) w = "You're the best! Well... after the boats. No, you're the best!";
+    else if (sweet == i) w = sweetStage == kMarried ? "You? You're my whole heart, you daft thing. Always will be."
+                           : sweetStage == kEngaged ? "I'm going to marry you! What more is there to say?"
+                           : "I'd say I'm a little sweet on you. As if you hadn't noticed!";
+    else if (f < 0) w = "Honestly? We got off on the wrong foot, you and I. But there's time yet.";
+    else if (size_t(i) < mem.size() && mem[size_t(i)].talks <= 1) w = "We've barely met! But you seem nice enough.";
+    else w = lv == 0 ? "You're still a new face to me. Stop by more often and we'll see!"
+           : lv == 1 ? "You're good company. I'm always glad when you stop by."
+           : lv == 2 ? "A friend, that's what you are. A good one."
+           : "One of my dearest friends, and don't let it go to your head!";
+    (void)c;
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+  }
+  // Asked who's courting: the couples of their village who are courting or engaged (and their own)
+  void askCourting(const VillageCtx &c, int i, TalkSpecial &s) {
+    std::vector<std::string> v;
+    std::string own;
+    for (const Couple &k : couples) {
+      if (k.stage == kMarried || passed(k.a) || passed(k.b)) continue;
+      if (k.a == i || k.b == i) { own = c.names[size_t(k.a == i ? k.b : k.a)]; continue; }
+      if (c.groupOf(k.a) != c.groupOf(i) && c.groupOf(k.b) != c.groupOf(i)) continue;
+      v.push_back(std::string(c.names[size_t(k.a)]) + " and " + c.names[size_t(k.b)] + (k.stage == kEngaged ? ", engaged now" : ""));
+    }
+    std::string w;
+    if (sweet == i && sweetStage != kMarried) w = "Us, of course! Who else?";
+    else if (!own.empty()) w = own + " and me! Don't tell everyone. ...Well, everyone knows.";
+    if (!v.empty()) {
+      const std::string l = v.size() > 2 ? v[0] + "; " + v[1] + "; and more" : v.size() > 1 ? v[0] + "; and " + v[1] : v[0];
+      w += std::string(w.empty() ? "" : " ") + (w.empty() ? "Well, there's " : "And there's ") + l + ".";
+      if (w.size() <= 130) w += " Love's in the air!";
+    } else if (w.empty()) w = "Nobody, that I've heard! Though I've my suspicions about one or two...";
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+  }
+  void askAbout(const VillageCtx &c, int i, int what, TalkSpecial &s) {
+    if (what == kAskFamily) askFamily(c, i, s);
+    else if (what == kAskSelf) askSelf(c, i, s);
+    else if (what == kAskFriends) askFriends(c, i, s);
+    else if (what == kAskYou) askYou(c, i, s);
+    else askCourting(c, i, s);
   }
   // Families whose every member (3 or more on the island) you've talked to
   int familiesMet(const VillageCtx &c) const {

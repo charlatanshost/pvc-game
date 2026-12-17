@@ -136,6 +136,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/105_brackenford.png"><img src="screenshots/thumbs/105_brackenford.jpg" alt="Brackenford: houses round a green under a pine-covered mountain, villagers by the lamps"></a><br><sub><b>Brackenford:</b> over the hills on the far southern shore.</sub></td>
 <td><a href="screenshots/life_sim/105_ashcombe.png"><img src="screenshots/thumbs/105_ashcombe.jpg" alt="Ashcombe from above: four houses round a green in a valley, villagers gathered in the middle"></a><br><sub><b>Ashcombe:</b> in a green valley in the east. Up to 64 people live on the island, and the nearest 28 are drawn.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/106_ask_about.png"><img src="screenshots/thumbs/106_ask_about.jpg" alt="Talking to Anton by the green: he names his parent and the parent he lost, above the talk choices with 9 ASK ABOUT"></a><br><sub><b>Ask about:</b> ask a villager about their family, themselves, their friends, what they make of you, or who's courting who.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

@@ -152,6 +152,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-13, both pages of the menu in order; test aid) |
+| `PVC_AUTOABOUT` | off | `n` with `PVC_AUTOTALK`: after the first line, ask about (1-5, the ASK ABOUT... page in order; 9 only opens the page; test aid) |
 | `PVC_APPROACH` | off | `n` with `PVC_AUTOTALK`: villager n comes over to you with something in mind, on frame 30 (test aid; `PVC_AUTOTALK_N=0` counts frames without pressing E) |
 | `PVC_AUTOPROPOSE` | off | `1` or `2`: answer a villager who came over, yes or no thanks, 1.5 s after they ask (test aid) |
 | `PVC_EMOTE` | off | `n` with `PVC_AUTOTALK`: emote n (1-8, the Z menu's order) on frame 60 (test aid) |
@@ -379,7 +380,14 @@ gave you the errand reminds you of it; anyone else tells you who asked you for w
 no errand going, they ask for help if they need it), 2 ANY NEWS? (gossip, who needs a hand,
 orb hints, places, small talk: what E gives too), 3 WHAT DO YOU LIKE?, 4 GIVE A GIFT...
 and 5 GOODBYE. With a CLOSE FRIEND there's also 6 COME FOR A WALK? (see below); with anyone at work, 6 LEND A HAND.
-8 DO SOMETHING... opens the things you can do together (below).
+8 DO SOMETHING... opens the things you can do together (below). 9 ASK ABOUT... lets you ask
+them straight out: 1 YOUR FAMILY (everyone they have, in a breath: kin on the island by kind,
+their children, a young one's parents and siblings, those they've lost and those across the water;
+after that the villager book shows them all), 2 YOURSELF (their age, their work or the work they
+retired from, their village and their nature), 3 YOUR FRIENDS (who they're closest to; once
+you're FRIENDLY, who they don't get on with or had words with), 4 WHAT THEY MAKE OF YOU (how well
+you know each other, or more) and 5 WHO'S COURTING WHO (the courting and engaged couples of
+their village, themselves included). E goes back.
 
 **Moods.** Each villager has a mood, shown beside their name when you talk (HAPPY, IN HIGH
 SPIRITS, SAD, CROSS, TIRED, UNWELL; nothing when they're content) and on their face. It comes

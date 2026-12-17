@@ -888,6 +888,7 @@ int main(int argc, char **argv) {
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
+  bool askMode = false;                // talking: "Ask about..." chosen, 1-5 what to ask (errand.hpp kAsk)
   int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;  // your face and gesture from one (expr.hpp), for a while
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
@@ -3772,6 +3773,14 @@ int main(int argc, char **argv) {
         }
         if (talkPressed && socialMode) { socialMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
         if (talkNpc < 0) socialMode = false;
+        static const int autoAbout = getenv("PVC_AUTOABOUT") ? atoi(getenv("PVC_AUTOABOUT")) : 0;  // test: ask about (1-5: kAsk + 1; 9: just open the page) after the first line
+        if (autoTalk && autoAbout > 0 && talkFrames == 70 && talkNpc >= 0) { askMode = true; if (autoAbout <= kAskKinds) giveKey = autoAbout - 1; }
+        if (talkPressed && askMode) { askMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (talkNpc < 0) askMode = false;
+        if (askMode && giveKey >= 0 && !talkReq) {  // asking about their family, themselves, their friends, you, who's courting
+          if (giveKey < kAskKinds) { ask = 10 + giveKey; askMode = false; }
+          giveKey = -1;
+        }
         if (socialMode && giveKey == 8) { socialPage ^= 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the other page
         if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
@@ -3895,7 +3904,7 @@ int main(int argc, char **argv) {
             V3 d = crowd->body(w).pos - me; d.y = 0.f;
             if (crowd->approached(w) && talkNpc < 0 && !busy) {  // here: what they had in mind
               crowd->setApproach(w, false);
-              talkNpc = w; talkText = proposeLine; talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; socialMode = false; swapK = -1;
+              talkNpc = w; talkText = proposeLine; talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; socialMode = false; askMode = false; swapK = -1;
               proposing = true; proposeWho = w; approachWho = -1; approachCool = 150.f;  // (about five game hours before the next)
               crowd->react(w, kExprHappy, kGestWave, 1.5f);
               if (talkLog) printf("propose %s (%s): %s\n", crowd->name(w), kSocName[proposeAct], proposeLine.c_str());
@@ -3947,11 +3956,12 @@ int main(int argc, char **argv) {
           }
         }
         if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
-        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && giveKey >= 0) {
+        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && !askMode && giveKey >= 0) {
           const int ch = giveKey + 1;
           giveKey = -1;
           if (ch <= 3) ask = ch;
           else if (ch == 8) { socialMode = true; socialPage = 0; talkT = std::max(talkT, kTalkHold); }
+          else if (ch == 9) { askMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
           else if ((ch == 6 || ch == 7) && crowd->atStall(talkNpc)) {  // at the market: swap for their goods
@@ -4062,10 +4072,11 @@ int main(int argc, char **argv) {
             VillageCtx vc = villageCtx();
             if (ask == 1) ti.special = village.askNeed(vc, talkNpc, ti.sp);
             else if (ask == 3) { village.askLike(vc, talkNpc, ti.sp); ti.special = true; }
+            else if (ask >= 10) { village.askAbout(vc, talkNpc, ask - 10, ti.sp); ti.special = true; }
             else if (talkLine > 0 && village.kidLine(vc, talkNpc, ti.sp, talkLine)) ti.special = true;  // (a child chatters on in their own way)
             else ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp, false);
           }
-          ti.line = ask == 1 || ask == 3 ? 1 : talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
+          ti.line = ask == 1 || ask == 3 || ask >= 10 ? 1 : talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
           {
             std::string m;
             if (village.favors > favorsBefore) m = "FAVOR DONE: " + std::string(crowd->name(talkNpc)) + " THANKS YOU";
@@ -5647,6 +5658,11 @@ int main(int argc, char **argv) {
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
               lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
+            } else if (!talkReq && askMode) {  // what to ask them about, 1-5
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[0] = 0xffd040;
+              lines.push_back("ASK ABOUT WHAT?  E: BACK"); cols.push_back(0xffd040);
+              for (int k = 0; k < kAskKinds; ++k) { lines.push_back(std::to_string(k + 1) + "  " + kAskName[k]); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && (giftMode || swapK >= 0)) {  // what to give (or swap): the bag, 1-9
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
@@ -5669,7 +5685,7 @@ int main(int argc, char **argv) {
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
               const bool canGive = village.bagSlot(0) >= 0;
-              const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE     8  DO SOMETHING..."};
+              const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }
               if (crowd->atStall(talkNpc)) {  // at the market: what they sell, and how many are left
                 for (int k = 0; k < 2; ++k) {
@@ -5686,6 +5702,7 @@ int main(int argc, char **argv) {
               } else if (village.level(talkNpc) >= 3) {  // a close friend: a walk together
                 lines.push_back(walkWho == talkNpc ? "6  YOU CAN HEAD HOME NOW" : "6  COME FOR A WALK?"); cols.push_back(0xc8ffe0);
               }
+              lines.push_back("8  DO SOMETHING...    9  ASK ABOUT..."); cols.push_back(0xc8ffe0);
             }
           } else if (talkNpc < 0 && nearNpc < 0 && nearPet >= 0) {  // a pet in front of you
             const Pet &p = pets.pets[nearPet];
