@@ -198,6 +198,8 @@ struct NpcBrain {
   // villagers among themselves (setFriends): off to chat with a friend (meet; meetGo: on the way to
   // them, else waiting for them or talking); meetAt: when they last did (clock_), not again for a while
   int meet = -1; bool meetGo = false; float meetAt = -1e9f;
+  bool babe = false;          // a baby in their arms (setBabe), when they've nothing else to carry
+  int follow = -1;            // a little one keeping near this villager, a parent (setFollow): no chatting, just close by
   bool approach = false;               // coming over to the player (setApproach): stops beside them
   float faceT = 0.f;                   // turned to the player a moment (a wave from afar, your emote)
   float waveAt = -1e9f;                // (clock_) the last wave from afar
@@ -274,12 +276,14 @@ class NpcCrowd {
     }
     n_ = int(init.size());
     if (!n_) return;
-    dev_ = sycl::malloc_device<NpcBody>(n_, gq_);
-    host_ = sycl::malloc_host<NpcBody>(n_, gq_);
-    hostNext_ = sycl::malloc_host<NpcBody>(n_, gq_);
-    cmdDev_ = sycl::malloc_device<NpcCmd>(n_, gq_);
-    cmdHost_ = sycl::malloc_host<NpcCmd>(n_, gq_);
-    cmdStage_ = sycl::malloc_host<NpcCmd>(n_, gq_);
+    // (room for kMaxNpcs: children are added later, addNpc)
+    dev_ = sycl::malloc_device<NpcBody>(kMaxNpcs, gq_);
+    host_ = sycl::malloc_host<NpcBody>(kMaxNpcs, gq_);
+    hostNext_ = sycl::malloc_host<NpcBody>(kMaxNpcs, gq_);
+    cmdDev_ = sycl::malloc_device<NpcCmd>(kMaxNpcs, gq_);
+    cmdHost_ = sycl::malloc_host<NpcCmd>(kMaxNpcs, gq_);
+    cmdStage_ = sycl::malloc_host<NpcCmd>(kMaxNpcs, gq_);
+    base_ = n_;
     gq_.memcpy(dev_, init.data(), sizeof(NpcBody) * n_).wait();
     std::copy(init.begin(), init.end(), host_);
     std::copy(init.begin(), init.end(), hostNext_);
@@ -297,7 +301,7 @@ class NpcCrowd {
         float dx, dz, dr;  // PVC_WALKDUMP=x,z,r: print the walk grid there (test aid)
         if (getenv("PVC_WALKDUMP") && sscanf(getenv("PVC_WALKDUMP"), "%f,%f,%f", &dx, &dz, &dr) == 3 && grid.inside(dx, dz)) grid.dump(dx, dz, dr, c.x, c.z);
       }
-    grids_ = sycl::malloc_device<sycl::half>(kGridVoxels * n_, q_);
+    grids_ = sycl::malloc_device<sycl::half>(kGridVoxels * kMaxNpcs, q_);
     upDev_ = sycl::malloc_device<Upload>(1, q_);
     upHost_ = sycl::malloc_host<Upload>(kRing, q_);
     worldHost_ = sycl::malloc_host<WorldPart>(kRing, q_);
@@ -309,6 +313,72 @@ class NpcCrowd {
     for (void *p : {(void *)grids_, (void *)upDev_, (void *)upHost_, (void *)worldHost_}) sycl::free(p, q_);
   }
   int count() const { return n_; }
+  int baseCount() const { return base_; }  // the island's own people (the rest: children added since, addNpc)
+
+  // A newcomer (a child): looks, name, village, house (-1: none), where they appear, their day.
+  // Returns their index, or -1 when there's no room (kMaxNpcs).
+  int addNpc(const CharacterParams &look, const std::string &name, int group, int house, V3 at, float wake, float bed, float walkSpeed, float yaw = 0.f) {
+    if (!dev_ || n_ >= kMaxNpcs || group < 0 || size_t(group) >= groups_.size()) return -1;
+    gq_.wait(); q_.wait();
+    if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
+    const NpcGroup &g = groups_[size_t(group)];
+    NpcBody s{}; NpcBrain b{};
+    s.pos = at; s.pos.y = groundAt(at.x, at.z, at.y);
+    b.home = g.home; b.home.y = groundAt(g.home.x, g.home.z, g.home.y); b.radius = g.radius; b.group = b.at = group;
+    s.target = b.target = s.pos; b.wait = 2.f; s.yaw = yaw; s.serial = b.serial = 0; s.targetOk = 1;
+    b.rng = talkHash(seed_ + uint32_t(n_) * 0x9E3779B9u) | 1u;
+    b.wake = wake; b.bed = bed; b.walkSpeed = walkSpeed;
+    if (house >= 0 && size_t(house) < homes_.size()) {
+      b.house = house;
+      const NpcHome &hm = homes_[size_t(house)];
+      b.door = hm.door + hm.out * 1.4f; b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
+      b.inside = hm.door - hm.out * 1.7f; b.inside.y = hm.door.y;
+      b.doorOk = false;
+    } else pickDoor(b);
+    Npc npc; npc.name = name; npc.params = npc.summer = look;
+    if (winter_) npc.params = winterClothes(look, uint32_t(n_) * 2654435761u + 0x9e3779b9u, false);
+    npc.anim.time = float(n_) * 1.7f;
+    npcs_.push_back(std::move(npc));
+    brains_.push_back(b);
+    if (friends_.size() > size_t(n_)) friends_.resize(size_t(n_) + 1);
+    const int i = n_++;
+    host_[i] = hostNext_[i] = s;
+    cmdHost_[i] = NpcCmd{s.pos, kNpcStand, s.pos, 0, walkSpeed, 0u, {0, 0}};
+    gq_.memcpy(dev_ + i, &host_[i], sizeof(NpcBody)).wait();
+    return i;
+  }
+  // A child's looks as they grow (keeps winter clothes on in winter)
+  void setLook(int i, const CharacterParams &look) {
+    if (i < 0 || i >= n_) return;
+    Npc &n = npcs_[size_t(i)];
+    n.summer = look;
+    n.params = winter_ ? winterClothes(look, uint32_t(i) * 2654435761u + 0x9e3779b9u, false) : look;
+  }
+  void setBabe(int i, bool on) { if (i >= 0 && i < n_) brains_[size_t(i)].babe = on; }
+  bool babe(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].babe; }
+  void setDay(int i, float wake, float bed, float walkSpeed) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)]; b.wake = wake; b.bed = bed; b.walkSpeed = walkSpeed;
+  }
+  const CharacterParams &look(int i) const { return npcs_[size_t(i)].summer.height > 0.f && winter_ ? npcs_[size_t(i)].summer : npcs_[size_t(i)].params; }
+  // Back to the island's own people (a new game, or before a load)
+  void truncate(int n) {
+    n = std::max(n, base_);
+    if (n >= n_) return;
+    gq_.wait(); q_.wait();
+    if (pending_) { readEv_.wait(); std::swap(host_, hostNext_); pending_ = false; }
+    npcs_.resize(size_t(n)); brains_.resize(size_t(n));
+    if (friends_.size() > size_t(n)) friends_.resize(size_t(n));
+    for (auto &f : friends_) f.erase(std::remove_if(f.begin(), f.end(), [&](int j) { return j >= n; }), f.end());
+    for (NpcBrain &b : brains_) {  // (nobody waits on someone who's gone)
+      if (b.visit >= n) b.visit = -1;
+      if (b.follow >= n) b.follow = -1;
+      if (b.meet >= n) b.meet = -1;
+    }
+    if (helper_ >= n) helper_ = -1;
+    meets_.erase(std::remove_if(meets_.begin(), meets_.end(), [&](const std::pair<int, int> &m) { return m.first >= n || m.second >= n; }), meets_.end());
+    n_ = n;
+  }
 
   // One step: the brains decide (CPU), the bodies walk (GPU), and the bodies are
   // read back. dt 0: frozen (paused, customizer).
@@ -513,6 +583,13 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     if (b.visit != visit && b.phase == kNpcOut) b.wait = std::fmin(b.wait, 0.5f);  // off at once
     b.ailing = ailing; b.visit = visit >= 0 && visit < n_ && visit != i && brains_[size_t(visit)].group == b.group ? visit : -1;  // (in their own village)
+  }
+  // A little one (i) keeps near villager p (-1: on their own again); off at once when p is 3 m away
+  void setFollow(int i, int p) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    b.follow = p >= 0 && p < n_ && p != i && brains_[size_t(p)].group == b.group ? p : -1;
+    if (b.follow >= 0 && b.phase == kNpcOut && !b.talking && len(host_[b.follow].pos - host_[i].pos) > 3.f) b.wait = std::fmin(b.wait, 0.3f);
   }
   // Villager i calls on the player: stands about near `porch` (nullptr: done, back to the day).
   void setCall(int i, const V3 *porch) {
@@ -1001,6 +1078,7 @@ class NpcCrowd {
     const NpcBrain &b = brains_[size_t(i)];
     if (b.takeHome || b.fishHome) return b.carry;
     if ((b.toStall && !b.atStall) || (b.stallAt >= 0 && b.stallAt != b.group && (b.trip == 1 || b.trip == 2) && b.tripTo == b.stallAt)) return b.stallLoad;
+    if (b.babe && !b.seated && b.boatK == 0) return kCarryBaby;
     return 0;
   }
   // The camera's horizontal forward direction (travellers hop along the road where it isn't looking).
@@ -1142,6 +1220,14 @@ class NpcCrowd {
     if (dating(b) && b.phase == kNpcOut) {  // somewhere to be: there, and wait
       setTarget(b, b.dateSpot);
       b.toDate = true;
+      return;
+    }
+    if (b.follow >= 0 && brains_[size_t(b.follow)].phase == kNpcOut && !brains_[size_t(b.follow)].trip) {  // a little one: close by a parent
+      const NpcBody &f = host_[b.follow];
+      const float a = 6.2831853f * npcRand(b.rng);
+      V3 c = f.pos + V3{std::cos(a) * 0.9f, 0, std::sin(a) * 0.9f};
+      c.y = groundAt(c.x, c.z, f.pos.y);
+      setTarget(b, c);
       return;
     }
     if (friendOut(b)) {  // visiting: a spot beside the friend
@@ -1806,7 +1892,7 @@ class NpcCrowd {
   sycl::half *grids_ = nullptr;
   Upload *upDev_ = nullptr, *upHost_ = nullptr;
   WorldPart *worldHost_ = nullptr;
-  int n_ = 0;
+  int n_ = 0, base_ = 0;
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;

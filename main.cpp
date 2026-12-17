@@ -940,6 +940,10 @@ int main(int argc, char **argv) {
     printf("Character: seed %s sex %.2f age %.0f height %.2f hair %d facial %d\n", cs, charParams.sex, charParams.age, charParams.height,
            charParams.hairStyle, charParams.facialHair);
   }
+  if (const char *ca = getenv("PVC_CHILD")) {  // test views: a child of this character and seed 2's, at that age
+    charParams = childAt(childLook(charParams, randomCharacter(2u * 2654435761u), uint32_t(atoi(getenv("PVC_CHILDSEED") ? getenv("PVC_CHILDSEED") : "7"))), float(atof(ca)));
+    printf("Character: a child of %.0f, height %.2f, head %.2f\n", charParams.age, charParams.height, charParams.headSize);
+  }
   CharacterAnim charAnim;
   bool thirdPerson = true;
   uint32_t charSeed = 1;
@@ -952,6 +956,8 @@ int main(int argc, char **argv) {
   std::unique_ptr<NpcCrowd> crowd;
   Families families;  // who's related (built with the crowd)
   std::vector<int> npcHouse0;  // each villager's house at the start (a parting: back home from yours)
+  std::vector<Child> islandKids;  // the island's own young (errand.hpp islandChildren; added to the crowd by syncKids)
+  static_assert(Village::kVillagerCap == kMaxNpcs, "room for the children");
   auto jettyDeck = [](V3 p, float yaw) {  // a jetty's deck (scene.hpp shape 36: planks 0.356 m above the item, local +x out)
     return Deck{{p.x, p.y + 0.356f, p.z}, std::cos(yaw), -std::sin(yaw), 2.3f, 0.52f, 0.f};
   };
@@ -984,6 +990,11 @@ int main(int argc, char **argv) {
         for (int i = 0; i < crowd->count(); ++i) fin.push_back({crowd->name(i), crowd->woman(i), crowd->age(i), crowd->house(i), crowd->groupOf(i)});
         families.build(terrainEntry ? terrainEntry->seed : 1u, fin);
         for (int i = 0; i < crowd->count(); ++i) npcHouse0.push_back(crowd->house(i));
+        {  // the island's children: with couples young enough, in their house
+          std::vector<float> ages; std::vector<int> hs, gs; std::vector<std::string> nms;
+          for (const FamilyIn &f : fin) { ages.push_back(f.age); hs.push_back(f.house); gs.push_back(f.group); nms.push_back(f.name); }
+          if (!getenv("PVC_NOKIDS")) islandKids = islandChildren(terrainEntry ? terrainEntry->seed : 1u, families, ages, hs, gs, nms);
+        }
         if (getenv("PVC_LIST_FAMILY")) families.print(fin);
       }
       for (const HouseFurn &hf : houseFurn) {
@@ -1039,7 +1050,7 @@ int main(int argc, char **argv) {
   PetPack pets; PetWorld petWorld; bool petsOn = false;  // your pets (pet.hpp): the stray dog and cat, till they're yours
   float petStrayAt[6] = {};                             // the strays' haunts (a new game puts them back)
   int nearPet = -1, petOpen = -1, petDay = -1;          // the pet in reach; the one whose menu is open
-  bool petLooks = false, naming = false; int namingPet = -1; std::string nameBuf;  // its looks page; typing a name
+  bool petLooks = false, naming = false; int namingPet = -1, namingKid = -1; std::string nameBuf;  // its looks page; typing a name (a pet's, or your baby's)
   // the village's view of the world, for errands and memories
   auto villageCtx = [&]() {
     VillageCtx c;
@@ -2197,6 +2208,72 @@ int main(int argc, char **argv) {
     if (on(kWearShoes)) { c.shoes = style(kWearShoes); c.colors[kPartShoes] = col(kWearShoes); } else c.shoes = kShoeBare;
     if (on(kWearHat)) { c.hat = style(kWearHat); c.hatColor = col(kWearHat); c.ownHat = true; } else { c.hat = kHatNone; c.ownHat = false; }
   };
+  // Children into the crowd (rebuild: start again from the island's own people, as after a load or
+  // a new game). Each walks from the age of one, in the order they first did (by that day): the
+  // villager indices then match a save's. The grown look of each (childLook) is kept in kidGrown.
+  std::vector<CharacterParams> kidGrown;
+  auto kidParentLook = [&](int p) { return p == kYou ? charParams : crowd && p >= 0 && p < crowd->count() ? crowd->look(p) : randomCharacter(uint32_t(p + 7) * 2654435761u); };
+  auto kidDay = [](float age, float &wake, float &bed, float &speed) {
+    if (age < 4.f) { wake = 7.5f; bed = 19.f; speed = 0.7f; } else if (age < 10.f) { wake = 7.f; bed = 20.f; speed = 1.05f; }
+    else if (age < 14.f) { wake = 7.f; bed = 21.f; speed = 1.15f; } else { wake = 6.5f; bed = 22.f; speed = 1.2f; }
+  };
+  auto syncKids = [&](bool rebuild) {
+    if (!crowd) return;
+    if (rebuild) {
+      const int base = crowd->baseCount();
+      crowd->truncate(base); families.truncate(base); npcHouse0.resize(size_t(base));
+      std::vector<Child> all = islandKids;
+      for (const Child &k : village.children) if (!k.island) all.push_back(k);
+      for (Child &k : all) k.npc = -1;
+      auto parentOk = [&](int p, bool you) { return (p >= 0 && p < base) || (you && p == kYou); };
+      all.erase(std::remove_if(all.begin(), all.end(), [&](const Child &k) { return !k.island && (!parentOk(k.pa, false) || !parentOk(k.pb, true) || k.name.empty()); }), all.end());
+      village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, false) || !parentOk(e.b, true); }), village.expecting.end());
+      village.children = all;
+    }
+    kidGrown.resize(village.children.size());
+    for (size_t k = 0; k < village.children.size(); ++k) {
+      const Child &c = village.children[k];
+      kidGrown[k] = childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
+    }
+    std::vector<int> order;
+    for (size_t k = 0; k < village.children.size(); ++k) if (village.children[k].npc < 0 && childWalkDay(village.children[k]) <= day) order.push_back(int(k));
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return childWalkDay(village.children[size_t(a)]) < childWalkDay(village.children[size_t(b)]); });
+    for (int k : order) {
+      Child &c = village.children[size_t(k)];
+      if (c.house < 0) c.house = c.pb == kYou ? homeIdx : c.pa >= 0 && c.pa < crowd->count() ? npcHouse0[size_t(std::min(c.pa, int(npcHouse0.size()) - 1))] : -1;
+      const float age = childAgeAt(c, day, hour);
+      float wake, bed, speed; kidDay(age, wake, bed, speed);
+      const float ang = 1.3f * float(k);  // (beside a parent, each child a different way)
+      V3 at = (c.pa >= 0 && c.pa < crowd->count() ? crowd->body(c.pa).pos : crowd->group(c.group).home) + V3{std::cos(ang), 0.f, std::sin(ang)} * 1.1f;
+      const int i = crowd->addNpc(childAt(kidGrown[size_t(k)], age), c.name, c.group, c.house, at, wake, bed, speed);
+      if (i < 0) break;
+      c.npc = i;
+      families.addChild(i, c.pa, c.pb);
+      npcHouse0.push_back(c.house);
+      village.resize(crowd->count());
+    }
+  };
+  auto kidsGrow = [&]() {  // their looks and days, as they grow (each game hour)
+    if (!crowd) return;
+    for (size_t k = 0; k < village.children.size() && k < kidGrown.size(); ++k) {
+      const Child &c = village.children[k];
+      if (c.npc < 0 || c.npc >= crowd->count()) continue;
+      const float age = childAgeAt(c, day, hour);
+      crowd->setLook(c.npc, childAt(kidGrown[k], age));
+      float wake, bed, speed; kidDay(age, wake, bed, speed); crowd->setDay(c.npc, wake, bed, speed);
+    }
+  };
+  // the acts on a page of the social menu (some only with some people: your sweetheart, your partner; not asking a child out)
+  auto shownActs = [&](int w, int page) {
+    std::vector<int> v;
+    for (int k = page * kSocPage; k < std::min(int(kSocKinds), (page + 1) * kSocPage); ++k) {
+      if (k == kSocPart && village.sweet != w) continue;
+      if (k == kSocFamily && (village.sweet != w || village.sweetStage != kMarried)) continue;
+      if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
+      v.push_back(k);
+    }
+    return v;
+  };
   auto loadGame = [&](bool quiet) {
     SaveData d;
     if (!readSave(d, savePath)) { if (!quiet) say("NO SAVED GAME"); return false; }
@@ -2213,6 +2290,7 @@ int main(int argc, char **argv) {
       for (size_t k = 0; k < workThings.size(); ++k) { workThings[k].amt = d.work[k].first; workThings[k].sown = d.work[k].second; }
     for (size_t k = 0; k < piles.size(); ++k) piles[k].amt = k < d.piles.size() ? d.piles[k] : 0.f;
     { std::vector<int> jobs = village.jobs; village = d.village; village.jobs = jobs; }  // (jobs aren't saved)
+    syncKids(true);  // (the children of this save, walking in the order they did)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     seedWardrobe();
     if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
@@ -2224,7 +2302,13 @@ int main(int argc, char **argv) {
     say("GAME LOADED");
     return true;
   };
+  syncKids(true);
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
+  if (crowd && getenv("PVC_LIST_KIDS"))  // test aid: the children
+    for (const Child &k : village.children)
+      printf("child: %-6s %s born %d age %.1f parents %s %s house %d npc %d at %.1f %.1f\n", k.name.c_str(), k.woman ? "F" : "M", k.born, childAgeAt(k, day, hour),
+             k.pa >= 0 ? crowd->name(k.pa) : "-", k.pb >= 0 ? crowd->name(k.pb) : k.pb == kYou ? "you" : "-", k.house, k.npc,
+             k.npc >= 0 ? crowd->body(k.npc).pos.x : 0.f, k.npc >= 0 ? crowd->body(k.npc).pos.z : 0.f);
   if (openWorld) seedWardrobe();
   if (crowd && (getenv("PVC_WEDDING") || getenv("PVC_DATE") || getenv("PVC_SWEET"))) {  // test aids: a wedding today (PVC_WEDDING=1, or =a,b); a date tonight (PVC_DATE=a,b)
     const VillageCtx vc = villageCtx();
@@ -2245,9 +2329,35 @@ int main(int argc, char **argv) {
       if (size_t(a) < village.mem.size()) village.mem[size_t(a)].friendship = std::max(village.mem[size_t(a)].friendship, 92);  // (close, or they'd leave)
       printf("your sweetheart: %s\n", crowd->name(a));
     }
+    if (getenv("PVC_SWEET") && b == 2) village.sweetDay = day - 9;  // (married a while)
     if (getenv("PVC_DATE") && sscanf(getenv("PVC_DATE"), "%d,%d", &a, &b) == 2 && a != b && a >= 0 && b >= 0 && a < crowd->count() && b < crowd->count()) {
       village.match = Village::Match{a, b, 4, day - 1, day, -1};
       printf("date tonight: %s and %s\n", crowd->name(a), crowd->name(b));
+    }
+  }
+  if (float lx, lz, ly; crowd && getenv("PVC_LINEUP") && sscanf(getenv("PVC_LINEUP"), "%f,%f,%f", &lx, &lz, &ly) == 3) {
+    // test views: one child at 1, 3, 6, 9, 12, 15 and 18, side by side at x, z, facing yaw (degrees)
+    const float yaw = ly * 0.0174533f;
+    const V3 right{std::cos(yaw), 0.f, -std::sin(yaw)};
+    const CharacterParams grown = childLook(randomCharacter(11u * 2654435761u), randomCharacter(12u * 2654435761u), 77u, getenv("PVC_LINEUPSEX") ? atoi(getenv("PVC_LINEUPSEX")) : 1);
+    const float ages[7] = {1.f, 3.f, 6.f, 9.f, 12.f, 15.f, 18.f};
+    for (int k = 0; k < 7; ++k) crowd->addNpc(childAt(grown, ages[k]), "", 0, -1, V3{lx, 0.f, lz} - right * (0.75f * float(k - 3)), 7.f, 23.5f, 0.f, yaw);
+    village.resize(crowd->count());
+  }
+  if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
+    // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
+    int a = -1, b = -1, d = 0;
+    if (getenv("PVC_EXPECT") && sscanf(getenv("PVC_EXPECT"), "%d,%d,%d", &a, &b, &d) >= 2 && a >= 0 && a < crowd->count()) {
+      village.expecting.push_back({a, b, day, day + std::max(d, 0)});
+      village.kidsBegun = 1;
+      if (d < 0) village.needDay = -1;  // (born when the day's first done: now)
+    }
+    if (getenv("PVC_BABY") && sscanf(getenv("PVC_BABY"), "%d,%d,%d", &a, &b, &d) >= 2 && a >= 0 && a < crowd->count()) {
+      Child k; k.pa = a; k.pb = b; k.born = day - d; k.seed = uint32_t(a * 977 + b * 31 + d) * 2654435761u + 5u; k.woman = (a + d) & 1;
+      k.group = crowd->groupOf(a); k.name = village.babyName(villageCtx(), k.seed, k.woman);
+      village.children.push_back(k);
+      village.kidsBegun = 1;
+      syncKids(false);
     }
   }
   if (petsOn && getenv("PVC_PET")) {  // test aid: dog, cat or both yours at the start, following you (PVC_PETMODE=2 staying, 3 at home)
@@ -2267,6 +2377,14 @@ int main(int argc, char **argv) {
   }
   auto finishName = [&]() {  // the name typed (none: it keeps the one it had, or its kind's)
     naming = false;
+    if (namingKid >= 0 && size_t(namingKid) < village.children.size()) {  // your baby's
+      Child &c = village.children[size_t(namingKid)];
+      if (!petName(nameBuf).empty()) c.name = titleCase(petName(nameBuf));
+      say("YOUR BABY IS CALLED " + petName(c.name), 3.5f);
+      namingKid = -1;
+      return;
+    }
+    namingKid = -1;
     if (namingPet < 0 || namingPet >= kPets) return;
     Pet &p = pets.pets[namingPet];
     if (!petName(nameBuf).empty()) p.name = petName(nameBuf);
@@ -2489,7 +2607,7 @@ int main(int argc, char **argv) {
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
-        village.reset(); village.resize(crowd ? crowd->count() : 0);
+        village.reset(); syncKids(true); village.resize(crowd ? crowd->count() : 0);
         if (petsOn) { pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]); petOpen = -1; naming = false; }
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
@@ -2532,6 +2650,22 @@ int main(int argc, char **argv) {
         }
         VillageCtx vc = villageCtx();
         village.newDay(vc);  // needs fade and come up once a day
+        for (const int k : village.takeBirths()) {  // babies born overnight: a house, and word of it
+          Child &c = village.children[size_t(k)];
+          c.house = c.pb == kYou ? homeIdx : c.pa >= 0 && size_t(c.pa) < npcHouse0.size() ? npcHouse0[size_t(c.pa)] : -1;
+          kidGrown.resize(village.children.size());
+          kidGrown[size_t(k)] = childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
+          if (c.pb == kYou) {  // yours: name them
+            say("YOUR BABY IS HERE!", 4.f);
+            naming = true; namingPet = -1; namingKid = k; nameBuf.clear();
+            for (char ch : c.name) nameBuf += char(std::toupper((unsigned char)ch));
+          } else if (c.pa >= 0 && c.pb >= 0 && (village.mem[size_t(c.pa)].talks || village.mem[size_t(c.pb)].talks)) {
+            std::string m = std::string(crowd->name(c.pa)) + " AND " + crowd->name(c.pb) + " HAVE A BABY: " + c.name;
+            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            say(m, 4.f);
+          }
+          if (getenv("PVC_LOVELOG")) printf("born: %s to %s and %s\n", c.name.c_str(), c.pa >= 0 ? crowd->name(c.pa) : "-", c.pb >= 0 ? crowd->name(c.pb) : "you");
+        }
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
         if (crowd && seasonOf(day) != workSeason) applySeason(seasonOf(day), true);  // the season turned: its work
@@ -2623,6 +2757,7 @@ int main(int argc, char **argv) {
       charAnim.expr = playerReactT > 0.f ? playerExpr : kExprNeutral;
       charAnim.gesture = playerReactT > 0.f && !customizing ? playerGest : kGestNone;
       if (exprTest[0] >= 0) { charAnim.expr = int(exprTest[0]); charAnim.gesture = int(exprTest[1]); }
+      if (static const char *pc = getenv("PVC_PLAYERCARRY"); pc) { charAnim.carry = charAnim.carryKind = atoi(pc); charAnim.carryAmt = 1.f; }  // (test views: a load in your arms)
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
       if (animPaused) { charAnim.snap(); if (exprTest[0] >= 0) charAnim.gestT = exprTest[2]; }  // (paused test views: the face and gesture at once)
@@ -3369,6 +3504,7 @@ int main(int argc, char **argv) {
                      : st0 == kCourting ? "ENGAGED! THE WEDDING IS IN " + std::to_string(village.sweetWed - day) + " DAYS, AT 3 ON THE GREEN"
                      : std::string(crowd->name(w)) + " BLUSHES"), 4.f);
           else if (act == kSocPart && r.res == 1) say(caps("YOU AND " + std::string(crowd->name(w)) + " ARE FRIENDS AGAIN"), 3.5f);
+          else if (act == kSocFamily && r.res == 0) say("A BABY ON THE WAY - IN " + std::to_string(Village::kExpectDays) + " DAYS", 4.f);
           else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
           else if (r.res == 0 && r.food >= 0) say(caps(std::string("YOU SHARED THE ") + kErrandItems[r.food][0]), 2.5f);
           else if (r.res == 0 && r.friendDelta > 0 && dur <= 0.f) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
@@ -3378,14 +3514,19 @@ int main(int argc, char **argv) {
                               r.res == 0 ? "went well" : r.res == 1 ? "went badly" : "not now", r.friendDelta, kMoodName[r.npcMood], r.line.c_str());
         };
         static const int autoSocial = getenv("PVC_AUTOSOCIAL") ? atoi(getenv("PVC_AUTOSOCIAL")) : 0;  // test: do something (1-13: kSoc + 1) after the first line
-        if (autoTalk && autoSocial > 0 && talkFrames == 70) { socialMode = true; socialPage = (autoSocial - 1) / kSocPage; giveKey = (autoSocial - 1) % kSocPage; }
+        if (autoTalk && autoSocial > 0 && talkFrames == 70 && talkNpc >= 0) {
+          socialMode = true; socialPage = (autoSocial - 1) / kSocPage;
+          const std::vector<int> sh = shownActs(talkNpc, socialPage);
+          giveKey = int(std::find(sh.begin(), sh.end(), autoSocial - 1) - sh.begin());
+        }
         if (talkPressed && socialMode) { socialMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
         if (talkNpc < 0) socialMode = false;
         if (socialMode && giveKey == 8) { socialPage ^= 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the other page
         if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
-          const int act = socialPage * kSocPage + giveKey, w = talkNpc;
+          const std::vector<int> sh = shownActs(talkNpc, socialPage);
+          const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
           giveKey = -1;
-          if (act < kSocKinds) { doSocial(w, act, false); socialMode = false; }
+          if (act >= 0) { doSocial(w, act, false); socialMode = false; }
         }
         // their suggestion (they came over to you): 1 yes, 2 no thanks; E talks instead
         if (proposing && (talkNpc != proposeWho || talkT <= 0.f)) proposing = false;
@@ -3401,6 +3542,9 @@ int main(int argc, char **argv) {
             talkText = village.romanceDeclined(soc, w); talkT = kTalkHold;
             crowd->react(w, kExprShy, kGestNod, 2.5f);
             if (talkLog) printf("talk %s (declined %s): %s\n", crowd->name(w), village.romanceName(w), talkText.c_str());
+          } else if (giveKey == 1 && proposeAct == kSocFamily) {  // not yet, to a family
+            talkText = village.familyDeclined(soc, w); talkT = kTalkHold;
+            crowd->react(w, kExprShy, kGestNod, 2.5f);
           } else if (giveKey == 1) {
             village.declined(soc, w);
             talkText = village.level(w) >= 2 ? "Oh. Another time, then." : "Ah - no matter. Another time!"; talkT = kTalkHold;
@@ -3667,6 +3811,7 @@ int main(int argc, char **argv) {
             VillageCtx vc = villageCtx();
             if (ask == 1) ti.special = village.askNeed(vc, talkNpc, ti.sp);
             else if (ask == 3) { village.askLike(vc, talkNpc, ti.sp); ti.special = true; }
+            else if (talkLine > 0 && village.kidLine(vc, talkNpc, ti.sp, talkLine)) ti.special = true;  // (a child chatters on in their own way)
             else ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp, false);
           }
           ti.line = ask == 1 || ask == 3 ? 1 : talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
@@ -3856,6 +4001,26 @@ int main(int argc, char **argv) {
           }
         }
       }
+      {  // children: the new walkers join; looks as they grow (each game hour); babies in a parent's arms; the little ones keep near a parent
+        static int grownAt = -1;
+        const int hk = day * 24 + int(hour);
+        if (hk != grownAt) { grownAt = hk; syncKids(false); kidsGrow(); }
+      }
+      std::vector<int> kidVisit(size_t(crowd->count()), -1);
+      for (int i = 0; i < crowd->count(); ++i) crowd->setBabe(i, false);
+      for (const Child &c : village.children) {
+        const float age = childAgeAt(c, day, hour);
+        if (c.npc < 0 && age >= 0.f && age < 1.f) {  // in arms: a parent with no work now (else the first)
+          int who = c.pa;
+          if (c.pb >= 0 && c.pa >= 0 && crowd->workHours(c.pa) && !crowd->workHours(c.pb)) who = c.pb;
+          if (who >= 0 && who < crowd->count()) crowd->setBabe(who, true);
+        }
+        if (c.npc >= 0 && c.npc < crowd->count() && age < 4.f) {
+          int p = c.pa >= 0 && c.pa < crowd->count() && !crowd->workHours(c.pa) ? c.pa : c.pb >= 0 && c.pb < crowd->count() ? c.pb : c.pa;
+          if (p >= 0 && p < crowd->count() && crowd->tripLeg(p) == 0) kidVisit[size_t(c.npc)] = p;
+        }
+      }
+      for (int i = 0; i < crowd->count(); ++i) crowd->setFollow(i, game ? kidVisit[size_t(i)] : -1);
       if (game) {  // needs change the routine: the ill keep to their door, friends visit
         int ma = -1, mb = -1;
         const bool meet = village.meeting(day, ma, mb);
@@ -5035,8 +5200,8 @@ int main(int argc, char **argv) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           uint32_t col = 0xffffff;
-          if (naming && namingPet >= 0) {  // typing a pet's name
-            lines.push_back("NAME YOUR " + std::string(pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf)); cols.push_back(0xffd040);
+          if (naming && (namingPet >= 0 || namingKid >= 0)) {  // typing a pet's name (or your baby's)
+            lines.push_back("NAME YOUR " + std::string(namingKid >= 0 ? "BABY" : pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf)); cols.push_back(0xffd040);
             lines.push_back("TYPE IT, THEN ENTER    BACKSPACE  RUB OUT"); cols.push_back(0xc8ffe0);
           } else if (petOpen >= 0 && talkNpc < 0) {  // what you can do with a pet (the stray, or yours)
             const Pet &p = pets.pets[petOpen];
@@ -5186,9 +5351,10 @@ int main(int argc, char **argv) {
               cols[0] = 0xffd040;
               lines.push_back("DO WHAT?  E: BACK"); cols.push_back(0xffd040);
               const VillageCtx sc = villageCtx();
-              for (int k = socialPage * kSocPage; k < std::min(int(kSocKinds), (socialPage + 1) * kSocPage); ++k) {
-                if (k == kSocPart && village.sweet != talkNpc) continue;  // (only with your sweetheart; the last, so the numbers hold)
-                lines.push_back(std::to_string(k - socialPage * kSocPage + 1) + "  " + (k == kSocRomance ? village.romanceName(talkNpc) : kSocName[k]));
+              const std::vector<int> sh = shownActs(talkNpc, socialPage);
+              for (size_t q = 0; q < sh.size(); ++q) {
+                const int k = sh[q];
+                lines.push_back(std::to_string(q + 1) + "  " + (k == kSocRomance ? village.romanceName(talkNpc) : kSocName[k]));
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
               lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);

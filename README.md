@@ -124,6 +124,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/102_your_wedding.png"><img src="screenshots/thumbs/102_your_wedding.jpg" alt="Your own wedding: you and your partner side by side under the flowered arbor, the village gathered on the green behind"></a><br><sub><b>Your own sweetheart (optional):</b> ask a close friend out, or answer when one asks you. Court, propose, and marry under the arbor; your partner moves in.</sub></td>
+<td><a href="screenshots/life_sim/103_children.png"><img src="screenshots/thumbs/103_children.jpg" alt="A villager on the green holding a swaddled baby in her arms, her toddler beside her and an older child behind"></a><br><sub><b>Children:</b> couples have babies (news a few days ahead), a parent carries the baby, toddlers keep close, and children talk the way children do. Optionally, a family of your own.</sub></td>
+<td><a href="screenshots/life_sim/103_growing_up.png"><img src="screenshots/thumbs/103_growing_up.jpg" alt="One child shown at seven ages in a row on the green, from a toddler of one to eighteen"></a><br><sub><b>Growing up:</b> a child grows a year a season. Head, legs and face change with age, and they take after their parents.</sub></td>
 </tr>
 </table>
 

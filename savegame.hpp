@@ -117,7 +117,14 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (size_t i = 0; i < v.mem.size(); ++i) {
     const NpcMemory &m = v.mem[i];
     if (m.askNoDay >= 0 || m.romanceNo || m.sweetSeen || m.sweetGone) fprintf(f, "heart %zu %d %d %d %d %d\n", i, m.askNoDay, m.romanceNo, m.sweetSeen, m.sweetGone, m.youNoDay);
+    if (m.kidHeard || m.kidBorn) fprintf(f, "kidnews %zu %d %d\n", i, m.kidHeard, m.kidBorn);
   }
+  // children: those born in play (the island's own aren't saved: worked out at the start), in order;
+  // name, girl, looks seed, parents (-2 you), village, house, the day born. Babies on the way.
+  fprintf(f, "kids %d %d\n", v.kidsBegun, v.familyNo);
+  for (const Child &k : v.children)
+    if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born);
+  for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
       fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
@@ -262,6 +269,22 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "sweet")) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %d %d %d %d %d", &vg.sweet, &vg.sweetStage, &vg.sweetDay, &vg.sweetWed, &vg.sweetEnd, &vg.sweetEndWho, &vg.sweetEndBy, &vg.sweetMissed);
+    }
+    else if (!strcmp(key, "kidnews")) {
+      int i = -1, a = 0, b = 0;
+      if (sscanf(v, "%d %d %d", &i, &a, &b) >= 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].kidHeard = a; d.village.mem[size_t(i)].kidBorn = b;
+      }
+    }
+    else if (!strcmp(key, "kids")) sscanf(v, "%d %d", &d.village.kidsBegun, &d.village.familyNo);
+    else if (!strcmp(key, "child")) {
+      Child k; char nm[32] = {};
+      if (sscanf(v, "%31s %d %u %d %d %d %d %d", nm, &k.woman, &k.seed, &k.pa, &k.pb, &k.group, &k.house, &k.born) == 8 && nm[0]) { k.name = nm; d.village.children.push_back(k); }
+    }
+    else if (!strcmp(key, "expect")) {
+      Expecting e;
+      if (sscanf(v, "%d %d %d %d", &e.a, &e.b, &e.told, &e.due) == 4) d.village.expecting.push_back(e);
     }
     else if (!strcmp(key, "heart")) {
       int i = -1, a = -1, b = 0, c = 0, g = 0, y = -1;

@@ -110,7 +110,7 @@ enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4
        kWorkRow = 9 };  // (rowing: sitting in the boat, scene.hpp shape 23, facing its stern; the oars are drawn here)
 // Loads carried (villagers taking the day's work home, or their goods to the market): logs on the right
 // shoulder, a basket of vegetables in both hands, a string of fish in the right hand, a basket of bread.
-enum { kCarryNone = 0, kCarryLogs = 1, kCarryVeg = 2, kCarryFish = 3, kCarryBread = 4 };
+enum { kCarryNone = 0, kCarryLogs = 1, kCarryVeg = 2, kCarryFish = 3, kCarryBread = 4, kCarryBaby = 5 };
 
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
@@ -269,6 +269,93 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   if (u(0.f, 1.f) < (female ? 0.1f : 0.16f) && c.top != kTopTank) c.top = kTopJacket;
   if (u(0.f, 1.f) < 0.45f && c.bottom == kBottomSkirt) c.bottom = kBottomDress;
   if (u(0.f, 1.f) < 0.04f + 0.12f * old && c.hat == kHatNone) c.hat = kHatStraw;
+  return c;
+}
+
+// Children. childLook: who a child of a and b will grow up to be (at 18): sex at random, the
+// coloring of one or the other (skin between them), body and face between theirs with a little
+// of their own; hair and clothes their own. childAt: that person at an age under 18 (a baby at
+// 0): smaller, with a bigger head for the body, shorter legs, rounder and softer, the face
+// young (big eyes, small nose and jaw), boys and girls alike till about 10.
+inline CharacterParams childLook(const CharacterParams &a, const CharacterParams &b, uint32_t seed, int woman = -1) {
+  CharacterParams c = randomCharacter(seed);  // (hair style, clothes, a share of the shape)
+  std::mt19937 rng(seed ^ 0x6C8E9CF5u);
+  auto u = [&](float x, float y) { return std::uniform_real_distribution<float>(x, y)(rng); };
+  const bool coin = u(0.f, 1.f) < 0.5f, female = woman < 0 ? coin : woman > 0;
+  if ((c.sex > 0.5f) != female) {  // (a style for the sex: from another person of it)
+    CharacterParams o = c;
+    for (uint32_t k = 1; k < 64 && (o.sex > 0.5f) != female; ++k) o = randomCharacter(seed + k * 0x9E3779B9u);
+    c.hairStyle = o.hairStyle; c.top = o.top; c.bottom = o.bottom;
+  }
+  c.sex = female ? u(0.8f, 1.f) : u(0.f, 0.2f);
+  c.age = 18.f; c.facialHair = kFaceNone; c.belly = 0.f; c.glasses = u(0.f, 1.f) < 0.08f ? kGlassesRound : kGlassesNone;
+  const float t = u(0.25f, 0.75f);  // (between the parents)
+  auto mixf = [&](float x, float y, float own) { return (x + (y - x) * t) * 0.8f + own * 0.2f; };
+  c.colors[kPartSkin] = a.colors[kPartSkin] + (b.colors[kPartSkin] - a.colors[kPartSkin]) * t;
+  c.colors[kPartHair] = (u(0.f, 1.f) < 0.5f ? a : b).colors[kPartHair];
+  c.colors[kPartEyes] = (u(0.f, 1.f) < 0.5f ? a : b).colors[kPartEyes];
+  const float hs = female ? 1.63f / 1.76f : 1.f;  // (the parents' heights as for the child's sex)
+  auto asSex = [&](const CharacterParams &p) { return p.height * (p.sex > 0.5f ? (female ? 1.f : 1.76f / 1.63f) : hs); };
+  c.height = std::fmin(std::fmax(mixf(asSex(a), asSex(b), c.height), 1.5f), 1.98f);
+  for (float CharacterParams::*m : {&CharacterParams::build, &CharacterParams::shoulders, &CharacterParams::hips, &CharacterParams::headSize,
+                                    &CharacterParams::armLength, &CharacterParams::legLength, &CharacterParams::eyeSize, &CharacterParams::eyeSpacing,
+                                    &CharacterParams::noseSize, &CharacterParams::earSize, &CharacterParams::mouthWidth, &CharacterParams::jaw,
+                                    &CharacterParams::chin, &CharacterParams::eyeTilt, &CharacterParams::forehead, &CharacterParams::cheeks,
+                                    &CharacterParams::noseBridge, &CharacterParams::noseWidth, &CharacterParams::noseTip, &CharacterParams::lips})
+    c.*m = mixf(a.*m, b.*m, c.*m);
+  c.build = std::fmin(c.build, 1.15f);
+  return c;
+}
+inline CharacterParams childAt(const CharacterParams &grown, float age) {
+  CharacterParams c = grown;
+  age = std::fmin(std::fmax(age, 0.f), 18.f);
+  c.age = age;
+  if (age >= 18.f) return c;
+  // height as a share of the grown one (girls finish a little sooner)
+  static const float kGrow[10] = {0.29f, 0.43f, 0.49f, 0.58f, 0.66f, 0.73f, 0.80f, 0.87f, 0.95f, 1.f};  // ages 0, 1, 2, 4, 6, 8, 10, 12, 14, 18
+  static const float kAt[10] = {0.f, 1.f, 2.f, 4.f, 6.f, 8.f, 10.f, 12.f, 14.f, 18.f};
+  const float ag = age * (grown.sex > 0.5f ? 1.1f : 1.f);
+  int k = 0; while (k < 8 && kAt[k + 1] < ag) ++k;
+  const float gr = kGrow[k] + (kGrow[k + 1] - kGrow[k]) * std::fmin((ag - kAt[k]) / (kAt[k + 1] - kAt[k]), 1.f);
+  c.height = grown.height * gr;
+  const float young = 1.f - std::fmin(std::fmax((age - 2.f) / 14.f, 0.f), 1.f);   // 1 a toddler .. 0 at 16
+  const float puberty = std::fmin(std::fmax((age - 10.f) / 6.f, 0.f), 1.f);       // 0 till 10 .. 1 at 16
+  // the head nears its grown size early: hr = 0.1 headSize s; a 1-year-old's is 3/4 of a grown one's
+  static const float kHead[10] = {0.62f, 0.75f, 0.8f, 0.85f, 0.88f, 0.91f, 0.93f, 0.95f, 0.97f, 1.f};  // the head's size as a share of the grown one
+  const float hd = kHead[k] + (kHead[k + 1] - kHead[k]) * std::fmin((ag - kAt[k]) / (kAt[k + 1] - kAt[k]), 1.f);
+  c.headSize = grown.headSize * hd / gr;
+  c.legLength = grown.legLength * (0.7f + 0.3f * (1.f - young * young) * 0.7f + 0.09f * (1.f - young));
+  c.armLength = grown.armLength * (0.8f + 0.2f * (1.f - young));
+  c.torso = grown.torso * (1.04f + 0.04f * young);
+  c.neckLength = grown.neckLength * (0.85f + 0.15f * puberty);
+  c.neck = grown.neck * (0.9f + 0.1f * puberty);
+  c.sex = 0.5f + (grown.sex - 0.5f) * (0.35f + 0.65f * puberty);
+  c.chest = 0.6f + (grown.chest - 0.6f) * puberty;
+  c.muscle = grown.muscle * (0.3f + 0.7f * puberty);
+  c.shoulders = grown.shoulders * (0.82f + 0.1f * (1.f - young) + 0.08f * puberty);
+  c.hips = grown.hips * (0.92f + 0.08f * puberty);
+  c.build = grown.build * (0.97f + 0.08f * young);
+  c.belly = 0.25f * young;
+  c.waist = grown.waist * (1.f + 0.1f * young);
+  c.thighs = grown.thighs * (0.95f + 0.05f * young);
+  c.hands = grown.hands * (1.05f + 0.1f * young); c.feet = grown.feet * (1.05f + 0.1f * young);
+  const float kid = 1.f - puberty;  // the young face
+  c.eyeSize = grown.eyeSize * (1.f + 0.25f * kid);
+  c.eyeOpen = std::fmax(grown.eyeOpen, 1.f) * (1.f + 0.15f * kid);
+  c.smile = grown.smile + 0.2f * kid;
+  c.lips = grown.lips * (1.f - 0.2f * kid);
+  c.noseSize = grown.noseSize * (1.f - 0.35f * kid);
+  c.noseBridge = grown.noseBridge * (1.f - kid) - 0.4f * kid;
+  c.noseTip = grown.noseTip + 0.35f * kid;
+  c.jaw = grown.jaw * (1.f - 0.12f * kid);
+  c.chin = grown.chin * (1.f - 0.15f * kid);
+  c.cheeks = grown.cheeks * (1.f - 0.3f * kid);
+  c.brows = grown.brows * (1.f - 0.4f * kid);
+  c.forehead = grown.forehead * (1.f + 0.08f * kid);
+  c.earSize = grown.earSize * (1.f - 0.18f * kid);
+  c.facialHair = kFaceNone;
+  if (age < 6.f) { c.hat = kHatNone; c.scarf = false; }
+  if (age < 3.f && c.hairStyle != kHairShort) c.hairStyle = kHairShort;
   return c;
 }
 
@@ -589,6 +676,11 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
         const V3 h = k0 + V3{(k - 1) * 0.035f * s, 0.f, (k == 1 ? 0.02f : -0.01f) * s};
         piece(kPartMetal, h, 0.012f * s, h + V3{0.f, -(0.2f + 0.03f * k) * s, 0.f}, 0.032f * s);
       }
+    } else if (an.carryKind == kCarryBaby) {  // a baby cradled in both arms: a swaddled bundle across the chest, the head in the left elbow
+      const V3 c = P(0.f, -0.3f, 0.21f) + V3{0.f, 0.3f * sway * s, 0.f};
+      piece(kPartWhite, c + V3{-0.1f * s, 0.02f * s, 0.f}, 0.07f * s, c + V3{0.13f * s, -0.025f * s, 0.01f * s}, 0.055f * s);
+      piece(kPartSkin, c + V3{-0.18f * s, 0.055f * s, 0.03f * s}, 0.05f * s, c + V3{-0.2f * s, 0.065f * s, 0.03f * s}, 0.052f * s);  // (a short cone: equal ends are degenerate)
+      grip[0] = c + V3{-0.07f * s, -0.06f * s, 0.02f * s}; grip[1] = c + V3{0.1f * s, -0.065f * s, 0.03f * s}; hb[0] = hb[1] = cb;
     } else {  // a basket in both hands, low in front: vegetables (cabbages) or loaves
       const V3 c = P(0.f, -0.66f, 0.27f) + V3{0.f, sway * s, 0.f};
       grip[0] = c + V3{-0.16f * s, 0.04f * s, 0.f}; grip[1] = c + V3{0.16f * s, 0.04f * s, 0.f}; hb[0] = hb[1] = cb;
@@ -835,7 +927,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   // ---- neck and head. Head units: hr = 0.1 m for a 1.75 m adult, origin at the skull's center,
   // x right, y up, z forward. Chin at y -0.95, eyes at +0.05, crown at +1.03: about 1/7.5 of the height.
   const float hr = 0.1f * cp.headSize * (1.f - 0.04f * f) * s;
-  const V3 head{0, shoulderY + (0.205f + 0.07f * (cp.neckLength - 1.f)) * s - 0.012f * old * s, 0.012f * s + 0.01f * old * s};
+  const float kidLift = cp.age < 18.f ? std::fmax(hr - 0.1f * s, 0.f) * 0.95f : 0.f;  // (a child's bigger head sits higher: the chin clear of the shoulders)
+  const V3 head{0, shoulderY + (0.205f + 0.07f * (cp.neckLength - 1.f)) * s - 0.012f * old * s + kidLift, 0.012f * s + 0.01f * old * s};
   auto H = [&](float x, float y, float z) { return head + V3{x, y, z} * hr; };
   const float jw = cp.jaw * (1.08f - 0.1f * f);  // jaw width: wider and squarer in men
   const float nk = cp.neck * (1.f + 0.15f * mus);

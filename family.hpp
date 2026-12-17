@@ -174,6 +174,30 @@ class Families {
     }
   }
 
+  // A child born since (or one of the island's young, added after build): index i (= n, the next),
+  // their parents here (-1: not one of the villagers, e.g. the player); in the family of either parent
+  void addChild(int i, int pa, int pb) {
+    if (i != n) return;
+    ++n;
+    partner.push_back(-1);
+    parent.push_back({pa >= 0 && pa < i ? pa : -1, pb >= 0 && pb < i ? pb : -1});
+    if (parent.back()[0] < 0) std::swap(parent.back()[0], parent.back()[1]);
+    gone.push_back({});
+    const int p = parent.back()[0];
+    if (family.size() == size_t(i)) family.push_back(p >= 0 ? family[size_t(p)] : addSurname(uint32_t(i)));
+  }
+  // back to the first m (before re-adding the children: a load, a new game)
+  void truncate(int m) {
+    if (m >= n || m < 0) return;
+    n = m;
+    partner.resize(size_t(m)); parent.resize(size_t(m)); gone.resize(size_t(m));
+    if (family.size() > size_t(m)) family.resize(size_t(m));
+    { int mx = 0; for (int f : family) mx = std::max(mx, f + 1); if (surname.size() > size_t(mx) && mx > 0) surname.resize(size_t(mx)); }  // (a surname a child alone had)
+    for (int &q : partner) if (q >= m) q = -1;
+    sibOf_.erase(std::remove_if(sibOf_.begin(), sibOf_.end(), [&](const std::pair<int, int> &e) { return e.first >= m || e.second >= m; }), sibOf_.end());
+  }
+  int addSurname(uint32_t h) { surname.push_back(surname.empty() ? std::string("Lund") : surname[size_t(hash(h) % uint32_t(surname.size()))]); return int(surname.size()) - 1; }
+
   // ---- asking ----
   bool directTie(int a, int b) const {
     if (a == b || a < 0 || b < 0 || a >= n || b >= n) return false;

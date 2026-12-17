@@ -1589,6 +1589,98 @@ int main() {
       CHECK(o.sweetLine(sc, 6, s) && say(kNm[6], s)); }
     { Village o = v; o.sweet = 40; o.validate(16, 2); CHECK(o.sweet == -1 && o.sweetWed == -1); }
   }
+  {  // children: the island's own, babies on the way and born, news once each, children's talk, your own
+    printf("children:\n");
+    static const char *kNm[] = {"Mara", "Tomas", "Elin", "Erik", "Rosa", "Bram", "Ida", "Olav", "Nora", "Pieter", "Hanne", "Anton", "Lucia", "Jonas", "Greta", "Emil"};
+    // couples in houses 0-2 (a woman and a man close in age: partners, most seeds), one alone in 3, the old in 4-7
+    const float ages[16] = {30, 32, 28, 29, 40, 43, 35, 70, 66, 61, 58, 75, 26, 50, 45, 64};
+    const int houses[16] = {0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    // island children: at most kIslandKids, parents young enough and living with them, names their own
+    int total = 0, withCouple = 0, bad = 0;
+    for (uint32_t sd = 1; sd <= 40; ++sd) {
+      std::vector<FamilyIn> in;
+      for (int i = 0; i < 16; ++i) in.push_back({kNm[i], i % 2 == 0, ages[i], houses[i], 0});
+      Families F; F.build(sd, in);
+      std::vector<float> ag(ages, ages + 16); std::vector<int> hs(houses, houses + 16), gs(16, 0); std::vector<std::string> nm(kNm, kNm + 16);
+      const std::vector<Child> ks = islandChildren(sd, F, ag, hs, gs, nm);
+      bad += ks.size() > size_t(kIslandKids);
+      total += int(ks.size());
+      std::vector<std::string> seen;
+      for (const Child &k : ks) {
+        const float age = childAgeAt(k, 0, 0.f), young = k.pb >= 0 ? std::min(ages[k.pa], ages[k.pb]) : ages[k.pa];
+        withCouple += k.pb >= 0;
+        bad += age < 1.f || age > 13.5f || age > young - 20.f || young < 24.f || young > 46.f || k.house != houses[k.pa] || !k.island;
+        bad += (k.pb >= 0 && F.partner[size_t(k.pa)] != k.pb) || k.name.empty();
+        bad += std::find(seen.begin(), seen.end(), k.name) != seen.end() || std::find(nm.begin(), nm.end(), k.name) != nm.end();
+        seen.push_back(k.name);
+      }
+    }
+    printf("  island children: %d on 40 islands (%d with two parents)\n", total, withCouple);
+    CHECK(bad == 0 && total > 40 && withCouple > total / 3);
+    // babies: the first couple at once, born on the day; news once each; the young have no needs
+    std::vector<FamilyIn> in;
+    for (int i = 0; i < 16; ++i) in.push_back({kNm[i], i % 2 == 0, ages[i], houses[i], 0});
+    Families F; uint32_t fs = 1;
+    for (; fs < 60; ++fs) { F = Families{}; F.build(fs, in); if (F.partner[0] == 1 && F.partner[2] == 3) break; }
+    CHECK(F.partner[0] == 1 && F.partner[2] == 3);
+    VillageCtx kc; kc.seed = 3; kc.day = 0; kc.hour = 8.f; kc.fam = &F; kc.home = true; kc.homeGroup = 0;
+    for (int i = 0; i < 16; ++i) { kc.names.push_back(kNm[i]); kc.ages.push_back(ages[i]); kc.group.push_back(0); kc.traits.push_back(kTraitWarm); }
+    Village v; v.resize(16); v.needDay = -1; for (auto &m : v.mem) { m.talks = 2; m.friendship = 50; }
+    CHECK(v.canExpect(kc, 0, 1) && !v.canExpect(kc, 0, 2) && !v.canExpect(kc, 6, kYou));  // (not a couple; you're nobody's)
+    { VillageCtx old = kc; old.ages[1] = 46.f; CHECK(!v.canExpect(old, 0, 1)); }
+    { VillageCtx full = kc; for (int k = 16; k < Village::kVillagerCap; ++k) full.names.push_back("X"); CHECK(!v.canExpect(full, 0, 1)); }
+    v.newDay(kc);
+    CHECK(v.expecting.size() == 1 && v.kidsBegun && v.expecting[0].due == 3);
+    const int ea = v.expecting[0].a, eb = v.expecting[0].b, other = ea == 0 ? 2 : 0;
+    TalkSpecial s;
+    CHECK(v.kidNews(kc, ea, s) && s.number == 3 && say(kNm[ea], s) && !v.kidNews(kc, ea, s));
+    CHECK(v.kidNews(kc, eb, s) && say(kNm[eb], s));
+    CHECK(v.kidGossip(kc, 9, s) && say(kNm[9], s) && !v.kidGossip(kc, 9, s));
+    CHECK(!v.canExpect(kc, ea, eb));  // (one on the way already)
+    int born = -1;
+    for (int d = 1; d <= 4 && born < 0; ++d) { VillageCtx dc = kc; dc.day = d; v.newDay(dc); const std::vector<int> b = v.takeBirths(); if (!b.empty()) born = d; }
+    CHECK(born == 3 && v.children.size() == 1 && v.expecting.empty() && v.children[0].born == 3 && v.children[0].pa == ea);
+    { VillageCtx dc = kc; dc.day = 4;
+      CHECK(v.kidNews(dc, ea, s) && s.written.find(v.children[0].name) != std::string::npos && say(kNm[ea], s) && !v.kidNews(dc, ea, s));
+      CHECK(v.kidGossip(dc, 9, s) && say(kNm[9], s) && !v.kidGossip(dc, 9, s));
+      CHECK(!v.canExpect(dc, ea, eb)); }  // (a baby under two)
+    // the children talk their own way: a toddler, a child; at 13 like anyone
+    { Village o = v; VillageCtx dc = kc; dc.names.push_back("Otto"); dc.ages.push_back(2.f); dc.group.push_back(0); dc.traits.push_back(0); o.resize(17);
+      o.children[0].npc = 16;
+      for (int ad : {2 * kSeasonDays + 2, 6 * kSeasonDays}) {
+        dc.day = o.children[0].born + ad;
+        for (int line = 0; line < 3; ++line) { CHECK(o.kidLine(dc, 16, s, line) && say("Otto", s)); }
+      }
+      dc.day = o.children[0].born + 13 * kSeasonDays + 1; CHECK(!o.kidLine(dc, 16, s)); }
+    // the young: no needs of their own, and never the one a need is for
+    { Village o; o.resize(16); VillageCtx dc = kc; dc.ages[5] = 7.f; dc.ages[6] = 3.f; int theirs = 0, forThem = 0;
+      for (int d = 0; d < 80; ++d) { dc.day = d; o.newDay(dc);
+        for (int i = 0; i < 16; ++i) { theirs += (i == 5 || i == 6) && o.needs[size_t(i)].kind != kNeedNone; forThem += o.needs[size_t(i)].kind != kNeedNone && (o.needs[size_t(i)].other == 5 || o.needs[size_t(i)].other == 6); }
+        for (NpcNeed &nd : o.needs) nd = NpcNeed{}; }
+      CHECK(theirs == 0 && forThem == 0); }
+    // your own: married, a home; yes (asked, or asking), a baby in five days, yours to talk of
+    { Village o; o.resize(16); for (auto &m : o.mem) { m.talks = 2; m.friendship = 95; }
+      VillageCtx dc = kc; dc.day = 20; o.kidsBegun = 1; o.homeDay = 5;
+      o.sweet = 12; o.sweetStage = kCourting; CHECK(o.familyCan(dc, 12) == 2);
+      o.sweetStage = kMarried; o.sweetDay = 10;
+      { VillageCtx nh = dc; nh.home = false; CHECK(o.familyCan(nh, 12) == 2); Village nh2 = o; nh2.homeDay = -1; CHECK(nh2.familyCan(dc, 12) == 2); }
+      CHECK(o.familyCan(dc, 12) == 0);
+      std::string line; int asked = -1;
+      for (int k = 0; k < 30 && asked < 0; ++k) { VillageCtx d2 = dc; d2.day = 20 + k; if (o.familyInvite(d2, 12, line) == kSocFamily) asked = k; }
+      CHECK(asked >= 0); printf("  your partner asks: %s\n", line.c_str());
+      const std::string no = o.familyDeclined(dc, 12); printf("  not yet: %s\n", no.c_str());
+      int again = 0; for (int k = 0; k < kSeasonDays; ++k) { VillageCtx d2 = dc; d2.day = 20 + k; again += o.familyInvite(d2, 12, line) >= 0; }
+      CHECK(again == 0 && o.familyCan(dc, 12) == 1);
+      SocialResult r;
+      for (int k = 0; k < 20 && o.expecting.empty(); ++k) { VillageCtx d2 = dc; d2.day = 20 + kSeasonDays + k; o.social(d2, 12, kSocFamily, r); printf("  start a family: %s\n", r.line.c_str()); dc.day = d2.day; }
+      CHECK(o.expecting.size() == 1 && o.expecting[0].b == kYou && o.expecting[0].due == dc.day + Village::kExpectDays);
+      CHECK(!o.kidNews(dc, 12, s));  // (no need to tell you)
+      { VillageCtx d2 = dc; d2.day = dc.day + 2; o.mem[12].kidHeard = 0; CHECK(o.kidNews(d2, 12, s) && s.number == 3 && say(kNm[12], s)); }
+      CHECK(o.kidGossip(dc, 3, s) && say(kNm[3], s));
+      { VillageCtx d2 = dc; d2.day = o.expecting[0].due; o.needDay = -1; o.newDay(d2); CHECK(o.children.size() == 1 && o.children[0].pb == kYou && o.takeBirths().size() == 1);
+        d2.day += 1; CHECK(o.kidNews(d2, 12, s) && say(kNm[12], s)); CHECK(o.kidGossip(d2, 3, s) && say(kNm[3], s)); }
+      CHECK(o.familyCan(dc, 12) == 2); }  // (a baby under two)
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -199,6 +199,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WEDDING` | unset | test aid: a wedding today: `1` the two in Oakhollow who'd get on best, or `a,b` those two villagers |
 | `PVC_DATE` | unset | test aid: `a,b`: villager a asks villager b out by the fire this evening |
 | `PVC_SWEET` | unset | test aid: `i[,stage]`: villager i is your sweetheart (`1` engaged, the wedding today; `2` married) |
+| `PVC_EXPECT` | unset | test aid: `a,b[,d]`: villagers a and b (`-2`: you) have a baby on the way, born in d days (`0` at the next new day, `-1` at once) |
+| `PVC_BABY` | unset | test aid: `a,b,d`: a child of a and b (`-2`: you) born d days ago (7 days a year) |
+| `PVC_LIST_KIDS` | off | `1`: print the children at startup (name, age, parents, house, villager index, where) |
+| `PVC_NOKIDS` | off | `1`: no children of the island's own at the start |
+| `PVC_CHILD` | unset | test views: the player as a child of that age (`PVC_CHILDSEED` varies the child) |
+| `PVC_PLAYERCARRY` | unset | test views: the player carrying a load (character.hpp `kCarry`, 5: a baby) |
+| `PVC_LINEUP` | unset | test views: `x,z,yaw`: one child at 1, 3, 6, 9, 12, 15 and 18 in a row there, facing yaw degrees (`PVC_LINEUPSEX=0` a boy) |
 | `PVC_LIST_FAMILY` | off | `1`: print everyone's family (surname, relatives, those not on the island) at startup |
 | `PVC_LOVELOG` | off | `1`: print the wedding's and the date's progress, and how the asking went |
 | `PVC_AUTOWALK_FRAMES` | unset | `n`: with `PVC_AUTOWALK`, stop walking after n frames (test views) |
@@ -688,6 +695,24 @@ Miss your wedding and it's put off a day or two, and they're hurt. While you're 
 engaged, let the friendship fall below 55 and they end it; you can end it yourself (END IT
 KINDLY, which only shows for your sweetheart): you stay friends, a little less close, and a
 partner goes back to their own house.
+
+**Children.** The island has young ones of its own: the children of the couples in their
+twenties to forties, and of some who are bringing one up alone. They live with their parents. A
+married couple of villagers (21 to 44) may have news: a baby on the way, due in about 5 days.
+The parents tell you the first time you talk after that, and everyone else passes it on. The
+baby is born overnight on the day it's due, and you hear its name. For its first year a parent
+carries it about, a bundle in their arms. Children grow a year a season (7 days). At one they're
+out and about on their own feet, keeping near a parent (to work too) till they're four. After
+that they wander the green like anyone, early to bed. They talk the way children do, and they
+don't send you on errands, have jobs or call on you. From 13 they talk like anyone else, and
+they stop growing at 18. A couple has three children at most, two years apart at least, and the
+island has room for 28 people.
+
+Your own (optional): once you're married and have a home of your own, START A FAMILY appears
+on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
+ask again for a season). Yes, and a baby arrives 5 days later. Type a name for them, then Enter
+(or Enter alone keeps the one suggested). Your partner carries the baby for its first year, and
+then your child lives in your house with you both.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking
