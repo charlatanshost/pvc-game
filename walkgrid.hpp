@@ -107,6 +107,30 @@ class WalkGrid {
     undo_.clear(); decks_.clear();
     stale_ = true;
   }
+  // Your yard's solid things (main.cpp: fences, gate posts, lamp posts, the arbor's sides): the cells within
+  // r of each segment blocked, the last set's given back first (they move when you pick one up).
+  struct Block { V3 a, b; float r; };
+  void yard(const std::vector<Block> &bs) {
+    if (!ok()) return;
+    for (auto u = yardUndo_.rbegin(); u != yardUndo_.rend(); ++u) h[u->first] = u->second;
+    yardUndo_.clear();
+    for (const Block &bl : bs) {
+      const float lx = std::min(bl.a.x, bl.b.x) - bl.r, hx = std::max(bl.a.x, bl.b.x) + bl.r;
+      const float lz = std::min(bl.a.z, bl.b.z) - bl.r, hz = std::max(bl.a.z, bl.b.z) + bl.r;
+      const int i0 = std::max(int(std::floor((lx - x0) / cell)), 0), i1 = std::min(int(std::floor((hx - x0) / cell)), n - 1);
+      const int j0 = std::max(int(std::floor((lz - z0) / cell)), 0), j1 = std::min(int(std::floor((hz - z0) / cell)), n - 1);
+      const float dx = bl.b.x - bl.a.x, dz = bl.b.z - bl.a.z, l2 = std::max(dx * dx + dz * dz, 1e-6f);
+      for (int j = j0; j <= j1; ++j)
+        for (int i = i0; i <= i1; ++i) {
+          const float px = x0 + (i + 0.5f) * cell - bl.a.x, pz = z0 + (j + 0.5f) * cell - bl.a.z;
+          const float t = std::min(std::max((px * dx + pz * dz) / l2, 0.f), 1.f);
+          const size_t k = size_t(j) * n + i;
+          if (std::hypot(px - dx * t, pz - dz * t) >= bl.r || h[k] == kNone) continue;
+          yardUndo_.push_back({k, h[k]}); h[k] = kNone;
+        }
+    }
+    stale_ = true;
+  }
   int walkable() const { int c = 0; for (float v : h) c += v != kNone; return c; }
 
   // The walkable cell nearest (x, z) within r meters, -1: none (or outside the grid).
@@ -149,6 +173,7 @@ class WalkGrid {
   std::vector<Deck> decks_;
   struct Undo { size_t k; float h, clr; uint8_t wet; };
   std::vector<Undo> undo_;  // the cells the decks changed, as they were
+  std::vector<std::pair<size_t, float>> yardUndo_;  // the cells your yard blocked, and their heights
   bool onADeck(float x, float z) const {
     for (const Deck &e : decks_) {
       const float dx = x - e.c.x, dz = z - e.c.z;

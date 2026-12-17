@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <array>
 #include <cstring>
 #include <strings.h>
 
@@ -245,9 +246,17 @@ int main(int argc, char **argv) {
   int lampFirst = 0;   // the first lamp always lit at night: lantern night's and the villagers' come before it
   bool festLit = false, npcLit = false;  // (lamp0 skips them while they're out: setLamp0)
   int festLight0 = -1;  // lantern night's lanterns: lights[festLight0, +kFestLanterns), -1: none
+  constexpr int kYardLamps = 4;  // = kPieceMax[kPieceLamp]
+  int yardLight0 = -1;  // your yard's lamp posts: lights[yardLight0, +kYardLamps), -1: none
+  bool yardLit = false; // one's put up
   {
     WorldState &ws = world.state;
     ws.nLights = ws.nLamps = ws.lamp0 = 0; ws.homeLight = -1; ws.fireLight = -1;
+    if (openWorld && std::any_of(entries.begin(), entries.end(), [](const SceneEntry &e) { return e.home; })) {
+      // the lamp posts in your yard (errand.hpp kPieceLamp): first, so that lamp0 skips them while none is put up
+      yardLight0 = ws.nLights;
+      for (int k = 0; k < kYardLamps; ++k) { PointLight L{}; L.orb = -1; L.radius = 0.03f; L.pos = {0.f, -1000.f, 0.f}; L.postY = L.pos.y; ws.lights[ws.nLights++] = L; }  // (off)
+    }
     for (const SceneEntry &e : entries) {  // lantern night: paper lanterns over the fire, first so that lamp0
       // can skip them all while they're off (12 more lamps cost every ray 0.16 ms at 1080p)
       if (!e.fire || !openWorld || festLight0 >= 0 || ws.nLights + kFestLanterns > kMaxLights) continue;
@@ -332,7 +341,7 @@ int main(int argc, char **argv) {
       PointLight L{}; L.radius = 0.6f; L.emit = kEmitRed; L.orb = -2;
       ws.lights[ws.nLights++] = L;
     }
-    lampFirst = npcLight0 >= 0 ? npcLight0 + kNpcLanterns : festLight0 >= 0 ? festLight0 + kFestLanterns : 0;
+    lampFirst = npcLight0 >= 0 ? npcLight0 + kNpcLanterns : festLight0 >= 0 ? festLight0 + kFestLanterns : yardLight0 >= 0 ? yardLight0 + kYardLamps : 0;
     ws.lamp0 = lampFirst;  // (both off)
     if (getenv("PVC_NOLIGHTS")) ws.nLights = ws.nLamps = ws.lamp0 = 0, ws.homeLight = -1;  // A/B: no light sampling
     printf("Lights: %d sampled (%d lamps)\n", ws.nLights, ws.nLamps);
@@ -374,7 +383,7 @@ int main(int argc, char **argv) {
   };
   // lamp0: lantern night's lanterns and the villagers' are skipped by every ray while they're out
   auto setLamp0 = [&]() {
-    const int lamp0 = festLit ? festLight0 : npcLit ? npcLight0 : lampFirst;
+    const int lamp0 = yardLit ? yardLight0 : festLit ? festLight0 : npcLit ? npcLight0 : lampFirst;
     if (lamp0 != world.state.lamp0 && !getenv("PVC_NOLIGHTS")) {
       world.state.lamp0 = lamp0;
       q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
@@ -618,6 +627,7 @@ int main(int argc, char **argv) {
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
   bool chestOpen = false, craftOpen = false, shelfOpen = false, wardrobeOpen = false;
+  bool craftYard = false;  // the workbench's page for the yard (0 turns to it and back)
   int wardSlot = kWearTop;  // the slot the wardrobe's DYE and SEW work on
   V3 wreathP{}; float wreathYaw = 0.f;
   V3 porch{};  // where a friend calling on you waits
@@ -629,8 +639,10 @@ int main(int argc, char **argv) {
   V3 homeC{}, homeSide{}, homeOut{}, homeDoor{}; float homeW = 0.f, homeD = 0.f, homeYaw = 0.f, homeDoorX = 0.f;
   struct Rect { float x, z, yaw, hx, hz; };  // a footprint in the house's frame (yaw from the house's)
   std::vector<Rect> homeFixed;               // the furniture that came with it, and the doorway
+  std::vector<float> gateSwing;              // per piece: a gate's swing open (0-1), while you or a villager is at it
   int nearPiece = -1;                        // a piece of yours in reach (to pick up)
   bool carryOk = false, carryIn = false;     // the carried one fits where it is; it's inside the house
+  int carryWhy = 0;                          // a yard piece: why it doesn't fit (yardFits)
   float carryY = 0.f;
   // sitting on a chair of yours: E beside it (Q picks a chair up); moving, or E with nobody in reach,
   // stands you up. You're drawn on the seat (sliding onto it, like a guest); your feet stay where you were.
@@ -763,9 +775,10 @@ int main(int argc, char **argv) {
              br.n, 2.f * br.half, ta, tb, top, br.a.x, br.a.z, br.b.x, br.b.z, br.site.x, br.site.z);
   }
   auto bridgeDeck = [&]() { return Deck{{bridge.mid.x, bridge.y + 0.404f, bridge.mid.z}, bridge.u.x, bridge.u.z, bridge.half, 1.08f, 0.f}; };
-  auto pieceHalf = [](int kind, float &hx, float &hz) {
-    hx = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.58f : 0.9f;
-    hz = kind == kPieceChair ? 0.24f : kind == kPieceTable ? 0.38f : 0.55f;
+  auto pieceHalf = [](int kind, float &hx, float &hz) {  // (a fence's or gate's to just short of its end posts' middles: they meet end to end)
+    static const float kHalf[kPieceKinds][2] = {{0.24f, 0.24f}, {0.58f, 0.38f}, {0.9f, 0.55f}, {0.93f, 0.03f}, {0.62f, 0.03f},
+                                                {0.78f, 0.28f}, {0.12f, 0.12f}, {0.46f, 0.19f}, {0.78f, 0.38f}};
+    hx = kHalf[kind][0]; hz = kHalf[kind][1];
   };
   // Do two footprints overlap? (separating axes; a little gap allowed)
   auto rectsOverlap = [](const Rect &a, const Rect &b) {
@@ -798,6 +811,65 @@ int main(int argc, char **argv) {
       Rect o{ps[size_t(j)].x, ps[size_t(j)].z, ps[size_t(j)].yaw, 0.f, 0.f}; pieceHalf(ps[size_t(j)].kind, o.hx, o.hz);
       if (rectsOverlap(r, o)) return false;
     }
+    return true;
+  };
+  // The yard (pieceYard kinds): round the house within kYardR of its middle, clear of the house, the way to
+  // its door, the garden beds, the other pieces, trees, rocks, props and the water, on ground no steeper
+  // than a fence's posts take up (they reach 0.5 m down). 0: it fits; 1 it's not in the yard; 2 something's in the way.
+  constexpr float kYardR = 13.f;
+  auto yardFits = [&](const std::vector<HomePiece> &ps, int k) {
+    const HomePiece &pc = ps[size_t(k)];
+    Rect r{pc.x, pc.z, pc.yaw, 0.f, 0.f}; pieceHalf(pc.kind, r.hx, r.hz);
+    if (std::hypot(pc.x, pc.z) > kYardR || !terrain) return 1;
+    const float ew = homeW + kHouseWall + 0.25f, ed = homeD + kHouseWall + 0.25f;
+    if (rectsOverlap(r, Rect{0.f, 0.f, 0.f, ew, ed})) return std::fabs(pc.x) < ew && std::fabs(pc.z) < ed ? 1 : 2;
+    if (rectsOverlap(r, Rect{homeDoorX, ed + 1.2f, 0.f, 0.75f, 1.2f})) return 2;  // the way to the door
+    for (const StoryThing &b : gardenBeds)
+      if (rectsOverlap(r, Rect{dot(b.p - homeC, homeSide), dot(b.p - homeC, homeOut), 0.f, 0.75f, 0.45f})) return 2;
+    for (int j = 0; j < int(ps.size()); ++j) {
+      const HomePiece &o = ps[size_t(j)];
+      if (j == k || !o.placed || !pieceYard(o.kind)) continue;
+      Rect ro{o.x, o.z, o.yaw, 0.f, 0.f}; pieceHalf(o.kind, ro.hx, ro.hz);
+      if (rectsOverlap(r, ro)) return 2;
+    }
+    const float c = std::cos(pc.yaw), sn = std::sin(pc.yaw), water = terrain->waterLevel();
+    float lo = 1e30f, hi = -1e30f;
+    for (int a = -1; a <= 1; ++a)  // the ground under it: its corners, the middles of its sides, its middle
+      for (int b = -1; b <= 1; ++b) {
+        const float lx = pc.x + c * r.hx * a + sn * r.hz * b, lz = pc.z - sn * r.hx * a + c * r.hz * b;
+        const V3 w = homeC + homeSide * lx + homeOut * lz;
+        const float h = terrain->heightAt(w.x, w.z);
+        lo = std::min(lo, h); hi = std::max(hi, h);
+        if (h < water + 0.05f || !terrain->trunkClear(w.x, w.z, 0.12f)) return 2;
+        for (int q = 0; q < world.state.nProps; ++q) {  // (a fence, a cart, another house; not your own)
+          const PropInstance &pr = world.state.props[q];
+          if (std::hypot(pr.pos.x - homeC.x, pr.pos.z - homeC.z) < 0.5f) continue;
+          if (std::hypot(w.x - pr.pos.x, w.z - pr.pos.z) < pr.radius + 0.1f) return 2;
+        }
+      }
+    return hi - lo > 0.45f ? 2 : 0;
+  };
+  // A fence or gate being carried: if one of its ends comes within 0.7 m of a placed one's, moved so they meet
+  auto yardSnap = [&](std::vector<HomePiece> &ps, int k) {
+    HomePiece &pc = ps[size_t(k)];
+    if (pc.kind != kPieceFence && pc.kind != kPieceGate) return false;
+    auto endOf = [](const HomePiece &p, float sg) {
+      const float h = p.kind == kPieceFence ? 0.96f : 0.65f;
+      return std::array<float, 2>{p.x + std::cos(p.yaw) * h * sg, p.z - std::sin(p.yaw) * h * sg};
+    };
+    float best = 0.7f, mx = 0.f, mz = 0.f;
+    for (int j = 0; j < int(ps.size()); ++j) {
+      const HomePiece &o = ps[size_t(j)];
+      if (j == k || !o.placed || (o.kind != kPieceFence && o.kind != kPieceGate)) continue;
+      for (float so : {-1.f, 1.f})
+        for (float sc : {-1.f, 1.f}) {
+          const auto eo = endOf(o, so), ec = endOf(pc, sc);
+          const float dd = std::hypot(eo[0] - ec[0], eo[1] - ec[1]);
+          if (dd < best) { best = dd; mx = eo[0] - ec[0]; mz = eo[1] - ec[1]; }
+        }
+    }
+    if (best >= 0.7f) return false;
+    pc.x += mx; pc.z += mz;
     return true;
   };
   auto pieceWord = [](int kind) { std::string w = kPieceName[kind]; for (char &ch : w) ch = char(std::toupper((unsigned char)ch)); return w; };
@@ -1022,6 +1094,52 @@ int main(int argc, char **argv) {
   int itemSpot[kMaxItems];  // which forage spot each drawn item is (-1: the errand item)
   // view: only those the camera can see (a cone a little wider than the widest view; their
   // shadows reach little past them), so the item ray passes skip frames with nothing in view.
+  // Your yard's pieces as the world sees them, whenever the placed ones change: solid boxes for the player and the
+  // villagers (scene.hpp Solids: fences, gate posts, lamp posts, the arbor's sides), the villagers' walk grid
+  // blocked round them (WalkGrid::yard), and a light in each lamp post (lights[yardLight0...], lit at night).
+  auto applyYard = [&]() {
+    static std::vector<float> last{-1.f};
+    std::vector<float> now;
+    for (const HomePiece &pc : village.pieces)
+      if (pc.placed && pieceYard(pc.kind)) now.insert(now.end(), {float(pc.kind), pc.x, pc.z, pc.yaw});
+    if (now == last || homeIdx < 0 || !terrain) return false;
+    last = now;
+    Solids ss{}; std::vector<WalkGrid::Block> blocks; int lamps = 0;
+    PointLight lt[kYardLamps];
+    for (PointLight &L : lt) { L = PointLight{}; L.orb = -1; L.radius = 0.03f; L.pos = {0.f, -1000.f, 0.f}; L.postY = L.pos.y; }
+    for (const HomePiece &pc : village.pieces) {
+      if (!pc.placed || !pieceYard(pc.kind)) continue;
+      const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+      const float gy = terrain->heightAt(w.x, w.z), Y = homeYaw + pc.yaw;
+      const V3 ux{std::cos(Y), 0.f, -std::sin(Y)}, uz{std::sin(Y), 0.f, std::cos(Y)};
+      auto box = [&](V3 c, V3 ax, float hx, float hy, float hz, float r) {  // (and the cells round it, r out from its middle line)
+        if (ss.n < kMaxSolids) ss.s[ss.n++] = Solid{c, ax.x, ax.z, hx, hy, hz};
+        blocks.push_back({c - ax * hx, c + ax * hx, r});
+      };
+      if (pc.kind == kPieceFence) box(w + V3{0.f, gy - w.y + 0.55f, 0.f}, ux, 1.f, 0.6f, 0.05f, 0.36f);
+      else if (pc.kind == kPieceGate)
+        for (float sg : {-1.f, 1.f}) box(w + ux * (0.65f * sg) + V3{0.f, gy - w.y + 0.6f, 0.f}, ux, 0.06f, 0.65f, 0.06f, 0.2f);
+      else if (pc.kind == kPieceLamp) {
+        box(w + V3{0.f, gy - w.y + 1.1f, 0.f}, ux, 0.06f, 1.15f, 0.06f, 0.25f);
+        if (lamps < kYardLamps && yardLight0 >= 0) {
+          PointLight &L = lt[lamps++];
+          L.pos = V3{w.x, gy + 2.27f, w.z}; L.radius = 0.06f; L.emit = V3{1.f, 0.64f, 0.3f} * (60.f * 0.8f); L.postY = L.pos.y;
+        }
+      } else if (pc.kind == kPieceArbor)
+        for (float sg : {-1.f, 1.f}) box(w + ux * (0.7f * sg) + V3{0.f, gy - w.y + 1.f, 0.f}, uz, 0.35f, 1.05f, 0.05f, 0.3f);
+    }
+    world.state.solids = ss;
+    q.memcpy(gWorld, stage(&world.state.solids, sizeof ss), sizeof ss, offsetof(WorldState, solids));
+    if (crowd) crowd->setYard(blocks);
+    if (yardLight0 >= 0) {
+      std::memcpy(&world.state.lights[yardLight0], lt, sizeof lt);
+      q.memcpy(gWorld, stage(&world.state.lights[yardLight0], sizeof lt), sizeof lt, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(yardLight0));
+      yardLit = lamps > 0;
+      setLamp0();
+    }
+    if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG")) printf("yard: %zu pieces, %d solids, %d lamps\n", now.size() / 4, ss.n, lamps);
+    return true;
+  };
   auto uploadItems = [&](V3 at, const Camera *view) {
     ItemsState is{};
     V3 vf{0, 0, 1};
@@ -1055,9 +1173,14 @@ int main(int argc, char **argv) {
       for (int k = 1; k < kCraftCount; ++k) bits |= village.onShow[k] ? 1 << k : 0;
       for (const Furniture &f : furn) push(f.p.x, f.p.y, f.p.z, f.yaw, f.shape, -3, f.shape == 21 ? float(bits) : 0.f);  // the furniture at home
       if (village.onShow[0]) push(wreathP.x, wreathP.y, wreathP.z, wreathYaw, 22, -3);                                // the wreath over the door
-      for (const HomePiece &pc : village.pieces) {  // the furniture you made (the one carried: red where it can't go)
+      for (size_t k = 0; k < village.pieces.size(); ++k) {  // the furniture you made (the one carried: red where it can't go)
+        const HomePiece &pc = village.pieces[k];
         const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
-        push(w.x, pc.placed ? furn[0].p.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3, pc.placed || carryOk ? 0.f : 1.f);
+        if (pieceYard(pc.kind)) {  // out in the yard: on the ground (a gate swung as far open as it is)
+          const float y = pc.placed && terrain ? terrain->heightAt(w.x, w.z) : carryY;
+          push(w.x, y, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -4, (k < gateSwing.size() ? gateSwing[k] : 0.f) + (pc.placed || carryOk ? 0.f : 2.f));
+        } else
+          push(w.x, pc.placed ? furn[0].p.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3, pc.placed || carryOk ? 0.f : 1.f);
       }
       if (mealDish >= 0 && mealTable < int(village.pieces.size()) && village.pieces[size_t(mealTable)].placed) {
         // the meal (scene.hpp shape 34): the dish in the middle, a plate at the edge in front of each of you
@@ -2016,6 +2139,7 @@ int main(int argc, char **argv) {
 
   while (running) {
     bool resetAccum = false, resetHistory = false;
+    if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
     // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
     static const bool ignoreInput = getenv("PVC_DUMP") != nullptr && !getenv("PVC_DUMP_INPUT");  // (PVC_DUMP_INPUT=1: scripted input, tests/xinput)
     while (XPending(dpy)) {
@@ -2068,6 +2192,7 @@ int main(int argc, char **argv) {
         if (down && bookOpen && (ks == XK_d || ks == XK_Right)) ++bookTurn;
         if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
+        if (down && ks == XK_0 && craftOpen) craftYard = !craftYard;
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -2519,25 +2644,46 @@ int main(int argc, char **argv) {
         if (carry >= 0) {
           HomePiece &pc = village.pieces[size_t(carry)];
           float hx, hz; pieceHalf(pc.kind, hx, hz);
-          const V3 t = me + V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)} * (0.55f + hz);
+          const V3 t = me + V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)} * ((pieceYard(pc.kind) ? 1.1f : 0.55f) + hz);  // (out of doors: where you can see it)
           const float q8 = 0.7853982f;  // facing you, square to the walls or diagonal
           pc.yaw = std::remainder(std::round(std::remainder(cam.yaw + 3.1415927f - homeYaw, 6.2831853f) / q8) * q8, 6.2831853f);
           pc.x = std::round(dot(t - homeC, homeSide) * 20.f) / 20.f; pc.z = std::round(dot(t - homeC, homeOut) * 20.f) / 20.f;
-          carryOk = pieceFits(village.pieces, carry, carryIn) && std::fabs(me.y - furn[0].p.y) < 0.6f;
-          carryY = carryIn && std::fabs(me.y - furn[0].p.y) < 0.6f ? furn[0].p.y : terrain ? terrain->heightAt(t.x, t.z) : me.y;
+          const bool yard = pieceYard(pc.kind);
+          int yardWhy = 0;
+          if (yard) {  // for the yard: on the ground outside (a fence or gate meets the end of one nearby)
+            yardSnap(village.pieces, carry);
+            yardWhy = yardFits(village.pieces, carry);
+            carryIn = std::fabs(pc.x) < homeW + kHouseWall && std::fabs(pc.z) < homeD + kHouseWall;
+            carryOk = yardWhy == 0; carryWhy = yardWhy;
+            const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+            carryY = terrain ? terrain->heightAt(w.x, w.z) : me.y;
+          } else {
+            carryOk = pieceFits(village.pieces, carry, carryIn) && std::fabs(me.y - furn[0].p.y) < 0.6f;
+            carryY = carryIn && std::fabs(me.y - furn[0].p.y) < 0.6f ? furn[0].p.y : terrain ? terrain->heightAt(t.x, t.z) : me.y;
+          }
           nearFurn = -1; chestOpen = craftOpen = shelfOpen = cookOpen = false;
           if (talkPressed && talkNpc < 0 && (carryIn || nearNpc < 0)) {  // (outside, by a villager: E talks)
             talkPressed = false;
             if (carryOk) { pc.placed = true; say("YOU PUT THE " + pieceWord(pc.kind) + " DOWN", 2.f); }
+            else if (yard) say(yardWhy == 1 ? (carryIn ? "TAKE THE " + pieceWord(pc.kind) + " OUT INTO YOUR YARD" : "TOO FAR FROM YOUR HOUSE FOR THE " + pieceWord(pc.kind))
+                                            : "NO ROOM FOR THE " + pieceWord(pc.kind) + " THERE", 2.f);
             else say(carryIn ? "NO ROOM FOR THE " + pieceWord(pc.kind) + " THERE" : "TAKE THE " + pieceWord(pc.kind) + " INSIDE YOUR HOUSE", 2.f);
             if (talkLog) printf("piece %d: %s at %.2f %.2f yaw %.2f\n", pc.kind, pc.placed ? "put down" : "doesn't fit", pc.x, pc.z, pc.yaw);
           }
-        } else if (homeIdx >= 0 && village.homeOwned() && std::fabs(me.y - furn[0].p.y) < 2.f) {
+        } else if (homeIdx >= 0 && village.homeOwned() && (std::fabs(me.y - furn[0].p.y) < 2.f || std::hypot(me.x - homeC.x, me.z - homeC.z) < kYardR + 2.f)) {
           float best = 1e30f;
+          const bool inside = std::fabs(dot(me - homeC, homeSide)) < homeW + kHouseWall && std::fabs(dot(me - homeC, homeOut)) < homeD + kHouseWall;
           for (int k = 0; k < int(village.pieces.size()); ++k) {
             const HomePiece &pc = village.pieces[size_t(k)];
+            if (pieceYard(pc.kind) == inside) continue;  // (inside the house's own, out in the yard the yard's)
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
-            const float dk = std::hypot(me.x - w.x, me.z - w.z);
+            float dk = std::hypot(me.x - w.x, me.z - w.z);
+            if (pieceYard(pc.kind)) {  // the yard's: how far from its footprint (a fence is 2 m long)
+              float hx, hz; pieceHalf(pc.kind, hx, hz);
+              const float c = std::cos(pc.yaw), sn = std::sin(pc.yaw), lx = dot(me - homeC, homeSide) - pc.x, lz = dot(me - homeC, homeOut) - pc.z;
+              const float ax = std::fabs(c * lx - sn * lz) - hx, az = std::fabs(sn * lx + c * lz) - hz;
+              dk = std::hypot(std::max(ax, 0.f), std::max(az, 0.f)) + 0.3f;
+            }
             if (dk < (pc.kind == kPieceRug ? 0.7f : pc.kind == kPieceTable ? 1.1f : 0.9f) && dk < best) { best = dk; nearPiece = k; }
           }
           if (nearPiece >= 0 && nearFurn >= 0) {  // the nearer of the two
@@ -2549,7 +2695,7 @@ int main(int argc, char **argv) {
           const bool guestIn = guestWho >= 0 && crowd->guest(guestWho);
           for (int k = 0; k < int(village.pieces.size()) && sitPiece < 0; ++k) {
             const HomePiece &pc = village.pieces[size_t(k)];
-            if (pc.kind != kPieceChair || !pc.placed || (guestIn && k == guestChair)) continue;
+            if ((pc.kind != kPieceChair && pc.kind != kPieceBench) || !pc.placed || (guestIn && k == guestChair)) continue;
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
             const float dk = std::hypot(me.x - w.x, me.z - w.z);
             if (dk < bestSeat) { bestSeat = dk; nearSeat = k; }
@@ -2561,7 +2707,8 @@ int main(int argc, char **argv) {
             if (talkLog) printf("sit: chair %d\n", sitPiece);
           }
           if (sitPiece >= 0) nearPiece = -1;
-          const bool pickE = nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && village.pieces[size_t(nearPiece)].kind != kPieceChair;
+          const bool pickE = nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && village.pieces[size_t(nearPiece)].kind != kPieceChair &&
+                             village.pieces[size_t(nearPiece)].kind != kPieceBench;
           if (nearPiece >= 0 && (pickPressed || pickE)) {
             talkPressed = pickPressed = false;
             village.pieces[size_t(nearPiece)].placed = false;
@@ -2577,6 +2724,7 @@ int main(int argc, char **argv) {
           if (ok) {
             const HomePiece &pc = village.pieces[size_t(sitPiece)];
             sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
+            if (pc.kind == kPieceBench && terrain) sitAt.y = terrain->heightAt(sitAt.x, sitAt.z) - 0.03f;  // (the garden bench: on the ground)
           }
           const bool up = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || jumpPressed)) || getenv("PVC_AUTOWALK") ||
                           (talkPressed && nearNpc < 0 && talkNpc < 0 && !mealOpen);
@@ -2588,6 +2736,14 @@ int main(int argc, char **argv) {
           }
           nearFurn = -1; nearPiece = -1; nearSeat = -1; seatFirst = false;
           chestOpen = craftOpen = shelfOpen = cookOpen = false;
+        }
+        gateSwing.resize(village.pieces.size(), 0.f);  // your yard's gates swing open as you (or a villager) come up to them
+        for (size_t k = 0; k < village.pieces.size(); ++k) {
+          const HomePiece &pc = village.pieces[k];
+          if (pc.kind != kPieceGate || !pc.placed) { gateSwing[k] = 0.f; continue; }
+          V3 w = homeC + homeSide * pc.x + homeOut * pc.z; w.y = me.y;
+          const bool near = std::hypot(me.x - w.x, me.z - w.z) < 2.f || (crowd && crowd->nearest(w, 2.f) >= 0);
+          gateSwing[k] = std::min(std::max(gateSwing[k] + (near ? 1.5f : -1.f) * dt, 0.f), 1.f);
         }
         // a meal: sitting at the table your guest sits at (before you've eaten together today), 1-5 serves a dish
         mealOpen = false;
@@ -2826,13 +2982,20 @@ int main(int argc, char **argv) {
           }
           giveKey = -1;
         }
-        if (talkPressed && noTalk && nearFurn == kFurnBench) { craftOpen = !craftOpen; talkPressed = false; }
-        if (craftOpen && giveKey >= kCraftCount && giveKey < kCraftCount + kPieceKinds) {  // 5-7: make furniture, into your arms
-          const int k = giveKey - kCraftCount, res = village.makePiece(k);
+        static const int autoYard = getenv("PVC_CRAFTYARD") ? atoi(getenv("PVC_CRAFTYARD")) : -1;  // test: the yard's page; n (1-6): make that a moment after
+        if (talkPressed && noTalk && nearFurn == kFurnBench) { craftOpen = !craftOpen; craftYard = craftOpen && autoYard >= 0; talkPressed = false; }
+        if (!craftOpen) craftYard = false;
+        { static int open = 0; open = craftYard ? open + 1 : 0; if (open == 30 && autoYard >= 1) giveKey = autoYard - 1; }
+        const int pieceKey = !craftOpen || giveKey < 0 ? -1 : craftYard ? (giveKey < kPieceKinds - kPieceYard0 ? kPieceYard0 + giveKey : -1)
+                           : giveKey >= kCraftCount && giveKey < kCraftCount + kPieceYard0 ? giveKey - kCraftCount : -1;
+        if (craftOpen && craftYard && pieceKey < 0) giveKey = -1;
+        if (pieceKey >= 0) {  // 5-7: make furniture for the house (the yard's page: 1-6 for the yard), into your arms
+          const int k = pieceKey, res = village.makePiece(k);
           const std::string w = pieceWord(k);
-          std::string m = res == 0 ? "YOU MADE A " + w + " - CARRY IT WHERE YOU LIKE, E  PUT IT DOWN"
+          std::string m = res == 0 ? (k == kPieceArbor ? "YOU MADE AN " : "YOU MADE A ") + w + (pieceYard(k) ? " - TAKE IT OUT TO YOUR YARD" : " - CARRY IT WHERE YOU LIKE, E  PUT IT DOWN")
                         : res == 1 ? "YOU NEED " + Village::pieceText(k) : res == 2 ? std::string("YOUR HANDS ARE FULL")
-                        : res == 3 ? "THE HOUSE HAS ENOUGH OF THOSE" : std::string("THE HOUSE IS FULL");
+                        : res == 3 ? (pieceYard(k) ? "YOUR YARD HAS ENOUGH OF THOSE" : "THE HOUSE HAS ENOUGH OF THOSE")
+                        : std::string(pieceYard(k) ? "YOUR YARD IS FULL" : "THE HOUSE IS FULL");
           say(m, res == 0 ? 4.f : 3.f);
           if (talkLog) printf("make piece %d: %s\n", k, m.c_str());
           if (res == 0) craftOpen = false;
@@ -4408,7 +4571,10 @@ int main(int argc, char **argv) {
             lines.push_back(h); col = 0xffe0a0;
           } else if (talkNpc < 0 && carrying && (carryIn || nearNpc < 0)) {  // furniture in your arms: where it goes
             const std::string w = pieceWord(village.pieces[size_t(village.carried())].kind);
-            lines.push_back(carryOk ? "E  PUT THE " + w + " DOWN" : carryIn ? "NO ROOM FOR THE " + w + " HERE" : "CARRYING THE " + w + " - TAKE IT INSIDE");
+            if (carryOk) lines.push_back("E  PUT THE " + w + " DOWN");
+            else if (pieceYard(village.pieces[size_t(village.carried())].kind))
+              lines.push_back(carryWhy == 1 ? (carryIn ? "TAKE THE " + w + " OUT INTO YOUR YARD" : "TOO FAR FROM YOUR HOUSE FOR THE " + w) : "NO ROOM FOR THE " + w + " HERE");
+            else lines.push_back(carryIn ? "NO ROOM FOR THE " + w + " HERE" : "CARRYING THE " + w + " - TAKE IT INSIDE");
             col = carryOk ? 0xc8ffe0 : 0xffb080;
           } else if (talkNpc < 0 && mealOpen) {  // at the table with your guest: a dish to share (the ones in the bag in green)
             std::string h = "SHARE A MEAL WITH " + std::string(crowd->name(guestWho)) + " - PRESS A NUMBER";
@@ -4425,10 +4591,10 @@ int main(int argc, char **argv) {
             if (mealDish >= 0 && !mealDone) { lines.push_back("EATING TOGETHER..."); cols.push_back(0xffe0a0); }
             lines.push_back(nearNpc >= 0 ? "E  TALK    W  STAND UP" : "E  STAND UP"); cols.push_back(0xc8ffe0);
           } else if (talkNpc < 0 && seatFirst) {
-            lines.push_back("E  SIT DOWN    Q  PICK UP THE CHAIR"); col = 0xc8ffe0;
+            lines.push_back("E  SIT DOWN    Q  PICK UP THE " + pieceWord(village.pieces[size_t(nearSeat)].kind)); col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearPiece >= 0) {
             const int k = village.pieces[size_t(nearPiece)].kind;
-            lines.push_back((k == kPieceChair ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k)); col = 0xc8ffe0;
+            lines.push_back((k == kPieceChair || k == kPieceBench ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k)); col = 0xc8ffe0;
           } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
             lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);
             for (int r = 0; r < kDishCount; ++r) {
@@ -4446,18 +4612,19 @@ int main(int argc, char **argv) {
               cols.push_back(on ? 0xffe0a0 : have ? 0xc8ffe0 : 0x8a8a8a);
             }
           } else if (talkNpc < 0 && craftOpen) {  // the workbench: what it makes, the ones the bag has the makings of in green
-            lines.push_back("WORKBENCH - PRESS A NUMBER"); cols.push_back(0xffd040);
-            for (int r = 0; r < kCraftCount; ++r) {
+            lines.push_back(craftYard ? "WORKBENCH: FOR THE YARD - PRESS A NUMBER" : "WORKBENCH - PRESS A NUMBER"); cols.push_back(0xffd040);
+            for (int r = 0; r < kCraftCount && !craftYard; ++r) {
               lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemCraft + r][0] + "  - " + Village::craftText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCraft(r) ? 0xc8ffe0 : 0x8a8a8a);
             }
-            for (int k = 0; k < kPieceKinds; ++k) {  // furniture for the house (how many you have of the most it takes)
-              lines.push_back(std::to_string(kCraftCount + k + 1) + "  " + kPieceName[k] + "  - " + Village::pieceText(k) + "  - HAVE " +
-                              std::to_string(village.pieceCount(k)) + "/" + std::to_string(kPieceMax[k]));
+            for (int k = craftYard ? kPieceYard0 : 0; k < (craftYard ? kPieceKinds : kPieceYard0); ++k) {  // furniture (how many you have of the most there's room for)
+              lines.push_back(std::to_string(craftYard ? k - kPieceYard0 + 1 : kCraftCount + k + 1) + "  " + kPieceName[k] + "  - " + Village::pieceText(k) +
+                              "  - HAVE " + std::to_string(village.pieceCount(k)) + "/" + std::to_string(kPieceMax[k]));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canMakePiece(k) && village.pieceCount(k) < kPieceMax[k] ? 0xc8ffe0 : 0x8a8a8a);
             }
+            lines.push_back(craftYard ? "0  BACK TO THINGS FOR THE HOUSE" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;

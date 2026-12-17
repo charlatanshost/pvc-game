@@ -758,6 +758,15 @@ class NpcCrowd {
     return g.reachable(from, e.c);
   }
   void clearDecks() { for (WalkGrid &g : walk_) g.clearDecks(); }
+  void setYard(const std::vector<WalkGrid::Block> &bs) {  // your yard's solid things
+    for (size_t gi = 0; gi < walk_.size(); ++gi) {
+      walk_[gi].yard(bs);
+      float dx, dz, dr;  // (PVC_WALKDUMP: the grid again with the yard in it)
+      if (getenv("PVC_WALKDUMP") && sscanf(getenv("PVC_WALKDUMP"), "%f,%f,%f", &dx, &dz, &dr) == 3 && walk_[gi].inside(dx, dz)) {
+        printf("walk grid %zu with your yard:\n", gi); walk_[gi].dump(dx, dz, dr, groups_[gi].home.x, groups_[gi].home.z);
+      }
+    }
+  }
   // Villager i no longer works at `spot` (their jetty's gone: a new game).
   void removeWorkSpot(int i, V3 spot) {
     if (i < 0 || i >= n_) return;

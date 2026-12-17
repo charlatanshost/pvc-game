@@ -108,6 +108,7 @@ struct NpcMemory {
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
   int projHeard = 0;           // the village project's stages they've remarked on being done (Village::projStage)
+  int yardSeen = 0;            // the kinds of thing in your yard they've remarked on (bits by kind - kPieceYard0)
   int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
@@ -246,17 +247,19 @@ constexpr int kFriendOutfit = 3;
 // is a count read from the game (Village::goalMetric) against a target. Progress counts for every
 // goal; the one you've chosen (Village::lifeGoal) is what the HUD follows. Each milestone gives a
 // reward (into the bag; the last a little more), and the villagers talk about a goal you finish.
-enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalKinds };
+enum { kGoalFriends = 0, kGoalHome, kGoalCook, kGoalNature, kGoalTailor, kGoalExplore, kGoalBuild, kGoalYard, kGoalKinds };
 constexpr int kGoalSteps = 5;
 enum { kMetFriendly, kMetFriends, kMetClose, kMetPeace, kMetAwayFriend, kMetHome, kMetPlaced, kMetShow, kMetGuests, kMetMeals,
        kMetCooked, kMetDishGifts, kMetRecipes, kMetFeast, kMetGathered, kMetFish, kMetHarvests, kMetFishSeasons, kMetSewn,
-       kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll, kMetProject, kMetProjHelp };
+       kMetDyes, kMetWornGift, kMetClothes, kMetOrbs, kMetPlaces, kMetAwayMet, kMetOrbsAll, kMetProject, kMetProjHelp,
+       kMetYard, kMetYardLamp, kMetYardFence, kMetYardPraise };
 struct GoalStep { const char *what; int metric, need; int reward, rewardN; };
-[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder"};
+[[maybe_unused]] static const char *kGoalName[kGoalKinds] = {"Friend to all", "Homemaker", "Cook", "Naturalist", "Tailor", "Explorer", "Builder", "Homesteader"};
 [[maybe_unused]] static const char *kGoalAbout[kGoalKinds] = {"make friends here, and in the next village", "a home of your own, and guests in it",
                                              "cook every dish, and share them", "live off the land and the lake",
                                              "make your own clothes, in every color", "the glowing orbs, and every place on the island",
-                                             "help the village build a bridge across the narrows"};
+                                             "help the village build a bridge across the narrows",
+                                             "make your yard your own: fences, lamps and flowers"};
 static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
     {{"Be friendly with 3 villagers", kMetFriendly, 3, 6, 1}, {"Become friends with 2 villagers", kMetFriends, 2, 3, 2},
      {"Help two who've quarreled make peace", kMetPeace, 1, 0, 2}, {"Make a friend in another village", kMetAwayFriend, 1, 5, 3},
@@ -278,7 +281,10 @@ static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
      {"Find every orb", kMetOrbsAll, 1, 7, 1}},
     {{"Hear about the bridge", kMetProject, 1, 14, 3}, {"See the posts put in", kMetProject, 2, 8, 3},
      {"Lend a hand at the bridge", kMetProjHelp, 1, 3, 2}, {"See the deck laid", kMetProject, 3, 0, 2},
-     {"Finish the bridge", kMetProject, 4, 6, 3}}};
+     {"Finish the bridge", kMetProject, 4, 6, 3}},
+    {{"Build something for your yard", kMetYard, 1, 14, 3}, {"Light a lamp post", kMetYardLamp, 1, 10, 3},
+     {"Have a villager admire your yard", kMetYardPraise, 1, 3, 2}, {"Put up 8 fences or gates", kMetYardFence, 8, 14, 4},
+     {"Make your yard: 15 pieces", kMetYard, 15, 6, 3}}};
 // What you've done that the goals count (saved as a `life` line)
 struct LifeStats {
   int cooked = 0, dishes = 0;      // dishes cooked; which recipes (bits)
@@ -289,6 +295,7 @@ struct LifeStats {
   int sewn = 0, dyes = 0;          // garments sewn; dyes used (bits)
   int wornGift = 0, feasts = 0;    // worn something a villager made you; dishes brought to the feast
   int projHelp = 0;                // spells of work you've put in at the village project
+  int yardPraise = 0;              // villagers who've remarked on something in your yard
 };
 // The village project: a bridge across the lake's narrows, on the way to the next village (main.cpp
 // places it from the scene's `bridge` line). The woodcutter (or a friend) brings it up; it's built in
@@ -300,17 +307,27 @@ static const ProjStage kProj[kProjStages] = {{"the posts", {kItemFirewood, -1}, 
                                             {"the deck", {kItemFirewood, -1}, {8, 0}},
                                             {"the railings", {kItemFirewood, kItemHerbs}, {4, 4}}};
 constexpr float kProjHours = 8.f, kProjLend = 0.3f;  // wearing a friend's favorite color, or what they made you: once a day each
-// Furniture the workbench makes for your house (main.cpp places it): not bag things, made
-// straight into your arms to be put down anywhere inside. Up to kPieceMax of a kind, kPiecesMax in all.
-enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceKinds = 3 };
-[[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug"};
-[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32};  // scene.hpp itemShape
-static const int kPieceMax[] = {4, 2, 2};
-constexpr int kPiecesMax = 8;
+// Furniture the workbench makes for your house and your yard (main.cpp places it): not bag things,
+// made straight into your arms to be put down anywhere inside (chair, table, rug) or anywhere in
+// the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
+// Up to kPieceMax of a kind; kPiecesMax in the house, kYardMax in the yard.
+enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceFence = 3, kPieceGate = 4, kPieceBench = 5, kPieceLamp = 6,
+       kPiecePlanter = 7, kPieceArbor = 8, kPieceKinds = 9, kPieceYard0 = 3 };
+[[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug", "fence", "gate", "garden bench", "lamp post", "planter", "arbor"};
+[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54};  // scene.hpp itemShape (the bench: the story bench's)
+static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1};
+constexpr int kPiecesMax = 8, kYardMax = 28;
+static inline bool pieceYard(int k) { return k >= kPieceYard0 && k < kPieceKinds; }
 static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
-    {{kItemFlowers, kItemHerbs, kItemBerries}, {3, 2, 1}, "wildflowers, herbs and berries"}};  // woven, dyed with the berries
+    {{kItemFlowers, kItemHerbs, kItemBerries}, {3, 2, 1}, "wildflowers, herbs and berries"},  // woven, dyed with the berries
+    {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},                                         // a fence: a length of pickets
+    {{kItemFirewood, -1, -1}, {3, 0, 0}, "firewood"},
+    {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
+    {{kItemFirewood, 0, -1}, {2, 1, 0}, "firewood and honey"},                                // a lamp post: its candle of beeswax
+    {{kItemFirewood, kItemFlowers, -1}, {2, 3, 0}, "firewood and wildflowers"},
+    {{kItemFirewood, kItemFlowers, -1}, {4, 4, 0}, "firewood and wildflowers"}};
 // A piece of furniture at home, in the house's own frame: x along the door wall, z out of
 // it (meters from its center), yaw from the house's. Not placed: you're carrying it.
 struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
@@ -953,13 +970,17 @@ struct Village {
   // Furniture: how many of kind k you have (placed or carried), the one you're carrying (-1: none).
   int pieceCount(int k) const { int n = 0; for (const HomePiece &p : pieces) n += p.kind == k; return n; }
   int carried() const { for (size_t i = 0; i < pieces.size(); ++i) if (!pieces[i].placed) return int(i); return -1; }
-  // Make piece k at the workbench: 0 made (now carried), 1 something's missing, 2 your hands are
-  // full, 3 you have as many of those as the house takes (kPieceMax), 4 the house is full (kPiecesMax).
+  // How many pieces the house (false) or the yard (true) has, placed or carried.
+  int piecesIn(bool yard) const { int n = 0; for (const HomePiece &p : pieces) n += pieceYard(p.kind) == yard; return n; }
+  // The yard's placed pieces of kind k (-1: all of them).
+  int yardPlaced(int k = -1) const { int n = 0; for (const HomePiece &p : pieces) n += p.placed && pieceYard(p.kind) && (k < 0 || p.kind == k); return n; }
+  // Make piece k at the workbench: 0 made (now carried), 1 something's missing, 2 your hands are full,
+  // 3 you have as many of those as there's room for (kPieceMax), 4 the house (kPiecesMax) or the yard (kYardMax) is full.
   int makePiece(int k) {
     if (k < 0 || k >= kPieceKinds) return 1;
     if (carried() >= 0) return 2;
     if (pieceCount(k) >= kPieceMax[k]) return 3;
-    if (int(pieces.size()) >= kPiecesMax) return 4;
+    if (piecesIn(pieceYard(k)) >= (pieceYard(k) ? kYardMax : kPiecesMax)) return 4;
     if (!canMake(kPieceRecipe[k])) return 1;
     bag.resize(size_t(kItemKinds));
     use(kPieceRecipe[k]);
@@ -1123,7 +1144,7 @@ struct Village {
     chest.resize(size_t(kItemKinds));
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
-    for (NpcMemory &m : mem) m.friendship = std::min(std::max(m.friendship, 0), 100);
+    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceKinds - kPieceYard0)) - 1; }
     if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
     projStage = std::min(std::max(projStage, -1), kProjStages);
     if (!projBuilding()) projGot[0] = projGot[1] = 0, projWork = 0.f;
@@ -1675,6 +1696,7 @@ struct Village {
     if (outfitLine(c, i, s)) return true;  // your clothes: something they made you, or noticing what's new
     if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village
     if (projLine(c, i, s)) return true;    // the village project: brought up, or a stage done
+    if (yardLine(c, i, s)) return true;    // something new in your yard
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -2986,7 +3008,11 @@ struct Village {
       case kMetPeace: return life.peace;
       case kMetAwayFriend: return level(1, true);
       case kMetHome: return homeOwned() ? 1 : 0;
-      case kMetPlaced: { int n = 0; for (const HomePiece &p : pieces) n += p.placed; return n; }
+      case kMetPlaced: { int n = 0; for (const HomePiece &p : pieces) n += p.placed && !pieceYard(p.kind); return n; }
+      case kMetYard: return yardPlaced();
+      case kMetYardLamp: return yardPlaced(kPieceLamp);
+      case kMetYardFence: return yardPlaced(kPieceFence) + yardPlaced(kPieceGate);
+      case kMetYardPraise: return life.yardPraise;
       case kMetShow: { int n = 0; for (int k = 0; k < kCraftCount; ++k) n += onShow[k] != 0; return n; }
       case kMetGuests: return life.guests;
       case kMetMeals: return life.meals;
@@ -3068,9 +3094,42 @@ struct Village {
         {"Every orb on the island found! People will be telling that story for years.",
          "the traveller has found every glowing orb on the island. Be amazed, say it will be told for years."},
         {"Without you that bridge would still be talk. Everyone knows whose hands were in it.",
-         "the traveller helped build the bridge across the narrows from start to finish. Say everyone knows it."}};
+         "the traveller helped build the bridge across the narrows from start to finish. Say everyone knows it."},
+        {"People walk the long way round just to pass your yard. The fences, the lamps, the flowers: it's the prettiest in the village.",
+         "the traveller's yard, with its fences, lamp posts and flowers, is the prettiest in the village. Say people go out of their way to pass it."}};
     s = {kSaid[g][0], kSaid[g][1], {}, -1};
     (void)c;
+    return true;
+  }
+  // Your yard in conversation: a FRIENDLY villager who's talked to you remarks on a kind of thing in
+  // it they haven't mentioned yet (NpcMemory::yardSeen), the newest kind first.
+  bool yardLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (!c.home || size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (!m.talks || friendLevel(m.friendship) < 1) return false;
+    int k = -1;
+    for (int j = int(pieces.size()) - 1; j >= 0 && k < 0; --j) {
+      const HomePiece &p = pieces[size_t(j)];
+      if (p.placed && pieceYard(p.kind) && !(m.yardSeen & (1 << (p.kind - kPieceYard0)))) k = p.kind;
+    }
+    if (k < 0) return false;
+    m.yardSeen |= 1 << (k - kPieceYard0);
+    ++life.yardPraise;
+    static const char *kSaid[kPieceKinds - kPieceYard0][2] = {
+        {"I saw your new fence going up. Good straight pickets! That'll keep the rabbits honest.",
+         "the traveller has put up a picket fence round their yard. Admire it, and joke that it'll keep the rabbits out."},
+        {"A gate of your own! A place feels like a proper home once there's a gate to lean on.",
+         "the traveller has hung a gate in their yard. Say a gate to lean on makes a place feel like home."},
+        {"That bench in your yard looks just the place to sit of an evening. Save me a spot on it.",
+         "the traveller has put a garden bench in their yard. Say it looks a fine place to sit of an evening, and ask to be saved a spot."},
+        {"Your lamp post was the first light I saw coming home last night. It's a cheerful thing.",
+         "the traveller has put up a lamp post in their yard. Say it was the first light you saw coming home last night, and it's cheerful."},
+        {"The flowers in your planters are coming on nicely. You've a green thumb.",
+         "the traveller has planters of flowers in their yard. Admire the flowers, say they have a green thumb."},
+        {"An arbor, with flowers on it! Next you'll have roses climbing all over it.",
+         "the traveller has built a flowered arbor in their yard. Admire it, imagine roses climbing it."}};
+    static const char *kWord[kPieceKinds - kPieceYard0] = {"fence", "gate", "bench", "lamp", "flowers", "arbor"};
+    s = {kSaid[k - kPieceYard0][0], kSaid[k - kPieceYard0][1], {kWord[k - kPieceYard0]}, -1};
     return true;
   }
   // The village project in conversation: the woodcutter (FRIENDLY), or anyone you're friends with,

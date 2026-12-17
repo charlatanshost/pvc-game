@@ -91,7 +91,7 @@ constexpr int kMaxLights = 96;
 // An errand item lying on the ground (errand.hpp, fetch errands).
 // Small things on the ground: the errand item and the plants to pick nearest the player
 // (errand.hpp, forage.hpp). The host uploads the list when it changes.
-constexpr int kMaxItems = 32, kTrampleN = 64;
+constexpr int kMaxItems = 48, kTrampleN = 64;
 constexpr float kTrampleTexel = 0.5f;  // the grass trample mask: kTrampleN^2 texels of this size (m)
 struct ItemState {
   V3 pos; float cosY, sinY;  // on the ground; its yaw
@@ -110,6 +110,11 @@ struct ItemsState {
 constexpr int kMaxDecks = 4;
 struct Deck { V3 c; float ux; float uz, hl, hw, _p; };  // the top's center; along (ux, 0, uz): half length hl, half width hw
 struct Decks { int n, _p[3]; Deck d[kMaxDecks]; };
+// Solid boxes (the fences, lamp posts and arbors in your yard): in the collision world only, like the decks,
+// so the player and the villagers walk round them. Drawn as items.
+constexpr int kMaxSolids = 40;
+struct Solid { V3 c; float ux; float uz, hx, hy, hz; };  // the box's center; along (ux, 0, uz): half length hx; half height hy, half width hz
+struct Solids { int n, _p[3]; Solid s[kMaxSolids]; };
 #include "footprints.hpp"  // SnowPrints: footprints in the snow near the player
 struct WorldState {
   BakedSDFView bakes[kMaxBakes];   // one per distinct baked model (res 0 = unused)
@@ -140,6 +145,7 @@ struct WorldState {
   ItemsState items;                // small things on the ground: the errand item, plants to pick
   SnowPrints prints;               // footprints in the snow (the host uploads the header, the cells and p[0, n))
   Decks decks;                     // the jetties' decks (collision only)
+  Solids solids;                   // your yard's fences, lamp posts and arbors (collision only)
 };
 namespace syclex = sycl::ext::oneapi::experimental;
 inline syclex::device_global<WorldState> gWorld;
@@ -643,7 +649,8 @@ static constexpr float kItemBoundU = 0.26f, kItemCenterU = 0.086f;  // bounding 
 static inline float itemBound(int kind, float scale) {
   return kind == 30 ? 0.65f : kind == 31 ? 0.8f : kind == 32 ? 1.14f : kind == 33 ? 0.75f : kind == 34 ? 0.46f : kind == 35 ? 2.2f
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
-       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
+       : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1169,6 +1176,90 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    case 50: { // yard fence: a length of white pickets, 2 m along local x, on two rails between posts (posts and pickets
+               // reach 0.5 m into the ground: level on a slope)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.3f, 0.f}, {1.08f, 0.82f, 0.1f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, p.z};
+      add((sdBox(m - V3{0.96f, 0.3f, 0.f}, {0.045f, 0.8f, 0.045f}) - 0.006f) * u, 1);               // posts
+      add((sdBox(m - V3{1.f, 1.115f, 0.f}, {0.06f, 0.015f, 0.06f})) * u, 1);                          // their caps
+      for (int k = 0; k < 2; ++k) add(sdBox(p - V3{0.f, 0.3f + 0.45f * k, -0.035f}, {0.96f, 0.035f, 0.018f}) * u, 1);  // rails
+      const float cx = -0.88f + 0.16f * sycl::fmin(sycl::fmax(sycl::floor((p.x + 0.96f) / 0.16f), 0.f), 11.f);  // 12 pickets
+      const float px = sycl::fabs(p.x - cx);
+      add(sycl::fmax(sdBox(p - V3{cx, 0.23f, 0.f}, {0.034f, 0.73f, 0.012f}), (p.y + 1.4f * px - 0.98f) * 0.581f) * u, 0);  // pointed
+      break;
+    }
+    case 51: { // yard gate: two posts 1.3 m apart along local x, a braced leaf hung from the -x one (amt 0-1: swung open, toward +z)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.35f, 0.5f}, {0.74f, 0.86f, 0.72f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, p.z};
+      add((sdBox(m - V3{0.65f, 0.35f, 0.f}, {0.055f, 0.85f, 0.055f}) - 0.006f) * u, 1);             // posts
+      add(sdBox(m - V3{0.65f, 1.215f, 0.f}, {0.07f, 0.018f, 0.07f}) * u, 1);
+      const float a = sycl::fmin(sycl::fmax(amt >= 2.f ? amt - 2.f : amt, 0.f), 1.f) * 1.75f, ca = sycl::cos(a), sa = sycl::sin(a);
+      const V3 l{(p.x + 0.58f) * ca + p.z * sa, p.y, -(p.x + 0.58f) * sa + p.z * ca};                 // the leaf's frame: along +x from the hinge
+      for (int k = 0; k < 2; ++k) add(sdBox(l - V3{0.58f, 0.25f + 0.62f * k, -0.03f}, {0.57f, 0.04f, 0.018f}) * u, 1);  // its rails
+      const float bx = 0.083f + 0.166f * sycl::fmin(sycl::fmax(sycl::floor(l.x / 0.166f), 0.f), 6.f);  // 7 boards
+      add(sycl::fmax(sdBox(l - V3{bx, 0.55f, 0.f}, {0.07f, 0.45f, 0.013f}), (l.y + 1.2f * sycl::fabs(l.x - bx) - 1.0f) * 0.64f) * u, 0);
+      add(sdRoundCone(l, V3{0.08f, 0.27f, -0.045f}, V3{1.08f, 0.85f, -0.045f}, 0.025f, 0.025f) * u, 1);  // the brace
+      break;
+    }
+    case 52: { // planter: a plank box, soil, two rows of flowers in mixed colors
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.35f, 0.f}, {0.48f, 0.37f, 0.21f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sycl::fmax(sdBox(p - V3{0.f, 0.19f, 0.f}, {0.45f, 0.19f, 0.18f}), -sdBox(p - V3{0.f, 0.3f, 0.f}, {0.41f, 0.2f, 0.14f})) - 0.005f) * u, 0);
+      add(sdBox(p - V3{0.f, 0.32f, 0.f}, {0.41f, 0.02f, 0.14f}) * u, 1);                             // soil
+      const int cx = sycl::min(sycl::max(int(sycl::floor(p.x / 0.16f + 2.5f)), 0), 4);
+      for (int kx = sycl::max(cx - 1, 0); kx <= sycl::min(cx + 1, 4); ++kx)
+        for (int kz = 0; kz < 2; ++kz) {
+          const float fx = (kx - 2) * 0.16f + 0.03f * float(kz), fz = kz ? 0.06f : -0.06f, hgt = 0.52f + 0.06f * float((kx * 3 + kz) % 3);
+          add(sdRoundCone(p, V3{fx, 0.33f, fz}, V3{fx, hgt, fz}, 0.009f, 0.006f) * u, 2);
+          add(sdEllipsoid(p - V3{fx + 0.035f, 0.4f, fz}, {0.045f, 0.013f, 0.022f}) * u, 2);
+          add(sdEllipsoid(p - V3{fx, hgt + 0.02f, fz}, {0.06f, 0.038f, 0.06f}) * u, 3);
+        }
+      break;
+    }
+    case 53: { // lamp post: a dark post, an open lantern frame on top round the candle's glow (a light: main.cpp yardLight0)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.15f, 0.f}, {0.16f, 1.4f, 0.16f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, sycl::fabs(p.z)};
+      add((sdBox(p - V3{0.f, 0.95f, 0.f}, {0.05f, 1.15f, 0.05f}) - 0.006f) * u, 1);                  // the post
+      add(sdBox(p - V3{0.f, 0.08f, 0.f}, {0.1f, 0.08f, 0.1f}) * u, 1);                                // its foot
+      add(sdTorusY(p - V3{0.f, 2.12f, 0.f}, 0.085f, 0.012f) * u, 2);                                  // the lantern: a ring at the bottom,
+      add(sdBox(m - V3{0.085f, 2.27f, 0.085f}, {0.011f, 0.15f, 0.011f}) * u, 2);                      // four corner bars,
+      add(sdBox(p - V3{0.f, 2.43f, 0.f}, {0.13f, 0.018f, 0.13f}) * u, 2);                              // a roof
+      add(sdEllipsoid(p - V3{0.f, 2.47f, 0.f}, {0.07f, 0.04f, 0.07f}) * u, 2);
+      add(sdCyl(p - V3{0.f, 2.12f, 0.f}, 0.022f, 0.f, 0.1f) * u, 3);                                   // and the candle
+      break;
+    }
+    case 54: { // arbor: an arch on four posts, slats up the sides and across the top, flowering vines (a walk-through, along local z)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.2f, 0.f}, {0.86f, 1.56f, 0.5f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 m{sycl::fabs(p.x), p.y, sycl::fabs(p.z)};
+      add((sdBox(m - V3{0.7f, 0.85f, 0.3f}, {0.045f, 1.15f, 0.045f}) - 0.005f) * u, 0);              // posts, to 2 m
+      for (int k = 0; k < 3; ++k) add(sdBox(m - V3{0.7f, 0.5f + 0.5f * k, 0.f}, {0.018f, 0.02f, 0.3f}) * u, 1);  // side slats
+      const V3 c{p.x, p.y - 2.f, 0.f};
+      const float rr = sycl::sqrt(c.x * c.x + c.y * c.y) - 0.7f, rib = sycl::sqrt(rr * rr + (m.z - 0.3f) * (m.z - 0.3f)) - 0.04f;
+      add(sycl::fmax(rib, -c.y) * u, 0);                                                              // the arch's two ribs
+      const float th = sycl::atan2(sycl::fmax(c.y, 0.f), c.x), kth = sycl::fmin(sycl::fmax(sycl::round(th / 0.5236f), 0.f), 6.f) * 0.5236f;
+      const V3 bp{0.7f * sycl::cos(kth), 2.f + 0.7f * sycl::sin(kth), 0.f};
+      add(sdRoundCone(p, bp - V3{0.f, 0.f, 0.42f}, bp + V3{0.f, 0.f, 0.42f}, 0.025f, 0.025f) * u, 1);  // slats across the top
+      for (int k = 0; k < 5; ++k) {  // the vine: leaves and flowers along the ribs (both, by symmetry in z)
+        const float t = 0.35f + 0.6f * float(k);
+        const V3 lp{0.76f * sycl::cos(t), 2.f + 0.76f * sycl::sin(t), 0.33f};
+        add(sdEllipsoid(V3{p.x, p.y, m.z} - lp, {0.11f, 0.08f, 0.09f}) * u, 2);
+        add(sdEllipsoid(V3{p.x, p.y, m.z} - lp - V3{0.04f, 0.05f, 0.05f}, {0.04f, 0.04f, 0.04f}) * u, 3);
+      }
+      for (int k = 0; k < 3; ++k) {  // and up the posts
+        add(sdEllipsoid(m - V3{0.74f, 0.7f + 0.5f * k, 0.33f}, {0.08f, 0.13f, 0.08f}) * u, 2);
+        add(sdEllipsoid(m - V3{0.79f, 0.82f + 0.5f * k, 0.37f}, {0.035f, 0.035f, 0.035f}) * u, 3);
+      }
+      break;
+    }
     case 47: { // wardrobe: a tall cupboard on four short feet, two paneled doors (front +z), a cornice, brass knobs
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
       const float far = sdBox(p - V3{0.f, 0.98f, 0.f}, {0.5f, 0.98f, 0.31f});
@@ -1564,11 +1655,26 @@ static inline bool itemHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nHit, int 
   tHit = best;
   return true;
 }
+static inline V3 itemAlbedoOf(V3 p, int which);
+// (pieces for your yard, and the bench, carried where they don't fit: amt + 2, drawn red)
 static inline V3 itemAlbedo(V3 p, int which) {
+  const V3 c = itemAlbedoOf(p, which);
+  const ItemsState &is = gWorld.get().items;
+  if (which < 0 || which >= is.n) return c;
+  const ItemState &it = is.it[which];
+  return ((it.kind >= 50 && it.kind <= 54) || it.kind == 25) && it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+}
+static inline V3 itemAlbedoOf(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
   if (which < 0 || which >= is.n) return {0.7f, 0.7f, 0.7f};
   const ItemState &it = is.it[which];
   int part; const V3 lq = itemLocal(it, p); itemShape(it.kind, lq, it.amt, part);
+  if ((it.kind == 52 || it.kind == 54) && part == 3) {  // the planter's and the arbor's flowers: by where they are
+    const V3 m = lq * kFurnScale;
+    const int k = sycl::min(sycl::max(int(sycl::floor(m.x / 0.16f + 2.5f)), 0), 7) * 2 + (m.z > 0.f) + 3 * int(m.y > 1.f) + int(m.y * 2.f);
+    const V3 cols[5] = {{0.9f, 0.3f, 0.45f}, {0.95f, 0.82f, 0.2f}, {0.55f, 0.4f, 0.9f}, {0.95f, 0.95f, 0.92f}, {0.95f, 0.5f, 0.15f}};
+    return cols[(k * 7 + 3) % 5];
+  }
   if (it.kind == 26 && part == 3) {  // the flower bed: each flower its own color
     const V3 m = lq * kFurnScale;
     const int k = sycl::min(sycl::max(int(sycl::floor(m.x / 0.17f + 3.5f)), 0), 6) * 2 + (m.z > 0.f);
@@ -1696,6 +1802,11 @@ static inline V3 itemAlbedo(V3 p, int which) {
     case 44: return {0.08f, 0.22f, 0.06f}; case 45: return {0.75f, 0.04f, 0.08f}; case 46: return {0.3f, 0.2f, 0.1f}; // berries
     case 192: return {0.6f, 0.46f, 0.28f}; case 193: return {0.36f, 0.26f, 0.15f}; case 194: return {0.55f, 0.4f, 0.24f}; // bridge: planks, posts, rail
     case 196: return {0.5f, 0.36f, 0.2f}; case 197: return {0.3f, 0.2f, 0.12f}; case 198: return {0.78f, 0.62f, 0.4f};  // site: board, bark, cut ends
+    case 200: return {0.86f, 0.84f, 0.78f}; case 201: return {0.8f, 0.78f, 0.72f};                          // fence: white pickets, posts and rails
+    case 204: return {0.86f, 0.84f, 0.78f}; case 205: return {0.78f, 0.76f, 0.7f};                          // gate: boards, posts and rails
+    case 208: return {0.5f, 0.35f, 0.2f}; case 209: return {0.16f, 0.1f, 0.06f}; case 210: return {0.12f, 0.32f, 0.08f};  // planter: box, soil, stems
+    case 212: return {0.1f, 0.12f, 0.1f}; case 213: return {0.08f, 0.08f, 0.07f}; case 215: return {0.95f, 0.92f, 0.8f}; // lamp post: post, iron, candle
+    case 216: return {0.62f, 0.5f, 0.34f}; case 217: return {0.55f, 0.43f, 0.28f}; case 218: return {0.15f, 0.36f, 0.1f};  // arbor: posts and ribs, slats, leaves
     case 199: return {0.9f, 0.88f, 0.8f};                                                                                 // its notices
     case 188: return {0.4f, 0.24f, 0.12f}; case 189: return {0.3f, 0.17f, 0.08f}; case 190: return {0.72f, 0.55f, 0.2f}; // wardrobe: wood, trim, brass
     case 184: return {0.62f, 0.08f, 0.06f}; case 185: return {0.9f, 0.86f, 0.74f};                                // ball

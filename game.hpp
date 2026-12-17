@@ -43,6 +43,16 @@ static inline float deckDist(const Decks &ds, V3 p) {
   }
   return d;
 }
+// Distance to the solid boxes (your yard's fences and posts).
+static inline float solidsDist(const Solids &ss, V3 p) {
+  float d = 1e30f;
+  for (int k = 0; k < ss.n; ++k) {
+    const Solid &b = ss.s[k];
+    const V3 r = p - b.c;
+    d = sycl::fmin(d, sdBox(V3{r.x * b.ux + r.z * b.uz, r.y, r.z * b.ux - r.x * b.uz}, V3{b.hx, b.hy, b.hz}));
+  }
+  return d;
+}
 // Is p standing on a deck (feet within `edge` of its outline, near its top)?
 static inline bool onDeck(const Decks &ds, V3 p, float edge = 0.2f) {
   for (int k = 0; k < ds.n; ++k) {
@@ -59,7 +69,9 @@ static inline float collideDist(V3 p, float t) {
   int idx;
   d = propsDistance(p, d, idx, kPropCollide);  // triangle-traced models collide through their bakes
   const Decks &ds = gWorld.get().decks;
-  return ds.n ? sycl::fmin(d, deckDist(ds, p)) : d;  // the jetties' decks
+  if (ds.n) d = sycl::fmin(d, deckDist(ds, p));  // the jetties' decks
+  const Solids &ss = gWorld.get().solids;
+  return ss.n ? sycl::fmin(d, solidsDist(ss, p)) : d;  // your yard's fences
 }
 
 // Third-person camera: orbit a pivot above the player's head, and march the

@@ -86,6 +86,8 @@ SHOTS=(
   "98_life_goals|SAVE=tests/golden/goals_save.txt PVC_BOOK=1 PVC_BOOKPAGE=1"
   "99_bridge_building|PVC_GAME=0 PVC_ATWORK=1 PVC_PROJECT=1.5 PVC_CAM=271.5,2.5,125,5,-9 PVC_TIME=10 PVC_DUMP_FRAMES=90"
   "99_bridge_done|NOPAUSE=1 PVC_GAME=0 PVC_PROJECT=3 PVC_TRIP=12,0 PVC_CAM=279,2.6,134,-28,-7 PVC_DUMP_FRAMES=1180"
+  "99_your_yard|SAVE=tests/golden/yard_save.txt"
+  "99_yard_at_night|SAVE=tests/golden/yard_night_save.txt PVC_DUMP_FRAMES=60"
 )
 
 for v in "${SHOTS[@]}"; do

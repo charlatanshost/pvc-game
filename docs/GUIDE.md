@@ -55,11 +55,11 @@ Pick a window that fits your screen (the title bar needs some room too).
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
 | J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
-| Q | beside a piece of furniture you made: pick it up (the only way to pick up a chair, since E sits on it) |
-| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair you made (E again, or a move key: stand up), pick up a table or rug you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
+| Q | beside a piece of furniture or a yard piece you made: pick it up (the only way to pick up a chair or garden bench, since E sits on it) |
+| E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
-| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out) |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -101,6 +101,7 @@ The character blinks, and walks, jumps and swings its arms in the game.
 - **Tailor:** sew something, dye something, wear something a friend made you, own 10 pieces of clothing, dye with every color.
 - **Explorer:** find 5 orbs, discover 5 places, meet someone from another village, find 15 orbs, find every orb.
 - **Builder:** hear about the bridge, see its posts put in, lend a hand at it, see its deck laid, finish it (see "The village project" below).
+- **Homesteader:** build something for your yard, light a lamp post, have a villager admire your yard, put up 8 fences or gates, make your yard 15 pieces (see "Your yard" below).
 
 Each milestone puts a reward in your bag (shown on the goals page), announced at the top of the screen. When you finish a goal, friends talk about it the next time you meet. Loading an older save marks the milestones you've already reached, without rewards.
 
@@ -181,12 +182,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CREATURES` | `1` | `0`: no animals (deer, foxes, rabbits) in the open world |
 | `PVC_FORAGE` | `1` | `0`: nothing grows wild to pick (for timing) |
 | `PVC_PATHCHECK` | off | `1`: print each footpath leg's lowest point above the water and steepest slope (marked WET or STEEP), for laying out `path` lines |
-| `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup (`.` reachable from the green, `o` cut off, `#` blocked) |
+| `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
-| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder; test aid) |
+| `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader; test aid) |
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
+| `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_GOALLOG` | off | `1`: print each milestone reached to the terminal |
 | `PVC_TRACK` | off | `n`: follow villager n on the compass from the start (test views) |
 | `PVC_TRIP` | off | `i,village[,from,until]`: villager i spends the day in village (index, in `npc` line order) from hour `from` (default 0) to `until` (24); no other trips are planned (test aid) |
@@ -574,6 +576,30 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   all; one carried at a time.
 - sitting: press E beside a chair to sit on it; E again (with nobody to talk to) or any move
   key stands you up. You can talk to someone in reach while you sit.
+
+**Your yard.** Press 0 at the open workbench to turn to its page of things for the yard (0
+again turns back), then 1-6 to make one:
+
+| Key | Piece | Made from | Up to |
+|-----|-------|-----------|-------|
+| 1 | a 2 m length of white picket fence | 2 firewood | 16 |
+| 2 | a gate, which swings open when you or a villager come near | 3 firewood | 2 |
+| 3 | a garden bench (E sits on it, Q picks it up) | 4 firewood | 2 |
+| 4 | a lamp post, its candle lit from dusk to dawn | 2 firewood, honey | 4 |
+| 5 | a planter of flowers | 2 firewood, 3 wildflowers | 4 |
+| 6 | an arbor, an arch of slats with flowering vines to walk through | 4 firewood, 4 wildflowers | 1 |
+
+Up to 28 pieces in all, apart from the house's 8. You carry one out like furniture, turned to
+face you (turn to turn it), and E puts it down anywhere on the ground within 13 m of your
+house. It won't go in the house, in front of the door, on a garden bed, in water, on a tree or
+a rock, on a steep slope, or on another yard piece; where it won't fit it shows red and says
+why. A fence or gate carried near the end of one already down snaps to meet it end to end, so
+a line of them goes up straight and the corners close. Fences, gates, lamp posts and the
+arbor's sides are solid: you and the villagers walk round them, and through a gate or under the
+arbor. Q beside a piece picks it up again (E too, except for the bench).
+
+A villager you're FRIENDLY with who's talked to you before mentions each kind of thing in your
+yard once, the newest first. It's the Homesteader life goal.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

@@ -79,7 +79,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "\n");
     for (size_t b = 0; b < v.garden.size(); ++b)  // your garden: bed, crop, watered days so far, the day last watered
       if (v.garden[b].crop >= 0) fprintf(f, "garden %zu %d %d %d\n", b, v.garden[b].crop, v.garden[b].grown, v.garden[b].watered);
-    for (const HomePiece &pc : v.pieces)  // furniture you made: kind, where in the house (its frame), turned how far, put down (0: carried)
+    for (const HomePiece &pc : v.pieces)  // furniture you made: kind, where in the house or yard (the house's frame), turned how far, put down (0: carried)
       fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
@@ -97,11 +97,12 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "project %d %d %d %.3f %d\n", v.projStage, v.projGot[0], v.projGot[1], v.projWork, v.projDay);
   {
     const LifeStats &l = v.life;
-    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
-            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp);
+    fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
+            l.harvests, l.fishSeasons, l.sewn, l.dyes, l.wornGift, l.feasts, l.projHelp, l.yardPraise);
   }
   for (size_t i = 0; i < v.mem.size(); ++i)
-    if (v.mem[i].goalHeard || v.mem[i].projHeard) fprintf(f, "goalheard %zu %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard);
+    if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen)  // (and the kinds in your yard they've remarked on)
+      fprintf(f, "goalheard %zu %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen);
   for (size_t i = 0; i < v.needs.size(); ++i) {  // villager i's need: kind, other villager, item, day it came up, hinted
     const NpcNeed &n = v.needs[i];
     if (n.kind != kNeedNone) fprintf(f, "need %zu %d %d %d %d %d\n", i, n.kind, n.other, n.item, n.day, n.hinted);
@@ -185,7 +186,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "piece")) {
       HomePiece pc; int placed = 0;
       if (sscanf(v, "%d %f %f %f %d", &pc.kind, &pc.x, &pc.z, &pc.yaw, &placed) == 5 && pc.kind >= 0 && pc.kind < kPieceKinds &&
-          int(d.village.pieces.size()) < kPiecesMax && (placed || d.village.carried() < 0)) {
+          d.village.piecesIn(pieceYard(pc.kind)) < (pieceYard(pc.kind) ? kYardMax : kPiecesMax) && (placed || d.village.carried() < 0)) {
         pc.placed = placed != 0;
         d.village.pieces.push_back(pc);
       }
@@ -205,9 +206,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "goal")) {
       Village &vg = d.village;
-      sscanf(v, "%d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
-             &vg.goalSteps[5], &vg.goalSteps[6]);
-      static_assert(kGoalKinds == 7, "the goal line's fields");
+      sscanf(v, "%d %d %d %d %d %d %d %d %d", &vg.lifeGoal, &vg.goalSteps[0], &vg.goalSteps[1], &vg.goalSteps[2], &vg.goalSteps[3], &vg.goalSteps[4],
+             &vg.goalSteps[5], &vg.goalSteps[6], &vg.goalSteps[7]);
+      static_assert(kGoalKinds == 8, "the goal line's fields");
     }
     else if (!strcmp(key, "project")) {
       Village &vg = d.village;
@@ -215,14 +216,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "life")) {
       LifeStats &l = d.village.life;
-      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
-             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp);
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &l.cooked, &l.dishes, &l.dishGifts, &l.meals, &l.guests, &l.peace, &l.gathered,
+             &l.harvests, &l.fishSeasons, &l.sewn, &l.dyes, &l.wornGift, &l.feasts, &l.projHelp, &l.yardPraise);
     }
     else if (!strcmp(key, "goalheard")) {
-      int i = -1, b = 0, ph = 0;
-      if (sscanf(v, "%d %d %d", &i, &b, &ph) >= 2 && i >= 0 && i < 256) {
+      int i = -1, b = 0, ph = 0, ys = 0;
+      if (sscanf(v, "%d %d %d %d", &i, &b, &ph, &ys) >= 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
-        d.village.mem[size_t(i)].goalHeard = b; d.village.mem[size_t(i)].projHeard = ph;
+        d.village.mem[size_t(i)].goalHeard = b; d.village.mem[size_t(i)].projHeard = ph; d.village.mem[size_t(i)].yardSeen = ys;
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;

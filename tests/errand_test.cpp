@@ -574,6 +574,54 @@ int main() {
     CHECK(v.makePiece(kPieceRug) == 4);  // the house is full
     CHECK(Village::pieceText(kPieceTable) == "4 FIREWOOD" && Village::pieceText(kPieceRug) == "3 FLOWERS, 2 HERBS, BERRIES");
   }
+  {  // your yard: its own limits (kPieceMax, kYardMax) apart from the house's, remarks once per kind, the Homesteader goal
+    printf("your yard:\n");
+    Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
+    VillageCtx hc = c; hc.home = true;
+    for (int k = kPieceYard0; k < kPieceKinds; ++k) printf("  %-13s %s\n", kPieceName[k], Village::pieceText(k).c_str());
+    CHECK(Village::pieceText(kPieceFence) == "2 FIREWOOD" && Village::pieceText(kPieceArbor).find("FLOWERS") != std::string::npos);
+    CHECK(!pieceYard(kPieceRug) && pieceYard(kPieceFence) && pieceYard(kPieceArbor) && !pieceYard(kPieceKinds));
+    // a house full of furniture doesn't stop the yard, nor the other way round
+    for (int k = 0; k < kPiecesMax; ++k) v.pieces.push_back(HomePiece{k % 2 ? kPieceChair : kPieceTable, 0.f, 0.f, 0.f, true});
+    CHECK(v.piecesIn(false) == kPiecesMax && v.piecesIn(true) == 0);
+    v.bag[kItemFirewood] = 2; CHECK(v.makePiece(kPieceFence) == 0 && v.bag[kItemFirewood] == 0 && v.carried() == kPiecesMax);
+    CHECK(v.yardPlaced() == 0);  // (carried: not in the yard yet)
+    v.pieces.back().placed = true; CHECK(v.yardPlaced() == 1 && v.yardPlaced(kPieceFence) == 1 && v.yardPlaced(kPieceLamp) == 0);
+    v.bag[kItemFirewood] = 2; CHECK(v.makePiece(kPieceLamp) == 1);  // a candle wants honey
+    v.bag[0] = 1; CHECK(v.makePiece(kPieceLamp) == 0 && v.bag[0] == 0); v.pieces.back().placed = true;
+    v.bag[kItemFirewood] = 99;
+    for (int k = 1; k < kPieceMax[kPieceFence]; ++k) { CHECK(v.makePiece(kPieceFence) == 0); v.pieces.back().placed = true; }
+    CHECK(v.makePiece(kPieceFence) == 3 && v.pieceCount(kPieceFence) == kPieceMax[kPieceFence]);  // enough fences
+    CHECK(v.makePiece(kPieceRug) == 4);  // the house is still full
+    // kMetPlaced counts the furniture indoors, the yard metrics the yard
+    CHECK(v.goalMetric(hc, kMetPlaced) == kPiecesMax && v.goalMetric(hc, kMetYard) == 17);
+    CHECK(v.goalMetric(hc, kMetYardFence) == 16 && v.goalMetric(hc, kMetYardLamp) == 1 && v.goalMetric(hc, kMetYardPraise) == 0);
+    // the yard limit: 28 things in all
+    v.bag[kItemFlowers] = 99; v.bag[0] = 9;
+    for (int k : {kPieceGate, kPieceGate, kPieceBench, kPieceBench, kPieceLamp, kPieceLamp, kPieceLamp, kPiecePlanter, kPiecePlanter,
+                  kPiecePlanter, kPieceArbor}) { CHECK(v.makePiece(k) == 0); v.pieces.back().placed = true; }
+    CHECK(v.piecesIn(true) == kYardMax && v.makePiece(kPiecePlanter) == 4 && v.makePiece(kPieceArbor) == 3);
+    // what villagers say: a FRIENDLY one who's talked to you, once per kind, the newest first; strangers say nothing
+    v.mem[0].talks = 3; v.mem[0].friendship = 5; v.mem[1].friendship = 30; v.mem[2].talks = 2; v.mem[2].friendship = 30;
+    CHECK(!v.yardLine(hc, 0, s) && !v.yardLine(hc, 1, s));
+    { VillageCtx nh = hc; nh.home = false; CHECK(!v.yardLine(nh, 2, s)); }
+    int said = 0;
+    while (v.yardLine(hc, 2, s)) {
+      if (said == 0) CHECK(s.written.find("arbor") != std::string::npos);  // (the arbor was made last)
+      CHECK(say(c.names[2], s)); ++said;
+    }
+    CHECK(said == kPieceKinds - kPieceYard0 && v.life.yardPraise == said && v.mem[2].yardSeen == (1 << said) - 1);
+    CHECK(v.goalMetric(hc, kMetYardPraise) == said);
+    // a new kind isn't remarked on twice: taken in, it's still been seen
+    v.mem[3].talks = 1; v.mem[3].friendship = 30; v.mem[3].yardSeen = 0x3f & ~(1 << (kPieceGate - kPieceYard0));
+    CHECK(v.yardLine(hc, 3, s) && s.written.find("gate") != std::string::npos && !v.yardLine(hc, 3, s));
+    // the goal: every step done by this yard
+    v.lifeGoal = kGoalYard; v.goalSteps[kGoalYard] = 0;
+    printf("  goal %s: %zu steps done at once\n", kGoalName[kGoalYard], v.goalUpdate(hc).size());
+    CHECK(v.goalSteps[kGoalYard] == kGoalSteps);
+    // validate: yardSeen bits past the yard's kinds are dropped
+    { Village o = v; o.mem[0].yardSeen = -1; o.validate(4, 2); CHECK(o.mem[0].yardSeen == 0x3f); }
+  }
   {  // the woodcutter's old axe: the first hand you lend them (any friendship), or once FRIENDLY at their work; then they notice what you've split
     {
       Village v; v.resize(4); v.jobs = {kJobFisher, kJobFarmer, kJobWoodcutter, kJobKeeper};
