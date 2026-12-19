@@ -463,6 +463,20 @@ GOODBYE, friends and your sweetheart see you off ("Don't be long, love. I'll kee
 going."; good night late in the evening); E ends it straight away. Wearing something one
 villager made you, others recognize the work.
 
+**Tastes, falling out and making up.** Everyone has something they love doing with you and
+something they can't abide, from their nature but their own (a grump may love a quiet chat
+and hate a high five; a joker loves a tease; a shy one can't bear to dance). What they love
+goes better and pleases them more; what they can't abide mostly goes badly, and they say so.
+Ask WHAT DO YOU LIKE? a second time and they'll tell you both; the villager book keeps what
+you know. Doing what they don't like, a tease gone wrong, a present they dislike, or turning
+them down when they come to you all hurt a little, fading by the day. Enough at once and
+they're upset with you: a cold hello that says why, no doing things together, they won't come
+over, and their friends and family hear of it ("Go and say sorry - they'll come round"). Talk
+to them and choose 7 SAY SORRY. The warm and cheerful forgive at once; others want a day; the
+grumpy and the worriers two. A present they'd like (their favorite, something you cooked,
+grew or made) is a start, and they forgive you when you say sorry. Leave it long enough and
+they'll let it go on their own, but only making up is remembered between you.
+
 **Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
 Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
 bow, cheering and clapping, and good friends (or anyone at a festival) dance along. Strangers

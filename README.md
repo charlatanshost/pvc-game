@@ -143,6 +143,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/109_missed_you.png"><img src="screenshots/thumbs/109_missed_you.jpg" alt="Anton, a close friend, on the green: there you are, four days and not a word, I was starting to worry about you"></a><br><sub><b>Close bonds:</b> close friends and your sweetheart cheer as you pass, miss you when you stay away and come looking, ask to do again what you did together, and see you off.</sub></td>
+<td><a href="screenshots/life_sim/110_falling_out.png"><img src="screenshots/thumbs/110_falling_out.jpg" alt="Anton, upset with you: oh, it's you, I don't care for being teased, with 7 SAY SORRY among the talk choices"></a><br><sub><b>Tastes and falling out:</b> each villager loves one thing and can't abide another. Hurt them enough and they're upset with you until you say sorry, forgiven at their nature's pace.</sub></td>
 </tr>
 </table>
 

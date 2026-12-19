@@ -82,10 +82,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 struct NpcMemory {
   int talks = 0;        // lines heard from them (0 = never met)
@@ -136,6 +136,15 @@ struct NpcMemory {
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
   int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
   int awayDays = 0;            // days since you'd last talked, as this day's first talk began (not saved)
+  // falling out with you (Village::hurtBy): hurt builds from what they didn't like and fades by the day;
+  // at kUpsetAt they're upset with you (upsetDay, why: a kSoc act, kWhyDeclined or kWhyGift) until you
+  // say sorry and they accept, or they let it go
+  int hurt = 0, upsetDay = -1, upsetWhy = 0, amends = 0;
+  int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide)
+  int sorryDay = -1;           // the last day you said sorry (not saved)
+  int coldDay = -1;            // the last day they greeted you coldly (not saved)
+  int forgave = 0;             // 2: they let it go on their own and have a word to say about it (not saved: then it's gone)
+  int falloutHeard = 0;        // the falling-out (Village::fallouts, how many) they last told you about (not saved)
   int workTold = 0;            // retiring or taking over a job: told you (1: retired, 2: took over)
   int elderDay = -1;           // an elder's memory of the old days: the day of the last one
   std::vector<SharedMem> shared; // things you did together (kMem; one each)
@@ -198,6 +207,25 @@ struct SocialResult {
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
 [[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
+// Falling out with you: hurt (0-100) from what they didn't like, fading kHurtFade a day; kUpsetAt and over: upset with you
+constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17;
+// What each nature loves to do with you and can't abide (kSoc; a villager's own pick of each, Village::loveAct, hateAct)
+static const int kTraitLoves[10][3] = {{kSocDance, kSocHighFive, kSocCatch}, {kSocAsk, kSocPicnic, kSocChat}, {kSocCompliment, kSocPicnic, kSocAsk},
+                                       {kSocChat, kSocCatch, kSocAsk}, {kSocSing, kSocPicnic, kSocChat}, {kSocAsk, kSocPicnic, kSocCompliment},
+                                       {kSocHug, kSocCheer, kSocPicnic}, {kSocJoke, kSocTease, kSocHighFive}, {kSocChat, kSocAsk, kSocSing},
+                                       {kSocAsk, kSocCheer, kSocHug}};
+static const int kTraitHates[10][3] = {{kSocTease, kSocCompliment, kSocTease}, {kSocHug, kSocHighFive, kSocJoke}, {kSocDance, kSocTease, kSocSing},
+                                       {kSocTease, kSocHug, kSocTease}, {kSocCatch, kSocHighFive, kSocTease}, {kSocJoke, kSocDance, kSocHug},
+                                       {kSocTease, kSocTease, kSocJoke}, {kSocCompliment, kSocSing, kSocCompliment}, {kSocHighFive, kSocTease, kSocDance},
+                                       {kSocTease, kSocJoke, kSocCatch}};
+// ...in words: "I love a good dance" / "I can't abide being teased"
+static const char *kLoveWords[kSocKinds] = {"a good long chat", "a good joke", "a kind word", "a hug", "a dance", "being cheered up", "being asked how I am",
+                                            "a bit of teasing", "a high five", "a game of catch", "a song", "a picnic", "", "", "", ""};
+static const char *kHateWords[kSocKinds] = {"idle chatter", "jokes", "flattery", "being hugged", "dancing", "being jollied along", "being fussed over",
+                                            "being teased", "high fives", "ball games", "singing", "picnics", "", "", "", ""};
+// How long a nature takes to forgive after you say sorry (days), and how far hurt counts with them (percent)
+static const int kForgiveDays[10] = {0, 2, 1, 0, 1, 1, 0, 0, 1, 2};
+static const int kHurtTake[10] = {70, 120, 130, 90, 100, 100, 70, 80, 90, 130};
 constexpr int kMissDays = 3;  // a friend (FRIEND or more) you've not talked to in this many days has missed you (your sweetheart: 2)
 // A close friend's hello, by their nature (kTrait)
 static const char *kCloseHello[10] = {
@@ -1218,6 +1246,7 @@ struct Village {
     romanceNewDay(c);
     sweetNewDay(c);
     kidsNewDay(c);
+    hurtNewDay(c);
     for (NpcMemory &m : mem)  // friends you stay away from drift apart
       if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kFriendAway) m.friendship = std::max(0, m.friendship - kFriendFade);
     int sick = 0;
@@ -1305,6 +1334,7 @@ struct Village {
     for (Expecting &e : expecting) { f(e.a); f(e.b); }
     for (Child &k : children) { f(k.pa); f(k.pb); }
     for (HomeMove &m : moves) f(m.i);
+    for (Fallout &o : fallouts) f(o.i);
     for (int &i : passings) f(i);
     if (passedDay.size() > size_t(b)) { passedDay.insert(passedDay.begin() + b, size_t(d), -1); passedAge.insert(passedAge.begin() + b, size_t(d), 0); }
     for (Errand *e : {&errand, &news}) { f(e->giver); f(e->target); }
@@ -1315,6 +1345,7 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
+    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyGift); }
     moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
       for (size_t k = m.shared.size(); k-- > 0;) {
@@ -1534,7 +1565,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     if (m.lastTalkDay != c.day) {  // a talk a day
       m.awayDays = m.lastTalkDay >= 0 ? c.day - m.lastTalkDay : 0;
-      m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk);
+      m.lastTalkDay = c.day; if (m.upsetDay < 0) m.friendship = std::min(100, m.friendship + kFriendTalk);
     } else m.awayDays = 0;
     const bool said = greetingLine(c, i, s);
     if (said && giftItem >= 0 && giftFrom == i) {  // done a favor: something for your trouble
@@ -1550,6 +1581,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     const char *me = c.names[i];
     char w[200], t[256];
+    if (coldLine(c, i, s)) return true;       // upset with you (or letting it go)
     if (storyGreeting(c, i, s)) return true;  // a story moves on
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
@@ -2020,6 +2052,17 @@ struct Village {
       m.giftDay = c.day;
       return true;
     }
+    if (m.upsetDay >= 0) {  // upset with you: a gift they'd like is a start (they forgive sooner: sorry)
+      const bool nice = isDish(item) || isCraft(item) || isGrown(item) || item == likes(c, i);
+      if (item == dislikes(c, i)) { snprintf(w, sizeof w, "A %s? Is that meant to make it better?", what); hurtBy(c, i, 10, kWhyGift); }
+      else if (nice) { snprintf(w, sizeof w, "A %s... Well. That's a start, I suppose. Thank you.", what); m.amends = 1; }
+      else snprintf(w, sizeof w, "A %s. Thank you. I'm still a bit hurt, though.", what);
+      snprintf(t, sizeof t, "you are upset with the traveller, who gives you a %s; accept it coolly.", what);
+      s = {w, t, {word}, -1};
+      s.writtenOnly = true;
+      m.giftDay = c.day;
+      return true;
+    }
     int df;
     if (m.giftDay == c.day) {
       df = 1;
@@ -2042,7 +2085,7 @@ struct Village {
       snprintf(w, sizeof w, "A %s! Oh, my favorite. How did you know?", what);
       snprintf(t, sizeof t, "the traveller gives you a %s, your favorite thing. Be delighted.", what);
     } else if (item == dislikes(c, i)) {
-      df = kFriendDisliked;
+      df = kFriendDisliked; hurtBy(c, i, 14, kWhyGift);
       snprintf(w, sizeof w, "Oh... a %s. That's... thoughtful of you.", what);
       snprintf(t, sizeof t, "the traveller gives you a %s, which you do not like at all. Thank them politely but without warmth.", what);
     } else {
@@ -2335,7 +2378,11 @@ struct Village {
   // to give them); before that they keep it to themselves.
   void askLike(const VillageCtx &c, int i, TalkSpecial &s) {
     char w[240];
-    if (level(i) >= 1) {
+    if (level(i) >= 1 && mem[size_t(i)].likeKnown && !upset(i)) {  // asked again: what they like to do
+      const int lv = loveAct(c, i), hv = hateAct(c, i);
+      snprintf(w, sizeof w, "Besides that? I love %s. But I can't abide %s.", kLoveWords[lv], kHateWords[hv]);
+      mem[size_t(i)].tasteKnown = 3;
+    } else if (level(i) >= 1) {
       snprintf(w, sizeof w, "Nothing makes my day like a %s. Just please, never a %s!", kErrandItems[likes(c, i)][0], kErrandItems[dislikes(c, i)][0]);
       mem[size_t(i)].likeKnown = 1;
     } else {
@@ -2408,7 +2455,13 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
     if (remind && reminder(c, i, s)) return true;
-    if (matchLine(c, i, s) || weddingLine(c, i, s) || sweetGossip(c, i, s) || kidGossip(c, i, s) || elderLine(c, i, s)) return true;
+    if (upset(i)) {  // no news for you just now
+      s = {c.traitOf(i) % 10 == kTraitShy ? "I... I'd rather not talk just now." : "I'd rather not talk just now, if it's all the same to you.",
+           "you are upset with the traveller; say you'd rather not talk just now.", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (matchLine(c, i, s) || weddingLine(c, i, s) || sweetGossip(c, i, s) || kidGossip(c, i, s) || elderLine(c, i, s) || falloutLine(c, i, s)) return true;
     if (newsId > m.heardNews && news.giver != i && news.target != i) {  // gossip
       m.heardNews = newsId;
       const char *g = c.names[news.giver];
@@ -2679,6 +2732,7 @@ struct Village {
     const bool now = c.festival >= 3 || c.feast >= 3 || c.midwinter >= 3;
     if (act == kSocRomance) return romanceCan(c, i) ? 1 : 0;
     if (act == kSocPart) return sweet == i ? 0 : 1;
+    if (upset(i)) return 6;  // (upset with you: SAY SORRY first)
     if (act == kSocFamily) return familyCan(c, i) ? 1 : 0;
     if (act == kSocPeace) return quarrelWith(i) < 0 ? 3 : lv < 1 ? 1 : 0;
     if (act == kSocHug && lv < 2) return 1;
@@ -2708,7 +2762,8 @@ struct Village {
     if (act == kSocFamily) return familyAct(c, i, r, invited);
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
       r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
-      if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
+      if (can == 6) { r.line = c.traitOf(i) % 10 == kTraitGrumpy ? "Now? After what you did? I don't think so." : "Not now. I'm still upset with you."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
+      else if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
       else if (can == 4) r.line = act == kSocSing ? "Sing? Now? Ask me of an evening, by the fire." : c.rain ? "In this weather? Another day!" : "At this hour? Ha - another time.";
       else if (can == 5) { r.line = "A picnic with nothing to eat? Bring something and I'm yours."; r.npcExpr = kExprHappy; }
       else if (act == kSocHug) r.line = lv < 1 ? "Oh! We hardly know each other yet." : "Ha - let's not get ahead of ourselves. A handshake will do for now.";
@@ -2740,6 +2795,9 @@ struct Village {
       case kSocPicnic: tb(kTraitWarm, 0.1f); tb(kTraitDreamy, 0.05f); break;
       case kSocPeace: tb(kTraitWarm, 0.2f); tb(kTraitWise, 0.2f); tb(kTraitGrumpy, -0.2f); tb(kTraitWorrier, 0.1f); break;
     }
+    const int love = loveAct(c, i), hate = hateAct(c, i);  // (their own tastes)
+    if (act == love) p += 0.25f;
+    if (act == hate && !invited) p -= 0.4f;
     if (invited) p += 0.6f;  // (their idea)
     if (act != kSocAsk && act != kSocCheer && act != kSocPeace && !invited) {
       if (md.kind == kMoodCross) p -= 0.3f;
@@ -2752,7 +2810,7 @@ struct Village {
     static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5}, kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1};
     static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20};
     static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6};
-    int df = good ? kGood[act] : kBad[act];
+    int df = good ? kGood[act] + (act == love) : kBad[act] - 2 * (act == hate && !invited);
     if (act == kSocAsk && m.socialTimes[act] > 0) df = 0;  // (asking twice: no more than once)
     if (df > 0) df = std::min(df, std::max(0, kSocialFriendMax - m.socialGain));
     m.socialGain += std::max(df, 0);
@@ -2766,7 +2824,11 @@ struct Village {
       if (size_t(other) < mem.size()) mem[size_t(other)].friendship = std::min(100, mem[size_t(other)].friendship + 3);
     }
     if (good && act == kSocPicnic && !invited && (r.food = picnicFood()) >= 0) --bag[size_t(r.food)];
-    if (good) addLift(i, now, kLift[act], kMoodHappy);
+    if (good) addLift(i, now, kLift[act] + (act == love ? 10 : 0), kMoodHappy);
+    if (!invited) {  // what they didn't like hurts (falling out: hurtBy); what they can't abide most of all
+      const int hurt = !good ? (act == hate ? 30 : act == kSocTease ? 18 : -kSting[act]) : act == hate ? 8 : 0;
+      if (hurt) hurtBy(c, i, hurt, act);
+    }
     if (good) {  // worth remembering: a hug or cheering up when they were low, a joke, a dance, catch, a song, a picnic, making peace
       static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1};
       const bool low = md.kind == kMoodSad || md.kind == kMoodCross || md.kind == kMoodTired || md.kind == kMoodUnwell;
@@ -2903,6 +2965,16 @@ struct Village {
         if (tr == kTraitWorrier) r.npcExpr = kExprSad;
         break;
     }
+    if (!invited && act == hate && kHateWords[act][0]) {  // what they can't abide: they say so
+      if (!good) { r.line = std::string("I can't abide ") + kHateWords[act] + ", you know. Please don't."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
+      else if (!(m.tasteKnown & 2) && act != kSocAsk) r.line = std::string("...I'll let it pass this once. I'm not one for ") + kHateWords[act] + ", truth be told.";
+      if (!good || act != kSocAsk) m.tasteKnown |= 2;  // (how they are: the answer matters more)
+    } else if (good && act == love && !(m.tasteKnown & 1) && kLoveWords[act][0]) {
+      if (act == kSocAsk) r.line += " ...Thank you for asking. Not many do.";  // (their answer, then how much it meant)
+      else r.line = std::string("Oh, I do love ") + kLoveWords[act] + "! You know me too well.";
+      m.tasteKnown |= 1;
+    }
+    if (upset(i)) { r.npcExpr = kExprCross; r.npcMood = kMoodCross; }  // (that did it: upset with you)
     return r.res;
   }
 
@@ -4236,6 +4308,11 @@ struct Village {
         snprintf(t, sizeof t, "you married the traveller %s under the arbor. Remember it lovingly.", wn);
         must = {"wedding"};
         break;
+      case kMemMadeUp:
+        snprintf(w, sizeof w, "We fell out %s, you and I. I'm glad we put it behind us. Friends again!", wn);
+        snprintf(t, sizeof t, "you and the traveller fell out %s and made up. Say you're glad of it.", wn);
+        must = {"behind"};
+        break;
       default:  // kMemMatch
         snprintf(w, sizeof w, "If it weren't for you, %s and I might never have found each other. I won't forget it.", b);
         snprintf(t, sizeof t, "the traveller brought you and %s together. Thank them.", b);
@@ -4469,7 +4546,7 @@ struct Village {
     const NpcMemory &m = mem[size_t(i)];
     const int lv = level(i), tr = c.traitOf(i) % 10;
     const Mood md = mood(c, i);
-    if (m.talks == 0 || md.kind == kMoodUnwell || md.kind == kMoodCross || md.kind == kMoodTired) return -1;
+    if (m.talks == 0 || m.upsetDay >= 0 || md.kind == kMoodUnwell || md.kind == kMoodCross || md.kind == kMoodTired) return -1;
     if (lv < 1 && tr != kTraitCheerful && tr != kTraitCurious && tr != kTraitJoker) return -1;  // (strangers: only the outgoing)
     if (md.kind == kMoodSad && lv >= 2) { line = "Oh, it's you. ...I could really use a hug right now."; return kSocHug; }
     if (const int ra = romanceInvite(c, i, line); ra >= 0) return ra;  // (asking you out: yours to answer)
@@ -4527,9 +4604,10 @@ struct Village {
     return act;
   }
   // You said no to what they came to you with: a little sting (it passes).
-  void declined(const VillageCtx &c, int i) {
+  void declined(const VillageCtx &c, int i, int act = -1) {
     if (size_t(i) >= mem.size()) return;
     addLift(i, float(c.day) * 24.f + c.hour, -6, kMoodSad);
+    hurtBy(c, i, act == kSocHug ? 18 : act == loveAct(c, i) ? 12 : 8, kWhyDeclined);  // (turned down: a hug when low, or what they love, most)
   }
   // ---- the wardrobe: clothes you own (Garment), what you wear of them (worn: an index per slot, -1 none) ----
   std::vector<Garment> clothes;
@@ -4731,6 +4809,118 @@ struct Village {
       return true;
     }
     return false;
+  }
+  // ---- tastes, falling out with you and making up ----
+  // What villager i most loves to do with you, and can't abide (kSoc; from their nature, their own pick of it)
+  int loveAct(const VillageCtx &c, int i) const { return kTraitLoves[c.traitOf(i) % 10][talkHash(c.seed * 5u + uint32_t(i) * 7907u + 1u) % 3u]; }
+  int hateAct(const VillageCtx &c, int i) const {
+    const int tr = c.traitOf(i) % 10;
+    int h = kTraitHates[tr][talkHash(c.seed * 11u + uint32_t(i) * 7919u + 2u) % 3u];
+    return h == loveAct(c, i) ? kTraitHates[tr][0] : h;
+  }
+  bool upset(int i) const { return size_t(i) < mem.size() && mem[size_t(i)].upsetDay >= 0; }
+  struct Fallout { int i = -1, day = 0, why = 0; };
+  std::vector<Fallout> fallouts;  // falling-outs with you, in order (others pass them on: falloutLine; not saved)
+  // Something you did hurt villager i (amount before their nature: kHurtTake); at kUpsetAt they're upset with you
+  void hurtBy(const VillageCtx &c, int i, int amount, int why) {
+    if (size_t(i) >= mem.size() || amount <= 0 || young(c, i)) return;
+    NpcMemory &m = mem[size_t(i)];
+    m.hurt = std::min(100, m.hurt + amount * kHurtTake[c.traitOf(i) % 10] / 100);
+    if (m.upsetDay >= 0 || m.hurt < kUpsetAt || !m.talks) return;
+    m.upsetDay = c.day; m.upsetWhy = why; m.amends = 0; m.coldDay = -1;
+    m.friendship = std::max(0, m.friendship - 8);
+    addLift(i, float(c.day) * 24.f + c.hour, -15, kMoodCross);
+    fallouts.push_back({i, c.day, why});
+  }
+  // 5 SAY SORRY while they're upset with you (talk choice 7): 0 forgiven, 1 not yet, 2 you've said it today, 3 nothing to be sorry for
+  int sorry(const VillageCtx &c, int i, std::string &line) {
+    if (!upset(i)) { line = "Sorry? Whatever for?"; return 3; }
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10;
+    if (m.sorryDay == c.day) { line = tr == kTraitGrumpy ? "You've said. I heard you the first time." : "I know. You said. Give me a little time."; return 2; }
+    m.sorryDay = c.day;
+    if (c.day - m.upsetDay < kForgiveDays[tr] && !m.amends) {
+      static const char *kNotYet[10] = {"", "Sorry, is it? We'll see.", "I... I know. I just need a little while.", "",
+                                        "I know you are. Let me sit with it a while.", "Noted. Give it a day or two.", "", "",
+                                        "Words are a start. Time does the rest.", "I want to believe you. I just keep going over it."};
+      line = kNotYet[tr][0] ? kNotYet[tr] : "I know you're sorry. I just need a little time.";
+      return 1;
+    }
+    static const char *kForgive[10] = {"Oh, forget it - I already have! Friends again?", "Hmph. ...Fine. Apology accepted. Don't make a habit of it.",
+                                       "Thank you for saying so. It means a lot. Let's forget it.", "Apology accepted! Now - what have you been up to?",
+                                       "Let's let it drift away, like clouds. All forgiven.", "Right. That's settled, then. No harm done.",
+                                       "Oh, come here. Of course I forgive you.", "Forgiven! But you owe me a laugh, mind.",
+                                       "We all stumble. What matters is that you came back. All's well.", "Oh, thank goodness. I was so worried we'd never be right again."};
+    line = kForgive[tr];
+    m.upsetDay = -1; m.hurt = 0; m.amends = 0;
+    m.friendship = std::min(100, m.friendship + 6);
+    addLift(i, float(c.day) * 24.f + c.hour, 15, kMoodHappy);
+    remember(i, kMemMadeUp, c.day);
+    return 0;
+  }
+  // Their first words to you while upset, once a day (or, having let it go on their own, the word they have about it)
+  bool coldLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.forgave == 2) {
+      m.forgave = 0;
+      s = {"I've been mulling it over. Let's put that business behind us, shall we? Life's too short.",
+           "you were upset with the traveller some days ago and have decided to let it go; say so, a little stiffly.", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (m.upsetDay < 0) return false;
+    if (m.coldDay == c.day) {  // (again today: short)
+      s = {c.traitOf(i) % 10 == kTraitGrumpy ? "What now?" : "Was there something else?", "you are upset with the traveller; answer briefly and coolly.", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    const bool fresh = m.coldDay < m.upsetDay;
+    m.coldDay = c.day;
+    char w[200];
+    const int why = m.upsetWhy;
+    if (fresh) {
+      if (why == kWhyDeclined) snprintf(w, sizeof w, "Oh. It's you. I'd rather not talk just now - you've turned me down once too often.");
+      else if (why == kWhyGift) snprintf(w, sizeof w, "Oh. It's you. After that present... I'd rather not talk just now.");
+      else snprintf(w, sizeof w, "Oh. It's you. I don't care for %s, you know. I'd rather not talk just now.", kHateWords[std::clamp(why, 0, kSocKinds - 1)][0] ? kHateWords[std::clamp(why, 0, kSocKinds - 1)] : "that");
+    } else {
+      static const char *kCold[10] = {"Oh... hello. I'm not really myself today.", "Hmph. Still here, are you?", "Oh... hello.", "Hello. I'm not in the mood for questions.",
+                                      "Oh. It's you.", "Hello. I've things to be getting on with.", "I'm still a little hurt, if I'm honest.", "No jokes today. I'm not laughing.",
+                                      "Hello. Some things take time to mend.", "I keep going over it, you know. What happened."};
+      snprintf(w, sizeof w, "%s", kCold[c.traitOf(i) % 10]);
+    }
+    s = {w, "you are upset with the traveller over something they did; greet them coolly and briefly.", {}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  // Others' word on your falling out with someone (their village, a friend or kin of theirs; within three days; once)
+  bool falloutLine(const VillageCtx &c, int j, TalkSpecial &s) {
+    if (size_t(j) >= mem.size() || fallouts.empty()) return false;
+    NpcMemory &m = mem[size_t(j)];
+    if (m.talks < 1 || m.falloutHeard >= int(fallouts.size())) return false;
+    for (int k = int(fallouts.size()) - 1; k >= m.falloutHeard; --k) {
+      const Fallout &f = fallouts[size_t(k)];
+      if (f.i == j || !upset(f.i) || c.day - f.day > 3 || size_t(f.i) >= c.names.size()) continue;
+      const bool close = (c.fam && c.fam->kin(j, f.i) != kKinNone) || rel(c, j, f.i) >= kRelFriend;
+      if (!close || (j < int(c.group.size()) && f.i < int(c.group.size()) && c.group[size_t(j)] != c.group[size_t(f.i)])) continue;
+      m.falloutHeard = int(fallouts.size());
+      const char *nm = c.names[size_t(f.i)];
+      const int tr = c.traitOf(f.i) % 10;
+      char w[200];
+      snprintf(w, sizeof w, kForgiveDays[tr] >= 2 ? "I hear you and %s have fallen out. Say sorry - though they take a while to come round, mind."
+                                                  : "I hear you and %s have fallen out. Go and say sorry - they'll come round.", nm);
+      s = {w, std::string("the traveller has fallen out with ") + nm + ", a friend of yours; tell them, kindly, to go and apologize.", {nm}, -1};
+      return true;
+    }
+    m.falloutHeard = int(fallouts.size());
+    return false;
+  }
+  // Each day: hurt fades; one upset for long enough lets it go on their own (no memory of making up)
+  void hurtNewDay(const VillageCtx &c) {
+    for (size_t i = 0; i < mem.size(); ++i) {
+      NpcMemory &m = mem[i];
+      m.hurt = std::max(0, m.hurt - kHurtFade);
+      if (m.upsetDay >= 0 && c.day - m.upsetDay >= 2 * kForgiveDays[c.traitOf(int(i)) % 10] + 5) { m.upsetDay = -1; m.hurt = 0; m.amends = 0; m.forgave = 2; }
+    }
   }
   // ---- life goals (kGoals) ----
   // How far along a goal's measure you are

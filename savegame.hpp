@@ -142,6 +142,10 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (size_t i = 0; i < v.mem.size(); ++i) {
     for (const SharedMem &e : v.mem[i].shared) fprintf(f, "shared %zu %d %d %d %d %d %d\n", i, e.kind, e.day, e.a, e.b, e.n, e.told);
     if (v.mem[i].recallDay >= 0) fprintf(f, "recall %zu %d\n", i, v.mem[i].recallDay);
+    {  // falling out with you, and their tastes you know
+      const NpcMemory &m = v.mem[i];
+      if (m.hurt || m.upsetDay >= 0 || m.tasteKnown) fprintf(f, "hurt %zu %d %d %d %d %d\n", i, m.hurt, m.upsetDay, m.upsetWhy, m.amends, m.tasteKnown);
+    }
   }
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
@@ -330,6 +334,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d", &i, &n) == 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].homeHeard = n;
+      }
+    }
+    else if (!strcmp(key, "hurt")) {
+      int i = -1, h = 0, ud = -1, why = 0, am = 0, tk = 0;
+      if (sscanf(v, "%d %d %d %d %d %d", &i, &h, &ud, &why, &am, &tk) >= 5 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.hurt = h; m.upsetDay = ud; m.upsetWhy = why; m.amends = am; m.tasteKnown = tk;
       }
     }
     else if (!strcmp(key, "shared")) {

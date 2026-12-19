@@ -3893,7 +3893,9 @@ int main(int argc, char **argv) {
         auto doSocial = [&](int w, int act, bool invited) {
           SocialResult r;
           const int st0 = village.sweet == w ? village.sweetStage : -1;  // (romance: what it was before)
+          const bool was = village.upset(w);
           village.social(soc, w, act, r, invited);
+          if (!was && village.upset(w)) say(caps(std::string(crowd->name(w)) + " IS UPSET WITH YOU"), 3.5f);
           talkText = r.line; talkT = kTalkHold;
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
           const float dur = r.res == 0 ? socialSecs(act) : 0.f;
@@ -3983,7 +3985,9 @@ int main(int argc, char **argv) {
             talkText = village.familyDeclined(soc, w); talkT = kTalkHold;
             crowd->react(w, kExprShy, kGestNod, 2.5f);
           } else if (giveKey == 1) {
-            village.declined(soc, w);
+            const bool was = village.upset(w);
+            village.declined(soc, w, proposeAct);
+            if (!was && village.upset(w)) say(caps(std::string(crowd->name(w)) + " IS UPSET WITH YOU"), 3.5f);
             talkText = village.level(w) >= 2 ? "Oh. Another time, then." : "Ah - no matter. Another time!"; talkT = kTalkHold;
             crowd->react(w, kExprSad, kGestShrug, 2.f);
             if (talkLog) printf("talk %s (declined %s): %s\n", crowd->name(w), kSocName[proposeAct], talkText.c_str());
@@ -4144,6 +4148,17 @@ int main(int argc, char **argv) {
           else if (ch == 8) { socialMode = true; socialPage = 0; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 9) { askMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
+          else if (ch == 7 && village.upset(talkNpc) && !crowd->atStall(talkNpc)) {  // say sorry
+            const int w = talkNpc;
+            std::string r;
+            const int res = village.sorry(villageCtx(), w, r);
+            talkText = r; talkT = kTalkHold;
+            if (res == 0) {
+              crowd->react(w, kExprHappy, kGestNod, 2.5f);
+              say(caps(std::string("YOU AND ") + crowd->name(w) + " HAVE MADE UP"), 3.5f);
+            } else crowd->react(w, res == 1 ? kExprSad : kExprCross, kGestNone, 1.5f);
+            if (talkLog) printf("talk %s (sorry: %d, written): %s\n", crowd->name(w), res, r.c_str());
+          }
           else if (ch == 5) {  // goodbye: friends and your sweetheart see you off
             std::string fw;
             if (village.farewell(villageCtx(), talkNpc, fw)) {
@@ -5588,6 +5603,12 @@ int main(int argc, char **argv) {
                           (next > 0 ? " - " + std::to_string(next - m.friendship) + " MORE TO " + kFriendLevel[lv + 1] : std::string()), 0xd8d8d8});
             if (m.likeKnown) ls.push_back({up(std::string("LIKES A ") + kErrandItems[Village::likes(vc, i)][0] + ", NEVER A " + kErrandItems[Village::dislikes(vc, i)][0]), 0xd8d8d8});
             else ls.push_back({lv ? "ASK THEM WHAT THEY LIKE" : "WHAT THEY LIKE: ASK ONCE YOU'RE FRIENDLY", 0x8a8a8a});
+            if (m.tasteKnown) {  // what they love to do with you, and can't abide (as far as you know)
+              std::string t = (m.tasteKnown & 1) ? std::string("LOVES ") + kLoveWords[village.loveAct(vc, i)] : std::string();
+              if (m.tasteKnown & 2) t += (t.empty() ? "" : ", ") + std::string("CAN'T ABIDE ") + kHateWords[village.hateAct(vc, i)];
+              ls.push_back({up(t), 0xd8d8d8});
+            }
+            if (village.upset(i)) ls.push_back({"UPSET WITH YOU - TALK TO THEM AND SAY SORRY", 0xffb080});
             {  // how they get on with the others: their friends, and who they're at odds with
               auto names = [&](const std::vector<int> &v) {
                 std::string t;
@@ -5837,7 +5858,7 @@ int main(int argc, char **argv) {
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
             const int mk = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : kMoodContent;  // (and how they seem)
-            lines.push_back(std::string(crowd->name(talkNpc)) + (mk != kMoodContent ? std::string(" - ") + kMoodName[mk] : std::string()) + ":");
+            lines.push_back(std::string(crowd->name(talkNpc)) + (village.upset(talkNpc) ? std::string(" - UPSET WITH YOU") : mk != kMoodContent ? std::string(" - ") + kMoodName[mk] : std::string()) + ":");
             std::string cur, word;
             for (size_t k = 0; k <= talkText.size(); ++k) {  // word wrap
               char c = k < talkText.size() ? talkText[k] : ' ';
@@ -5907,6 +5928,7 @@ int main(int argc, char **argv) {
               } else if (village.level(talkNpc) >= 3) {  // a close friend: a walk together
                 lines.push_back(walkWho == talkNpc ? "6  YOU CAN HEAD HOME NOW" : "6  COME FOR A WALK?"); cols.push_back(0xc8ffe0);
               }
+              if (village.upset(talkNpc) && !crowd->atStall(talkNpc)) { lines.push_back("7  SAY SORRY"); cols.push_back(0xffb080); }
               lines.push_back("8  DO SOMETHING...    9  ASK ABOUT..."); cols.push_back(0xc8ffe0);
             }
           } else if (talkNpc < 0 && nearNpc < 0 && nearPet >= 0) {  // a pet in front of you

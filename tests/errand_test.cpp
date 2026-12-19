@@ -1940,6 +1940,80 @@ int main() {
         w.wear(kWearTop, w.addGarment(kWearTop, 1, kDyes[(w.favDye(bc, a) + 1) % kDyeCount].rgb, b)); w.newest = kWearTop;
         CHECK(w.outfitLine(bc, a, s) && say(kNm[a], s) && s.written.find(kNm[b]) != std::string::npos); }
     }
+
+    printf("falling out:\n");
+    {
+      Village o = v; VillageCtx fc = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1; o.fallouts.clear();
+      fc.day = 50; fc.hour = 12.f; fc.rain = false;
+      const int n = int(fc.names.size());
+      for (int i = 0; i < n; ++i) {  // tastes: one to love, one to dislike, never the same, never "how are you"
+        const int la = o.loveAct(fc, i), ha = o.hateAct(fc, i);
+        CHECK(la != ha && ha != kSocAsk && kLoveWords[la][0] && kHateWords[ha][0]);
+      }
+      int a = -1;
+      for (int i = 0; i < n && a < 0; ++i) if (!o.passed(i) && !o.young(fc, i)) a = i;
+      auto fresh = [&](int i, int f) { NpcMemory &m = o.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = fc.day - 1;
+                                       m.storyDay = fc.day; m.story = 2 * kStoryChapters; m.outfitSeen = o.outfitHash(); m.sewnFor = 1; m.likeKnown = 1; };
+      fresh(a, 60);
+      const int tr = fc.traitOf(a) % 10, wait = kForgiveDays[tr];
+      // hurt builds; at kUpsetAt they're upset: friendship down, the village hears
+      o.hurtBy(fc, a, 10, kSocTease); CHECK(!o.upset(a) && o.mem[size_t(a)].hurt > 0);
+      for (int k = 0; k < 8 && !o.upset(a); ++k) o.hurtBy(fc, a, 20, kSocTease);
+      CHECK(o.upset(a) && o.mem[size_t(a)].friendship <= 52 && o.fallouts.size() == 1 && o.mem[size_t(a)].upsetWhy == kSocTease);
+      // upset: no doing things together, no coming over; cold hellos, once with why, then short
+      SocialResult r; CHECK(o.socialCan(fc, a, kSocChat) == 6 && o.social(fc, a, kSocChat, r) == 2 && say(kNm[a], TalkSpecial{r.line, "", {}, -1}));
+      std::string line; CHECK(o.propose(fc, a, false, false, line) == -1);
+      TalkSpecial s;
+      CHECK(o.greeting(fc, a, s) && say(kNm[a], s) && s.written.find("being teased") != std::string::npos);
+      CHECK(o.greeting(fc, a, s) && (s.written == "Was there something else?" || s.written == "What now?"));
+      CHECK(o.secondLine(fc, a, s) && s.written.find("rather not talk") != std::string::npos);
+      { VillageCtx nd = fc; nd.day = fc.day + 1; Village q = o; q.mem[size_t(a)].lastTalkDay = fc.day; CHECK(q.greeting(nd, a, s) && say(kNm[a], s) && s.written.find("being teased") == std::string::npos); }
+      // word gets round: kin or a friend in their village says so, once
+      int j = -1;
+      for (int i = 0; i < n && j < 0; ++i)
+        if (i != a && !o.passed(i) && !o.young(fc, i) && fc.group[size_t(i)] == fc.group[size_t(a)] && ((fc.fam && fc.fam->kin(i, a) != kKinNone) || o.rel(fc, i, a) >= kRelFriend)) j = i;
+      if (j >= 0) {
+        o.mem[size_t(j)].talks = 3; o.mem[size_t(j)].falloutHeard = 0;
+        CHECK(o.falloutLine(fc, j, s) && say(kNm[j], s) && s.written.find(kNm[a]) != std::string::npos && !o.falloutLine(fc, j, s));
+      }
+      // sorry: their nature's wait, once a day; then made up, and remembered
+      { Village q = o;
+        if (wait > 0) { CHECK(q.sorry(fc, a, line) == 1 && say(kNm[a], TalkSpecial{line, "", {}, -1})); CHECK(q.sorry(fc, a, line) == 2); }
+        VillageCtx later = fc; later.day = fc.day + wait;
+        const int f0 = q.mem[size_t(a)].friendship;
+        CHECK(q.sorry(later, a, line) == 0 && say(kNm[a], TalkSpecial{line, "", {}, -1}));
+        CHECK(!q.upset(a) && q.mem[size_t(a)].hurt == 0 && q.mem[size_t(a)].friendship > f0 && q.memoryOf(a, kMemMadeUp));
+        CHECK(q.sorry(later, a, line) == 3);
+        VillageCtx on = later; on.day += 3; q.mem[size_t(a)].recallDay = -1; q.mem[size_t(a)].shared = {SharedMem{kMemMadeUp, later.day, -1, -1, 1, -1}};
+        CHECK(q.memoryLine(on, a, s) && say(kNm[a], s) && s.written.find("put it behind us") != std::string::npos); }
+      // a gift they'd like is a start: forgiven the same day
+      { Village q = o; q.bag.assign(size_t(kItemKinds), 0); const int lk = q.likes(fc, a); q.bag[size_t(lk)] = 1;
+        CHECK(q.give(fc, a, lk, s) && say(kNm[a], s) && q.mem[size_t(a)].amends == 1 && q.sorry(fc, a, line) == 0); }
+      // left alone long enough, they let it go on their own (no memory of making up)
+      { Village q = o; VillageCtx d = fc;
+        for (d.day = fc.day + 1; d.day <= fc.day + 2 * wait + 5; ++d.day) q.hurtNewDay(d);
+        CHECK(!q.upset(a) && q.mem[size_t(a)].forgave == 2 && !q.memoryOf(a, kMemMadeUp));
+        CHECK(q.greeting(d, a, s) && say(kNm[a], s) && s.written.find("behind us") != std::string::npos); }
+      // what they can't abide: said plainly when it goes wrong, and it hurts the most
+      { Village q = o; fresh(a, 60); q.mem[size_t(a)] = o.mem[size_t(a)]; const int ha = q.hateAct(fc, a); bool said = false;
+        for (int d = 60; d < 200 && !said; ++d) {
+          VillageCtx dc = fc; dc.day = d; dc.hour = ha == kSocSing ? 19.f : 12.f;
+          q.mem[size_t(a)].hurt = 0; q.mem[size_t(a)].upsetDay = -1; q.mem[size_t(a)].friendship = 85;
+          if (q.socialCan(dc, a, ha) != 0) continue;
+          if (q.social(dc, a, ha, r) == 1) { said = r.line.find("can't abide") != std::string::npos; CHECK(say(kNm[a], TalkSpecial{r.line, "", {}, -1}) && q.mem[size_t(a)].hurt >= 20 && (q.mem[size_t(a)].tasteKnown & 2)); }
+        }
+        CHECK(said); }
+      // turned down: it adds up
+      { Village q = o; fresh(a, 60); q.mem[size_t(a)] = o.mem[size_t(a)];
+        q.declined(fc, a, kSocChat); CHECK(q.mem[size_t(a)].hurt > 0);
+        for (int k = 0; k < 6; ++k) q.declined(fc, a, kSocHug);
+        CHECK(q.upset(a) && q.mem[size_t(a)].upsetWhy == kWhyDeclined && q.greeting(fc, a, s) && say(kNm[a], s) && s.written.find("turned me down") != std::string::npos); }
+      // asked what they like again: what they love to do, and can't abide
+      { Village q = o; fresh(a, 60); q.mem[size_t(a)] = o.mem[size_t(a)];
+        q.askLike(fc, a, s); CHECK(say(kNm[a], s) && s.written.find("Besides that?") != std::string::npos && q.mem[size_t(a)].tasteKnown == 3); }
+    }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
