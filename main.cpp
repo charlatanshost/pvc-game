@@ -889,6 +889,7 @@ int main(int argc, char **argv) {
   auto pieceWord = [](int kind) { std::string w = kPieceName[kind]; for (char &ch : w) ch = char(std::toupper((unsigned char)ch)); return w; };
   // talking to NPCs (E): who is in the conversation, what they said, for how much longer
   int talkNpc = -1, nearNpc = -1, talkLine = 0; std::string talkText; float talkT = 0.f;
+  bool talkBye = false;  // their goodbye is showing (no choices; the talk ends with it)
   int talkNormal = 0;           // the usual topics' counter within this conversation (orb, place, small talk)
   Village village;             // errands, what each villager remembers (errand.hpp); saved with the game
   // Optional: villagers' lines from a 1-bit language model on the CPU (llm.hpp, dialogue.hpp).
@@ -3880,7 +3881,7 @@ int main(int argc, char **argv) {
               moods[size_t(i)] = md.kind;
               int f = moodFace(md.kind);
               if (i == talkNpc && md.kind == kMoodContent && mc.traitOf(i) == kTraitShy && village.level(i) < 1) f = kExprShy;
-              crowd->setMoodFace(i, f, village.level(i));
+              crowd->setMoodFace(i, f, village.sweet == i ? 4 : village.level(i));  // (4: your sweetheart)
             }
           }
         }
@@ -4082,7 +4083,9 @@ int main(int argc, char **argv) {
               crowd->setApproach(w, false);
               talkNpc = w; talkText = proposeLine; talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; socialMode = false; askMode = false; swapK = -1;
               proposing = true; proposeWho = w; approachWho = -1; approachCool = 150.f;  // (about five game hours before the next)
-              crowd->react(w, kExprHappy, kGestWave, 1.5f);
+              const bool missed = village.missing(soc, w) > 0;
+              village.cameToYou(villageCtx(), w);
+              crowd->react(w, missed ? kExprLaugh : kExprHappy, missed ? kGestCheer : kGestWave, missed ? 2.2f : 1.5f);
               if (talkLog) printf("propose %s (%s): %s\n", crowd->name(w), kSocName[proposeAct], proposeLine.c_str());
             } else if (approachT > 40.f || len(d) > 40.f || crowd->body(w).hidden || (busy && talkNpc != w)) {
               crowd->setApproach(w, false); approachWho = -1; approachCool = 30.f;
@@ -4095,8 +4098,9 @@ int main(int argc, char **argv) {
               const int i = forceApproach >= 0 ? forceApproach : int((talkHash(frameCounter * 31u) + uint32_t(k)) % uint32_t(crowd->count()));
               if (forceApproach < 0 && (nowH - proposeAt[size_t(i)] < 3.f || !crowd->isFree(i))) continue;
               V3 d = crowd->body(i).pos - me; d.y = 0.f;
-              if (forceApproach < 0 && (len(d) < 4.f || len(d) > 25.f)) continue;
-              if (forceApproach < 0 && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)))) continue;
+              const bool missed = village.missing(soc, i) > 0;  // days apart: they come looking for you, from farther off
+              if (forceApproach < 0 && (len(d) < 4.f || len(d) > (missed ? 45.f : 25.f))) continue;
+              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)))) continue;
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
@@ -4131,15 +4135,23 @@ int main(int argc, char **argv) {
             if (talkLog) printf("talk %s (swap %s for %s: %d, got %d): %s\n", crowd->name(w), kErrandItems[item][0], kErrandItems[good][0], res, got, r.c_str());
           }
         }
+        if (talkBye && (talkNpc < 0 || talkPressed)) { if (talkPressed) { talkNpc = -1; talkT = 0.f; talkPressed = false; } talkBye = false; }  // (E: off you go)
         if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
-        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && !askMode && giveKey >= 0) {
+        if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && !askMode && !talkBye && giveKey >= 0) {
           const int ch = giveKey + 1;
           giveKey = -1;
           if (ch <= 3) ask = ch;
           else if (ch == 8) { socialMode = true; socialPage = 0; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 9) { askMode = true; talkT = std::max(talkT, kTalkHold); }
           else if (ch == 4 && village.bagSlot(0) >= 0) { giftMode = true; talkT = std::max(talkT, kTalkHold); }
-          else if (ch == 5) { talkNpc = -1; talkT = 0.f; }
+          else if (ch == 5) {  // goodbye: friends and your sweetheart see you off
+            std::string fw;
+            if (village.farewell(villageCtx(), talkNpc, fw)) {
+              talkText = fw; talkT = 2.5f; talkBye = true;
+              crowd->react(talkNpc, kExprHappy, kGestWave, 1.6f);
+              if (talkLog) printf("talk %s (goodbye, written): %s\n", crowd->name(talkNpc), fw.c_str());
+            } else { talkNpc = -1; talkT = 0.f; }
+          }
           else if ((ch == 6 || ch == 7) && crowd->atStall(talkNpc)) {  // at the market: swap for their goods
             if (stallGood(village.job(talkNpc), seasonOf(day), ch - 6) >= 0 && village.bagSlot(0) >= 0) { swapK = ch - 6; talkT = std::max(talkT, kTalkHold); }
           }
@@ -5874,7 +5886,7 @@ int main(int argc, char **argv) {
                 for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
                 lines.push_back(l); cols.push_back(0xc8ffe0);
               }
-            } else if (!talkReq) {  // the choices
+            } else if (!talkReq && !talkBye) {  // the choices
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[0] = 0xffd040;
               const bool canGive = village.bagSlot(0) >= 0;

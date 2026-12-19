@@ -1884,6 +1884,62 @@ int main() {
       o.shiftFrom(10, 3); CHECK(o.moves.back().i == (kid >= 10 ? kid + 3 : kid));
       o.validate(5, 2); CHECK(std::all_of(o.moves.begin(), o.moves.end(), [](const HomeMove &m) { return m.i < 5; }));
     }
+
+    printf("close bonds:\n");
+    {
+      Village o = v; VillageCtx bc = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      int a = -1, b = -1;  // two grown villagers
+      for (int i = 0; i < int(bc.names.size()) && b < 0; ++i) if (!o.passed(i) && !o.young(bc, i)) { if (a < 0) a = i; else b = i; }
+      CHECK(a >= 0 && b >= 0);
+      bc.day = 40; bc.hour = 12.f;
+      auto fresh = [&](int i, int f, int last) { NpcMemory &m = o.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = last;
+                                                 m.storyDay = bc.day; m.story = 2 * kStoryChapters; m.outfitSeen = o.outfitHash(); m.sewnFor = 1; };
+      // a close friend four days without you: missed you, once; a FRIENDLY one doesn't say so
+      fresh(a, 90, 36);
+      CHECK(o.missing(bc, a) == 4);
+      TalkSpecial s;
+      auto until = [&](int i, const char *what) {  // (one-off news comes first: past it, to their missing you)
+        const int d = o.mem[size_t(i)].lastTalkDay >= 0 ? bc.day - o.mem[size_t(i)].lastTalkDay : 0;
+        s = TalkSpecial{};
+        for (int k = 0; k < 12 && s.written.find(what) == std::string::npos; ++k) { o.mem[size_t(i)].lastTalkDay = bc.day - d; if (!o.greeting(bc, i, s)) break; }
+        return s.written.find(what) != std::string::npos && say(kNm[i], s);
+      };
+      CHECK(until(a, "Four days and not a word"));
+      CHECK(o.missing(bc, a) == 0 && (!o.greeting(bc, a, s) || s.written.find("days") == std::string::npos));
+      fresh(b, 30, 30); CHECK(o.missing(bc, b) == 0);
+      CHECK(!o.greeting(bc, b, s) || s.written.find("days and not") == std::string::npos);
+      fresh(b, 60, 20); CHECK(o.missing(bc, b) == 20 && until(b, "ages"));
+      // coming to find you: the missed friend first, then that's your talk for the day
+      fresh(a, 90, 35); std::string line;
+      CHECK(o.propose(bc, a, false, false, line) == kSocChat && line.find("five days") != std::string::npos);
+      o.cameToYou(bc, a); CHECK(o.missing(bc, a) == 0 && o.mem[size_t(a)].lastTalkDay == bc.day);
+      // a close friend's hello, by nature: every one passes the checks
+      for (int t = 0; t < 10; ++t) { TalkSpecial h{kCloseHello[t], "greet", {}, -1}; CHECK(say("Bram", h)); }
+      // your sweetheart misses you after two days
+      { Village q = o; q.sweet = a; q.sweetStage = kMarried; q.mem[size_t(a)].lastTalkDay = 38; q.mem[size_t(a)].sweetDay = -1;
+        CHECK(q.missing(bc, a) == 2 && q.greeting(bc, a, s) && say(kNm[a], s) && s.written.find("Two days I've not seen you") != std::string::npos);
+        std::string fw; CHECK(q.farewell(bc, a, fw) && fw.find("love") != std::string::npos);
+        q.mem[size_t(a)].lastTalkDay = 37; CHECK(q.propose(bc, a, false, false, fw) == kSocHug && fw.find("missed you") != std::string::npos); }
+      // goodbyes: friends and up; good night late on; strangers and acquaintances just let you go
+      { std::string fw;
+        fresh(a, 90, 40); CHECK(o.farewell(bc, a, fw)); CHECK(say(kNm[a], TalkSpecial{fw, "bye", {}, -1}));
+        VillageCtx late = bc; late.hour = 21.f; CHECK(o.farewell(late, a, fw) && fw.find("Good night") != std::string::npos);
+        fresh(b, 55, 40); CHECK(o.farewell(bc, b, fw) && say(kNm[b], TalkSpecial{fw, "bye", {}, -1}));
+        fresh(b, 30, 40); CHECK(!o.farewell(bc, b, fw)); }
+      // asking again for what you did together
+      { fresh(a, 90, 40); o.remember(a, kMemPicnic, 30); int got = 0;
+        for (int d = 41; d < 120 && !got; ++d) { VillageCtx dc = bc; dc.day = d; dc.hour = 12.5f; dc.rain = false; o.mem[size_t(a)].lastTalkDay = d;
+          std::string l; if (o.propose(dc, a, false, false, l) == kSocPicnic && l.find("Another picnic") != std::string::npos) { got = d; CHECK(say(kNm[a], TalkSpecial{l, "p", {}, -1})); } }
+        CHECK(got > 0); }
+      // wearing what someone else made you: they know the hand
+      { Village w = o; fresh(a, 60, 40);
+        w = o; w.clothes.clear(); w.wear(kWearBottom, w.addGarment(kWearBottom, 0, kLinen, -1));
+        w.mem[size_t(a)].outfitSeen = 7u;  // (seen you in something else)
+        w.wear(kWearTop, w.addGarment(kWearTop, 1, kDyes[(w.favDye(bc, a) + 1) % kDyeCount].rgb, b)); w.newest = kWearTop;
+        CHECK(w.outfitLine(bc, a, s) && say(kNm[a], s) && s.written.find(kNm[b]) != std::string::npos); }
+    }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

@@ -452,6 +452,17 @@ almost always gladly; 2 NO, THANKS leaves them a little disappointed for a while
 talks. Strangers come over only if they're the outgoing sort. Friends standing about a little
 way off sometimes wave to you across the green.
 
+**Close friends and your sweetheart.** The closer you are, the more it shows. Passing by, a
+CLOSE FRIEND or your sweetheart lights up and cheers where a friend would wave. A close
+friend's hello depends on their nature (the grump: "you're the one person I never mind
+seeing"). A FRIEND you haven't talked to for three days or more has missed you and says so
+("Four days and not a word!"), and will come looking for you from farther off; your
+sweetheart misses you after two. A friend who comes over may ask to do again something you've
+done together ("Another picnic? We had such a time of it last spring."). When you say 5
+GOODBYE, friends and your sweetheart see you off ("Don't be long, love. I'll keep the fire
+going."; good night late in the evening); E ends it straight away. Wearing something one
+villager made you, others recognize the work.
+
 **Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
 Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
 bow, cheering and clapping, and good friends (or anyone at a festival) dance along. Strangers

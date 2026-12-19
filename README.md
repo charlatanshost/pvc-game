@@ -141,6 +141,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/107_memories.png"><img src="screenshots/thumbs/107_memories.jpg" alt="Anton on the green remembering your picnics together and the berry pie you shared"></a><br><sub><b>Shared memories:</b> villagers remember picnics, songs, dances, gifts, walks, favors and weddings with you, bring them up later, and list them in the villager book.</sub></td>
 <td><a href="screenshots/life_sim/108_newcomers.png"><img src="screenshots/thumbs/108_newcomers.jpg" alt="Frida Rook, just off the boat, saying hello outside the empty house in Heronwick that is now their home"></a><br><sub><b>Homes and newcomers:</b> grown children move into an empty house of their own, and when a house stands empty, newcomers come over the water to live in it.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/109_missed_you.png"><img src="screenshots/thumbs/109_missed_you.jpg" alt="Anton, a close friend, on the green: there you are, four days and not a word, I was starting to worry about you"></a><br><sub><b>Close bonds:</b> close friends and your sweetheart cheer as you pass, miss you when you stay away and come looking, ask to do again what you did together, and see you off.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

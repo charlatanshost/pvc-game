@@ -172,7 +172,7 @@ struct NpcBrain {
   int group = 0;                        // their village (the npc line they came from): its walk grid, gatherings, friends
   // faces (character.hpp kExpr, kGest): the mood's face (setMoodFace), and a reaction over it for a while (react)
   int moodExpr = 0, reactExpr = 0, reactGest = 0; float reactT = 0.f;
-  int fond = 0;                         // how well they know the player (errand.hpp friendLevel): a wave hello from friends
+  int fond = 0;                         // how well they know the player (errand.hpp friendLevel; 4: your sweetheart): a wave hello from friends
   uint32_t reactRng = 0;                // (its own random numbers: reactions don't change the rest of their day)
   // a day out in another village (setTrip): across their green to the road, along it, a few hours
   // on the other green, and back. trip: 0 none, 1 to the road, 2 on the road there, 3 there,
@@ -1727,9 +1727,12 @@ class NpcCrowd {
     if (i == helper_ && b.atWork && !talking) { b.greet = false; if (b.workNow) b.wait = std::fmax(b.wait, 1.f); }  // you're helping: on with the work
     else if (pd < 2.2f && !b.greet && !b.meetGo) {  // (on the way to a friend: on to them)
       b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng));
-      if (b.reactT <= 0.f && !b.atWork && !b.seated)  // hello: friends wave, the rest nod
-        b.fond >= 1 && b.moodExpr != kExprCross && b.moodExpr != kExprSad ? (b.reactExpr = kExprHappy, b.reactGest = kGestWave, b.reactT = 1.8f)
-                                                                         : (b.reactExpr = b.moodExpr, b.reactGest = kGestNod, b.reactT = 0.9f);
+      if (b.reactT <= 0.f && !b.atWork && !b.seated) {  // hello: close friends and your sweetheart light up, friends wave, the rest nod
+        const bool glad = b.moodExpr != kExprCross && b.moodExpr != kExprSad;
+        if (b.fond >= 3 && glad) { b.reactExpr = kExprLaugh; b.reactGest = kGestCheer; b.reactT = 2.2f; }
+        else if (b.fond >= 1 && glad) { b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 1.8f; }
+        else { b.reactExpr = b.moodExpr; b.reactGest = kGestNod; b.reactT = 0.9f; }
+      }
     }
     else if (b.greet && pd > 3.f) b.greet = false;
     if (b.approach && b.phase == kNpcOut && !talking) {  // coming over to you: beside you, facing you; after you if you move on

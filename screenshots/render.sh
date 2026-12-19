@@ -105,6 +105,7 @@ SHOTS=(
   "106_ask_about|SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOABOUT=1 PVC_DUMP_FRAMES=110"
   "107_memories|SAVE=tests/golden/memory_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "108_newcomers|SAVE=tests/golden/newcomer_save.txt PVC_NEWCOMERS=4 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
+  "109_missed_you|SAVE=tests/golden/close_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
 )
 
 for v in "${SHOTS[@]}"; do

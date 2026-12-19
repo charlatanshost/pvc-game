@@ -135,6 +135,7 @@ struct NpcMemory {
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
   int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
+  int awayDays = 0;            // days since you'd last talked, as this day's first talk began (not saved)
   int workTold = 0;            // retiring or taking over a job: told you (1: retired, 2: took over)
   int elderDay = -1;           // an elder's memory of the old days: the day of the last one
   std::vector<SharedMem> shared; // things you did together (kMem; one each)
@@ -197,6 +198,23 @@ struct SocialResult {
 // Friendship levels: 0 stranger, 1 friendly (20+), 2 friend (50+), 3 close friend (80+).
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
 [[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
+constexpr int kMissDays = 3;  // a friend (FRIEND or more) you've not talked to in this many days has missed you (your sweetheart: 2)
+// A close friend's hello, by their nature (kTrait)
+static const char *kCloseHello[10] = {
+    "There's my favorite person! Oh, it's good to see you.",
+    "Hmph. You. ...Well, you're the one person I never mind seeing.",
+    "Oh! Hello... I was hoping you'd come by. I'm glad you did.",
+    "There you are! I've been saving up questions for you all day.",
+    "I was just wondering about you, and here you are. Funny how that happens.",
+    "Good, you're here. The day goes better with you in it.",
+    "Come here, you! It's always good to see you.",
+    "Well, if it isn't my partner in mischief! What are we up to today?",
+    "Ah, my good friend. Stay a moment - tell me how you are.",
+    "Oh, there you are. I always feel better once I've seen you."};
+static inline const char *dayWord(int d) {
+  static const char *k[] = {"no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"};
+  return d >= 0 && d <= 10 ? k[d] : "so many";
+}
 constexpr int kFriendTalk = 2, kFriendHelp = 15, kFriendHelped = 5, kFriendLiked = 12, kFriendGift = 5, kFriendDisliked = -5;
 constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without a talk, this much less a day
 constexpr int kBagMax = 9;                       // of each kind
@@ -1514,7 +1532,10 @@ struct Village {
   bool greeting(const VillageCtx &c, int i, TalkSpecial &s) {
     bringForward(i);  // (an errand of theirs, or for them, waiting: it's the one in hand now)
     NpcMemory &m = mem[size_t(i)];
-    if (m.lastTalkDay != c.day) { m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk); }  // a talk a day
+    if (m.lastTalkDay != c.day) {  // a talk a day
+      m.awayDays = m.lastTalkDay >= 0 ? c.day - m.lastTalkDay : 0;
+      m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk);
+    } else m.awayDays = 0;
     const bool said = greetingLine(c, i, s);
     if (said && giftItem >= 0 && giftFrom == i) {  // done a favor: something for your trouble
       char w[64];
@@ -1891,6 +1912,7 @@ struct Village {
       s = {w, t, {p}, -1};
       return true;
     }
+    if (missedLine(c, i, s)) return true;  // a friend you've not seen in days (before their present: that keeps)
     if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
       const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
       m.presentDay = c.day;
@@ -1910,8 +1932,7 @@ struct Village {
     if (memoryLine(c, i, s)) return true;  // something you did together (every third day at most)
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
-      if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
-                                               "greet the traveller, one of your closest friends, with real warmth.", {}, -1};
+      if (friendLevel(m.friendship) == 3) s = {kCloseHello[c.traitOf(i) % 10], "greet the traveller, one of your closest friends, with real warmth.", {}, -1};
       else s = {"Ah, a friendly face! Good to see you again.", "greet the traveller, a friend of yours, warmly.", {}, -1};
       return true;
     }
@@ -3208,6 +3229,17 @@ struct Village {
                                    "Hello, you. Walk with me a while?"};
     static const char *kWed[] = {"Good morning, love. Did you sleep well?", "There you are! I kept a seat for you by the fire.",
                                  "Home's nicer with you in it, you know."};
+    if (m.awayDays >= 2 && !(sweetStage == kEngaged && sweetWed - c.day <= 1)) {  // you've stayed away
+      char w[200];
+      const char *dw = dayWord(m.awayDays);
+      if (m.awayDays > 10) snprintf(w, sizeof w, sweetStage == kMarried ? "There you are at last! The house has been so quiet without you. Don't go so long again." :
+                                                 "There you are at last! I was beginning to think you'd forgotten me.");
+      else if (sweetStage == kMarried) snprintf(w, sizeof w, "There you are! %c%s days I've not seen you. The house is too quiet without you.", char(std::toupper(dw[0])), dw + 1);
+      else snprintf(w, sizeof w, "You've been away %s days! I was beginning to think you'd forgotten me.", dw);
+      s = {w, std::string("you haven't seen the traveller, your ") + kind + ", for days; say how much you missed them.", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
     if (sweetStage == kEngaged && sweetWed - c.day <= 1) {
       s = {sweetWed == c.day ? "It's today! At three, on the green. Don't be late!" : "Tomorrow we'll be married! At three, on the green. Are you nervous? I am.",
            "you're marrying the traveller at three o'clock on the green; say so, excited.", {"three"}, -1};
@@ -4442,6 +4474,14 @@ struct Village {
     if (md.kind == kMoodSad && lv >= 2) { line = "Oh, it's you. ...I could really use a hug right now."; return kSocHug; }
     if (const int ra = romanceInvite(c, i, line); ra >= 0) return ra;  // (asking you out: yours to answer)
     if (const int fa = familyInvite(c, i, line); fa >= 0) return fa;  // (a family of your own: yours to answer)
+    if (const int d = missing(c, i)) {  // days apart: they've come looking for you
+      char w[160];
+      if (i == sweet) { line = "There you are! I've been looking everywhere for you. Come here - I've missed you."; return kSocHug; }
+      if (d > 10) snprintf(w, sizeof w, "There you are! I've not seen you in ages - come and tell me everything.");
+      else snprintf(w, sizeof w, "There you are! I've not seen you in %s days - come and tell me everything.", dayWord(d));
+      line = w;
+      return kSocChat;
+    }
     if (sweet == i && !(talkHash(c.seed + uint32_t(c.day) * 53u + uint32_t(c.hour)) & 1u)) { line = "There you are! Come here - I've missed you."; return kSocHug; }
     const uint32_t h = talkHash(c.seed * 0x9E3779B9u + uint32_t(c.day) * 389u + uint32_t(c.hour) * 31u + uint32_t(i) * 7717u);
     int opt[8], no = 0;
@@ -4452,6 +4492,25 @@ struct Village {
     if ((md.kind == kMoodHappy || md.kind == kMoodElated) && lv >= 1) opt[no++] = kSocHighFive;
     if (tr == kTraitJoker || (h & 3u) == 0u) opt[no++] = kSocJoke;
     opt[no++] = kSocChat;
+    if (lv >= 2 && (h >> 4 & 1u))  // a friend: again, something you did together before
+      for (int k = 0; k < no; ++k) {
+        static const int kMemFor[] = {kSocPicnic, kMemPicnic, kSocCatch, kMemCatch, kSocSing, kMemSong, kSocDance, kMemDance, kSocJoke, kMemJoke};
+        int mk = -1;
+        for (int q = 0; q < 10; q += 2) if (kMemFor[q] == opt[k]) mk = kMemFor[q + 1];
+        const SharedMem *e = mk >= 0 ? memoryOf(i, mk) : nullptr;
+        if (!e || e->day >= c.day) continue;
+        char w[180];
+        const std::string when = memWhen(e->day, c.day);
+        switch (opt[k]) {
+          case kSocPicnic: snprintf(w, sizeof w, "Another picnic? We had such a time of it %s. I've packed extra!", when.c_str()); break;
+          case kSocCatch: snprintf(w, sizeof w, "Fancy another game of catch? I've been practising since last time!"); break;
+          case kSocSing: snprintf(w, sizeof w, "Sing with me again? I still hum the one we sang %s.", when.c_str()); break;
+          case kSocDance: snprintf(w, sizeof w, "Dance with me again? You've the best feet on the green. Well - nearly."); break;
+          default: snprintf(w, sizeof w, "I've a new one for you - better than last time, I promise!");
+        }
+        line = w;
+        return opt[k];
+      }
     const int act = opt[(h >> 8) % uint32_t(no)];
     switch (act) {
       case kSocDance: line = "Come on, come and dance! Nobody's watching. Well - everybody is. Come on!"; break;
@@ -4577,6 +4636,7 @@ struct Village {
     const int d = dyeOf(g.rgb), fd = favDye(c, i);
     const char *what = kStyleWord[slot][g.style];
     if (!strncmp(what, "pair of ", 8)) what += 8;
+    const int other = g.from >= 0 && g.from != i && size_t(g.from) < c.names.size() && !passed(g.from) ? g.from : -1;  // (someone else's work)
     bool fav = false, theirs = false;
     for (int sl = 0; sl < kWearSlots; ++sl)
       if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) {
@@ -4594,6 +4654,11 @@ struct Village {
     } else if (fav) {
       snprintf(w, sizeof w, "Oh, %s! That's my favorite color, you know. It suits you.", kDyes[fd].name);
       snprintf(t, sizeof t, "the traveller is wearing %s, your favorite color. Say so, delighted, and that it suits them.", kDyes[fd].name);
+    } else if (other >= 0) {  // what someone else made you
+      const char *by = c.names[size_t(other)];
+      if (partnerOf(c, i) == other) snprintf(w, sizeof w, "That %s - %s made that, didn't they? I'd know that stitching anywhere. I live with it!", what, by);
+      else snprintf(w, sizeof w, "That %s - is it %s's work? I'd know their hand anywhere. It suits you.", what, by);
+      snprintf(t, sizeof t, "the traveller is wearing a %s that %s made for them. Recognize the work and say it suits them.", what, by);
     } else {
       static const char *kNew[3] = {"Is that a new %s%s%s? Very smart!", "Look at you, in a %s%s%s! It suits you.", "Ooh, I like the %s%s%s. New, isn't it?"};
       const bool linen = std::fabs(g.rgb[0] - kLinen[0]) + std::fabs(g.rgb[1] - kLinen[1]) + std::fabs(g.rgb[2] - kLinen[2]) < 0.06f;
@@ -4604,7 +4669,68 @@ struct Village {
     const char *word = strrchr(what, ' ') ? strrchr(what, ' ') + 1 : what;  // (the word a reply must hold: "shirt", "hat"...)
     const char *col = strrchr(kDyes[fd].name, ' ') + 1;                    // ("blue", "yellow"...)
     s = {w, t, {theirs ? std::string("made") : fav ? std::string(col) : std::string(word)}, -1};
+    if (other >= 0 && !theirs && !fav) s.must = {c.names[size_t(other)]};
+    if (other >= 0 && !theirs && !fav && partnerOf(c, i) == other) s.writtenOnly = true;  // (the stitching: written)
     return true;
+  }
+  // ---- close bonds: missing you, coming to find you, saying goodbye ----
+  // How many days a friend (FRIEND or more) or your sweetheart has gone without seeing you, if they've
+  // missed you (kMissDays; your sweetheart 2); else 0
+  int missing(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size() || young(c, i)) return 0;
+    const NpcMemory &m = mem[size_t(i)];
+    if (!m.talks || m.lastTalkDay < 0) return 0;
+    const int d = c.day - m.lastTalkDay;
+    if (i == sweet) return d >= 2 ? d : 0;
+    return level(i) >= 2 && d >= kMissDays ? d : 0;
+  }
+  // They came over to you (Villagers come to you): that's your talk for the day
+  void cameToYou(const VillageCtx &c, int i) {
+    if (size_t(i) >= mem.size()) return;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.lastTalkDay != c.day) { m.lastTalkDay = c.day; m.friendship = std::min(100, m.friendship + kFriendTalk); }
+    m.awayDays = 0;
+  }
+  // A friend's first hello after days apart (your sweetheart's: sweetLine)
+  bool missedLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    const int d = m.awayDays, lv = level(i);
+    if (d < kMissDays || lv < 2 || i == sweet || young(c, i) || m.talks < 1) return false;
+    m.awayDays = 0;
+    char w[200];
+    const char *dw = dayWord(d);
+    const char D = char(std::toupper(dw[0]));
+    if (d > 10) snprintf(w, sizeof w, lv == 3 ? "There you are at last! I've missed you, you know. Don't stay away so long." : "Well, look who it is! It's been ages. Where have you been hiding?");
+    else if (lv == 3) snprintf(w, sizeof w, "There you are! %c%s days and not a word - I was starting to worry about you.", D, dw + 1);
+    else snprintf(w, sizeof w, "Well, look who it is! It's been %s days. I'd started to wonder where you'd got to.", dw);
+    s = {w, lv == 3 ? "you haven't seen the traveller, one of your closest friends, for days; say you missed them and were worried."
+                    : "you haven't seen the traveller, a friend of yours, for days; say so, glad to see them.", {}, -1};
+    return true;
+  }
+  // What they say as you leave (talk choice 5), if anything: friends and your sweetheart see you off
+  bool farewell(const VillageCtx &c, int i, std::string &line) const {
+    if (size_t(i) >= mem.size() || !mem[size_t(i)].talks || young(c, i)) return false;
+    const int lv = level(i);
+    const bool late = c.hour >= 20.f || c.hour < 4.f;
+    const uint32_t h = talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + uint32_t(c.hour * 4.f));
+    if (i == sweet) {
+      static const char *kWed[] = {"Don't be long, love. I'll keep the fire going.", "Off you go, then. Come home safe."};
+      static const char *kCourt[] = {"Already? ...Come and find me again soon.", "Go on, then. I'll be wondering about you all day."};
+      line = sweetStage == kMarried ? (late ? "Sleep well, love. Don't stay out too late." : kWed[h % 2u])
+           : sweetStage == kEngaged ? "Not long now! Go on - I'll see you soon." : (late ? "Good night... Sweet dreams." : kCourt[h % 2u]);
+      return true;
+    }
+    if (lv >= 3) {
+      static const char *kClose[] = {"Mind how you go, friend. Come back soon!", "Take care of yourself out there. I mean it!",
+                                     "Off you go, then - but don't be a stranger."};
+      line = late ? "Good night, my friend. Sleep well." : kClose[h % 3u];
+      return true;
+    }
+    if (lv == 2) {
+      line = late ? "Good night! See you tomorrow." : h & 1u ? "Bye for now! Good to see you." : "See you soon!";
+      return true;
+    }
+    return false;
   }
   // ---- life goals (kGoals) ----
   // How far along a goal's measure you are
