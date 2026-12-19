@@ -187,6 +187,21 @@ class Families {
     const int p = parent.back()[0];
     if (family.size() == size_t(i)) family.push_back(p >= 0 ? family[size_t(p)] : addSurname(uint32_t(i)));
   }
+  // A newcomer from over the water (index i = n, the next): a family of their own with that surname, or
+  // their partner's (partner: a villager already added, -1: none)
+  void addNewcomer(int i, const std::string &sur, int partnerOf) {
+    if (i != n) return;
+    ++n;
+    const bool two = partnerOf >= 0 && partnerOf < i;
+    partner.push_back(two ? partnerOf : -1);
+    if (two) partner[size_t(partnerOf)] = i;
+    parent.push_back({-1, -1});
+    gone.push_back({});
+    if (family.size() == size_t(i)) {
+      if (two) family.push_back(family[size_t(partnerOf)]);
+      else { surname.push_back(sur); family.push_back(int(surname.size()) - 1); }
+    }
+  }
   // back to the first m (before re-adding the children: a load, a new game)
   // Villager i passed on that day: each of their kin has them as a relative gone (in order: told later)
   void passOn(int i, const std::string &name, int day) {

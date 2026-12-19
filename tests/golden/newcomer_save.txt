@@ -1,0 +1,13 @@
+# saved game (F5 saves, F9 loads; delete to start over)
+# test fixture: newcomers (tests/golden.sh "newcomer", with PVC_NEWCOMERS=4): by the empty house in Heronwick, where they move in
+pos 54.2 3 387.4
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 1.95 -0.1
+discovered 0

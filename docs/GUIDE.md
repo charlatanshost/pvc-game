@@ -207,6 +207,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ROUTE` | unset | `x0,z0,x1,z1,...`: print the ground along those points every 10 m: the lowest point (WET under the water) and the steepest step (STEEP) |
 | `PVC_ROUTEFIND` | unset | `x0,z0,x1,z1`: print the gentlest dry way between, as a scene `path` line (a 10 m grid, no water, no step steeper than 1 in 2) |
 | `PVC_LIST_AGES` | off | `1`: print every villager's age and work at startup, who has passed on (and when), and who retired, handing their work to whom (with `PVC_DAY` to look ahead) |
+| `PVC_LIST_HOUSES` | off | `1`: print who lives in each house at startup (yours marked; empty ones blank) |
+| `PVC_NEWCOMERS` | off | `n`: newcomers come over the water today to the first empty house of village `n` (1 Oakhollow, 2 Willowmere, 3 Brackenford, 4 Heronwick, 5 Ashcombe; test aid) |
+| `PVC_HOMELOG` | off | `1`: print each move into a house of their own and each household of newcomers as it happens |
 | `PVC_AGELOG` | off | `1`: print passings, retirements and your age at each turn of a season |
 | `PVC_LIST_KIDS` | off | `1`: print the children at startup (name, age, parents, house, villager index, where) |
 | `PVC_NOKIDS` | off | `1`: no children of the island's own at the start |
@@ -388,6 +391,16 @@ retired from, their village and their nature), 3 YOUR FRIENDS (who they're close
 you're FRIENDLY, who they don't get on with or had words with), 4 WHAT THEY MAKE OF YOU (how well
 you know each other, or more) and 5 WHO'S COURTING WHO (the courting and engaged couples of
 their village, themselves included). E goes back.
+
+**Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
+half the time, the oldest grown child of a village (20 to 39, single, with no children of their
+own) who still lives with a parent moves into an empty house there; they tell you about it, and so
+do their family and neighbours. Half the time, a house that has stood empty two seasons or more
+(from the start, or since the last of its people passed on) draws newcomers from over the water:
+one person or a couple, with a surname new to the island, one household a season at most. Word
+goes round their village, a neighbour asks you to take them a loaf of bread to say welcome, and
+they introduce themselves the first time you meet. They grow older like everyone else, can take
+up work nobody else is doing, and a couple can start a family.
 
 **Shared memories.** Villagers remember things you did together: a picnic (and what you shared),
 a game of catch, a song by the fire, a dance, a hug or cheering them up when they were low, your

@@ -125,6 +125,12 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (const Child &k : v.children)
     if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born);
   for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
+  // newcomers (name, surname, woman, looks seed, age on arrival, village, house, the day, partner: index among them) and
+  // grown children who moved into a house of their own (villager, house, day); what each villager has said of them
+  for (const Newcomer &n : v.newcomers)
+    fprintf(f, "newcomer %s %s %d %u %.1f %d %d %d %d\n", n.name.c_str(), n.surname.c_str(), n.woman, n.seed, n.age, n.group, n.house, n.day, n.partner);
+  for (const HomeMove &m : v.moves) fprintf(f, "moved %d %d %d\n", m.i, m.house, m.day);
+  for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].homeHeard) fprintf(f, "homeheard %zu %d\n", i, v.mem[i].homeHeard);
   // growing old: the options (elders pass on; you grow old, from what age and day), who has passed on (in order: day, age)
   fprintf(f, "base %d\n", v.base);  // grown villagers on the island (the children's indices come after them)
   fprintf(f, "aging %d %d %.2f %d %d %d\n", int(v.passingOn), int(v.youGrow), v.youAge0, v.youFrom, v.sweetLost, v.sweetLostWho);
@@ -307,6 +313,23 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &i, &a, &b) == 3 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].lossHeard = a; d.village.mem[size_t(i)].workTold = b;
+      }
+    }
+    else if (!strcmp(key, "newcomer")) {
+      Newcomer n; char nm[32] = {}, sn[32] = {};
+      if (sscanf(v, "%31s %31s %d %u %f %d %d %d %d", nm, sn, &n.woman, &n.seed, &n.age, &n.group, &n.house, &n.day, &n.partner) == 9 && nm[0] && sn[0]) {
+        n.name = nm; n.surname = sn; d.village.newcomers.push_back(n);
+      }
+    }
+    else if (!strcmp(key, "moved")) {
+      HomeMove m;
+      if (sscanf(v, "%d %d %d", &m.i, &m.house, &m.day) == 3 && m.i >= 0 && m.i < 256 && m.house >= 0) d.village.moves.push_back(m);
+    }
+    else if (!strcmp(key, "homeheard")) {
+      int i = -1, n = 0;
+      if (sscanf(v, "%d %d", &i, &n) == 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].homeHeard = n;
       }
     }
     else if (!strcmp(key, "shared")) {

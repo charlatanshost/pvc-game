@@ -61,6 +61,7 @@ struct SceneEntry {
   bool npc = false;        // an "npc" line: pos.x, pos.z, `count` people within `radius`, the village's name in `file`
   bool home = false;       // a "home" line: a house like "house", the player's (empty until it's given to them)
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
+  bool vacant = false;     // ... "vacant" after the style: nobody lives in it at the start (grown children, newcomers: main.cpp)
   int count = 6;
   std::vector<V3> points;
   bool lamp = false;       // a "lamp" line: pos = bulb (y = height above ground if onGround), color, radius, post
@@ -133,6 +134,7 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       e.house = true; e.traced = true; e.onGround = true; e.home = kind == "home";
       if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s x z [yaw] [style]\n", path.c_str(), ln, kind.c_str()); continue; }
       ss >> e.yaw >> e.seed;
+      { std::string w; if (ss >> w) e.vacant = w == "vacant"; }
       e.file = "house:" + std::to_string(e.seed);
       out.push_back(e);
       continue;
@@ -193,6 +195,7 @@ struct HousePlaced {
   HouseInfo info;
   int glassMat;               // this house's own window material
   bool home = false;          // the player's ("home" line): nobody else lives in it
+  bool vacant = false;        // empty at the start ("vacant"): for someone to move into
 };
 
 class World {
@@ -339,7 +342,7 @@ class World {
       V3 dl{hp.info.doorX, 0.f, hp.info.d * 0.5f};
       hp.door = {center.x + c * dl.x + s * dl.z, hp.center.y, center.z - s * dl.x + c * dl.z};
       hp.out = {s, 0.f, c};
-      hp.home = e.home;
+      hp.home = e.home; hp.vacant = e.vacant;
       glass = hp.glassMat = houseGlass_[houses.size()];
       houses.push_back(hp);
     }

@@ -91,3 +91,11 @@ poi   262  246  Willowmere
 poi  -20 -460  Brackenford
 poi  40 380  Heronwick
 poi  580 -60  Ashcombe
+
+# empty houses, one a village ("vacant": nobody lives there at the start): a grown child moves into one,
+# or newcomers come over the water to it (main.cpp). (At the end: houses are numbered in file order.)
+house -44    42    124  2 vacant   # Oakhollow, west of the green, behind the ring of houses
+house 244   250    102  5 vacant   # Willowmere, west of the green
+house -38.5 -470    62  4 vacant   # Brackenford, west of the green
+house  59   388   -113  3 vacant   # Heronwick, east of the green
+house 563   -48    125  1 vacant   # Ashcombe, north-west of the green

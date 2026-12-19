@@ -328,7 +328,7 @@ int main(int argc, char **argv) {
         ws.lights[ws.nLights++] = L;
       }
       ws.houseLight0 = houseLight0; ws.houseLightN = int(world.houses.size());
-    }
+    } else if (openWorld) printf("warning: no room for the house lanterns (%d lights + %d houses > %d)\n", ws.nLights, int(world.houses.size()), kMaxLights);
     if (openWorld && ws.nLights < kMaxLights) {  // the lantern you carry: moved to your hand every frame
       handLight = ws.nLights;
       PointLight L{}; L.orb = -3; L.radius = 0.03f;  // (lit on its own schedule: off for now)
@@ -354,14 +354,20 @@ int main(int argc, char **argv) {
   // lights far from the camera are skipped by every ray: none reaches more than ~30 m (lum*rad^2/d^2 over
   // kLightCutoff), so one more than kLightFar from the camera can only light what's kLightFar - 30 m away,
   // a few pixels at most. Each light costs every ray ~0.01 ms at 1080p, so a second village's dozen lamps
-  // only cost while you're near it. Moving ones (orbs, the villagers' lanterns and yours) are always on.
+  // only cost while you're near it. Moving ones (the villagers' lanterns and yours) are always on; the orbs
+  // only bob, so they're culled from their grid spots, by day and once collected.
   constexpr float kLightFar = 230.f;
+  const uint32_t *orbAliveHost = nullptr;  // (the game's orbs left: set once gameHost is made)
   std::vector<V3> lightAnchor(world.state.nLights);
   std::vector<char> lightAlways(world.state.nLights, 0);
   for (int k = 0; k < world.state.nLights; ++k) {
     const PointLight &L = world.state.lights[k];
     lightAnchor[k] = L.pos;
-    lightAlways[k] = L.orb >= 0 || L.orb == -2 || k == handLight || (npcLight0 >= 0 && k >= npcLight0 && k < npcLight0 + kNpcLanterns);
+    if (L.orb >= 0) {  // an orb: it only bobs about its spot in the grid (orbCenter), so it's culled like a lamp
+      const int hg = kOrbGrid / 2, i = L.orb / kOrbGrid - hg, j = L.orb % kOrbGrid - hg;
+      lightAnchor[k] = {orbOrigin.x + orbSpacing * float(i), world.state.orbBaseY[L.orb], orbOrigin.z + orbSpacing * float(j)};
+    }
+    lightAlways[k] = L.orb == -2 || k == handLight || (npcLight0 >= 0 && k >= npcLight0 && k < npcLight0 + kNpcLanterns);
   }
   const bool lightCullOn = openWorld && !(getenv("PVC_LIGHTCULL") && !atoi(getenv("PVC_LIGHTCULL")));
   // Dark ones are left out too: the lamps and fires by day (lamps == sky.lamps, 0 by day) and the
@@ -374,6 +380,9 @@ int main(int argc, char **argv) {
       const PointLight &L = ws.lights[k];
       if ((L.orb == -1 || L.orb == -4) && !(lamps > 0.f)) continue;
       if (L.orb == -3 && !(L.emit.x + L.emit.y + L.emit.z > 0.f)) continue;
+      // orbs: not once collected, nor by day. Their glow is lost in daylight, but a light near the camera
+      // still costs shadow rays from it everywhere, the probes' too: one orb 12 m away, 0.4 ms by day.
+      if (L.orb >= 0 && (!(lamps > 0.f) || (orbAliveHost && !(*orbAliveHost >> L.orb & 1u)))) continue;
       if (lightAlways[k] || len(lightAnchor[k] - camPos) < kLightFar) near[n++] = uint8_t(k);
     }
     if (n != ws.nNear || memcmp(near, ws.near, size_t(n))) {
@@ -555,6 +564,7 @@ int main(int argc, char **argv) {
   gameStart.camPos = spawn; gameStart.alive = (1u << kOrbs) - 1;
   gameQ.memcpy(gameDev, &gameStart, sizeof(GameState)).wait();
   *gameHost = gameStart;
+  orbAliveHost = &gameHost->alive;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
   int giveKey = -1;  // 1-9 pressed: give that slot of the bag to the villager you're talking to (0-8)
   // the villages' cooking fires ("fire" lines): E beside one opens the recipes, 1-5 cooks one. The first is
@@ -977,7 +987,7 @@ int main(int argc, char **argv) {
     for (auto &e : entries) if (e.npc) groups.push_back({V3{e.pos.x, -1.f, e.pos.z}, e.count, e.radius, e.file});
     if (!groups.empty()) {
       std::vector<NpcHome> homes;
-      for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home});
+      for (const HousePlaced &h : world.houses) homes.push_back({h.door, h.out, h.home, h.vacant});
       NpcCrowd::secPerHour = dayLength / 24.f;
       crowd = std::make_unique<NpcCrowd>(q, gameQ, groups,
                                          terrain ? std::function<float(float, float)>([&](float x, float z) {
@@ -2256,6 +2266,7 @@ int main(int argc, char **argv) {
     if (age < 4.f) { wake = 7.5f; bed = 19.f; speed = 0.7f; } else if (age < 10.f) { wake = 7.f; bed = 20.f; speed = 1.05f; }
     else if (age < 14.f) { wake = 7.f; bed = 21.f; speed = 1.15f; } else { wake = 6.5f; bed = 22.f; speed = 1.2f; }
   };
+  auto newcomerLook = [](const Newcomer &nc, float age) { CharacterParams p = randomCharacter(nc.seed); p.age = std::fmin(age, 99.f); return p; };
   auto syncKids = [&](bool rebuild) {
     if (!crowd) return;
     if (rebuild) {
@@ -2264,7 +2275,11 @@ int main(int argc, char **argv) {
       std::vector<Child> all = islandKids;
       for (const Child &k : village.children) if (!k.island) all.push_back(k);
       for (Child &k : all) k.npc = -1;
-      auto parentOk = [&](int p, bool you) { return (p >= 0 && p < base) || (you && p == kYou); };
+      for (Newcomer &nc : village.newcomers) nc.npc = -1;
+      village.newcomers.erase(std::remove_if(village.newcomers.begin(), village.newcomers.end(), [&](const Newcomer &nc) {
+        return nc.house < 0 || nc.house >= int(world.houses.size()) || nc.group < 0 || nc.group >= crowd->groups() || nc.name.empty(); }), village.newcomers.end());
+      for (Newcomer &nc : village.newcomers) if (nc.partner >= int(village.newcomers.size())) nc.partner = -1;
+      auto parentOk = [&](int p, bool you) { return (p >= 0 && p < kMaxVillagers) || (you && p == kYou); };  // (a newcomer's: checked as they join)
       all.erase(std::remove_if(all.begin(), all.end(), [&](const Child &k) { return !k.island && (!parentOk(k.pa, false) || !parentOk(k.pb, true) || k.name.empty()); }), all.end());
       village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, false) || !parentOk(e.b, true); }), village.expecting.end());
       village.children = all;
@@ -2274,11 +2289,29 @@ int main(int argc, char **argv) {
       const Child &c = village.children[k];
       kidGrown[k] = childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
     }
-    std::vector<int> order;
-    for (size_t k = 0; k < village.children.size(); ++k) if (village.children[k].npc < 0 && childWalkDay(village.children[k]) <= day) order.push_back(int(k));
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return childWalkDay(village.children[size_t(a)]) < childWalkDay(village.children[size_t(b)]); });
-    for (int k : order) {
+    // who joins now, in the order they did (children from the day they walk, newcomers from the day they came;
+    // on the same day the children first): the villager indices then match a save's
+    std::vector<std::pair<int, int>> order;  // (k: a child's index; -1 - k: a newcomer's)
+    for (size_t k = 0; k < village.children.size(); ++k) if (village.children[k].npc < 0 && childWalkDay(village.children[k]) <= day) order.push_back({childWalkDay(village.children[k]), int(k)});
+    for (size_t k = 0; k < village.newcomers.size(); ++k) if (village.newcomers[k].npc < 0 && village.newcomers[k].day <= day) order.push_back({village.newcomers[k].day, -1 - int(k)});
+    std::stable_sort(order.begin(), order.end(), [](const std::pair<int, int> &a, const std::pair<int, int> &b) { return a.first < b.first || (a.first == b.first && a.second >= 0 && b.second < 0); });
+    for (const auto &[jd, k] : order) {
+      if (k < 0) {  // a newcomer: at their door, with a family of their own (or their partner's)
+        Newcomer &nc = village.newcomers[size_t(-1 - k)];
+        const HousePlaced &hp = world.houses[size_t(nc.house)];
+        const int pn = nc.partner >= 0 ? village.newcomers[size_t(nc.partner)].npc : -1;
+        const float age = nc.age + float((day - nc.day) / kSeasonDays);
+        float wake = 6.f + float(nc.seed % 5u) * 0.4f, bed = 21.f + float((nc.seed >> 4) % 4u) * 0.5f, speed = 1.15f;
+        const int i = crowd->addNpc(newcomerLook(nc, age), nc.name, nc.group, nc.house, hp.door + hp.out * (1.6f + 0.8f * float(-1 - k & 1)), wake, bed, speed);
+        if (i < 0) break;
+        nc.npc = i;
+        families.addNewcomer(i, nc.surname, pn);
+        npcHouse0.push_back(nc.house);
+        village.resize(crowd->count());
+        continue;
+      }
       Child &c = village.children[size_t(k)];
+      if ((c.pa >= crowd->count() && c.pa != kYou) || c.pb >= crowd->count()) continue;  // (a newcomer's, not here yet)
       if (c.house < 0) c.house = c.pb == kYou ? homeIdx : c.pa >= 0 && c.pa < crowd->count() ? npcHouse0[size_t(std::min(c.pa, int(npcHouse0.size()) - 1))] : -1;
       const float age = childAgeAt(c, day, hour);
       float wake, bed, speed; kidDay(age, wake, bed, speed);
@@ -2314,6 +2347,7 @@ int main(int argc, char **argv) {
   std::vector<int> passedNow;  // (live: who has just passed on, for the word on screen)
   auto ageAtDay = [&](int i, int d) -> float {
     if (i < int(age0.size())) return age0[size_t(i)] + float(d / kSeasonDays);
+    if (const int nk = village.newcomerOf(i); nk >= 0) { const Newcomer &nc = village.newcomers[size_t(nk)]; return nc.age + float((d - nc.day) / kSeasonDays); }
     const int k = village.childOf(i);
     return k >= 0 ? childAgeAt(village.children[size_t(k)], d, 0.f) : 30.f;
   };
@@ -2346,6 +2380,8 @@ int main(int argc, char **argv) {
       const float slow = (std::fmax(a - 55.f, 0.f) - std::fmax(a0 - 55.f, 0.f)) / 25.f, early = (std::fmax(a - 50.f, 0.f) - std::fmax(a0 - 50.f, 0.f)) / 35.f;
       crowd->setDay(i, wake0[size_t(i)], bed0[size_t(i)] - early, std::fmax(walk0[size_t(i)] - 0.25f * slow, 0.55f));
     }
+    for (const Newcomer &nc : village.newcomers)  // newcomers: a year a season from the age they came
+      if (nc.npc >= 0 && nc.npc < n && !village.passed(nc.npc)) crowd->setLook(nc.npc, newcomerLook(nc, ageAtDay(nc.npc, day)));
     if (village.youGrow) charParams.age = std::clamp(village.youAge0 + float((day - village.youFrom) / kSeasonDays), 18.f, 90.f);
     // the work: replayed season by season from day 0's jobs
     std::vector<int> jb(size_t(n), kJobNone), from(size_t(n), -1);
@@ -2354,8 +2390,8 @@ int main(int argc, char **argv) {
     std::fill(village.heirOf.begin(), village.heirOf.end(), -1);
     std::fill(village.tookFrom.begin(), village.tookFrom.end(), -1);
     auto here = [&](int j, int d) {  // on the island and not passed on, that day
-      const int k = village.childOf(j);
-      return !(village.passed(j) && village.passedDay[size_t(j)] <= d) && (k < 0 || village.children[size_t(k)].born <= d);
+      const int k = village.childOf(j), nk = village.newcomerOf(j);
+      return !(village.passed(j) && village.passedDay[size_t(j)] <= d) && (k < 0 || village.children[size_t(k)].born <= d) && (nk < 0 || village.newcomers[size_t(nk)].day <= d);
     };
     struct Open { int job, from, was; };  // work nobody was there to take on: the next to grow up takes it
     std::vector<Open> open;
@@ -2403,6 +2439,131 @@ int main(int argc, char **argv) {
     }
     applySeason(seasonOf(day), false);
   };
+  // Homes (errand.hpp Newcomer, HomeMove). At the turn of a season: in each village, half the time, the oldest grown
+  // child (20-39, single) still living with a parent moves into an empty house there; and, half the time, newcomers
+  // come over the water to a house that has stood empty two seasons or more (one household a season on the island).
+  // Saved (moves, newcomers), not worked out again. live: in play (word on screen).
+  std::vector<std::string> homeSaid;
+  auto caps = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
+  const bool homeLog = getenv("PVC_HOMELOG") != nullptr;
+  auto applyMoves = [&]() {
+    if (!crowd) return;
+    for (const HomeMove &m : village.moves)
+      if (m.i >= 0 && m.i < crowd->count() && m.house >= 0 && m.house < int(world.houses.size())) {
+        crowd->setHouse(m.i, m.house);
+        if (size_t(m.i) < npcHouse0.size()) npcHouse0[size_t(m.i)] = m.house;
+      }
+  };
+  auto houseGroup = [&](int h) {  // the village a house belongs to: the nearest green
+    int g = -1; float best = 1e9f;
+    for (int k = 0; k < crowd->groups(); ++k) {
+      const V3 d = world.houses[size_t(h)].door - crowd->group(k).home;
+      const float r = std::hypot(d.x, d.z);
+      if (r < best) { best = r; g = k; }
+    }
+    return g;
+  };
+  auto bringNewcomers = [&](int h, uint32_t hn, bool live) {  // a household into house h
+    const int g = houseGroup(h);
+    if (g < 0) return false;
+    const bool two = (hn >> 4) % 5u < 3u;
+    std::vector<std::string> usedSur(families.surname);
+    for (const Newcomer &o : village.newcomers) usedSur.push_back(o.surname);
+    std::string sur;
+    for (uint32_t k = 0; k < 12u && sur.empty(); ++k) {
+      const std::string t = kNewSurnames[((hn >> 8) + k) % 12u];
+      if (std::find(usedSur.begin(), usedSur.end(), t) == usedSur.end()) sur = t;
+    }
+    if (sur.empty()) sur = kNewSurnames[(hn >> 8) % 12u];
+    auto nameFree = [&](const std::string &nm) {
+      for (int i = 0; i < crowd->count(); ++i) if (nm == crowd->name(i)) return false;
+      for (const Newcomer &o : village.newcomers) if (o.name == nm) return false;
+      return true;
+    };
+    const int k0 = int(village.newcomers.size());
+    float age0 = 22.f + float((hn >> 12) % 22u);
+    int firstWoman = -1;
+    for (int p = 0; p < (two ? 2 : 1); ++p) {
+      Newcomer nc; nc.surname = sur; nc.group = g; nc.house = h; nc.day = day;
+      for (uint32_t t = 0; t < 16u; ++t) {  // (a couple: mostly a man and a woman)
+        nc.seed = talkHash(hn * 0x2C1B3C6Du + uint32_t(p) * 7919u + t * 104729u) | 1u;
+        nc.woman = randomCharacter(nc.seed).sex > 0.5f;
+        if (p == 0 || nc.woman != firstWoman || (hn >> 20) % 7u == 0u) break;
+      }
+      if (p == 0) firstWoman = nc.woman;
+      nc.age = p == 0 ? age0 : std::clamp(age0 + float(int((hn >> 24) % 13u) - 6), 21.f, 60.f);
+      for (uint32_t t = 0; t < 12u && nc.name.empty(); ++t) {
+        const std::string nm = kNewNames[nc.woman][((hn >> (2 + p * 5)) + t) % 12u];
+        if (nameFree(nm)) nc.name = nm;
+      }
+      if (nc.name.empty()) return false;
+      nc.partner = two ? k0 + 1 - p : -1;
+      village.newcomers.push_back(nc);
+    }
+    syncKids(false);
+    if (village.newcomers[size_t(k0)].npc < 0) { village.newcomers.resize(size_t(k0)); return false; }
+    const int nb = village.welcomeFrom(villageCtx(), k0);
+    const std::string vn = crowd->group(g).name;
+    if (live) homeSaid.push_back(caps("NEWCOMERS IN " + vn + " - " + village.newcomerNames(k0) + (two ? " HAVE" : " HAS") + " COME OVER THE WATER"));
+    if (homeLog) {
+      const V3 p = crowd->body(village.newcomers[size_t(k0)].npc).pos;
+      printf("newcomers: %s to house %d in %s, day %d (welcome from %s), npc %d at %.1f %.1f %.1f\n", village.newcomerNames(k0).c_str(), h, vn.c_str(), day,
+             nb >= 0 ? crowd->name(nb) : "nobody", village.newcomers[size_t(k0)].npc, p.x, p.y, p.z);
+    }
+    return true;
+  };
+  auto settleHomes = [&](bool live) {
+    if (!crowd || !openWorld) return;
+    const int n = crowd->count(), nh = int(world.houses.size()), season = day / kSeasonDays;
+    const uint32_t seed = terrainEntry ? terrainEntry->seed : 1u;
+    const VillageCtx vc = villageCtx();
+    std::vector<int> living(size_t(nh), 0), lastGone(size_t(nh), 0);
+    for (int i = 0; i < n; ++i) {
+      const int h = crowd->house(i);
+      if (h < 0 || h >= nh) continue;
+      if (village.passed(i)) lastGone[size_t(h)] = std::max(lastGone[size_t(h)], village.passedDay[size_t(i)]);
+      else ++living[size_t(h)];
+    }
+    auto empty = [&](int h) { return h != homeIdx && !world.houses[size_t(h)].home && living[size_t(h)] == 0; };
+    for (int g = 0; g < crowd->groups(); ++g) {  // a grown child moves out
+      if (talkHash(seed * 0x68E31DA4u + uint32_t(season) * 7919u + uint32_t(g) * 31u) & 1u) continue;
+      int who = -1; float oldest = 0.f;
+      for (int i = 0; i < n; ++i) {
+        if (village.passed(i) || crowd->groupOf(i) != g || i == village.sweet || village.partnerOf(vc, i) >= 0 || village.newcomerOf(i) >= 0) continue;
+        const float a = ageAtDay(i, day);
+        const int hs = crowd->house(i);
+        if (a < 20.f || a >= 40.f || hs < 0 || hs == homeIdx) continue;
+        bool withParent = false, withChild = false;  // (living with a parent; not with a child of their own)
+        for (int j = 0; j < n; ++j) {
+          if (j == i || village.passed(j) || crowd->house(j) != hs) continue;
+          const int kn = families.kin(i, j);
+          withParent = withParent || kn == kKinParent; withChild = withChild || kn == kKinChild;
+        }
+        if (withParent && !withChild && a > oldest) { oldest = a; who = i; }
+      }
+      if (who < 0) continue;
+      int to = -1; float best = 1e9f;
+      for (int h = 0; h < nh; ++h) {
+        if (!empty(h) || houseGroup(h) != g) continue;
+        const V3 d = world.houses[size_t(h)].door - crowd->group(g).home;
+        if (std::hypot(d.x, d.z) < best) { best = std::hypot(d.x, d.z); to = h; }
+      }
+      if (to < 0) continue;
+      --living[size_t(crowd->house(who))]; ++living[size_t(to)];
+      village.moves.push_back({who, to, day});
+      crowd->setHouse(who, to);
+      if (size_t(who) < npcHouse0.size()) npcHouse0[size_t(who)] = to;
+      if (live) homeSaid.push_back(caps(std::string(crowd->name(who)) + " HAS MOVED INTO A HOUSE OF THEIR OWN IN " + crowd->group(g).name));
+      if (homeLog) printf("moved: %s (%.0f) to house %d, day %d\n", crowd->name(who), double(oldest), to, day);
+    }
+    const uint32_t hn = talkHash(seed * 0x1B873593u + uint32_t(season) * 104729u);
+    const bool room = n + 2 + village.babiesOut() + int(village.expecting.size()) <= kMaxVillagers;
+    if (season >= 2 && !(hn & 1u) && room) {  // newcomers, to a house long empty
+      std::vector<int> can;
+      for (int h = 0; h < nh; ++h) if (empty(h) && day - lastGone[size_t(h)] >= 2 * kSeasonDays && houseGroup(h) >= 0) can.push_back(h);
+      if (!can.empty()) bringNewcomers(can[size_t((hn >> 3) % uint32_t(can.size()))], hn, live);
+    }
+  };
   // the acts on a page of the social menu (some only with some people: your sweetheart, your partner; not asking a child out)
   auto shownActs = [&](int w, int page) {
     std::vector<int> v;
@@ -2435,6 +2596,7 @@ int main(int argc, char **argv) {
     syncKids(true);  // (the children of this save, walking in the order they did)
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
+    applyMoves();      // (grown children in houses of their own)
     seedWardrobe();
     if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
       if (d.petsSaved) for (int k = 0; k < kPets; ++k) pets.pets[k] = d.pets[k];
@@ -2454,6 +2616,14 @@ int main(int argc, char **argv) {
   syncKids(true);
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   else settleAge(false);
+  if (crowd && openWorld && getenv("PVC_NEWCOMERS")) {  // test aid: newcomers today, to the first empty house of village n (1, 2...)
+    const int g = atoi(getenv("PVC_NEWCOMERS")) - 1;
+    for (int h = 0; h < int(world.houses.size()); ++h) {
+      bool lived = h == homeIdx || world.houses[size_t(h)].home;
+      for (int i = 0; i < crowd->count() && !lived; ++i) lived = crowd->house(i) == h && !village.passed(i);
+      if (!lived && houseGroup(h) == g) { bringNewcomers(h, talkHash(uint32_t(day) * 977u + uint32_t(g) + 5u), false); break; }
+    }
+  }
   if (crowd && getenv("PVC_LIST_KIDS"))  // test aid: the children
     for (const Child &k : village.children)
       printf("child: %-6s %s born %d age %.1f parents %s %s house %d npc %d at %.1f %.1f\n", k.name.c_str(), k.woman ? "F" : "M", k.born, childAgeAt(k, day, hour),
@@ -2660,6 +2830,12 @@ int main(int argc, char **argv) {
       printf("age: %-7s %5.1f %-12s%s%s\n", crowd->name(i), double(village.passed(i) ? float(village.passedAge[size_t(i)]) : crowd->age(i)),
              village.job(i) ? kJobName[village.job(i)] : "-", village.passed(i) ? (" passed on day " + std::to_string(village.passedDay[size_t(i)])).c_str() : "",
              size_t(i) < village.retiredJob.size() && village.retiredJob[size_t(i)] ? (std::string(" retired from ") + kJobName[village.retiredJob[size_t(i)]] + (village.heirOf[size_t(i)] >= 0 ? std::string(", to ") + crowd->name(village.heirOf[size_t(i)]) : std::string(", nobody to take it"))).c_str() : "");
+  if (crowd && getenv("PVC_LIST_HOUSES"))  // test aid: who lives in each house
+    for (int h = 0; h < int(world.houses.size()); ++h) {
+      std::string who;
+      for (int i = 0; i < crowd->count(); ++i) if (crowd->house(i) == h && !village.passed(i)) who += std::string(" ") + crowd->name(i) + "(" + std::to_string(int(crowd->age(i))) + ")";
+      printf("house %2d at %6.0f %6.0f%s:%s\n", h, world.houses[size_t(h)].door.x, world.houses[size_t(h)].door.z, h == homeIdx ? " (yours)" : "", who.c_str());
+    }
   applySeason(seasonOf(day), false);
   if (getenv("PVC_WORKFULL")) for (WorkThing &p : piles) p.amt = 1.f;  // test aid: the keepers' heaps full
   if (getenv("PVC_ROD")) village.rod = true;  // test aid: the fisher's rod already yours
@@ -4275,6 +4451,9 @@ int main(int argc, char **argv) {
         if (day / kSeasonDays != agedSeason) {  // a new season: everyone a year older; work handed on; the very old may pass on
           passedNow.clear();
           settleAge(true);
+          homeSaid.clear();
+          settleHomes(true);
+          for (const std::string &m : homeSaid) passNews.push_back(m);
           auto caps = [](std::string m) { for (char &ch : m) ch = char(std::toupper((unsigned char)ch)); return m; };
           for (int i : passedNow) {
             const int age = village.passedAge[size_t(i)];

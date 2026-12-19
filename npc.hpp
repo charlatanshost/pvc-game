@@ -216,7 +216,7 @@ struct NpcGroup { V3 home; int count; float radius; std::string name; };  // nam
 // Where a guest sits (NpcCrowd::setGuest): the way in and the seat, its height and facing.
 struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; };
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
-struct NpcHome { V3 door, out; bool mine = false; };  // mine: the player's (nobody lives in it)
+struct NpcHome { V3 door, out; bool mine = false, vacant = false; };  // mine: the player's (nobody lives in it); vacant: empty at the start
 
 class NpcCrowd {
  public:
@@ -231,7 +231,7 @@ class NpcCrowd {
       std::vector<std::pair<float, int>> near;  // houses around this green, nearest first
       for (int h = 0; h < int(homes_.size()); ++h) {
         V3 d = homes_[h].door - g.home; d.y = 0.f;
-        if (!homes_[h].mine && len(d) < g.radius + 25.f) near.push_back({len(d), h});
+        if (!homes_[h].mine && !homes_[h].vacant && len(d) < g.radius + 25.f) near.push_back({len(d), h});
       }
       std::sort(near.begin(), near.end());
       for (int k = 0; k < g.count && int(init.size()) < kMaxVillagers; ++k) {

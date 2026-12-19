@@ -1840,6 +1840,50 @@ int main() {
       // someone else's index moves with the villagers (more villages: shiftFrom)
       o.remember(12, kMemPeace, 30, -1, 14); o.shiftFrom(13, 2); CHECK(o.memoryOf(12, kMemPeace)->b == 16);
     }
+
+    printf("homes:\n");
+    {
+      Village o = v; Families G = F; VillageCtx hc = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{};
+      // newcomers: a couple, then their family of their own
+      Newcomer a; a.name = "Ylva"; a.surname = "Rook"; a.woman = 1; a.age = 31; a.day = 30; a.partner = 1; a.npc = 16;
+      Newcomer b = a; b.name = "Ole"; b.woman = 0; b.partner = 0; b.npc = 17;
+      o.newcomers = {a, b};
+      G.addNewcomer(16, "Rook", -1); G.addNewcomer(17, "Rook", 16);
+      CHECK(G.n == 18 && G.surnameOf(16) == "Rook" && G.partner[16] == 17 && G.partner[17] == 16 && G.kin(16, 17) == kKinPartner && G.kin(16, 0) == kKinNone);
+      hc.fam = &G;
+      for (const char *nm : {"Ylva", "Ole"}) { hc.names.push_back(nm); hc.ages.push_back(31.f); hc.group.push_back(0); hc.traits.push_back(kTraitShy); }
+      o.resize(18); o.growOld(18);
+      CHECK(o.newcomerOf(17) == 1 && o.newcomerOf(3) == -1 && o.newcomerNames(0) == "Ylva and Ole Rook");
+      CHECK(o.homeLine(hc, 16, s) && say("Ylva", s) && s.written.find("Ole and I came over on the boat today") != std::string::npos);
+      // a neighbour would like them welcomed: the friendliest grown one with no need of their own
+      o.mem[9].friendship = 90;
+      const int nb = o.welcomeFrom(hc, 0);
+      CHECK(nb == 9 && o.needs[9].kind == kNeedGift && o.needs[9].other == 16 && o.needs[9].item == 3);
+      TalkSpecial ws; o.mem[9].talks = 3; o.match.stage = 5; o.match.a = 2; o.match.b = 3; o.match.day = hc.day; CHECK(o.askNeed(hc, 9, ws) && say(kNm[9], ws) && ws.written.find("welcome") != std::string::npos && o.errand.target == 16);
+      { VillageCtx later = hc; later.day = 30 + 3 * kSeasonDays; CHECK(!o.welcoming(later, 16)); }
+      // word of them: their village, once, not from themselves; not when you've only just met
+      o.mem[4].talks = 3; o.mem[4].homeHeard = 0;
+      CHECK(o.homeLine(hc, 4, s) && say(kNm[4], s) && s.written.find("Ylva and Ole Rook") != std::string::npos && !o.homeLine(hc, 4, s));
+      o.mem[17].talks = 2; CHECK(!o.homeLine(hc, 17, s));
+      o.mem[6].talks = 0; CHECK(!o.homeLine(hc, 6, s));
+      { Village q = o; VillageCtx far = hc; far.group[16] = far.group[17] = 1; q.mem[5].talks = 2; CHECK(!q.homeLine(far, 5, s)); }  // (another village's)
+      // a grown child moved out: they say so, their parent says so, the rest of the village too; old news isn't
+      int kid = -1, par = -1;
+      for (int i = 2; i < 16 && kid < 0; ++i) for (int j = 0; j < 16; ++j) if (!o.passed(i) && !o.passed(j) && G.kin(i, j) == kKinParent) { kid = i; par = j; break; }
+      CHECK(kid >= 0);
+      o.moves.push_back({kid, 20, 31});
+      VillageCtx mc = hc; mc.day = 32;
+      for (int i : {kid, par, 12}) { o.mem[size_t(i)].talks = 3; o.mem[size_t(i)].homeHeard = 0; }
+      while (o.homeLine(mc, kid, s)) if (s.written.find("house of my own") != std::string::npos) break;
+      CHECK(s.written.find("house of my own") != std::string::npos && say(kNm[kid], s));
+      while (o.homeLine(mc, par, s)) if (s.written.find(kNm[kid]) != std::string::npos) break;
+      CHECK(s.written.find("My " + std::string(kNm[kid])) != std::string::npos && say(kNm[par], s));
+      { Village q = o; VillageCtx old = mc; old.day = 31 + 3 * kSeasonDays; q.mem[12].homeHeard = 0; while (q.homeLine(old, 12, s)) CHECK(s.written.find(kNm[kid]) == std::string::npos); }
+      o.shiftFrom(10, 3); CHECK(o.moves.back().i == (kid >= 10 ? kid + 3 : kid));
+      o.validate(5, 2); CHECK(std::all_of(o.moves.begin(), o.moves.end(), [](const HomeMove &m) { return m.i < 5; }));
+    }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

@@ -134,6 +134,7 @@ struct NpcMemory {
   int sweetGone = 0;           // your courting ended: they've a word to say about it
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
+  int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
   int workTold = 0;            // retiring or taking over a job: told you (1: retired, 2: took over)
   int elderDay = -1;           // an elder's memory of the old days: the day of the last one
   std::vector<SharedMem> shared; // things you did together (kMem; one each)
@@ -824,6 +825,14 @@ struct Child {
   int island = 0;            // one of the island's own young (worked out at the start: not saved)
   int npc = -1;              // their villager index once they walk (main.cpp; not saved)
 };
+// Newcomers (Village::newcomers): one or two people who come over the water to live in a house that has
+// stood empty (main.cpp settleHomes); partner: the other's index in newcomers (-1: alone); npc: their
+// villager index once here (main.cpp; not saved). A grown child moving into a house of their own: HomeMove.
+struct Newcomer { std::string name, surname; int woman = 0; uint32_t seed = 0; float age = 30.f; int group = 0, house = -1, day = 0, partner = -1, npc = -1; };
+struct HomeMove { int i = -1, house = -1, day = 0; };
+static const char *kNewNames[2][12] = {{"Ole", "Edvin", "Birger", "Folke", "Holger", "Ture", "Valter", "Elof", "Sten", "Alvar", "Gunnar", "Knut"},
+                                       {"Ylva", "Frida", "Sigrid", "Thea", "Ronja", "Linnea", "Elsie", "Juni", "Maja", "Stina", "Hilde", "Wilma"}};
+static const char *kNewSurnames[12] = {"Rook", "Quill", "Fenn", "Calder", "Merrow", "Ashdown", "Sedge", "Hallam", "Corrie", "Bramwell", "Tennant", "Lisle"};
 struct Expecting { int a = -1, b = -1, told = 0, due = 0; };  // a baby on the way to a and b (b may be kYou), born on day due
 static inline float childAgeAt(const Child &k, int day, float hour) { return (float(day - k.born) + hour / 24.f) / float(kSeasonDays); }
 static inline int childWalkDay(const Child &k) { return k.born + kSeasonDays; }  // (one year old)
@@ -1277,6 +1286,7 @@ struct Village {
     for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
     for (Expecting &e : expecting) { f(e.a); f(e.b); }
     for (Child &k : children) { f(k.pa); f(k.pb); }
+    for (HomeMove &m : moves) f(m.i);
     for (int &i : passings) f(i);
     if (passedDay.size() > size_t(b)) { passedDay.insert(passedDay.begin() + b, size_t(d), -1); passedAge.insert(passedAge.begin() + b, size_t(d), 0); }
     for (Errand *e : {&errand, &news}) { f(e->giver); f(e->target); }
@@ -1287,6 +1297,7 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
+    moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
       for (size_t k = m.shared.size(); k-- > 0;) {
         const SharedMem &e = m.shared[k];
@@ -1645,6 +1656,7 @@ struct Village {
       }
     }
     if (kidLine(c, i, s)) return true;  // a child: their own hello
+    if (homeLine(c, i, s)) return true; // newcomers' first hello; word of a move or newcomers
     if (!m.talks) return false;  // first meeting: the normal hello
     if (m.metFriend >= 0 && m.metFriend < int(c.names.size())) {  // the friend came
       const char *f = c.names[m.metFriend];
@@ -3361,6 +3373,99 @@ struct Village {
   // ---- children ----
   std::vector<Child> children;      // the island's young (island: from the start, not saved) and babies born since, in order
   std::vector<Expecting> expecting; // babies on the way
+  std::vector<Newcomer> newcomers;  // those who came over the water to live here, in order
+  std::vector<HomeMove> moves;      // grown children moved into a house of their own, in order
+  int newcomerOf(int npc) const { for (size_t k = 0; k < newcomers.size(); ++k) if (newcomers[k].npc == npc && npc >= 0) return int(k); return -1; }
+  // Moves and newcomers' arrivals, in order (kind 0: a move, who the villager; 1: newcomers, who the first of them)
+  struct HomeNews { int kind, who, day, nc; };
+  std::vector<HomeNews> homeNews() const {
+    std::vector<HomeNews> v;
+    for (const HomeMove &m : moves) v.push_back({0, m.i, m.day, -1});
+    for (size_t k = 0; k < newcomers.size(); ++k)
+      if (newcomers[k].npc >= 0 && (newcomers[k].partner < 0 || newcomers[k].partner > int(k))) v.push_back({1, newcomers[k].npc, newcomers[k].day, int(k)});
+    std::stable_sort(v.begin(), v.end(), [](const HomeNews &a, const HomeNews &b) { return a.day < b.day; });
+    return v;
+  }
+  // Newcomers k (and their partner): "Ylva and Ole Rook" / "Ylva Rook"
+  std::string newcomerNames(int k) const {
+    const Newcomer &a = newcomers[size_t(k)];
+    if (a.partner >= 0 && size_t(a.partner) < newcomers.size()) return a.name + " and " + newcomers[size_t(a.partner)].name + " " + a.surname;
+    return a.name + " " + a.surname;
+  }
+  // The newcomers' first hello (newcomer k, not met yet) or word of a move or newcomers: from the one who
+  // moved, their family, or anyone in that village (or a neighbour), each once and within two seasons
+  bool homeLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    char w[240], t[320];
+    if (const int k = newcomerOf(i); k >= 0 && m.talks == 0) {  // a newcomer, met for the first time
+      const Newcomer &a = newcomers[size_t(k)];
+      const std::string when = memWhen(a.day, c.day);
+      const bool two = a.partner >= 0 && size_t(a.partner) < newcomers.size() && newcomers[size_t(a.partner)].npc >= 0;
+      const char *p = two ? c.names[size_t(newcomers[size_t(a.partner)].npc)] : "";
+      if (two) snprintf(w, sizeof w, "Hello! I'm %s %s. %s and I came over on the boat %s, to the empty house. Is everyone here this friendly?", a.name.c_str(), a.surname.c_str(), p, when.c_str());
+      else snprintf(w, sizeof w, "Hello! I'm %s %s. I came over on the boat %s, to the empty house. I'm still finding my way about!", a.name.c_str(), a.surname.c_str(), when.c_str());
+      snprintf(t, sizeof t, "you are %s %s; you came over the water to live on the island %s. Greet the traveller, new and a little unsure.", a.name.c_str(), a.surname.c_str(), when.c_str());
+      s = {w, t, {a.surname}, -1};
+      return true;
+    }
+    if (m.talks == 0) return false;  // (first meeting: the normal hello)
+    const std::vector<HomeNews> v = homeNews();
+    while (m.homeHeard < int(v.size())) {
+      const HomeNews &e = v[size_t(m.homeHeard)];
+      ++m.homeHeard;
+      if (c.day - e.day > 2 * kSeasonDays || e.who < 0 || size_t(e.who) >= c.names.size() || passed(e.who)) continue;  // (old news)
+      const char *nm = c.names[size_t(e.who)];
+      const bool kin = c.fam && i < c.fam->n && e.who < c.fam->n && c.fam->kin(i, e.who) != kKinNone;
+      const int kind = c.fam && i < c.fam->n && e.who < c.fam->n ? c.fam->kin(i, e.who) : kKinNone;
+      if (e.kind == 0) {
+        if (e.who == i) {
+          snprintf(w, sizeof w, "%s", "I've a house of my own now - the empty one! It echoes a bit. Come by and see it some time.");
+          snprintf(t, sizeof t, "%s", "you've just moved into a house of your own, the empty one in your village. Invite the traveller round, proud.");
+          s = {w, t, {"house"}, -1};
+        } else if (kind == kKinChild) {
+          snprintf(w, sizeof w, "My %s has a house of their own now. I'm proud, but the place is so quiet without them!", nm);
+          snprintf(t, sizeof t, "your grown child %s has moved into a house of their own. You're proud, and miss them.", nm);
+          s = {w, t, {nm}, -1};
+        } else if (kin || c.groupOf(e.who) == c.groupOf(i)) {
+          snprintf(w, sizeof w, "Did you hear? %s has moved into the empty house. A place of their own at last!", nm);
+          snprintf(t, sizeof t, "%s has moved into the empty house in the village, a place of their own. Tell the traveller.", nm);
+          s = {w, t, {nm}, -1};
+        } else continue;
+        return true;
+      }
+      if (e.nc < 0 || newcomerOf(i) >= 0 || c.groupOf(e.who) != c.groupOf(i)) continue;  // (newcomers: their own village tells of them)
+      const Newcomer &a = newcomers[size_t(e.nc)];
+      const std::string names = newcomerNames(e.nc);
+      const bool two = a.partner >= 0;
+      snprintf(w, sizeof w, two ? "Have you met %s? They came over on the boat to live in the empty house. Do go and say hello!"
+                                : "Have you met %s? New here - came over on the boat to live in the empty house. Do say hello!", names.c_str());
+      snprintf(t, sizeof t, "%s came over the water to live in the empty house in the village. Ask the traveller to go and say hello.", names.c_str());
+      s = {w, t, {a.surname}, -1};
+      return true;
+    }
+    return false;
+  }
+  // Newcomers k have arrived: a neighbour would like you to take them something to welcome them
+  // (a need: kNeedGift of a loaf of bread; offer says it as a welcome). The neighbour: someone grown in
+  // their village with no need of their own, the friendliest to you first. Returns them (-1: nobody).
+  int welcomeFrom(const VillageCtx &c, int k) {
+    if (k < 0 || size_t(k) >= newcomers.size() || newcomers[size_t(k)].npc < 0) return -1;
+    const int who = newcomers[size_t(k)].npc;
+    int best = -1, bf = -1;
+    for (int j = 0; j < int(c.names.size()) && size_t(j) < needs.size(); ++j) {
+      if (j == who || passed(j) || newcomerOf(j) >= 0 || c.groupOf(j) != c.groupOf(who) || ageOf(c, j) < 18.f || needs[size_t(j)].kind != kNeedNone) continue;
+      if (errand.kind != kErrNone && errand.giver == j) continue;
+      const int f = size_t(j) < mem.size() ? mem[size_t(j)].friendship : 0;
+      if (f > bf) { bf = f; best = j; }
+    }
+    if (best >= 0) needs[size_t(best)] = {kNeedGift, who, 3, c.day, 0};  // (a loaf of bread)
+    return best;
+  }
+  bool welcoming(const VillageCtx &c, int target) const {  // (a gift to newcomers who came this season or last)
+    const int k = newcomerOf(target);
+    return k >= 0 && c.day - newcomers[size_t(k)].day <= 2 * kSeasonDays;
+  }
   std::vector<int> births;          // children born at the last newDay (indices; main.cpp takes them: takeBirths)
   int kidsBegun = 0;                // a new game: the first couple has told their news
   int familyNo = -1;                // the day you and your partner last said not yet to a family
@@ -4823,6 +4928,11 @@ struct Village {
       snprintf(w, sizeof w, "I've caught a fever I can't shake. The herbs that grow out by %s would help... would you pick me some?", p.c_str());
       snprintf(t, sizeof t, "you are ill with a fever; weakly ask the traveller to pick you some herbs that grow at %s.", p.c_str());
       s = {w, t, {"herbs", p}, -1};
+    } else if (e.kind == kErrDeliver && welcoming(c, e.target)) {
+      const char *item = kErrandItems[e.item][0], *to = c.names[e.target];
+      snprintf(w, sizeof w, "Have you met %s yet? New here, from over the water. Would you take them this %s from me, to say welcome?", to, item);
+      snprintf(t, sizeof t, "ask the traveller a favor: %s has just come over the water to live here; would they take them this %s from you, as a welcome. You hand it over now.", to, item);
+      s = {w, t, {kErrandItems[e.item][1], to}, -1};
     } else if (e.kind == kErrDeliver) {
       const char *item = kErrandItems[e.item][0], *to = c.names[e.target];
       snprintf(w, sizeof w, (h >> 13) & 1u ? "Could you do me a favor? Take this %s to %s for me. You'll find them about the village."
