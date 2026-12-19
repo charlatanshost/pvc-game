@@ -4063,6 +4063,9 @@ int main(int argc, char **argv) {
           static std::string famWords;
           famWords = village.familySummary(villageCtx(), talkNpc);
           if (!famWords.empty()) ti.family = famWords.c_str();
+          static std::string memWords;
+          memWords = village.memorySummary(villageCtx(), talkNpc);
+          if (!memWords.empty()) ti.shared = memWords.c_str();
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -4481,7 +4484,7 @@ int main(int argc, char **argv) {
             if (walkedDay.size() < size_t(crowd->count())) walkedDay.resize(size_t(crowd->count()), -1);
             const bool counts = walkT >= 60.f && walkedDay[size_t(w)] != day;
             walkedDay[size_t(w)] = day;
-            if (counts) { NpcMemory &m = village.mem[size_t(w)]; m.friendship = std::min(100, m.friendship + kFriendWalk); }
+            if (counts) { NpcMemory &m = village.mem[size_t(w)]; m.friendship = std::min(100, m.friendship + kFriendWalk); village.remember(w, kMemWalk, day); }
             if (bye != "-") say(std::string(crowd->name(w)) + ": " + bye, 4.5f);
             for (char &ch : toast) ch = char(std::toupper((unsigned char)ch));
             if (talkLog) printf("walk: %s goes home after %.0f s%s\n", crowd->name(w), walkT, counts ? " (friendship up)" : "");
@@ -4637,6 +4640,7 @@ int main(int argc, char **argv) {
               const V3 me = game ? gameHost->pos : cam.pos;
               if (std::hypot(me.x - at.x, me.z - at.z) < 14.f && village.weddingSeen != e.wedDay) {  // you came
                 village.weddingSeen = e.wedDay; ++village.life.weddings;
+                village.remember(e.a, kMemWedding, day, -1, e.b); village.remember(e.b, kMemWedding, day, -1, e.a);
               }
               static float logT = 0.f;
               if (loveLog && (logT += dt) > 5.f) {
@@ -5404,6 +5408,16 @@ int main(int argc, char **argv) {
               ls.push_back({fr.empty() ? std::string("FRIENDS: NONE TO SPEAK OF") : "FRIENDS: " + names(fr), 0xd8d8d8});
               if (q >= 0) ls.push_back({"HAD WORDS WITH " + up(crowd->name(q)) + (lv ? " - YOU COULD HELP THEM MAKE PEACE" : ""), 0xffb080});
               else if (!rv.empty()) ls.push_back({"DOESN'T GET ON WITH " + names(rv), 0xd8d8d8});
+            }
+            {  // what you've done together (errand.hpp kMem): the latest three
+              const std::vector<const SharedMem *> sm = village.memories(i, 3);
+              std::string t;
+              for (const SharedMem *e : sm) {  // (short: as many as fit on the line)
+                const std::string one = village.memoryTitle(vc, i, *e, false);
+                if (!t.empty() && t.size() + 2 + one.size() > 50) break;
+                t += (t.empty() ? "" : ", ") + one;
+              }
+              if (!t.empty()) ls.push_back({"TOGETHER: " + t, 0xc8e0ff});
             }
             {  // their family (family.hpp): those you've met by name, absent ones once they've told you; and their sweetheart
               const std::vector<Village::KinFact> ff = village.familyFacts(vc, i);

@@ -50,6 +50,7 @@ struct TalkInfo {
   const char *boatOut = nullptr;                   // a fisher out in their boat on the lake now (their name; not this villager)
   bool boated = false;                             // this villager was out in their boat this morning
   const char *family = nullptr;                    // their family (errand.hpp Village::familySummary: "Mara (your partner), ...")
+  const char *shared = nullptr;                    // what they and the traveller have done together (Village::memorySummary)
   int mood = 0;                                    // how they feel (errand.hpp kMood: 0 content, 1 happy, 2 elated, 3 sad, 4 cross, 5 tired, 6 unwell)
 };
 
@@ -245,6 +246,7 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   else if (t.market && t.hour < 13.f)
     who += std::string("It is market day in ") + t.market + ": stalls are out on the green this morning.\n";
   if (t.family) who += std::string("Your family: ") + t.family + ".\n";
+  if (t.shared) who += std::string("Things you and the traveller have done together: ") + t.shared + ".\n";
   if (t.boated) who += "You rowed out on the lake in your boat this morning to fish, and came back with a good catch.\n";
   else if (t.boatOut) who += std::string(t.boatOut) + ", the fisher, is out on the lake in their rowing boat right now.\n";
   else if (t.village && t.from)

@@ -78,6 +78,15 @@ struct Errand {
 };
 constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the item up
 
+// Shared memories (Village::remember): things you and a villager did together, one per kind (the
+// latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
+// in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
+enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemKinds };
+[[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
+                                                  "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING"};
+struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 struct NpcMemory {
   int talks = 0;        // lines heard from them (0 = never met)
   int orbTold = -1;     // the orb they last pointed you to
@@ -127,6 +136,8 @@ struct NpcMemory {
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
   int workTold = 0;            // retiring or taking over a job: told you (1: retired, 2: took over)
   int elderDay = -1;           // an elder's memory of the old days: the day of the last one
+  std::vector<SharedMem> shared; // things you did together (kMem; one each)
+  int recallDay = -1;          // the last day they brought one up
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -1253,7 +1264,10 @@ struct Village {
     if (mem.size() > size_t(b)) mem.insert(mem.begin() + b, size_t(d), NpcMemory{});
     if (needs.size() > size_t(b)) needs.insert(needs.begin() + b, size_t(d), NpcNeed{});
     for (NpcNeed &n : needs) f(n.other);
-    for (NpcMemory &m : mem) f(m.metFriend);
+    for (NpcMemory &m : mem) {
+      f(m.metFriend);
+      for (SharedMem &e : m.shared) if (e.b >= 0) f(e.b);  // (another villager: peace, a match, their wedding)
+    }
     if (relN > b) {
       std::vector<int> o(size_t((relN + d) * (relN + d)), 0);
       for (int x = 0; x < relN; ++x) for (int y = 0; y < relN; ++y) { int X = x, Y = y; f(X); f(Y); o[size_t(X * (relN + d) + Y)] = relD[size_t(x * relN + y)]; }
@@ -1273,6 +1287,11 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
+    for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
+      for (size_t k = m.shared.size(); k-- > 0;) {
+        const SharedMem &e = m.shared[k];
+        if ((e.kind == kMemPeace || e.kind == kMemMatch || e.kind == kMemWedding) && !who(e.b)) m.shared.erase(m.shared.begin() + long(k));
+      }
     for (size_t k = couples.size(); k-- > 0;) {  // love: those that can't be (a smaller village, a broken save) are dropped
       const Couple &e = couples[k];
       bool dup = false;
@@ -1876,6 +1895,7 @@ struct Village {
     if (projLine(c, i, s)) return true;    // the village project: brought up, or a stage done
     if (yardLine(c, i, s)) return true;    // something new in your yard
     if (petLine(c, i, s)) return true;     // your pet, met; or word of a stray
+    if (memoryLine(c, i, s)) return true;  // something you did together (every third day at most)
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {"There's my favorite traveller! It's always good to see you.",
@@ -1925,6 +1945,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     m.lentDay = c.day;
     m.friendship = std::min(100, m.friendship + kFriendLent);
+    remember(i, kMemLend, c.day, job(i));
     const int it = jobProduct(job(i), seasonOf(c.day));
     if (it < 0) { r = "Many hands make light work! Thank you. The green's never looked so tidy."; return -1; }
     bag.resize(size_t(kItemKinds));
@@ -1961,6 +1982,7 @@ struct Village {
       s.writtenOnly = true;
       if (errand.kind != kErrNone && errand.giver == i) finish(i);  // their errand, done another way
       else { d = NpcNeed{}; ++favors; ++m.helped; m.friendship = std::min(100, m.friendship + kFriendHelp); lastHelped_ = i; }
+      remember(i, kMemHelp, c.day);
       giftItem = giftFrom = -1;  // no reward for a gift
       m.giftDay = c.day;
       return true;
@@ -1997,6 +2019,7 @@ struct Village {
     }
     s = {w, t, {word}, -1};
     s.writtenOnly = true;
+    if (m.giftDay != c.day && (isDish(item) || isCraft(item) || item == likes(c, i))) remember(i, kMemGift, c.day, item);  // (one to treasure)
     m.friendship = std::min(100, std::max(0, m.friendship + df));
     m.giftDay = c.day;
     return true;
@@ -2130,6 +2153,7 @@ struct Village {
     NpcMemory &m = mem[size_t(g)];
     m.story = (k >= kStoryFirsts ? kStoryChapters : 0) + ch; m.storyDay = c.day;
     ++favors; ++m.helped;
+    remember(g, kMemHelp, c.day);
     m.friendship = std::min(100, m.friendship + kFriendHelp + (ch == kStoryChapters ? kFriendStory : 0));
     if (ch == kStoryChapters) {
       if (k == kStoryFriends && errand.target >= 0) {
@@ -2462,6 +2486,7 @@ struct Village {
       d.hinted = 1;
       return true;
     }
+    if ((talkHash(c.seed * 3u + uint32_t(c.day) * 57u + uint32_t(i) * 11u) & 1u) && memoryLine(c, i, s)) return true;  // something you did together
     if ((talkHash(c.seed + uint32_t(c.day) * 31u + uint32_t(i) * 7u) & 1u) && familyLine(c, i, s)) return true;  // their family, a little at a time
     if (relGossip(c, i, s)) return true;  // ... or who's fallen out, or made up
     // ... or what someone likes
@@ -2709,6 +2734,12 @@ struct Village {
     }
     if (good && act == kSocPicnic && !invited && (r.food = picnicFood()) >= 0) --bag[size_t(r.food)];
     if (good) addLift(i, now, kLift[act], kMoodHappy);
+    if (good) {  // worth remembering: a hug or cheering up when they were low, a joke, a dance, catch, a song, a picnic, making peace
+      static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1};
+      const bool low = md.kind == kMoodSad || md.kind == kMoodCross || md.kind == kMoodTired || md.kind == kMoodUnwell;
+      if (kMemOf[act] >= 0 && (act != kSocHug || low) && (act != kSocPeace || other >= 0))
+        remember(i, kMemOf[act], c.day, act == kSocPicnic ? r.food : -1, act == kSocPeace ? other : -1);
+    }
     else if (kSting[act]) addLift(i, now, kSting[act], act == kSocHug || act == kSocTease ? kMoodCross : kMoodSad);
     r.npcMood = mood(c, i).kind;
     // how they react, and what they say
@@ -3043,6 +3074,7 @@ struct Village {
       r.line = invited ? "You said yes! Oh - I've been carrying that question about for days!" : "Yes! Yes, of course! Oh, wait till everyone hears!";
     } else {
       sweet = i; sweetStage = kCourting; sweetDay = c.day; sweetWed = -1;
+      remember(i, kMemSweet, c.day);
       r.line = invited ? "Really? Oh, I hoped you'd say that!" : tr == kTraitShy ? "Oh! Yes. I mean - yes. I'd like that very much." : "Yes! I was beginning to wonder if you'd ever ask!";
     }
     r.friendDelta = 5;
@@ -3134,6 +3166,7 @@ struct Village {
   void sweetMarry(const VillageCtx &c) {
     if (sweet < 0 || sweetStage != kEngaged) return;
     sweetStage = kMarried; sweetDay = c.day; ++life.weddings;
+    remember(sweet, kMemOurWedding, c.day);
     if (size_t(sweet) < mem.size()) mem[size_t(sweet)].friendship = std::min(100, mem[size_t(sweet)].friendship + 10);
     for (NpcMemory &o : mem) o.sweetSeen = 0;
   }
@@ -3577,6 +3610,7 @@ struct Village {
     const int ch = errand.story % 4;
     NpcMemory &m = mem[size_t(match.a)];
     ++favors; ++m.helped;
+    remember(match.a, kMemHelp, c.day);
     m.friendship = std::min(100, m.friendship + kFriendHelp);
     match.stage = ch; match.day = c.day;
     if (ch == 3) { match.stage = 4; match.dateDay = c.hour < kDateAsk - 0.5f ? c.day : c.day + 1; }
@@ -3604,6 +3638,7 @@ struct Village {
       ++life.matched;
       startCourting(c, a, b, c.day);
       for (int k : {a, b}) { mem[size_t(k)].friendship = std::min(100, mem[size_t(k)].friendship + kFriendMatch); addLift(k, now, 30, kMoodElated); }
+      remember(a, kMemMatch, c.day, -1, b); remember(b, kMemMatch, c.day, -1, a);
     } else {
       addLift(a, now, -24, kMoodSad);
       relAdd(c, a, b, -3);
@@ -3918,6 +3953,178 @@ struct Village {
     } else if (w.empty()) w = "Nobody, that I've heard! Though I've my suspicions about one or two...";
     s = {w, "", {}, -1};
     s.writtenOnly = true;
+  }
+  // ---- shared memories (kMem) ----
+  // You and villager i did something together worth remembering (the latest of each kind, counted)
+  void remember(int i, int kind, int day, int a = -1, int b = -1) {
+    if (i < 0 || kind < 0 || kind >= kMemKinds) return;
+    if (size_t(i) >= mem.size()) mem.resize(size_t(i) + 1);
+    std::vector<SharedMem> &v = mem[size_t(i)].shared;
+    for (SharedMem &e : v)
+      if (e.kind == kind) { if (e.day != day) ++e.n; e.day = day; e.a = a; e.b = b; return; }
+    v.push_back({kind, day, a, b, 1, -1});
+  }
+  const SharedMem *memoryOf(int i, int kind) const {
+    if (size_t(i) >= mem.size()) return nullptr;
+    for (const SharedMem &e : mem[size_t(i)].shared) if (e.kind == kind) return &e;
+    return nullptr;
+  }
+  // When it was, as they'd say it on day `now` ("the other day", "earlier this spring", "last summer", "years ago")
+  static std::string memWhen(int day, int now) {
+    static const char *kSeason[] = {"spring", "summer", "autumn", "winter"};
+    const int d = now - day;
+    if (d <= 0) return "today";
+    if (d == 1) return "yesterday";
+    if (d < 4) return "the other day";
+    if (d >= 2 * kYearDays) return "years ago now";
+    if (d >= kYearDays) return "a year or so back";
+    if (seasonOf(day) == seasonOf(now) && d < kSeasonDays) return std::string("earlier this ") + kSeason[seasonOf(day)];
+    return std::string("last ") + kSeason[seasonOf(day)];
+  }
+  // What it was, in the villager book ("A PICNIC - LAST SPRING")
+  std::string memoryTitle(const VillageCtx &c, int i, const SharedMem &e, bool when = true) const {
+    std::string t = kMemName[std::clamp(e.kind, 0, kMemKinds - 1)];
+    if (e.kind == kMemPicnic && e.n > 1) t = "PICNICS";
+    else if (e.kind == kMemGift && e.a >= 0 && e.a < kItemKinds) t = std::string("THE ") + kErrandItems[e.a][0];
+    else if ((e.kind == kMemPeace || e.kind == kMemMatch) && e.b >= 0 && size_t(e.b) < c.names.size())
+      t += std::string(" WITH ") + c.names[size_t(e.b)];
+    (void)i;
+    if (when) t += " - " + memWhen(e.day, c.day);
+    for (char &ch : t) ch = char(std::toupper((unsigned char)ch));
+    return t;
+  }
+  // Villager i brings up something you did together (false: nothing to, or not today): not before
+  // they're FRIENDLY, at most every third day, something at least two days old, and each thing once
+  // until it happens again (or a year has gone by)
+  bool memoryLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (level(i) < 1 || m.talks < 1 || (m.recallDay >= 0 && c.day - m.recallDay < 3) || m.shared.empty()) return false;
+    std::vector<size_t> can;
+    for (size_t k = 0; k < m.shared.size(); ++k) {
+      const SharedMem &e = m.shared[k];
+      if (c.day - e.day < 2) continue;
+      if (e.told >= e.day && c.day - e.told < kYearDays) continue;
+      if ((e.kind == kMemPeace || e.kind == kMemMatch || e.kind == kMemWedding) && (e.b < 0 || passed(e.b))) continue;  // (theirs is gone: lossLine speaks of them)
+      can.push_back(k);
+    }
+    if (can.empty()) return false;
+    const uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 131u + uint32_t(i) * 17u);
+    SharedMem &e = m.shared[can[(h >> 8) % can.size()]];
+    const std::string when = memWhen(e.day, c.day);
+    const char *wn = when.c_str();
+    const char *b = e.b >= 0 && size_t(e.b) < c.names.size() ? c.names[size_t(e.b)] : "";
+    const char *it = e.a >= 0 && e.a < kItemKinds ? kErrandItems[e.a][0] : "";
+    static const char *kJobWork[] = {"work", "nets", "fields", "logs", "green"};
+    const bool many = e.n >= 3, joker = c.traitOf(i) == kTraitJoker;
+    char w[240], t[320];
+    std::vector<std::string> must;
+    switch (e.kind) {
+      case kMemPicnic:
+        if (many) snprintf(w, sizeof w, "All our picnics... that %s %s was the best of them, mind. When's the next one?", it[0] ? it : "lunch", wn);
+        else snprintf(w, sizeof w, "Remember our picnic %s? Sitting out on the grass like that. We should do it again.", wn);
+        snprintf(t, sizeof t, "you and the traveller had a picnic together %s. Remember it fondly; suggest another.", wn);
+        must = {"picnic"};
+        break;
+      case kMemCatch:
+        snprintf(w, sizeof w, joker ? "I'm still sore from our game of catch %s. You throw like a mule kicks!" : "I still smile about our game of catch %s. You've quite an arm!", wn);
+        snprintf(t, sizeof t, "you and the traveller played catch together %s. Bring it up, smiling.", wn);
+        must = {"catch"};
+        break;
+      case kMemSong:
+        snprintf(w, sizeof w, "That song we sang by the fire %s... I've been humming it ever since.", wn);
+        snprintf(t, sizeof t, "you and the traveller sang a song together by the fire %s; you can't get it out of your head.", wn);
+        must = {"song"};
+        break;
+      case kMemDance:
+        snprintf(w, sizeof w, joker ? "Remember our dance %s? My poor feet still haven't forgiven you!" : "Remember our dance %s? I hadn't danced like that in years.", wn);
+        snprintf(t, sizeof t, "you danced with the traveller %s. Remember it warmly.", wn);
+        must = {"dance"};
+        break;
+      case kMemHug:
+        snprintf(w, sizeof w, "You know, that hug %s came just when I needed it. Thank you.", wn);
+        snprintf(t, sizeof t, "the traveller hugged you %s, just when you needed it. Thank them, a little shyly.", wn);
+        must = {"hug"};
+        break;
+      case kMemJoke:
+        snprintf(w, sizeof w, "I told your joke to half the village %s. Nobody laughed like I did!", wn);
+        snprintf(t, sizeof t, "the traveller told you a joke %s that you've since retold to everyone. Say so, laughing.", wn);
+        must = {"joke"};
+        break;
+      case kMemCheer:
+        snprintf(w, sizeof w, "You cheered me up %s, when I was low. I haven't forgotten that.", wn);
+        snprintf(t, sizeof t, "you were low %s and the traveller cheered you up. Say you haven't forgotten.", wn);
+        must = {"cheered"};
+        break;
+      case kMemPeace:
+        snprintf(w, sizeof w, "If you hadn't talked me round %s, %s and I might still not be speaking.", wn, b);
+        snprintf(t, sizeof t, "the traveller helped you make peace with %s %s. Thank them for it.", b, wn);
+        must = {b};
+        break;
+      case kMemGift:
+        snprintf(w, sizeof w, isDish(e.a) ? "That %s you cooked me %s... I can still taste it." : isCraft(e.a) ? "I still have that %s you made me %s. It's one of my favorite things."
+                              : "That %s you brought me %s? Still my favorite. You remembered!", it, wn);
+        snprintf(t, sizeof t, "the traveller gave you a %s %s and you still treasure the memory.", it, wn);
+        must = {kErrandItems[std::clamp(e.a, 0, kItemKinds - 1)][1]};
+        break;
+      case kMemLend:
+        snprintf(w, sizeof w, many ? "You've lent me a hand at the %s more times than I can count. I'm grateful, truly."
+                                   : "Thanks again for the hand with the %s %s. Made the day fly by.", kJobWork[std::clamp(e.a, 0, 4)], wn);
+        snprintf(t, sizeof t, "the traveller helped you at your work %s. Thank them again.", wn);
+        must = {kJobWork[std::clamp(e.a, 0, 4)]};
+        break;
+      case kMemHelp:
+        if (many) snprintf(w, sizeof w, "%s", "You've helped me more times than I can count. Not many would.");
+        else snprintf(w, sizeof w, "I haven't forgotten how you helped me %s. Not many would have bothered.", wn);
+        snprintf(t, sizeof t, "the traveller did you a favor %s and you haven't forgotten it.", wn);
+        must = {"help"};
+        break;
+      case kMemWalk:
+        snprintf(w, sizeof w, many ? "I do like our walks. That one %s especially. Shall we go again soon?" : "That walk we took %s was lovely. We should go again some time.", wn);
+        snprintf(t, sizeof t, "you went for a walk with the traveller %s. Say you'd like to go again.", wn);
+        must = {"walk"};
+        break;
+      case kMemWedding:
+        snprintf(w, sizeof w, "You came to our wedding %s. %s and I still talk about it.", wn, b);
+        snprintf(t, sizeof t, "the traveller came to your wedding to %s %s. Say you both still talk about it.", b, wn);
+        must = {"wedding"};
+        break;
+      case kMemSweet:
+        snprintf(w, sizeof w, "Do you remember the day I said yes? That was %s, and my heart was going like a drum!", wn);
+        snprintf(t, sizeof t, "you said yes when the traveller asked you out, %s. Remember it, glowing.", wn);
+        must = {"yes"};
+        break;
+      case kMemOurWedding:
+        snprintf(w, sizeof w, "Our wedding day, %s, under the arbor with everyone there... the best day of my life.", wn);
+        snprintf(t, sizeof t, "you married the traveller %s under the arbor. Remember it lovingly.", wn);
+        must = {"wedding"};
+        break;
+      default:  // kMemMatch
+        snprintf(w, sizeof w, "If it weren't for you, %s and I might never have found each other. I won't forget it.", b);
+        snprintf(t, sizeof t, "the traveller brought you and %s together. Thank them.", b);
+        must = {b};
+    }
+    s = {w, t, must, -1};
+    e.told = c.day; m.recallDay = c.day;
+    return true;
+  }
+  // For the language model and the villager book: the things you've done together, the latest first (at most n)
+  std::vector<const SharedMem *> memories(int i, size_t n = 3) const {
+    std::vector<const SharedMem *> v;
+    if (size_t(i) >= mem.size()) return v;
+    for (const SharedMem &e : mem[size_t(i)].shared) v.push_back(&e);
+    std::stable_sort(v.begin(), v.end(), [](const SharedMem *x, const SharedMem *y) { return x->day > y->day; });
+    if (v.size() > n) v.resize(n);
+    return v;
+  }
+  std::string memorySummary(const VillageCtx &c, int i) const {
+    std::string o;
+    for (const SharedMem *e : memories(i, 4)) {
+      std::string one = memoryTitle(c, i, *e);
+      for (char &ch : one) ch = char(std::tolower((unsigned char)ch));
+      o += (o.empty() ? "" : "; ") + one;
+    }
+    return o;
   }
   void askAbout(const VillageCtx &c, int i, int what, TalkSpecial &s) {
     if (what == kAskFamily) askFamily(c, i, s);
@@ -4538,6 +4745,7 @@ struct Village {
     if (size_t(errand.giver) < needs.size()) needs[size_t(errand.giver)] = NpcNeed{};  // met
     ++favors;
     ++mem[size_t(errand.giver)].helped;
+    remember(errand.giver, kMemHelp, needDay);
     NpcMemory &g = mem[size_t(errand.giver)];
     g.friendship = std::min(100, g.friendship + kFriendHelp);
     if (errand.target >= 0 && errand.kind == kErrDeliver) mem[size_t(errand.target)].friendship = std::min(100, mem[size_t(errand.target)].friendship + kFriendHelped);

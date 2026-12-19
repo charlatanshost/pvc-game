@@ -124,6 +124,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 105_brackenford.png | Brackenford, over the hills on the far southern shore, in the late afternoon |
 | 105_ashcombe.png | Ashcombe from above, in its green valley in the east |
 | 106_ask_about.png | ASK ABOUT... YOUR FAMILY: a villager names their kin, the living and the lost |
+| 107_memories.png | A friend remembering your picnics together (`tests/golden/memory_save.txt`) |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |

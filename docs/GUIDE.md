@@ -389,6 +389,16 @@ you're FRIENDLY, who they don't get on with or had words with), 4 WHAT THEY MAKE
 you know each other, or more) and 5 WHO'S COURTING WHO (the courting and engaged couples of
 their village, themselves included). E goes back.
 
+**Shared memories.** Villagers remember things you did together: a picnic (and what you shared),
+a game of catch, a song by the fire, a dance, a hug or cheering them up when they were low, your
+joke, making peace for them, a gift worth keeping (something you cooked or made, or their
+favorite), a hand at their work, a favor done, a walk, their wedding (if you came), the day they
+said yes to you and your own wedding, and bringing them together with their sweetheart. Once
+you're FRIENDLY they bring one up now and then, as a hello or later in a talk ("That walk we took
+last spring was lovely"): at most every third day, each thing once until it happens again or a
+year has gone by. The villager book lists the latest under TOGETHER, and a language model is told
+of them too.
+
 **Moods.** Each villager has a mood, shown beside their name when you talk (HAPPY, IN HIGH
 SPIRITS, SAD, CROSS, TIRED, UNWELL; nothing when they're content) and on their face. It comes
 from their nature (a cheerful soul starts higher than a worrier; a grumpy one turns cross

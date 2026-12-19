@@ -1786,6 +1786,60 @@ int main() {
       CHECK(Village::nameList(many) == "Alva, Bram, Cora and others" && Village::nameList({"Alva", "Bram"}) == "Alva and Bram");
       Village o = v; for (int k = 0; k < 6; ++k) { Child b; b.name = kBabyNames[k & 1][k]; b.pa = 0; b.pb = -1; b.born = 25; o.children.push_back(b); }
       o.askAbout(pc, 0, kAskFamily, s); CHECK(quiet(kNm[0], s) && s.written.find("and others") != std::string::npos); }
+
+    printf("shared memories:\n");
+    CHECK(Village::memWhen(30, 30) == "today" && Village::memWhen(29, 30) == "yesterday" && Village::memWhen(27, 30) == "the other day" && Village::memWhen(22, 30) == "last winter"
+          && Village::memWhen(29, 34) == "earlier this spring" && Village::memWhen(2, 31) == "a year or so back" && Village::memWhen(2, 70) == "years ago now");
+    {
+      Village o = v;
+      o.remember(4, kMemPicnic, 20, kItemDish); o.remember(4, kMemPicnic, 20, kItemDish);
+      CHECK(o.memoryOf(4, kMemPicnic) && o.memoryOf(4, kMemPicnic)->n == 1);  // (the same day: once)
+      o.remember(4, kMemPicnic, 22, kItemDish + 1);
+      CHECK(o.memoryOf(4, kMemPicnic)->n == 2 && o.memoryOf(4, kMemPicnic)->day == 22 && o.mem[4].shared.size() == 1);
+      VillageCtx d = pc; d.day = 23;
+      CHECK(!o.memoryLine(d, 4, s));                       // (too fresh)
+      d.day = 24; CHECK(o.memoryLine(d, 4, s) && say(kNm[4], s) && s.written.find("picnic") != std::string::npos);
+      d.day = 25; CHECK(!o.memoryLine(d, 4, s));           // (not two days running)
+      d.day = 40; CHECK(!o.memoryLine(d, 4, s));           // (told: not again until it happens again)
+      o.remember(4, kMemPicnic, 41); d.day = 44; CHECK(o.memoryLine(d, 4, s));
+      d.day = 44 + kYearDays + 3; CHECK(o.memoryLine(d, 4, s));  // (a year on: fond again)
+      o.mem[6].friendship = 5; o.remember(6, kMemDance, 20); d.day = 30; CHECK(!o.memoryLine(d, 6, s));  // (not till FRIENDLY)
+      // every kind, from everyone, passes the checks
+      int lines = 0;
+      for (int k = 0; k < kMemKinds; ++k) {
+        Village q = o;
+        for (int i = 2; i < 16; ++i) {
+          if (q.passed(i)) continue;
+          q.mem[size_t(i)].shared.clear(); q.mem[size_t(i)].recallDay = -1; q.mem[size_t(i)].friendship = 50;
+          const int b = i == 4 ? 5 : 4;
+          for (int n = 0; n < (i % 3 == 0 ? 3 : 1); ++n) q.remember(i, k, 20 + n, k == kMemGift ? kItemCraft + i % 4 : k == kMemLend ? 1 + i % 4 : k == kMemPicnic ? kItemDish : -1, b);
+          VillageCtx dd = pc; dd.day = 20 + i * 3;
+          TalkSpecial t;
+          if (q.memoryLine(dd, i, t)) { ++lines; t.writtenOnly = true; CHECK(quiet(kNm[i], t) && t.task.size() < 240); if (i == 9) say(kNm[i], t); }
+          else CHECK(false);
+        }
+      }
+      CHECK(lines > 100);
+      // the book: the latest first
+      o.remember(4, kMemGift, 50, kItemCraft + 1);
+      { VillageCtx bc = pc; bc.day = 52;
+        const auto mm = o.memories(4, 3);
+        CHECK(mm.size() == 2 && mm[0]->kind == kMemGift && o.memoryTitle(bc, 4, *mm[0]) == "THE HERB SACHET - THE OTHER DAY");
+        printf("  book: %s, %s\n", o.memoryTitle(bc, 4, *mm[0]).c_str(), o.memoryTitle(bc, 4, *mm[1]).c_str()); }
+      // made at the moment: lending a hand, a treasured gift (not a plain one), making peace
+      std::string r;
+      VillageCtx lc = pc; lc.day = 31;
+      o.jobs[5] = kJobFarmer; o.lendDone(lc, 5, r); CHECK(o.memoryOf(5, kMemLend) && o.memoryOf(5, kMemLend)->a == kJobFarmer);
+      o.bag.assign(size_t(kItemKinds), 2);
+      TalkSpecial gs; o.give(lc, 6, kItemCraft, gs); CHECK(o.memoryOf(6, kMemGift) && o.memoryOf(6, kMemGift)->a == kItemCraft);
+      o.give(lc, 8, 1, gs); CHECK(!o.memoryOf(8, kMemGift) || Village::likes(lc, 8) == 1);  // (a letter)
+      bool picnicked = false;
+      for (int k = 0; k < 30 && !picnicked; ++k) { VillageCtx sc = lc; sc.day = 31 + k; sc.hour = 12.f; SocialResult sr; o.bag.assign(size_t(kItemKinds), 2);
+        if (o.social(sc, 10, kSocPicnic, sr) == 0) picnicked = o.memoryOf(10, kMemPicnic) != nullptr; }
+      CHECK(picnicked);
+      // someone else's index moves with the villagers (more villages: shiftFrom)
+      o.remember(12, kMemPeace, 30, -1, 14); o.shiftFrom(13, 2); CHECK(o.memoryOf(12, kMemPeace)->b == 16);
+    }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

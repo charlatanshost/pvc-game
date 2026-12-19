@@ -138,6 +138,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/106_ask_about.png"><img src="screenshots/thumbs/106_ask_about.jpg" alt="Talking to Anton by the green: he names his parent and the parent he lost, above the talk choices with 9 ASK ABOUT"></a><br><sub><b>Ask about:</b> ask a villager about their family, themselves, their friends, what they make of you, or who's courting who.</sub></td>
+<td><a href="screenshots/life_sim/107_memories.png"><img src="screenshots/thumbs/107_memories.jpg" alt="Anton on the green remembering your picnics together and the berry pie you shared"></a><br><sub><b>Shared memories:</b> villagers remember picnics, songs, dances, gifts, walks, favors and weddings with you, bring them up later, and list them in the villager book.</sub></td>
 </tr>
 </table>
 

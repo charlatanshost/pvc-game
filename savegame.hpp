@@ -132,6 +132,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (size_t(i) < v.passedDay.size()) fprintf(f, "passed %d %d %d\n", i, v.passedDay[size_t(i)], v.passedAge[size_t(i)]);
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].lossHeard || v.mem[i].workTold) fprintf(f, "elder %zu %d %d\n", i, v.mem[i].lossHeard, v.mem[i].workTold);
+  // shared memories: villager, kind, the day (the latest), what about (a, b), how many times, the day last brought up; and that day for each villager
+  for (size_t i = 0; i < v.mem.size(); ++i) {
+    for (const SharedMem &e : v.mem[i].shared) fprintf(f, "shared %zu %d %d %d %d %d %d\n", i, e.kind, e.day, e.a, e.b, e.n, e.told);
+    if (v.mem[i].recallDay >= 0) fprintf(f, "recall %zu %d\n", i, v.mem[i].recallDay);
+  }
   for (size_t i = 0; i < v.mem.size(); ++i)
     if (v.mem[i].goalHeard || v.mem[i].projHeard || v.mem[i].yardSeen || v.mem[i].petSeen)  // (the kinds in your yard they've remarked on; your pets they've met)
       fprintf(f, "goalheard %zu %d %d %d %d\n", i, v.mem[i].goalHeard, v.mem[i].projHeard, v.mem[i].yardSeen, v.mem[i].petSeen);
@@ -302,6 +307,21 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &i, &a, &b) == 3 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         d.village.mem[size_t(i)].lossHeard = a; d.village.mem[size_t(i)].workTold = b;
+      }
+    }
+    else if (!strcmp(key, "shared")) {
+      int i = -1; SharedMem e;
+      if (sscanf(v, "%d %d %d %d %d %d %d", &i, &e.kind, &e.day, &e.a, &e.b, &e.n, &e.told) == 7 && i >= 0 && i < 256 && e.kind >= 0 && e.kind < kMemKinds && e.n > 0) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        std::vector<SharedMem> &sv = d.village.mem[size_t(i)].shared;
+        if (std::none_of(sv.begin(), sv.end(), [&](const SharedMem &o) { return o.kind == e.kind; })) sv.push_back(e);
+      }
+    }
+    else if (!strcmp(key, "recall")) {
+      int i = -1, dy = -1;
+      if (sscanf(v, "%d %d", &i, &dy) == 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].recallDay = dy;
       }
     }
     else if (!strcmp(key, "kids")) sscanf(v, "%d %d", &d.village.kidsBegun, &d.village.familyNo);
