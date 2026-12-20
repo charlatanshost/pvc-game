@@ -132,7 +132,8 @@ struct WorldState {
   CharacterSDF character;          // the player
   int open, fireLight;             // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
   int playerPass, _p0;             // 1: the player is drawn by the character passes (charMarch), not scene()
-  HumanView human;                 // the player's MakeHuman body (human.hpp; on: instead of their SDF figure)
+  HumanView humans[kHumanSlots];   // MakeHuman bodies (human.hpp; on: instead of an SDF figure): [0] the player's, then villagers'
+  int humanN, _phu;                // (slots in use)
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
@@ -388,7 +389,7 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
   const NpcBound nb = w.npcBound;
   // the characters this ray can meet (most rays: none or one or two), by each one's bounding sphere
   uint32_t mask = 0; float tA = 1e30f, tB = 0.f, a, b;
-  if (w.playerPass && w.character.visible && (!w.human.on || w.human.props) && charSphere(w.character, ro, rd, tMax, a, b)) {
+  if (w.playerPass && w.character.visible && (!w.humans[0].on || w.humans[0].props) && charSphere(w.character, ro, rd, tMax, a, b)) {
     mask = 1u << kPlayerBit; tA = a; tB = b;
   }
   float t0, t1;
@@ -416,23 +417,41 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
 // The player's MakeHuman body (human.hpp), when on: the ray in character space through its own
 // BVH (hair, brows and lashes are alpha cutouts). Out: the hit distance, the world normal (normal
 // maps applied) and the surface.
-static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, SurfaceProps *surf, bool any) {
+static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, SurfaceProps *surf, bool any, int *whoOut = nullptr) {
   const WorldState &w = gWorld.get();
-  if (!w.human.on || !w.playerPass || !w.character.visible) return false;
-  const CharacterSDF &ch = w.character;
-  const V3 lo = characterLocal(ch, ro), ld{ch.cosY * rd.x - ch.sinY * rd.z, rd.y, ch.sinY * rd.x + ch.cosY * rd.z};
-  MeshView mv; mv.nodes = w.human.nodes; mv.pos = w.human.pos; mv.tris = w.human.tris; mv.valid = 1;
-  mv.mats = MaterialView{w.human.mats, w.human.texs, w.human.texels};
-  MeshHitInfo h; float t = tMax;
-  if (!traceMeshInline(mv, lo, ld, t, h, any)) return false;
+  bool got = false; float t = tMax; int slot = -1, gotWho = 0; MeshHitInfo h{}; V3 ldHit{0, 0, 1};
+#pragma unroll 1
+  for (int s = 0; s < w.humanN; ++s) {
+    const HumanView &hv = w.humans[s];
+    if (!hv.on) continue;
+    if (hv.who == 0 && (!w.playerPass || !w.character.visible)) continue;
+    const CharacterSDF &ch = characterRef(hv.who);
+    {  // its bounding sphere first (most rays: past every body); + 0.4 m for a pose's reach beyond the standing bounds
+      const V3 lc = (hv.lo + hv.hi) * 0.5f;
+      const V3 c = ch.pos + V3{ch.cosY * lc.x + ch.sinY * lc.z, lc.y, -ch.sinY * lc.x + ch.cosY * lc.z};
+      float a, b;
+      if (!raySphere(ro, rd, c, len(hv.hi - hv.lo) * 0.5f + 0.4f, a, b) || b < 0.f || a > t) continue;
+    }
+    const V3 lo = characterLocal(ch, ro), ld{ch.cosY * rd.x - ch.sinY * rd.z, rd.y, ch.sinY * rd.x + ch.cosY * rd.z};
+    MeshView mv; mv.nodes = hv.nodes; mv.pos = hv.pos; mv.tris = hv.tris; mv.valid = 1;
+    mv.mats = MaterialView{hv.mats, hv.texs, hv.texels};
+    MeshHitInfo hh;
+    if (!traceMeshInline(mv, lo, ld, t, hh, any)) continue;
+    got = true; slot = s; gotWho = hv.who; h = hh; ldHit = ld;
+    if (any) break;
+  }
+  if (!got) return false;
   tHit = t;
+  if (whoOut) *whoOut = gotWho;
+  const HumanView &hv = w.humans[slot];
+  const CharacterSDF &ch = characterRef(hv.who);
   V3 n = h.n;
-  const bool back = dot(n, ld) > 0.f;
+  const bool back = dot(n, ldHit) > 0.f;
   if (back) n = n * -1.f;  // (two-sided: hair cards, the inside of a sleeve)
   nOut = {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};
   if (surf) {
-    *surf = evalMaterial(mv.mats, h.mat, h.tu, h.tv);
-    if (back && h.mat == w.human.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; }  // (inside the mouth)
+    *surf = evalMaterial(MaterialView{hv.mats, hv.texs, hv.texels}, h.mat, h.tu, h.tv);
+    if (back && h.mat == hv.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; }  // (inside the mouth)
   }
   return true;
 }

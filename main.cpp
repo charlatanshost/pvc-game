@@ -47,6 +47,8 @@ using namespace sycl;
 #include "vkpresent.hpp"
 #include "displaythread.hpp"
 #include <memory>
+#include <future>
+#include <functional>
 
 // The MakeHuman blend for a character's sliders (human.hpp; MakeHuman's own 0..1 scales)
 static HumanShape humanShapeOf(const CharacterParams &c) {
@@ -110,14 +112,14 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   L.height = c.height;
   const bool female = c.sex > 0.5f;
   const char *age = c.age < 35.f ? "young" : c.age < 60.f ? "middleage" : "old";
-  // skin: the texture nearest in tone (light, middle, dark), tinted to the chosen color
+  // skin: the texture nearest in tone (the dark ones average 0.06 in brightness, the others 0.43: split
+  // between), tinted to the chosen color (by the texture's own mean: human.hpp)
   const V3 sk = c.colors[kPartSkin];
   const float lum = 0.3f * sk.x + 0.59f * sk.y + 0.11f * sk.z;
-  const char *tone = lum > 0.42f ? "caucasian" : lum > 0.25f ? "asian" : "african";
+  const char *tone = lum > 0.4f ? "caucasian" : lum > 0.165f ? "asian" : "african";
   L.skin = std::string(age) + "_" + tone + "_" + (female ? "female" : "male");
-  static const struct { const char *n; V3 c; } kSkinMean[] = {{"caucasian", {0.62f, 0.45f, 0.36f}}, {"asian", {0.5f, 0.36f, 0.26f}}, {"african", {0.24f, 0.15f, 0.1f}}};
-  for (auto &k : kSkinMean) if (!strcmp(k.n, tone)) L.skinTint = {std::fmin(sk.x / k.c.x, 1.6f), std::fmin(sk.y / k.c.y, 1.6f), std::fmin(sk.z / k.c.z, 1.6f)};
-  if (getenv("PVC_HUMAN_RAW")) L.skinTint = {1, 1, 1};
+  L.skinColor = sk;
+  if (getenv("PVC_HUMAN_RAW")) { L.skinTint = {1, 1, 1}; L.skinColor = {-1, -1, -1}; }
   // eyes: the nearest of MakeHuman's colors
   static const struct { const char *n; V3 c; } kEyes[] = {{"brown", {0.25f, 0.12f, 0.05f}}, {"brownlight", {0.4f, 0.25f, 0.1f}}, {"blue", {0.2f, 0.35f, 0.6f}},
                                                           {"lightblue", {0.4f, 0.55f, 0.75f}}, {"green", {0.25f, 0.4f, 0.2f}}, {"grey", {0.45f, 0.47f, 0.5f}}};
@@ -155,6 +157,101 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   else if (c.hat != kHatNone) L.clothes.push_back(W{"fedora01", pc[kPartHat], pc[kPartHat], tint});
   return L;
 }
+
+// The MakeHuman bodies (PVC_HUMAN=1): the player's, and the nearest villagers' (PVC_HUMAN_NPCS, default 6).
+// A villager's body is built on a worker thread (about half a second each), kept while they're near
+// (a cache of the most recently drawn), posed on the GPU every frame as their figure is.
+struct HumanSys {
+  struct Built { HumanGPU::Prepared prep; HumanBody body; };
+  struct Npc {
+    std::unique_ptr<HumanGPU> gpu; HumanBody body; CharRig rig0{}; CharacterParams params{};
+    HumanView view{}; long used = 0; bool ready = false;
+  };
+  std::unique_ptr<HumanAssets> assets; std::unique_ptr<HumanShared> shared; std::unique_ptr<HumanPoser> poser;
+  std::unique_ptr<HumanGPU> player; HumanBody playerBody; CharRig playerRig0{}; HumanView playerView{};
+  std::unordered_map<int, Npc> npcs;
+  std::future<Built> job; int jobNpc = -1; CharacterParams jobParams{};
+  // pinned buffers the worker stages a body into (two: one may still be copying)
+  struct Blob { uint8_t *p = nullptr; size_t cap = 0; sycl::event ev; bool hasEv = false; };
+  Blob blobs[2]; int jobBlob = -1; sycl::queue *qp = nullptr;
+  ~HumanSys() {
+    if (job.valid()) job.wait();
+    if (qp) { qp->wait(); for (Blob &b : blobs) if (b.p) sycl::free(b.p, *qp); }
+  }
+  int maxNpcs = 0; size_t cacheMax = 12; long frame = 0;
+  HumanView views[kHumanSlots]{}; int n = 0;
+  bool tried = false;
+  bool on() const { return assets != nullptr; }
+  void init(sycl::queue &q, bool wavefront) {
+    if (tried) return;
+    tried = true;
+    const char *e = getenv("PVC_HUMAN");
+    if (!e || !atoi(e) || !wavefront) return;
+    assets = std::make_unique<HumanAssets>();
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!assets->load("third_party/makehuman2/hm08.pvch", "third_party/makehuman_assets/system/")) {
+      fprintf(stderr, "PVC_HUMAN: no third_party/makehuman2/hm08.pvch (tools/get_makehuman.sh)\n"); assets.reset(); return;
+    }
+    shared = std::make_unique<HumanShared>(q); qp = &q;
+    player = std::make_unique<HumanGPU>(q);
+    poser = std::make_unique<HumanPoser>(q);
+    maxNpcs = std::clamp(getenv("PVC_HUMAN_NPCS") ? atoi(getenv("PVC_HUMAN_NPCS")) : 6, 0, kHumanSlots - 1);
+    cacheMax = size_t(maxNpcs) + 6;  // (the nearest, and a few just gone by)
+    printf("MakeHuman body: %zu targets, %zu bones, loaded in %.0f ms\n", assets->pack.targets.size(), assets->pack.bones.size(),
+           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+  }
+  void finishJob() { if (jobNpc >= 0 || job.valid()) { if (job.valid()) job.wait(); } }
+  // villagers' standing pose (what their poses are measured from)
+  static CharRig standingRig(const CharacterParams &p) { static thread_local CharPose st; buildCharacter(p, CharacterAnim{}, st); return st.rig; }
+  // the finished build (if any) to the GPU; at most one new build started a frame, the nearest wanted first
+  void serviceNpcs(sycl::queue &q, const std::vector<int> &wanted, long frame) {
+    if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      Built b = job.get();
+      Npc &e = npcs[jobNpc];
+      if (e.gpu) q.wait();  // (a body being replaced may still be traced; a new one: nothing in flight reads it)
+      else e.gpu = std::make_unique<HumanGPU>(q);
+      const auto t0 = std::chrono::steady_clock::now();
+      e.view = e.gpu->upload(b.prep, assets->mats.set, *shared);
+      blobs[jobBlob].ev = q.ext_oneapi_submit_barrier(); blobs[jobBlob].hasEv = true;  // (free again once its copies are done)
+      if (getenv("PVC_PROFILE")) printf("  MakeHuman villager %d: uploaded in %.1f ms\n", jobNpc, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      e.body = std::move(b.body); e.params = jobParams; e.rig0 = standingRig(jobParams); e.ready = true; e.used = frame;
+      refreshMaterials();
+      jobNpc = -1;
+    }
+    if (job.valid()) return;
+    for (int i : wanted) {
+      auto it = npcs.find(i);
+      if (it != npcs.end() && it->second.ready) continue;
+      while (npcs.size() >= cacheMax) {  // room: the least recently drawn goes
+        auto old = npcs.end();
+        for (auto o = npcs.begin(); o != npcs.end(); ++o)
+          if (std::find(wanted.begin(), wanted.end(), o->first) == wanted.end() && o->second.used < frame - 1 &&  // (not drawn last frame either)
+              (old == npcs.end() || o->second.used < old->second.used)) old = o;
+        if (old == npcs.end()) break;
+        q.wait(); npcs.erase(old);
+      }
+      int bl = -1;
+      for (int k = 0; k < 2 && bl < 0; ++k)
+        if (!blobs[k].hasEv || blobs[k].ev.get_info<sycl::info::event::command_execution_status>() == sycl::info::event_command_status::complete) bl = k;
+      if (bl < 0) return;  // (both still copying: next frame)
+      jobNpc = i; jobParams = paramsOf(i); jobBlob = bl;
+      HumanAssets *A = assets.get(); const HumanLook look = humanLookOf(jobParams); Blob *B = &blobs[bl];
+      job = std::async(std::launch::async, [A, look, B, &q] {
+        Built b; const size_t tex0 = A->mats.set.texels.size();
+        b.prep = HumanGPU::prepare(A->build(look, b.body), A->mats.set);
+        HumanGPU::stagePinned(b.prep, A->mats.set, tex0, q, B->p, B->cap);
+        return b;
+      });
+      return;
+    }
+  }
+  std::function<CharacterParams(int)> paramsOf;
+  // the textures may have moved (re-sent when they grew): every body's view points at the new copy
+  void refreshMaterials() {
+    shared->into(playerView);
+    for (auto &[i, e] : npcs) if (e.ready) shared->into(e.view);
+  }
+};
 
 // ---- main ------------------------------------------------------------------
 struct FrameParams {
@@ -1088,6 +1185,7 @@ int main(int argc, char **argv) {
   CharacterBaker charBaker(q);
   // NPCs ("npc" lines; PVC_NPCS=0: none)
   std::unique_ptr<NpcCrowd> crowd;
+  HumanSys hsys;  // MakeHuman bodies (PVC_HUMAN=1); after crowd: freed first
   Families families;  // who's related (built with the crowd)
   std::vector<int> npcHouse0;  // each villager's house at the start (a parting: back home from yours)
   std::vector<Child> islandKids;  // the island's own young (errand.hpp islandChildren; added to the crowd by syncKids)
@@ -3427,25 +3525,14 @@ int main(int argc, char **argv) {
         if (want != pass) { pass = want; q.memcpy(gWorld, stage(&pass, sizeof pass), sizeof pass, offsetof(WorldState, playerPass)); }
         if (wf) wf->player = pass && charRing[slot].visible;
       }
-      {  // the MakeHuman body (human.hpp), a prototype: PVC_HUMAN=1 draws the player with it
-        static std::unique_ptr<HumanAssets> hassets; static std::unique_ptr<HumanGPU> hgpu;
-        static CharacterParams hLast; static bool hTried = false, hHave = false; static CharRig hRig0;
-        if (!hTried) {
-          hTried = true;
-          if (const char *e = getenv("PVC_HUMAN"); e && atoi(e) && wf) {
-            hassets = std::make_unique<HumanAssets>();
-            const auto t0 = std::chrono::steady_clock::now();
-            if (hassets->load("third_party/makehuman2/hm08.pvch", "third_party/makehuman_assets/system/")) {
-              hgpu = std::make_unique<HumanGPU>(q);
-              printf("MakeHuman body: %zu targets, %zu bones, loaded in %.0f ms\n", hassets->pack.targets.size(), hassets->pack.bones.size(),
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-            } else { fprintf(stderr, "PVC_HUMAN: no third_party/makehuman2/hm08.pvch (tools/get_makehuman.sh)\n"); hassets.reset(); }
-          }
-        }
-        if (hassets && (!hHave || memcmp(&hLast, &charParams, sizeof charParams))) {
+      {  // the MakeHuman body (human.hpp): PVC_HUMAN=1 draws the player with it (and the nearest villagers: below, after their bake)
+        static CharacterParams hLast; static bool hHave = false;
+        hsys.init(q, wf != nullptr);
+        if (hsys.on() && (!hHave || memcmp(&hLast, &charParams, sizeof charParams))) {
           memcpy(&hLast, &charParams, sizeof charParams); hHave = true;
+          hsys.finishJob();  // (a villager's build shares the materials)
           const auto t0 = std::chrono::steady_clock::now();
-          const HumanMesh hm = hassets->build(humanLookOf(charParams));
+          const HumanMesh hm = hsys.assets->build(humanLookOf(charParams), hsys.playerBody);
           if (const char *dp = getenv("PVC_HUMAN_DUMP")) {  // test aid: the triangles as text (x y z of 3 corners, u v of 3, material)
             if (FILE *f = fopen(dp, "w")) {
               for (const Tri &t : hm.tris) fprintf(f, "%g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %d\n", t.v0.x, t.v0.y, t.v0.z, t.v1.x, t.v1.y, t.v1.z,
@@ -3453,25 +3540,19 @@ int main(int argc, char **argv) {
               fclose(f);
             }
           }
-          const HumanView hv = hgpu->upload(hm, hassets->mats.set);
-          q.memcpy(gWorld, stage(&hv, sizeof hv), sizeof hv, offsetof(WorldState, human));
-          static CharPose standing; buildCharacter(charParams, CharacterAnim{}, standing);  // (the figure standing still: what poses are measured from)
-          hRig0 = standing.rig;
+          q.wait();
+          hsys.playerView = hsys.player->upload(hm, hsys.assets->mats.set, *hsys.shared);
+          hsys.refreshMaterials();
+          hsys.playerRig0 = HumanSys::standingRig(charParams);
           if (getenv("PVC_PROFILE"))
-            printf("MakeHuman body: %zu triangles, %zu textures (%.0f MB), built in %.1f ms\n", hm.tris.size(), hassets->mats.set.texs.size(),
-                   hassets->mats.set.texels.size() * 4e-6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            printf("MakeHuman body: %zu triangles, %zu textures (%.0f MB), built in %.1f ms\n", hm.tris.size(), hsys.assets->mats.set.texs.size(),
+                   hsys.assets->mats.set.texels.size() * 4e-6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         }
-        humanDrawn = hassets && hHave;
-        {
-          static int lastProps = -1;
-          if (humanDrawn && humanProps != lastProps) {
-            lastProps = humanProps;
-            q.memcpy(gWorld, stage(&humanProps, sizeof humanProps), sizeof humanProps, offsetof(WorldState, human) + offsetof(HumanView, props));
-          }
-        }
-        if (hassets && hHave && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
+        humanDrawn = hsys.on() && hHave;
+        hsys.playerView.props = humanProps; hsys.playerView.who = 0;
+        if (humanDrawn && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
           const auto t0 = std::chrono::steady_clock::now();
-          hgpu->pose(hassets->poseMats(poseRing[slot].rig, hRig0), humanUnitWeights(poseRing[slot].rig));
+          hsys.player->pose(hsys.assets->poseMats(hsys.playerBody, poseRing[slot].rig, hsys.playerRig0), humanUnitWeights(poseRing[slot].rig));
           if (getenv("PVC_PROFILE")) {
             static double hs = 0; static int hn = 0;
             hs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -5222,7 +5303,51 @@ int main(int argc, char **argv) {
         if (talkNpc < 0) { spoke.clear(); spokeNpc = -1; }
         else if (ndt > 0.f && !talkText.empty() && (talkText != spoke || talkNpc != spokeNpc)) { crowd->speak(talkNpc, talkText.size()); spoke = talkText; spokeNpc = talkNpc; }
       }
+      static std::vector<int> humanWanted;  // the nearest villagers last bake (MakeHuman bodies: theirs, once built)
+      hsys.init(q, wf != nullptr);
+      if (hsys.on()) crowd->clearHuman();  // (then the ones with a body, among the nearest)
+      if (hsys.on())
+        for (auto &[i, e] : hsys.npcs) {
+          if (i >= crowd->count()) { e.ready = false; continue; }  // (a new village: fewer people)
+          if (e.ready && memcmp(&e.params, &crowd->params(i), sizeof(CharacterParams))) e.ready = false;  // (a new look: rebuilt)
+          crowd->setHuman(i, e.ready && std::find(humanWanted.begin(), humanWanted.end(), i) != humanWanted.end());
+        }
       crowd->bake(ndt, cam.pos);
+      if (hsys.on()) {  // their bodies posed as their figures are; the next one wanted built on the worker
+        const auto t0 = std::chrono::steady_clock::now();
+        hsys.n = 0;
+        humanWanted.clear();
+        for (int k = 0; k < crowd->drawn() && int(humanWanted.size()) < hsys.maxNpcs; ++k) humanWanted.push_back(crowd->drawnIndex(k));
+        if (!hsys.paramsOf) hsys.paramsOf = [&](int i) { return crowd->params(i); };
+        hsys.serviceNpcs(q, humanWanted, ++hsys.frame);
+        HumanSys::Npc *posed[kHumanSlots]; int posedI[kHumanSlots];
+        for (int k = 0; k < crowd->drawn() && hsys.n < kHumanSlots - 1; ++k) {
+          const int i = crowd->drawnIndex(k);
+          if (!crowd->human(i)) continue;  // (drawn as a figure this bake)
+          auto it = hsys.npcs.find(i);
+          if (it == hsys.npcs.end() || !it->second.ready) continue;
+          HumanSys::Npc &e = it->second;
+          e.used = hsys.frame;
+          e.view.who = 1 + k; e.view.props = 0;
+          posed[hsys.n] = &e; posedI[hsys.n] = i;
+          hsys.views[1 + hsys.n++] = e.view;
+        }
+        if (!getenv("PVC_HUMAN_STILL")) {  // the bones on all cores (a third of a ms a body), then each body skinned on the GPU
+          static std::vector<HBoneM> M[kHumanSlots]; static std::vector<float> W[kHumanSlots];
+          tbb::parallel_for(0, hsys.n, [&](int s) {
+            const CharRig &rig = crowd->pose(posedI[s]).rig;
+            M[s] = hsys.assets->poseMats(posed[s]->body, rig, posed[s]->rig0); W[s] = humanUnitWeights(rig);
+          });
+          HumanGPU *g[kHumanSlots];
+          for (int s = 0; s < hsys.n; ++s) g[s] = posed[s]->gpu.get();
+          hsys.poser->pose(g, M, W, hsys.n);
+        }
+        if (prof) {
+          static double hs = 0; static int hn = 0;
+          hs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+          if (++hn % 120 == 0) { printf("  MakeHuman villagers: %d drawn, %zu built; pose (host) %.2f ms\n", hsys.n, hsys.npcs.size(), hs / 120); hs = 0; }
+        }
+      }
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
       if (npcLight0 >= 0) {  // the villagers' lanterns: the nearest few lit (a candle's flicker each)
         PointLight now[kNpcLanterns];
@@ -5260,6 +5385,17 @@ int main(int argc, char **argv) {
         printf("  NPCs (CPU): tick + readback %.2f ms, pose + enqueue bakes %.2f ms; %d drawn, %d indoors, hour %.2f; %ld paths, %.2f ms each, longest %.2f ms\n",
                tickMs / 120, bakeMs / 120, crowd->drawn(), crowd->indoors(), hour, np, np ? pt / np : 0.f, pm);
         tickMs = bakeMs = 0;
+      }
+    }
+
+    if (hsys.on()) {  // every MakeHuman body drawn this frame: [0] the player's (off till built), then the villagers'
+      static HumanView last[kHumanSlots]; static int lastN = -1;
+      hsys.views[0] = hsys.playerView;
+      const int n = 1 + (crowd ? hsys.n : 0);
+      if (n != lastN || memcmp(last, hsys.views, sizeof(HumanView) * size_t(n))) {
+        memcpy(last, hsys.views, sizeof(HumanView) * size_t(n)); lastN = n;
+        q.memcpy(gWorld, stage(hsys.views, sizeof(HumanView) * size_t(n)), sizeof(HumanView) * size_t(n), offsetof(WorldState, humans));
+        q.memcpy(gWorld, stage(&n, sizeof n), sizeof n, offsetof(WorldState, humanN));
       }
     }
 

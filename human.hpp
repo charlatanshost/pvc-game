@@ -27,7 +27,9 @@ struct HumanView {
   V3 lo, hi;          // local bounds (character space: feet at 0, facing +z)
   int skinMat, _p2;  // the body's material: seen from behind (in the open mouth) it's the dark of the mouth
   int on, props;  // props: the SDF figure still draws what's in hand (tools, the lantern: wood, metal, straw, leaf)
+  int who, _p3;   // whose body: 0 the player, 1 + k the k-th villager drawn (characterRef: where, which way)
 };
+constexpr int kHumanSlots = 16;  // MakeHuman bodies drawn at once: the player's and the nearest villagers'
 
 struct HumanPack {
   struct Face { int v[4], t[4]; uint8_t part; };
@@ -355,6 +357,7 @@ struct HumanProxy {
 struct HumanMaterials {
   MaterialSet set;
   std::unordered_map<std::string, int> texByKey;
+  std::vector<V3> texMean;  // each texture's mean color over its opaque texels (linear; a skin's: what its tint divides)
   // a texture: as is, or its brightness only (gray: tinted by the material's color), at most maxSide
   int texture(const std::string &path, bool gray, int maxSide = 2048, bool eyeWhites = false);
 };
@@ -499,10 +502,64 @@ inline void humanAddTris(HumanMesh &m, const std::vector<V3> &P, const std::vect
 }
 
 // The player's body on the GPU: rebuilt (host BVH, upload) when the look changes
+// Uploads go through pinned host memory: a copy from ordinary (pageable) memory makes the CPU wait
+// for the GPU, and a new body would stall the frame. One arena, reused once its last copy is done.
+struct HumanStage {
+  sycl::queue &q;
+  uint8_t *buf = nullptr; size_t cap = 0, used = 0; sycl::event last; bool any = false;
+  explicit HumanStage(sycl::queue &q_) : q(q_) {}
+  ~HumanStage() { if (buf) sycl::free(buf, q); }
+  void begin(size_t bytes) {
+    if (any) last.wait();  // (the previous upload's copies: frames ago, done)
+    if (bytes > cap) { if (buf) sycl::free(buf, q); cap = bytes + bytes / 4; buf = sycl::malloc_host<uint8_t>(cap, q); }
+    used = 0;
+  }
+  void copy(void *dst, const void *src, size_t bytes) {
+    if (!bytes) return;
+    std::memcpy(buf + used, src, bytes);
+    last = q.memcpy(dst, buf + used, bytes); any = true;
+    used += (bytes + 63) & ~size_t(63);
+  }
+  static size_t room(size_t bytes) { return (bytes + 63) & ~size_t(63); }
+};
+
+// The materials and textures every body shares (one copy on the GPU; the textures only appended:
+// only new ones sent, the buffer grown with room to spare)
+struct HumanShared {
+  sycl::queue &q;
+  Material *mats = nullptr; TexInfo *texs = nullptr; uint32_t *texels = nullptr; size_t nMats = 0, nTexs = 0, nTexels = 0, capTexs = 0, capTexels = 0;
+  HumanStage stage;
+  explicit HumanShared(sycl::queue &q_) : q(q_), stage(q_) {}
+  ~HumanShared() { for (void *p : {(void *)mats, (void *)texs, (void *)texels}) if (p) sycl::free(p, q); }
+  // bytes it will stage (call before stage.begin)
+  size_t bytes(const MaterialSet &s, bool texStaged = false) const {
+    return HumanStage::room(texStaged || s.texels.size() > capTexels ? 0 : 4 * (s.texels.size() - std::min(nTexels, s.texels.size()))) +
+           HumanStage::room(sizeof(TexInfo) * s.texs.size()) + HumanStage::room(sizeof(Material) * s.mats.size());
+  }
+  // texSrc: the texels [tex0, s.texels.size()) already in pinned memory (staged by a worker), or none
+  void upload(const MaterialSet &s, const uint32_t *texSrc = nullptr, size_t tex0 = 0) {
+    if (s.texels.size() > capTexels) {  // (grown past its room: a new buffer, everything sent; rare)
+      q.wait();
+      if (texels) sycl::free(texels, q);
+      capTexels = std::max<size_t>(s.texels.size() * 3 / 2, size_t(256) << 20); texels = sycl::malloc_device<uint32_t>(capTexels, q);
+      q.memcpy(texels, s.texels.data(), 4 * s.texels.size()).wait();
+      nTexels = s.texels.size();
+    } else if (s.texels.size() > nTexels) {
+      if (texSrc && nTexels >= tex0) q.memcpy(texels + nTexels, texSrc + (nTexels - tex0), 4 * (s.texels.size() - nTexels));
+      else stage.copy(texels + nTexels, s.texels.data() + nTexels, 4 * (s.texels.size() - nTexels));
+      nTexels = s.texels.size();
+    }
+    if (s.texs.size() > capTexs) { q.wait(); if (texs) sycl::free(texs, q); capTexs = s.texs.size() + 256; texs = sycl::malloc_device<TexInfo>(capTexs, q); }
+    stage.copy(texs, s.texs.data(), sizeof(TexInfo) * s.texs.size()); nTexs = s.texs.size();
+    if (s.mats.size() > nMats) { q.wait(); if (mats) sycl::free(mats, q); nMats = s.mats.size() + 256; mats = sycl::malloc_device<Material>(nMats, q); }
+    stage.copy(mats, s.mats.data(), sizeof(Material) * s.mats.size());
+  }
+  void into(HumanView &v) const { v.mats = mats; v.texs = texs; v.texels = texels; }
+};
+
 struct HumanGPU {
   sycl::queue &q;
   BVHNode *nodes = nullptr; TriPos *pos = nullptr; Tri *tris = nullptr; size_t capT = 0, capN = 0;
-  Material *mats = nullptr; TexInfo *texs = nullptr; uint32_t *texels = nullptr; size_t nMats = 0, nTexs = 0, nTexels = 0;
   // skinning: the rest vertices, their posed positions and normals, each triangle's three, the bones;
   // the refit: each node's parent, the leaves, a counter per node
   HumanSkinVert *sv = nullptr; V3 *pp = nullptr, *pn = nullptr; uint32_t *tv = nullptr; HBoneM *bones = nullptr;
@@ -512,7 +569,7 @@ struct HumanGPU {
   uint32_t *faceV = nullptr; V3 *faceD = nullptr, *off = nullptr; float *unitW = nullptr, *stageW = nullptr; size_t nF = 0;  // pinned host copies of the bones, a ring of 8 (a copy from pageable memory waits for the GPU)
   explicit HumanGPU(sycl::queue &q_) : q(q_) {}
   ~HumanGPU() {
-    for (void *p : {(void *)nodes, (void *)pos, (void *)tris, (void *)mats, (void *)texs, (void *)texels, (void *)sv, (void *)pp, (void *)pn, (void *)tv,
+    for (void *p : {(void *)nodes, (void *)pos, (void *)tris, (void *)sv, (void *)pp, (void *)pn, (void *)tv,
                     (void *)bones, (void *)parent, (void *)leaves, (void *)visits, (void *)stageB, (void *)faceV, (void *)faceD, (void *)off,
                     (void *)unitW, (void *)stageW}) if (p) sycl::free(p, q);
   }
@@ -578,81 +635,192 @@ struct HumanGPU {
       }
     });
   }
-  void uploadMaterials(const MaterialSet &s) {  // the texels only when they grew; the materials every time
-    if (s.texels.size() != nTexels) {
-      if (texels) sycl::free(texels, q);
-      nTexels = s.texels.size(); texels = sycl::malloc_device<uint32_t>(std::max<size_t>(nTexels, 1), q);
-      if (nTexels) q.memcpy(texels, s.texels.data(), 4 * nTexels);
-    }
-    if (s.texs.size() != nTexs) {
-      if (texs) sycl::free(texs, q);
-      nTexs = s.texs.size(); texs = sycl::malloc_device<TexInfo>(std::max<size_t>(nTexs, 1), q);
-      if (nTexs) q.memcpy(texs, s.texs.data(), sizeof(TexInfo) * nTexs);
-    }
-    if (s.mats.size() > nMats) { if (mats) sycl::free(mats, q); nMats = s.mats.size(); mats = sycl::malloc_device<Material>(nMats, q); }
-    q.memcpy(mats, s.mats.data(), sizeof(Material) * s.mats.size()).wait();
+  // The CPU half of an upload (a worker thread can do it): the BVH, the triangles in its order, the
+  // skinning's tables
+  struct Prepared {
+    MeshHost mh; std::vector<TriPos> tp; std::vector<uint32_t> tvl, lv; std::vector<int32_t> par;
+    std::vector<HumanSkinVert> sv; std::vector<uint32_t> faceVerts; std::vector<V3> faceD; V3 lo, hi; int skinMat = -1;
+    // staged (stagePinned, on the worker): every array and the new texels [tex0, tex1) in pinned memory, at these offsets
+    const uint8_t *blob = nullptr; size_t off[10] = {}; size_t tex0 = 0, tex1 = 0;
+    const void *src(int k) const;
+    size_t bytes(int k) const;
+  };
+  // Copy everything to be sent into pinned memory (*buf, grown as needed): the main thread then only queues copies
+  static void stagePinned(Prepared &P, const MaterialSet &ms, size_t tex0, sycl::queue &q, uint8_t *&buf, size_t &cap) {
+    P.tex0 = tex0; P.tex1 = ms.texels.size();
+    size_t total = 0, at[10];
+    for (int k = 0; k < 10; ++k) { at[k] = total; total += HumanStage::room(P.bytes(k)); }
+    if (total > cap) { if (buf) sycl::free(buf, q); cap = total + total / 4; buf = sycl::malloc_host<uint8_t>(cap, q); }
+    for (int k = 0; k < 10; ++k) { P.off[k] = at[k]; if (P.bytes(k)) std::memcpy(buf + at[k], k == 9 ? (const void *)(ms.texels.data() + tex0) : P.src(k), P.bytes(k)); }
+    P.blob = buf;
   }
-  HumanView upload(const HumanMesh &hm, const MaterialSet &ms) {
-    uploadMaterials(ms);
-    MeshHost mh; mh.tris = hm.tris;
+  static Prepared prepare(const HumanMesh &hm, const MaterialSet &ms) {
+    Prepared P; MeshHost &mh = P.mh; mh.tris = hm.tris;
     std::vector<uint32_t> order;
     buildBVH(mh, order);
-    std::vector<TriPos> tp(mh.tris.size());
+    P.tp.resize(mh.tris.size());
     for (size_t i = 0; i < mh.tris.size(); ++i) {
       const Tri &t = mh.tris[i];
-      tp[i] = {t.v0, ms.mats[t.mat].alphaTested() ? 1.f : 0.f, t.v1 - t.v0, 0.f, t.v2 - t.v0, 0.f};
+      P.tp[i] = {t.v0, ms.mats[t.mat].alphaTested() ? 1.f : 0.f, t.v1 - t.v0, 0.f, t.v2 - t.v0, 0.f};
     }
-    if (mh.tris.size() > capT) {
-      if (pos) sycl::free(pos, q);
-      if (tris) sycl::free(tris, q);
-      capT = mh.tris.size(); pos = sycl::malloc_device<TriPos>(capT, q); tris = sycl::malloc_device<Tri>(capT, q);
-    }
-    if (mh.nodes.size() > capN) {
-      if (nodes) sycl::free(nodes, q);
-      capN = mh.nodes.size(); nodes = sycl::malloc_device<BVHNode>(capN, q);
-    }
-    q.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
-    q.memcpy(pos, tp.data(), sizeof(TriPos) * tp.size());
-    q.memcpy(tris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
-    // skinning data: the vertices, each leaf-ordered triangle's three; the tree's parents and leaves
-    nV = hm.sv.size(); nT = mh.tris.size(); nN = mh.nodes.size();
-    std::vector<uint32_t> tvl(3 * nT);
-    for (size_t k = 0; k < nT; ++k) for (int c = 0; c < 3; ++c) tvl[3 * k + c] = hm.tv[order[k]][c];
-    std::vector<int32_t> par(nN, -1); std::vector<uint32_t> lv;
+    const size_t nT = mh.tris.size(), nN = mh.nodes.size();
+    P.tvl.resize(3 * nT);
+    for (size_t k = 0; k < nT; ++k) for (int c = 0; c < 3; ++c) P.tvl[3 * k + c] = hm.tv[order[k]][c];
+    P.par.assign(nN, -1);
     for (size_t i = 0; i < nN; ++i) {
       const BVHNode &n = mh.nodes[i];
-      if (n.count > 0) lv.push_back(uint32_t(i));
-      else { par[n.leftFirst] = int32_t(i); par[n.leftFirst + 1] = int32_t(i); }
+      if (n.count > 0) P.lv.push_back(uint32_t(i));
+      else { P.par[n.leftFirst] = int32_t(i); P.par[n.leftFirst + 1] = int32_t(i); }
     }
-    nLeaves = lv.size();
+    P.sv = hm.sv; P.faceVerts = hm.faceVerts; P.faceD = hm.faceD; P.lo = hm.lo; P.hi = hm.hi; P.skinMat = hm.skinMat;
+    return P;
+  }
+  HumanView upload(const HumanMesh &hm, const MaterialSet &ms, HumanShared &sh) { return upload(prepare(hm, ms), ms, sh); }
+  // (the caller makes sure nothing in flight still reads this body's buffers: a body replaced)
+  HumanView upload(const Prepared &P, const MaterialSet &ms, HumanShared &sh) {
+    const MeshHost &mh = P.mh; const std::vector<TriPos> &tp = P.tp;
+    nV = P.sv.size(); nT = mh.tris.size(); nN = mh.nodes.size(); nLeaves = P.lv.size(); nF = P.faceVerts.size();
+    using S = HumanStage;
+    const bool pinned = P.blob != nullptr;
+    sh.stage.begin(pinned ? sh.bytes(ms, true) : sh.bytes(ms) + S::room(sizeof(BVHNode) * nN) + S::room(sizeof(TriPos) * nT) + S::room(sizeof(Tri) * nT) +
+                   S::room(sizeof(HumanSkinVert) * nV) + S::room(4 * nF) + S::room(sizeof(V3) * P.faceD.size()) +
+                   S::room(4 * P.tvl.size()) + S::room(4 * nN) + S::room(4 * nLeaves));
+    if (pinned) sh.upload(ms, (const uint32_t *)(P.blob + P.off[9]), P.tex0); else sh.upload(ms);
+    if (nT > capT) {
+      for (void *p : {(void *)pos, (void *)tris}) if (p) sycl::free(p, q);
+      capT = nT; pos = sycl::malloc_device<TriPos>(capT, q); tris = sycl::malloc_device<Tri>(capT, q);
+    }
+    if (nN > capN) { if (nodes) sycl::free(nodes, q); capN = nN; nodes = sycl::malloc_device<BVHNode>(capN, q); }
     if (nV > capV) {
-      for (void *p : {(void *)sv, (void *)pp, (void *)pn}) if (p) sycl::free(p, q);
+      for (void *p : {(void *)sv, (void *)pp, (void *)pn, (void *)off}) if (p) sycl::free(p, q);
       capV = nV; sv = sycl::malloc_device<HumanSkinVert>(capV, q); pp = sycl::malloc_device<V3>(capV, q); pn = sycl::malloc_device<V3>(capV, q);
+      off = sycl::malloc_device<V3>(capV, q);
     }
-    if (tv) sycl::free(tv, q);
-    tv = sycl::malloc_device<uint32_t>(std::max<size_t>(tvl.size(), 1), q);
     if (nN > capL) {
       for (void *p : {(void *)parent, (void *)leaves, (void *)visits}) if (p) sycl::free(p, q);
       capL = nN; parent = sycl::malloc_device<int32_t>(capL, q); leaves = sycl::malloc_device<uint32_t>(capL, q); visits = sycl::malloc_device<uint32_t>(capL, q);
     }
-    q.memcpy(sv, hm.sv.data(), sizeof(HumanSkinVert) * nV);
-    // the face units' moves; the expression's offsets (none till posed)
-    if (off) sycl::free(off, q);
-    off = sycl::malloc_device<V3>(nV, q); q.memset(off, 0, sizeof(V3) * nV);
-    for (void *p : {(void *)faceV, (void *)faceD}) if (p) sycl::free(p, q);
-    nF = hm.faceVerts.size(); faceV = nullptr; faceD = nullptr;
-    if (nF) {
-      faceV = sycl::malloc_device<uint32_t>(nF, q); faceD = sycl::malloc_device<V3>(hm.faceD.size(), q);
-      q.memcpy(faceV, hm.faceVerts.data(), sizeof(uint32_t) * nF); q.memcpy(faceD, hm.faceD.data(), sizeof(V3) * hm.faceD.size());
-    }
+    for (void *p : {(void *)tv, (void *)faceV, (void *)faceD}) if (p) sycl::free(p, q);
+    tv = sycl::malloc_device<uint32_t>(std::max<size_t>(P.tvl.size(), 1), q);
+    faceV = nF ? sycl::malloc_device<uint32_t>(nF, q) : nullptr; faceD = nF ? sycl::malloc_device<V3>(P.faceD.size(), q) : nullptr;
     if (!unitW) { unitW = sycl::malloc_device<float>(kHumanUnitN, q); stageW = sycl::malloc_host<float>(8 * kHumanUnitN, q); }
-    q.memcpy(tv, tvl.data(), sizeof(uint32_t) * tvl.size());
-    q.memcpy(parent, par.data(), sizeof(int32_t) * nN);
-    q.memcpy(leaves, lv.data(), sizeof(uint32_t) * nLeaves).wait();
+    void *dst[9] = {nodes, pos, tris, sv, faceV, faceD, tv, parent, leaves};
+    for (int k = 0; k < 9; ++k) {
+      if (!P.bytes(k)) continue;
+      if (pinned) q.memcpy(dst[k], P.blob + P.off[k], P.bytes(k));
+      else sh.stage.copy(dst[k], P.src(k), P.bytes(k));
+    }
+    q.memset(off, 0, sizeof(V3) * nV);  // (the expression's offsets: none till posed)
     HumanView v{};
-    v.nodes = nodes; v.pos = pos; v.tris = tris; v.lo = hm.lo; v.hi = hm.hi;
-    v.mats = mats; v.texs = texs; v.texels = texels; v.on = 1; v.skinMat = hm.skinMat;
+    v.nodes = nodes; v.pos = pos; v.tris = tris; v.lo = P.lo; v.hi = P.hi;
+    sh.into(v); v.on = 1; v.skinMat = P.skinMat;
     return v;
+  }
+};
+
+inline const void *HumanGPU::Prepared::src(int k) const {
+  switch (k) {
+    case 0: return mh.nodes.data(); case 1: return tp.data(); case 2: return mh.tris.data(); case 3: return sv.data();
+    case 4: return faceVerts.data(); case 5: return faceD.data(); case 6: return tvl.data(); case 7: return par.data(); default: return lv.data();
+  }
+}
+inline size_t HumanGPU::Prepared::bytes(int k) const {
+  switch (k) {
+    case 0: return sizeof(BVHNode) * mh.nodes.size(); case 1: return sizeof(TriPos) * tp.size(); case 2: return sizeof(Tri) * mh.tris.size();
+    case 3: return sizeof(HumanSkinVert) * sv.size(); case 4: return 4 * faceVerts.size(); case 5: return sizeof(V3) * faceD.size();
+    case 6: return 4 * tvl.size(); case 7: return 4 * par.size(); case 8: return 4 * lv.size(); default: return 4 * (tex1 - tex0);
+  }
+}
+
+// Several bodies posed at once: one copy (every body's bones, expression and buffers) and four
+// launches over all of them, not five small submissions a body (those cost ~0.25 ms of GPU
+// time a body, mostly gaps between tiny kernels). A work-item finds its body by its range.
+struct HumanPoser {
+  struct Job {
+    const HumanSkinVert *sv; V3 *pp, *pn, *off; const uint32_t *tv; TriPos *pos; Tri *tris;
+    BVHNode *nodes; const int32_t *parent; const uint32_t *leaves; uint32_t *visits; const uint32_t *faceV; const V3 *faceD;
+    uint32_t nV, nT, nN, nF, nLeaves, bone0;
+    uint32_t s0, s1, s2, s3;  // where the body starts in each launch: faces and node counters, vertices, triangles, leaves
+  };
+  static constexpr int kMax = kHumanSlots, kBones = 256;  // (bones a body: the default skeleton's 163)
+  struct Upload { Job jobs[kMax]; float w[kMax][kHumanUnitN]; int n, _p[3]; HBoneM bones[kMax * kBones]; };  // (n before the bones: the copy stops after the last body's)
+  sycl::queue &q;
+  Upload *dev = nullptr, *stage = nullptr; uint32_t ring = 0;
+  explicit HumanPoser(sycl::queue &q_) : q(q_) {
+    dev = sycl::malloc_device<Upload>(1, q); stage = sycl::malloc_host<Upload>(8, q);
+  }
+  ~HumanPoser() { if (dev) sycl::free(dev, q); if (stage) sycl::free(stage, q); }
+  void pose(HumanGPU *const *g, const std::vector<HBoneM> *M, const std::vector<float> *W, int n) {
+    Upload &u = stage[ring++ & 7u];  // (8 frames back: long done)
+    uint32_t s[4] = {0, 0, 0, 0}; int m = 0;
+    for (int b = 0; b < n && m < kMax; ++b) {
+      const HumanGPU &h = *g[b];
+      if (!h.nV || M[b].empty() || M[b].size() > size_t(kBones)) continue;
+      Job &j = u.jobs[m];
+      j = Job{h.sv, h.pp, h.pn, h.off, h.tv, h.pos, h.tris, h.nodes, h.parent, h.leaves, h.visits, h.faceV, h.faceD,
+              uint32_t(h.nV), uint32_t(h.nT), uint32_t(h.nN), uint32_t(W[b].size() == size_t(kHumanUnitN) ? h.nF : 0), uint32_t(h.nLeaves),
+              uint32_t(m * kBones), s[0], s[1], s[2], s[3]};
+      std::memcpy(u.bones + m * kBones, M[b].data(), sizeof(HBoneM) * M[b].size());
+      for (int k = 0; k < kHumanUnitN; ++k) u.w[m][k] = j.nF ? W[b][size_t(k)] : 0.f;
+      s[0] += std::max(j.nF, j.nN); s[1] += j.nV; s[2] += j.nT; s[3] += j.nLeaves;
+      ++m;
+    }
+    if (!m) return;
+    u.n = m;
+    q.memcpy(dev, &u, offsetof(Upload, bones) + sizeof(HBoneM) * size_t(m) * kBones);
+    const Upload *U = dev;
+    auto find = [](const Upload *U, uint32_t i, int which) {  // the body whose range holds i
+      int b = 0;
+      for (int k = 1; k < U->n; ++k) { const Job &j = U->jobs[k]; if ((which == 0 ? j.s0 : which == 1 ? j.s1 : which == 2 ? j.s2 : j.s3) <= i) b = k; }
+      return b;
+    };
+    // the expression (each face vertex moved by the units' blend); the refit's counters cleared
+    q.parallel_for(sycl::range<1>(s[0]), [=](sycl::id<1> id) {
+      const uint32_t i = uint32_t(id[0]); const int b = find(U, i, 0); const Job &j = U->jobs[b]; const uint32_t f = i - j.s0;
+      if (f < j.nN) j.visits[f] = 0u;
+      if (f < j.nF) {
+        V3 d{0, 0, 0};
+        for (int k = 0; k < kHumanUnitN; ++k) { const float w = U->w[b][k]; if (w > 0.f) d = d + j.faceD[k * j.nF + f] * w; }
+        j.off[j.faceV[f]] = d;
+      }
+    });
+    q.parallel_for(sycl::range<1>(s[1]), [=](sycl::id<1> id) {
+      const uint32_t i = uint32_t(id[0]); const int b = find(U, i, 1); const Job &j = U->jobs[b]; const uint32_t v = i - j.s1;
+      HumanSkinVert sv = j.sv[v]; sv.p = sv.p + j.off[v];
+      V3 p, nn; humanSkinVert(U->bones + j.bone0, sv, p, nn);
+      const float l = dot(nn, nn);
+      j.pp[v] = p; j.pn[v] = l > 1e-20f ? nn * sycl::rsqrt(l) : V3{0, 1, 0};
+    });
+    q.parallel_for(sycl::range<1>(s[2]), [=](sycl::id<1> id) {
+      const uint32_t i = uint32_t(id[0]); const Job &j = U->jobs[find(U, i, 2)]; const uint32_t k = i - j.s2;
+      const uint32_t a = j.tv[3 * k], b = j.tv[3 * k + 1], c = j.tv[3 * k + 2];
+      const V3 v0 = j.pp[a], v1 = j.pp[b], v2 = j.pp[c];
+      TriPos &tp = j.pos[k]; tp.v0 = v0; tp.e1 = v1 - v0; tp.e2 = v2 - v0;
+      Tri &t = j.tris[k]; t.v0 = v0; t.v1 = v1; t.v2 = v2; t.n0 = j.pn[a]; t.n1 = j.pn[b]; t.n2 = j.pn[c];
+    });
+    q.parallel_for(sycl::range<1>(s[3]), [=](sycl::id<1> id) {
+      const uint32_t i = uint32_t(id[0]); const Job &j = U->jobs[find(U, i, 3)];
+      BVHNode *Nd = j.nodes; const TriPos *TP = j.pos;
+      uint32_t node = j.leaves[i - j.s3];
+      {
+        const BVHNode nd = Nd[node];
+        V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+        for (uint32_t t = 0; t < nd.count; ++t) {
+          const TriPos &tp = TP[nd.leftFirst + t];
+          for (V3 q3 : {tp.v0, tp.v0 + tp.e1, tp.v0 + tp.e2}) { lo = vmin(lo, q3); hi = vmax(hi, q3); }
+        }
+        Nd[node].bmin = lo; Nd[node].bmax = hi;
+      }
+      while (true) {  // up the tree: the second child to finish fits its parent
+        const int32_t p = j.parent[node];
+        if (p < 0) break;
+        sycl::atomic_ref<uint32_t, sycl::memory_order::acq_rel, sycl::memory_scope::device, sycl::access::address_space::global_space> cnt(j.visits[p]);
+        if (cnt.fetch_add(1u) == 0u) break;
+        const uint32_t c = Nd[p].leftFirst;
+        Nd[p].bmin = vmin(Nd[c].bmin, Nd[c + 1].bmin); Nd[p].bmax = vmax(Nd[c].bmax, Nd[c + 1].bmax);
+        node = uint32_t(p);
+      }
+    });
   }
 };
 
@@ -696,9 +864,20 @@ inline int HumanMaterials::texture(const std::string &path, bool gray, int maxSi
       const float white = std::clamp((mx - 90) / 50.f, 0.f, 1.f) * std::clamp(1.f - (mx - mn) / 40.f, 0.f, 1.f);
       for (int c = 0; c < 3; ++c) q[c] = uint8_t(std::min(255.f, q[c] * (1.f + 0.42f * white)));
     }
-  const int id = set.addTexture(w, h, img.data());
-  texByKey[key] = id;
-  return id;
+  {  // its mean color (linear, as the renderer reads it), over the opaque texels
+    auto lin = [](float c) { return c * c * std::sqrt(c); };
+    double m[3] = {0, 0, 0}; size_t n = 0;
+    for (size_t i = 0; i < size_t(w) * h; i += 7) {
+      if (img[4 * i + 3] < 128) continue;
+      for (int c = 0; c < 3; ++c) m[c] += lin(img[4 * i + c] / 255.f);
+      ++n;
+    }
+    const int id = set.addTexture(w, h, img.data());
+    texMean.resize(set.texs.size(), V3{0.5f, 0.5f, 0.5f});
+    if (n) texMean[size_t(id)] = V3{float(m[0] / n), float(m[1] / n), float(m[2] / n)};
+    texByKey[key] = id;
+    return id;
+  }
 }
 
 // ---- a whole person ----------------------------------------------------------------------
@@ -707,6 +886,7 @@ struct HumanLook {
   HumanShape shape;
   float height = 1.75f;
   std::string skin = "young_caucasian_male"; V3 skinTint{1, 1, 1};
+  V3 skinColor{-1, -1, -1};  // (if set: the skin's mean color wanted, linear: the tint is it over the texture's own mean)
   std::string eyes = "brown";
   std::string hair; V3 hairColor{0.1f, 0.07f, 0.05f};
   std::string brows = "eyebrow001", lashes = "eyelashes01";
@@ -717,6 +897,9 @@ struct HumanLook {
   std::vector<Wear> clothes;
 };
 
+// One body's own: its morphed rest shape (unscaled) and scale, its bones' heads, its standing pose
+struct HumanBody { std::vector<V3> rest; float restScale = 1.f; std::vector<V3> restHeads; HumanBones stand; };
+
 struct HumanAssets {
   std::string root;  // .../makehuman_assets/system/
   HumanPack pack;
@@ -726,17 +909,16 @@ struct HumanAssets {
   bool load(const std::string &packPath, const std::string &assetRoot) {
     root = assetRoot; ok = pack.load(packPath); return ok;
   }
-  std::vector<V3> rest; float restScale = 1.f;  // the last build's morphed body (unscaled) and its scale
-  std::vector<V3> restHeads; HumanBones stand;  // its bones' heads, and its standing pose (cached for posing)
 
   // The bones for a pose of the SDF figure (rig), against its standing pose (rig0): each limb bone turned
   // as the figure's limb turned from standing, from this body's own standing pose; the spine bowed, the
   // head nodded, the body lowered with the hips (sitting)
-  std::vector<HBoneM> poseMats(const CharRig &rig, const CharRig &rig0) const {
-    const auto &hp = pack; const std::vector<V3> &v = rest;
+  std::vector<HBoneM> poseMats(const HumanBody &body, const CharRig &rig, const CharRig &rig0) const {
+    const auto &hp = pack; const std::vector<V3> &v = body.rest;
+    const std::vector<V3> &restHeads = body.restHeads; const float restScale = body.restScale;
     const size_t nb = hp.bones.size();
     if (v.empty() || !nb) return {};
-    const HumanBones &B0 = stand;  // standing (the arms down)
+    const HumanBones &B0 = body.stand;  // standing (the arms down)
     auto J = [&](int b) { return restHeads[b]; };
     auto bone = [&](const std::string &n) { auto it = hp.boneByName.find(n); return it == hp.boneByName.end() ? -1 : it->second; };
     struct Aim { int b, end; V3 g0, g1; };
@@ -811,16 +993,22 @@ struct HumanAssets {
     if (!p->load(root + rel)) { fprintf(stderr, "human: no %s\n", (root + rel).c_str()); proxies[rel] = nullptr; return nullptr; }
     return (proxies[rel] = std::move(p)).get();
   }
+  // (shared by every body: the same one again is the same index, so rebuilding a body doesn't grow the list)
+  std::unordered_map<std::string, int> matByKey;
   int material(int baseTex, V3 color, float rough, int normTex = -1, bool cutout = false) {
+    char key[160];
+    snprintf(key, sizeof key, "%d %.3f %.3f %.3f %.2f %d %d", baseTex, color.x, color.y, color.z, rough, normTex, int(cutout));
+    if (auto it = matByKey.find(key); it != matByKey.end()) return it->second;
     Material m; m.baseColor = color; m.roughness = rough; m.metallic = 0.f; m.baseTex = baseTex; m.normTex = normTex;
     if (cutout) m.alphaCutoff = 0.5f;
     mats.set.mats.push_back(m);
-    return int(mats.set.mats.size()) - 1;
+    return matByKey[key] = int(mats.set.mats.size()) - 1;
   }
 
   // Morph, pose (standing), fit everything worn, and make the triangles (character space, metres)
-  HumanMesh build(const HumanLook &L) {
-    mats.set.mats.resize(1);  // (the textures stay cached)
+  HumanMesh build(const HumanLook &L, HumanBody &body) {
+    std::vector<V3> &rest = body.rest; float &restScale = body.restScale; std::vector<V3> &restHeads = body.restHeads; HumanBones &stand = body.stand;
+    if (mats.set.mats.empty()) mats.set.mats.resize(1);
     const std::vector<V3> v = humanMorph(pack, L.shape);
     const HumanBones B = humanBones(pack, v, humanStandPose(pack, v));
     std::vector<V3> vp = humanSkin(pack, v, B);
@@ -954,7 +1142,18 @@ struct HumanAssets {
     wear("tongue/tongue01/tongue01.mhclo", material(proxyTex("tongue/tongue01/tongue01.mhclo", false, false), V3{1, 1, 1}, 0.4f), false);
     // the body: its skin texture, without what the clothes hide
     {
-      const int skinMat = material(tex("skins/" + L.skin + "/" + skinDiffuse(L.skin), false), L.skinTint, 0.5f);
+      const int skinTex = tex("skins/" + L.skin + "/" + skinDiffuse(L.skin), false);
+      V3 tint = L.skinTint;
+      if (L.skinColor.x >= 0.f && skinTex >= 0 && size_t(skinTex) < mats.texMean.size()) {
+        // the brightness matched, the hue half way (skin textures are more saturated than the figures' colors:
+        // matched fully, a fair skin goes grey; not at all, a brown one goes orange)
+        const V3 mu = mats.texMean[size_t(skinTex)], c = L.skinColor;
+        auto lum = [](V3 v) { return 0.3f * v.x + 0.59f * v.y + 0.11f * v.z; };
+        const float Lr = lum(c) / std::fmax(lum(mu), 1e-4f);
+        auto ch = [&](float want, float have) { return std::fmin(Lr * std::sqrt(want / std::fmax(have, 1e-4f) / Lr), 3.f); };
+        tint = {ch(c.x, mu.x), ch(c.y, mu.y), ch(c.z, mu.z)};
+      }
+      const int skinMat = material(skinTex, tint, 0.5f);
       m.skinMat = skinMat;
       std::vector<std::array<int, 8>> faces;
       for (const auto &f : pack.faces) if (f.part == kHumanSkin) faces.push_back({f.v[0], f.v[1], f.v[2], f.v[3], f.t[0], f.t[1], f.t[2], f.t[3]});

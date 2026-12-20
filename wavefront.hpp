@@ -462,13 +462,13 @@ class WavefrontPT {
       V3 ro = o[i], rd = d[i];
       float th; int who;
       float tEnd = hm[i] >= 0 ? ht[i] : range;
+      ca[i] = V3{-1.f, 0.f, 0.f};  // (not a MakeHuman body's: charSurface shades it; the bodies' hits set their albedo)
       if (npcMarch(ro, rd, tEnd, th, who)) {
         ht[i] = th; hm[i] = 7; hmm[i] = who; tEnd = th;
         hn[i] = characterNormal(characterRef(who), ro + rd * th);
-        ca[i] = V3{-1.f, 0.f, 0.f};  // (a figure's: charSurface shades it, the MakeHuman body's props too)
       }
-      V3 nH; SurfaceProps sH;  // the player's MakeHuman body (human.hpp), when on: its surface here (charSurface skips it)
-      if (humanHit(ro, rd, tEnd, th, nH, &sH, false)) { ht[i] = th; hm[i] = 7; hmm[i] = 0; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.metallic, sH.roughness}; }
+      V3 nH; SurfaceProps sH; int hw = 0;  // MakeHuman bodies (human.hpp), when on: the surface here (charSurface skips it)
+      if (humanHit(ro, rd, tEnd, th, nH, &sH, false, &hw)) { ht[i] = th; hm[i] = 7; hmm[i] = hw; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.metallic, sH.roughness}; }
     }));
   }
   void shadowNpc(const int *cnt) {
@@ -516,13 +516,13 @@ class WavefrontPT {
     V3 *o = rayO_[cur], *d = rayD_[cur], *ca = charAlb_, *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     sycl::float2 *huv = hitUV_;
     size_t n = n_;
-    const bool cam = bounce == 0;
+    const bool cam = bounce == 0, marked = bounce <= 1;  // (npcHit ran this bounce: it marks every ray's ca)
     rec(10, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(PVC_SDF_SG)]] {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
       V3 p = o[i] + d[i] * ht[i];
       if (hm[i] == 17) { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; return; }  // an item (hmm: which): matte
-      if (hmm[i] == 0 && gWorld.get().human.on && ca[i].x >= 0.f) return;  // the player's MakeHuman body: npcHit shaded it (not what's in hand)
+      if (marked && gWorld.get().humanN > 0 && ca[i].x >= 0.f) return;  // a MakeHuman body: npcHit shaded it (not what's in hand: those are marked -1)
       const CharacterSDF &ch = characterRef(hmm[i]);
 #ifndef PVC_NOREFINE
       // Camera rays onto the exact surface: the grid's hit is up to a voxel off, more than an

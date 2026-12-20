@@ -481,11 +481,26 @@ class NpcCrowd {
       auto [d, i] = order[k];
       Npc &npc = npcs_[i];
       buildCharacter(npc.params, npc.anim, npc.pose);
+      const bool human = size_t(i) < humanOf_.size() && humanOf_[size_t(i)];  // a MakeHuman body (main.cpp): the figure keeps only what's in hand
+      int props = -1;
+      CharPose &bp = human ? propPose_[size_t(k)] : npc.pose;
+      if (human) {
+        bp.count = 0;
+        for (int pi = 0; pi < npc.pose.count; ++pi) {
+          const int pt = npc.pose.prims[pi].part & 0xff;
+          if (pt >= kPartWood && pt <= kPartLeaf && !(npc.pose.prims[pi].part >> 16)) bp.prims[bp.count++] = npc.pose.prims[pi];
+        }
+        props = bp.count;
+        if (!props) {  // (nothing in hand: a speck under the feet, its grid never marched)
+          CharPrim &c = bp.prims[bp.count++];
+          c = CharPrim{}; c.type = kPrimSphere; c.part = kPartWood; c.a = V3{0, -0.5f, 0}; c.ra = 0.005f; c.split = 1e9f;
+        }
+      }
       // grid detail falls off with distance: 6 mm up close, about one voxel per pixel further out
       float voxel = PVC_CHAR_VOXEL * std::fmin(std::fmax(d / 3.f, 1.f), 6.f);
-      CharGridPlan g = planCharGrid(npc.pose, voxel, up.bounds + k * kMaxCharPrims, kGridVoxels);
-      std::copy(npc.pose.prims, npc.pose.prims + npc.pose.count, up.prims + k * kMaxCharPrims);
-      up.jobs[k] = {g.lo, g.voxel, g.nx, g.ny, g.nz, npc.pose.count, 0};
+      CharGridPlan g = planCharGrid(bp, voxel, up.bounds + k * kMaxCharPrims, kGridVoxels);
+      std::copy(bp.prims, bp.prims + bp.count, up.prims + k * kMaxCharPrims);
+      up.jobs[k] = {g.lo, g.voxel, g.nx, g.ny, g.nz, bp.count, 0};
       const NpcBody &s = host_[i];
       // sitting: drawn sliding onto the seat (the body stops short of it) and turned to face out
       V3 at = s.pos; float yaw = s.yaw;
@@ -496,8 +511,9 @@ class NpcCrowd {
         at = at + (V3{br.guestSeat.x, s.pos.y, br.guestSeat.z} - at) * std::fmin(a * 1.5f, 1.f);
         yaw = s.yaw + std::remainder(br.guestYaw - s.yaw, 6.2831853f) * std::fmin(a * 1.5f, 1.f);
       }
-      wp.chars[k] = charSDF(g, npc.pose, npc.params, yaw, at, true, grids_ + size_t(k) * kGridVoxels,
+      wp.chars[k] = charSDF(g, bp, npc.params, yaw, at, true, grids_ + size_t(k) * kGridVoxels,
                             upDev_->prims + k * kMaxCharPrims, upDev_->bounds + k * kMaxCharPrims);
+      if (props == 0) { wp.chars[k].lo = V3{0, -0.5f, 0}; wp.chars[k].hi = wp.chars[k].lo; }  // (never met: a zero bounding sphere)
       // motion vectors: where this NPC (not this slot: slots are re-sorted every frame) was last
       // frame, if it was drawn then and didn't jump (appearing at a door, a teleport)
       CharacterSDF &c = wp.chars[k];
@@ -552,6 +568,8 @@ class NpcCrowd {
     // npcBound and npcs[] are adjacent in WorldState: one copy
     q_.memcpy(gWorld, &wp, sizeof(NpcBound) + sizeof(CharacterSDF) * m, offsetof(WorldState, npcBound));
     lastVoxels_ = total; drawn_ = m;
+    drawnIdx_.resize(size_t(m));
+    for (int k = 0; k < m; ++k) drawnIdx_[size_t(k)] = order[size_t(k)].second;
   }
   // After dark everyone out carries a lantern (not while working); lanterns(): the lit ones
   // drawn last bake, nearest the camera first.
@@ -604,6 +622,14 @@ class NpcCrowd {
     return false;
   }
   int drawn() const { return drawn_; }
+  // MakeHuman bodies (main.cpp) for the nearest n drawn: their figures keep only what's in hand
+  // which villagers are drawn as MakeHuman bodies (set before bake: their figures keep only what's in hand)
+  void setHuman(int i, bool on) { if (humanOf_.size() < npcs_.size()) humanOf_.resize(npcs_.size(), 0); humanOf_[size_t(i)] = on; propPose_.resize(size_t(kMaxNpcs)); }
+  void clearHuman() { std::fill(humanOf_.begin(), humanOf_.end(), char(0)); }
+  bool human(int i) const { return size_t(i) < humanOf_.size() && humanOf_[size_t(i)]; }
+  int drawnIndex(int k) const { return drawnIdx_[size_t(k)]; }  // the villager in drawn slot k (last bake)
+  const CharPose &pose(int i) const { return npcs_[size_t(i)].pose; }
+  const CharacterParams &params(int i) const { return npcs_[size_t(i)].params; }
   // From the village's needs (errand.hpp): villager i is ill; visits villager `visit` today (-1: nobody).
   void setNeeds(int i, bool ailing, int visit) {
     if (i < 0 || i >= n_) return;
@@ -1930,6 +1956,7 @@ class NpcCrowd {
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;
+  std::vector<char> humanOf_; std::vector<int> drawnIdx_; std::vector<CharPose> propPose_;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
   bool dating(const NpcBrain &b) const { return b.dateUntil >= 0.f && !b.trip && !b.ailing; }

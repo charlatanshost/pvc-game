@@ -156,6 +156,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/116_makehuman.png"><img src="screenshots/thumbs/116_makehuman.jpg" alt="A red-haired woman drawn as a MakeHuman person, with textured skin and eyes, mesh hair and a white jacket, the FACE tab open"></a><br><sub><b>MakeHuman people (prototype):</b> your character as a MakeHuman person, shaped by your sliders and dressed in your colors.</sub></td>
 <td><a href="screenshots/life_sim/117_makehuman_work.png"><img src="screenshots/thumbs/117_makehuman_work.jpg" alt="A red-haired woman drawn as a MakeHuman person in a white sweater and jeans, holding an axe in both fists and smiling"></a><br><sub><b>MakeHuman people move:</b> walking, sitting, working, gestures and expressions, bent on the GPU each frame.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/118_makehuman_villagers.png"><img src="screenshots/thumbs/118_makehuman_villagers.jpg" alt="A village green with villagers drawn as MakeHuman people: a woman with a braided bun in a pale blue sweater, men in yellow and green shirts"></a><br><sub><b>MakeHuman villagers:</b> the nearest villagers become MakeHuman people too, each with their own looks and clothes.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
