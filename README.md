@@ -154,6 +154,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/115_freckles.png"><img src="screenshots/thumbs/115_freckles.jpg" alt="A red-haired character with freckles, rosy cheeks and a beauty mark, the LOOKS tab open"></a><br><sub><b>Softer skin:</b> skin shaded soft and warm, with freckles, blush and a beauty mark in the new LOOKS tab.</sub></td>
 <td><a href="screenshots/life_sim/116_makehuman.png"><img src="screenshots/thumbs/116_makehuman.jpg" alt="A red-haired woman drawn as a MakeHuman person, with textured skin and eyes, mesh hair and a white jacket, the FACE tab open"></a><br><sub><b>MakeHuman people (prototype):</b> your character as a MakeHuman person, shaped by your sliders and dressed in your colors.</sub></td>
+<td><a href="screenshots/life_sim/117_makehuman_work.png"><img src="screenshots/thumbs/117_makehuman_work.jpg" alt="A red-haired woman drawn as a MakeHuman person in a white sweater and jeans, holding an axe in both fists and smiling"></a><br><sub><b>MakeHuman people move:</b> walking, sitting, working, gestures and expressions, bent on the GPU each frame.</sub></td>
 </tr>
 </table>
 
@@ -214,6 +215,7 @@ character customizer, **F5 / F9** to save / load. All keys and options are in th
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine works and where things go |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | Measurements, toolchain gotchas and performance lessons |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What's done and what's next |
+| [CREDITS.md](CREDITS.md) | The MakeHuman assets used and their authors |
 
 ## Requirements
 

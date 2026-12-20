@@ -134,6 +134,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 114_body_types.png | One character (seed 5) as each body type: slim, average, fit, curvy, heavy, stocky (`PVC_BODYTYPE`), side by side |
 | 115_freckles.png | Soft, warm skin with freckles, blush and a cheek beauty mark; the LOOKS tab (`PVC_CHARSET=freckles:0.9,blush:0.6,mole:1`) |
 | 116_makehuman.png | A MakeHuman person in the character screen (`PVC_HUMAN=1`, a prototype): skin, eyes, hair and a jacket from MakeHuman's CC0 assets, tinted to your colors, its face shaped by your sliders |
+| 117_makehuman_work.png | The MakeHuman person posed by the game's own animation: chopping with an axe (the SDF figure's tool in a fist), smiling (`PVC_CHARANIM=work:3,workt:0.3 PVC_EXPR=1,0,0`) |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |

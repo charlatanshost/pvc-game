@@ -388,7 +388,7 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
   const NpcBound nb = w.npcBound;
   // the characters this ray can meet (most rays: none or one or two), by each one's bounding sphere
   uint32_t mask = 0; float tA = 1e30f, tB = 0.f, a, b;
-  if (w.playerPass && w.character.visible && !w.human.on && charSphere(w.character, ro, rd, tMax, a, b)) {
+  if (w.playerPass && w.character.visible && (!w.human.on || w.human.props) && charSphere(w.character, ro, rd, tMax, a, b)) {
     mask = 1u << kPlayerBit; tA = a; tB = b;
   }
   float t0, t1;
@@ -427,9 +427,13 @@ static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, Sur
   if (!traceMeshInline(mv, lo, ld, t, h, any)) return false;
   tHit = t;
   V3 n = h.n;
-  if (dot(n, ld) > 0.f) n = n * -1.f;  // (two-sided: hair cards, the inside of a sleeve)
+  const bool back = dot(n, ld) > 0.f;
+  if (back) n = n * -1.f;  // (two-sided: hair cards, the inside of a sleeve)
   nOut = {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};
-  if (surf) *surf = evalMaterial(mv.mats, h.mat, h.tu, h.tv);
+  if (surf) {
+    *surf = evalMaterial(mv.mats, h.mat, h.tu, h.tv);
+    if (back && h.mat == w.human.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; }  // (inside the mouth)
+  }
   return true;
 }
 #ifndef PVC_SKIN_SOFT

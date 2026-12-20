@@ -445,7 +445,9 @@ inline int bodyTypeOf(const CharacterParams &c) {  // the type these match (-1: 
 }
 
 // The posed character in character space: x right, y up, z forward, feet at the origin.
+// (CharRig, the pose's joints for a MakeHuman body: human.hpp)
 struct CharPose {
+  CharRig rig;
   CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f;
   V3 lantern{}; bool lanternLit = false;  // the carried lantern's flame (character space), if it's in hand
   V3 hand[2]{};                           // the palms, left and right (character space: things held, a ball caught)
@@ -538,8 +540,10 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     float sa = swing - knee;
     V3 shinDir{0, -std::cos(sa), std::sin(sa)}, back{0, -std::sin(sa), -std::cos(sa)};
     V3 ank = kn + shinDir * shin;
+    out.rig.hip[side > 0] = hip; out.rig.knee[side > 0] = kn; out.rig.ankle[side > 0] = ank;
     V3 fwd{0, -std::sin(sa) * 0.3f, std::cos(sa)};                  // foot points forward, follows the shin a little
     V3 heel = ank + V3{0, -0.035f * s, -0.04f * s * fl}, toe = ank + V3{0, -0.058f * s, 0} + fwd * ((0.17f - 0.015f * f) * fl * s);
+    out.rig.toe[side > 0] = toe;
     float tr0 = 0.082f * legR * thR * s, tr1 = 0.05f * legR * (0.5f + 0.5f * thR) * s;
     if (thighPart >> kPartSplit) {  // shorts: the leg ends in a turned-up hem
       cone2(kPartPants, kPartSkin, 0.4f, hip, tr0, kn, tr1, 0.04f);
@@ -997,6 +1001,8 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     curl += (gCurl[side > 0] - curl) * gW[side > 0];
     const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f};
     if (side > 0) { rWr = wr; rFd = fd; }
+    out.rig.curl[side > 0] = curl;
+    out.rig.sh[side > 0] = sh; out.rig.el[side > 0] = el; out.rig.wr[side > 0] = wr; out.rig.hand[side > 0] = wr + fd * (0.1f * hs);
     out.hand[side > 0] = wr + fd * (0.055f * hs) + inward * (0.025f * hs);
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
@@ -1131,6 +1137,11 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
   // the gaze (head-local): where they look, both eyes turned in a little to meet there
   const float gx = std::tan(an.gazeX), gy = std::tan(an.gazeY);
   out.gazeX = gx; out.gazeY = gy;
+  {
+    float *rf = out.rig.face;
+    rf[kFaceRigSmile] = fc[kFaceSmile]; rf[kFaceRigOpen] = mo; rf[kFaceRigEyes] = fc[kFaceEyes]; rf[kFaceRigBrowUp] = fc[kFaceBrowUp];
+    rf[kFaceRigKnit] = fc[kFaceBrowKnit]; rf[kFaceRigBlink] = blink; rf[kFaceRigGazeX] = an.gazeX; rf[kFaceRigGazeY] = an.gazeY;
+  }
   for (int side = -1; side <= 1; side += 2) {
     V3 e = H(side * ex, ey, 0.66f);
     V3 gaze = norm(V3{gx - side * 0.03f, gy, 1.f});
@@ -1237,11 +1248,15 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     }
     headC = pt(headC);
     if (out.lanternLit && from == torsoStart) out.lantern = pt(out.lantern);
-    if (from == torsoStart) for (V3 &h : out.hand) h = pt(h);
+    if (from == torsoStart) {
+      for (V3 &h : out.hand) h = pt(h);
+      for (int k = 0; k < 2; ++k) for (V3 *r : {&out.rig.sh[k], &out.rig.el[k], &out.rig.wr[k], &out.rig.hand[k]}) *r = pt(*r);
+    }
   };
   turn(headStart, nod, H(0, -0.62f, -0.2f), -1);
   turn(torsoStart, bow, V3{0, hipY, -0.02f * s}, skirtAt);
   out.browLift = 0.1f * fc[kFaceBrowUp]; out.browKnit = 0.08f * fc[kFaceBrowKnit]; out.headPitch = nod + bow;
+  out.rig.hipY = hipY; out.rig.hipY0 = thigh + shin + ankleH - 0.02f * s; out.rig.bow = bow; out.rig.nod = nod;
   out.count = n;
   out.head = headC; out.headR = hr;
   out.eyeX = ex; out.eyeY = ey; out.eyeR = er; out.eyeTilt = 0.55f * cp.eyeTilt;

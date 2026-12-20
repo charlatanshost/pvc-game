@@ -25,7 +25,8 @@ struct HumanView {
   const BVHNode *nodes; const TriPos *pos; const Tri *tris;
   const Material *mats; const TexInfo *texs; const uint32_t *texels;  // (a MaterialView's)
   V3 lo, hi;          // local bounds (character space: feet at 0, facing +z)
-  int on, _p;
+  int skinMat, _p2;  // the body's material: seen from behind (in the open mouth) it's the dark of the mouth
+  int on, props;  // props: the SDF figure still draws what's in hand (tools, the lantern: wood, metal, straw, leaf)
 };
 
 struct HumanPack {
@@ -209,11 +210,11 @@ inline HumanPose humanStandPose(const HumanPack &hp, const std::vector<V3> &v) {
 // vertex as the weighted blend of up to four bones
 using HumanInfl = std::array<std::pair<uint16_t, float>, 4>;
 struct HumanBones { std::vector<HMat3> R; std::vector<V3> head, headP; };
-inline HumanBones humanBones(const HumanPack &hp, const std::vector<V3> &v, const HumanPose &pose) {
+inline HumanBones humanBones(const HumanPack &hp, const std::vector<V3> &v, const HumanPose &pose, const std::vector<V3> *heads = nullptr) {
   const size_t nb = hp.bones.size();
   HumanBones B; B.R.resize(nb); B.head.resize(nb); B.headP.resize(nb);
   for (size_t b = 0; b < nb; ++b) {
-    B.head[b] = humanJoint(hp, v, hp.bones[b].head);
+    B.head[b] = heads ? (*heads)[b] : humanJoint(hp, v, hp.bones[b].head);
     const int pa = hp.bones[b].parent;
     const HMat3 loc = b < pose.rot.size() ? pose.rot[b] : HMat3{};
     if (pa < 0) { B.R[b] = loc; B.headP[b] = B.head[b]; }
@@ -359,7 +360,112 @@ struct HumanMaterials {
 };
 
 // Triangles in character space and the bounds
-struct HumanMesh { std::vector<Tri> tris; V3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; };
+// The SDF figure's pose as joints (character space, after bowing; character.hpp buildCharacter fills it):
+// what a MakeHuman body follows (HumanAssets::poseMats). [0] the x < 0 side, [1] x > 0
+struct CharRig {
+  V3 hip[2], knee[2], ankle[2], toe[2], sh[2], el[2], wr[2], hand[2];
+  float hipY = 0.f, hipY0 = 0.f, bow = 0.f, nod = 0.f;  // the hips' height, and standing still; the bow and nod (radians, forward +)
+  float curl[2] = {0.f, 0.f};                             // the fingers curled (radians at the knuckle: gripping)
+  float face[8] = {};  // the expression (kFaceRig*): smile, mouth open, eyes wide, brows up, brows knit, blink; the gaze (radians: right, up)
+};
+enum { kFaceRigSmile, kFaceRigOpen, kFaceRigEyes, kFaceRigBrowUp, kFaceRigKnit, kFaceRigBlink, kFaceRigGazeX, kFaceRigGazeY };
+// The face units used (the CC0 "faceunits01" pack: ARKit-style shapes for this base mesh)
+static const char *const kHumanUnits[] = {"mouthSmileLeft", "mouthSmileRight", "cheekSquintLeft", "cheekSquintRight", "mouthFrownLeft", "mouthFrownRight",
+                                          "jawOpen", "eyeWideLeft", "eyeWideRight", "eyeSquintLeft", "eyeSquintRight", "browInnerUp",
+                                          "browOuterUpLeft", "browOuterUpRight", "browDownLeft", "browDownRight", "eyeBlinkLeft", "eyeBlinkRight"};
+constexpr int kHumanUnitN = int(sizeof(kHumanUnits) / sizeof(kHumanUnits[0]));
+inline std::vector<float> humanUnitWeights(const CharRig &r) {
+  auto c = [](float x) { return std::fmin(std::fmax(x, 0.f), 1.f); };
+  const float *f = r.face, sm = f[kFaceRigSmile], ey = f[kFaceRigEyes], bu = f[kFaceRigBrowUp], kn = f[kFaceRigKnit];
+  const float w[kHumanUnitN] = {c(0.8f * sm), c(0.8f * sm), c(0.5f * sm), c(0.5f * sm), c(-0.8f * sm), c(-0.8f * sm),
+                                c(1.6f * f[kFaceRigOpen]), c(1.5f * ey), c(1.5f * ey), c(-1.5f * ey), c(-1.5f * ey), c(1.5f * bu - kn),
+                                c(1.2f * bu), c(1.2f * bu), c(-1.5f * bu + kn), c(-1.5f * bu + kn), c(f[kFaceRigBlink]), c(f[kFaceRigBlink])};
+  return std::vector<float>(w, w + kHumanUnitN);
+}
+
+// Skinning on the GPU: each vertex at rest (morphed, scaled, MakeHuman's A pose) with its rest normal and
+// up to four bones; each bone a 3x4 transform from rest to the pose (p' = R p + t)
+struct HumanSkinVert { V3 p; float _a; V3 n; float _b; uint32_t b01, b23; float w[4]; };
+struct HBoneM { V3 r0, r1, r2, t; };
+static inline void humanSkinVert(const HBoneM *M, const HumanSkinVert &s, V3 &p, V3 &n) {
+  p = {0, 0, 0}; n = {0, 0, 0};
+  const uint32_t ids[4] = {s.b01 & 0xffffu, s.b01 >> 16, s.b23 & 0xffffu, s.b23 >> 16};
+  for (int k = 0; k < 4; ++k) {
+    const float w = s.w[k];
+    if (w <= 0.f) continue;
+    const HBoneM &m = M[ids[k]];
+    p = p + (V3{dot(m.r0, s.p), dot(m.r1, s.p), dot(m.r2, s.p)} + m.t) * w;
+    n = n + V3{dot(m.r0, s.n), dot(m.r1, s.n), dot(m.r2, s.n)} * w;
+  }
+}
+inline std::vector<HBoneM> humanBoneMats(const HumanBones &B, float scale, V3 off) {
+  std::vector<HBoneM> M(B.R.size());
+  for (size_t b = 0; b < M.size(); ++b) {
+    const HMat3 &R = B.R[b];
+    M[b] = {R.r0, R.r1, R.r2, (B.headP[b] - R * B.head[b]) * scale + off};
+  }
+  return M;
+}
+
+struct HumanMesh {
+  std::vector<Tri> tris; V3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+  std::vector<HumanSkinVert> sv;                  // every vertex, at rest
+  std::vector<std::array<uint32_t, 3>> tv;        // each triangle's three (parallel to tris)
+  int skinMat = -1;                               // the body's material
+  std::vector<uint32_t> faceVerts;                // the vertices the face units move, and how ([unit][faceVerts], scaled)
+  std::vector<V3> faceD;
+};
+// Add a skinned piece: P the rest positions (scaled), infl their bones; the triangles posed by M
+inline void humanAddSkinned(HumanMesh &m, const std::vector<V3> &P, const std::vector<HumanInfl> &infl, const std::vector<HBoneM> &M,
+                            const std::vector<float> &uv, const std::vector<std::array<int, 8>> &faces, int mat,
+                            const std::vector<char> *skip = nullptr, const std::vector<int> *fmat = nullptr) {  // fmat: a material per face
+  std::vector<V3> n(P.size(), V3{0, 0, 0});
+  auto hidden = [&](const std::array<int, 8> &f) { if (!skip) return false; for (int c = 0; c < 4 && f[c] >= 0; ++c) if ((*skip)[f[c]]) return true; return false; };
+  for (const auto &f : faces) {
+    if (hidden(f)) continue;
+    const int k = f[3] >= 0 ? 4 : 3;
+    for (int a = 1; a + 1 < k; ++a) {
+      const V3 fn = cross(P[f[a]] - P[f[0]], P[f[a + 1]] - P[f[0]]);
+      for (int c : {0, a, a + 1}) n[f[c]] = n[f[c]] + fn;
+    }
+  }
+  const uint32_t base = uint32_t(m.sv.size());
+  std::vector<V3> pp(P.size()), pn(P.size());
+  for (size_t i = 0; i < P.size(); ++i) {
+    HumanSkinVert s{};
+    s.p = P[i];
+    const float l = dot(n[i], n[i]);
+    s.n = l > 1e-20f ? n[i] * (1.f / std::sqrt(l)) : V3{0, 1, 0};
+    float ws = 0.f; uint32_t id[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) { id[k] = infl[i][k].first; s.w[k] = std::fmax(infl[i][k].second, 0.f); ws += s.w[k]; }
+    if (ws <= 0.f) s.w[0] = 1.f; else for (float &w : s.w) w /= ws;
+    s.b01 = id[0] | (id[1] << 16); s.b23 = id[2] | (id[3] << 16);
+    m.sv.push_back(s);
+    humanSkinVert(M.data(), s, pp[i], pn[i]);
+    const float ln = dot(pn[i], pn[i]);
+    pn[i] = ln > 1e-20f ? pn[i] * (1.f / std::sqrt(ln)) : V3{0, 1, 0};
+  }
+  for (size_t fi = 0; fi < faces.size(); ++fi) {
+    const auto &f = faces[fi];
+    if (hidden(f)) continue;
+    const int k = f[3] >= 0 ? 4 : 3;
+    for (int a = 1; a + 1 < k; ++a) {
+      const int id[3] = {f[0], f[a], f[a + 1]}, it[3] = {f[4], f[4 + a], f[5 + a]};
+      Tri t;
+      t.v0 = pp[id[0]]; t.v1 = pp[id[1]]; t.v2 = pp[id[2]];
+      t.n0 = pn[id[0]]; t.n1 = pn[id[1]]; t.n2 = pn[id[2]];
+      for (int c = 0; c < 3; ++c) if (it[c] >= 0 && size_t(2 * it[c] + 1) < uv.size()) { t.uv[2 * c] = uv[2 * it[c]]; t.uv[2 * c + 1] = 1.f - uv[2 * it[c] + 1]; }
+      t.mat = fmat ? (*fmat)[fi] : mat;
+      m.tris.push_back(t);
+      m.tv.push_back({base + uint32_t(id[0]), base + uint32_t(id[1]), base + uint32_t(id[2])});
+      for (V3 q : {t.v0, t.v1, t.v2}) {
+        m.lo = {std::fmin(m.lo.x, q.x), std::fmin(m.lo.y, q.y), std::fmin(m.lo.z, q.z)};
+        m.hi = {std::fmax(m.hi.x, q.x), std::fmax(m.hi.y, q.y), std::fmax(m.hi.z, q.z)};
+      }
+    }
+  }
+}
+
 inline void humanAddTris(HumanMesh &m, const std::vector<V3> &P, const std::vector<float> &uv,
                          const std::vector<std::array<int, 8>> &faces, int mat, const std::vector<char> *skip = nullptr,
                          const std::vector<int> *vmat = nullptr) {  // vmat: a material per vertex (a face takes its first corner's)
@@ -397,8 +503,81 @@ struct HumanGPU {
   sycl::queue &q;
   BVHNode *nodes = nullptr; TriPos *pos = nullptr; Tri *tris = nullptr; size_t capT = 0, capN = 0;
   Material *mats = nullptr; TexInfo *texs = nullptr; uint32_t *texels = nullptr; size_t nMats = 0, nTexs = 0, nTexels = 0;
+  // skinning: the rest vertices, their posed positions and normals, each triangle's three, the bones;
+  // the refit: each node's parent, the leaves, a counter per node
+  HumanSkinVert *sv = nullptr; V3 *pp = nullptr, *pn = nullptr; uint32_t *tv = nullptr; HBoneM *bones = nullptr;
+  int32_t *parent = nullptr; uint32_t *leaves = nullptr, *visits = nullptr;
+  size_t nV = 0, nT = 0, nN = 0, nLeaves = 0, capV = 0, capL = 0, capB = 0;
+  HBoneM *stageB = nullptr; uint32_t stageK = 0;
+  uint32_t *faceV = nullptr; V3 *faceD = nullptr, *off = nullptr; float *unitW = nullptr, *stageW = nullptr; size_t nF = 0;  // pinned host copies of the bones, a ring of 8 (a copy from pageable memory waits for the GPU)
   explicit HumanGPU(sycl::queue &q_) : q(q_) {}
-  ~HumanGPU() { for (void *p : {(void *)nodes, (void *)pos, (void *)tris, (void *)mats, (void *)texs, (void *)texels}) if (p) sycl::free(p, q); }
+  ~HumanGPU() {
+    for (void *p : {(void *)nodes, (void *)pos, (void *)tris, (void *)mats, (void *)texs, (void *)texels, (void *)sv, (void *)pp, (void *)pn, (void *)tv,
+                    (void *)bones, (void *)parent, (void *)leaves, (void *)visits, (void *)stageB, (void *)faceV, (void *)faceD, (void *)off,
+                    (void *)unitW, (void *)stageW}) if (p) sycl::free(p, q);
+  }
+  // Pose the body: skin every vertex, remake the triangles, refit the BVH (its shape stays the build's)
+  void pose(const std::vector<HBoneM> &M, const std::vector<float> &W) {
+    if (!nV || M.empty()) return;
+    if (M.size() > capB) {
+      q.wait();
+      if (bones) sycl::free(bones, q);
+      if (stageB) sycl::free(stageB, q);
+      capB = M.size(); bones = sycl::malloc_device<HBoneM>(capB, q); stageB = sycl::malloc_host<HBoneM>(8 * capB, q);
+    }
+    HBoneM *st = stageB + capB * (stageK++ & 7u);  // (8 frames back: long done)
+    std::memcpy(st, M.data(), sizeof(HBoneM) * M.size());
+    q.memcpy(bones, st, sizeof(HBoneM) * M.size());
+    q.memset(visits, 0, sizeof(uint32_t) * nN);
+    if (nF && W.size() == size_t(kHumanUnitN)) {  // the expression: each face vertex moved by the units' blend
+      float *sw = stageW + kHumanUnitN * ((stageK - 1u) & 7u);
+      std::memcpy(sw, W.data(), sizeof(float) * kHumanUnitN);
+      q.memcpy(unitW, sw, sizeof(float) * kHumanUnitN);
+      const uint32_t *FV = faceV; const V3 *FD = faceD; const float *UW = unitW; V3 *O = off; const size_t F = nF;
+      q.parallel_for(sycl::range<1>(F), [=](sycl::id<1> f) {
+        V3 d{0, 0, 0};
+        for (int u = 0; u < kHumanUnitN; ++u) { const float w = UW[u]; if (w > 0.f) d = d + FD[u * F + f] * w; }
+        O[FV[f]] = d;
+      });
+    }
+    const HumanSkinVert *S = sv; const HBoneM *Bm = bones; V3 *P = pp, *N = pn; const V3 *O = off;
+    q.parallel_for(sycl::range<1>(nV), [=](sycl::id<1> i) {
+      HumanSkinVert s = S[i]; s.p = s.p + O[i];
+      V3 p, n; humanSkinVert(Bm, s, p, n);
+      const float l = dot(n, n);
+      P[i] = p; N[i] = l > 1e-20f ? n * sycl::rsqrt(l) : V3{0, 1, 0};
+    });
+    const uint32_t *T = tv; TriPos *TP = pos; Tri *TR = tris;
+    q.parallel_for(sycl::range<1>(nT), [=](sycl::id<1> k) {
+      const uint32_t a = T[3 * k], b = T[3 * k + 1], c = T[3 * k + 2];
+      const V3 v0 = P[a], v1 = P[b], v2 = P[c];
+      TriPos &tp = TP[k]; tp.v0 = v0; tp.e1 = v1 - v0; tp.e2 = v2 - v0;
+      Tri &t = TR[k]; t.v0 = v0; t.v1 = v1; t.v2 = v2; t.n0 = N[a]; t.n1 = N[b]; t.n2 = N[c];
+    });
+    BVHNode *Nd = nodes; const int32_t *Pa = parent; const uint32_t *Lf = leaves; uint32_t *Vi = visits;
+    q.parallel_for(sycl::range<1>(nLeaves), [=](sycl::id<1> l) {
+      uint32_t node = Lf[l];
+      {
+        const BVHNode n = Nd[node];
+        V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+        for (uint32_t i = 0; i < n.count; ++i) {
+          const TriPos &tp = TP[n.leftFirst + i];
+          for (V3 q3 : {tp.v0, tp.v0 + tp.e1, tp.v0 + tp.e2}) { lo = vmin(lo, q3); hi = vmax(hi, q3); }
+        }
+        Nd[node].bmin = lo; Nd[node].bmax = hi;
+      }
+      // up the tree: the second child to finish fits its parent
+      while (true) {
+        const int32_t p = Pa[node];
+        if (p < 0) break;
+        sycl::atomic_ref<uint32_t, sycl::memory_order::acq_rel, sycl::memory_scope::device, sycl::access::address_space::global_space> cnt(Vi[p]);
+        if (cnt.fetch_add(1u) == 0u) break;
+        const uint32_t c = Nd[p].leftFirst;
+        Nd[p].bmin = vmin(Nd[c].bmin, Nd[c + 1].bmin); Nd[p].bmax = vmax(Nd[c].bmax, Nd[c + 1].bmax);
+        node = uint32_t(p);
+      }
+    });
+  }
   void uploadMaterials(const MaterialSet &s) {  // the texels only when they grew; the materials every time
     if (s.texels.size() != nTexels) {
       if (texels) sycl::free(texels, q);
@@ -416,7 +595,8 @@ struct HumanGPU {
   HumanView upload(const HumanMesh &hm, const MaterialSet &ms) {
     uploadMaterials(ms);
     MeshHost mh; mh.tris = hm.tris;
-    buildBVH(mh);
+    std::vector<uint32_t> order;
+    buildBVH(mh, order);
     std::vector<TriPos> tp(mh.tris.size());
     for (size_t i = 0; i < mh.tris.size(); ++i) {
       const Tri &t = mh.tris[i];
@@ -434,9 +614,44 @@ struct HumanGPU {
     q.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
     q.memcpy(pos, tp.data(), sizeof(TriPos) * tp.size());
     q.memcpy(tris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
+    // skinning data: the vertices, each leaf-ordered triangle's three; the tree's parents and leaves
+    nV = hm.sv.size(); nT = mh.tris.size(); nN = mh.nodes.size();
+    std::vector<uint32_t> tvl(3 * nT);
+    for (size_t k = 0; k < nT; ++k) for (int c = 0; c < 3; ++c) tvl[3 * k + c] = hm.tv[order[k]][c];
+    std::vector<int32_t> par(nN, -1); std::vector<uint32_t> lv;
+    for (size_t i = 0; i < nN; ++i) {
+      const BVHNode &n = mh.nodes[i];
+      if (n.count > 0) lv.push_back(uint32_t(i));
+      else { par[n.leftFirst] = int32_t(i); par[n.leftFirst + 1] = int32_t(i); }
+    }
+    nLeaves = lv.size();
+    if (nV > capV) {
+      for (void *p : {(void *)sv, (void *)pp, (void *)pn}) if (p) sycl::free(p, q);
+      capV = nV; sv = sycl::malloc_device<HumanSkinVert>(capV, q); pp = sycl::malloc_device<V3>(capV, q); pn = sycl::malloc_device<V3>(capV, q);
+    }
+    if (tv) sycl::free(tv, q);
+    tv = sycl::malloc_device<uint32_t>(std::max<size_t>(tvl.size(), 1), q);
+    if (nN > capL) {
+      for (void *p : {(void *)parent, (void *)leaves, (void *)visits}) if (p) sycl::free(p, q);
+      capL = nN; parent = sycl::malloc_device<int32_t>(capL, q); leaves = sycl::malloc_device<uint32_t>(capL, q); visits = sycl::malloc_device<uint32_t>(capL, q);
+    }
+    q.memcpy(sv, hm.sv.data(), sizeof(HumanSkinVert) * nV);
+    // the face units' moves; the expression's offsets (none till posed)
+    if (off) sycl::free(off, q);
+    off = sycl::malloc_device<V3>(nV, q); q.memset(off, 0, sizeof(V3) * nV);
+    for (void *p : {(void *)faceV, (void *)faceD}) if (p) sycl::free(p, q);
+    nF = hm.faceVerts.size(); faceV = nullptr; faceD = nullptr;
+    if (nF) {
+      faceV = sycl::malloc_device<uint32_t>(nF, q); faceD = sycl::malloc_device<V3>(hm.faceD.size(), q);
+      q.memcpy(faceV, hm.faceVerts.data(), sizeof(uint32_t) * nF); q.memcpy(faceD, hm.faceD.data(), sizeof(V3) * hm.faceD.size());
+    }
+    if (!unitW) { unitW = sycl::malloc_device<float>(kHumanUnitN, q); stageW = sycl::malloc_host<float>(8 * kHumanUnitN, q); }
+    q.memcpy(tv, tvl.data(), sizeof(uint32_t) * tvl.size());
+    q.memcpy(parent, par.data(), sizeof(int32_t) * nN);
+    q.memcpy(leaves, lv.data(), sizeof(uint32_t) * nLeaves).wait();
     HumanView v{};
     v.nodes = nodes; v.pos = pos; v.tris = tris; v.lo = hm.lo; v.hi = hm.hi;
-    v.mats = mats; v.texs = texs; v.texels = texels; v.on = 1;
+    v.mats = mats; v.texs = texs; v.texels = texels; v.on = 1; v.skinMat = hm.skinMat;
     return v;
   }
 };
@@ -495,7 +710,10 @@ struct HumanLook {
   std::string eyes = "brown";
   std::string hair; V3 hairColor{0.1f, 0.07f, 0.05f};
   std::string brows = "eyebrow001", lashes = "eyelashes01";
-  struct Wear { std::string dir; V3 top, bottom; bool tint; };  // clothes/<dir>; tint: the texture's brightness x top (legs: bottom)
+  // what's worn: clothes/<dir>/<dir>.mhclo in the system assets, or (dir with a '/') <dir>.mhclo under the assets' root;
+  // tint: the texture's brightness x top (pieces on the legs: bottom); flat: the color alone (a printed pattern
+  // that would show through); part: 0 all of it, 1 only its top (a shirt from a whole outfit), 2 only its bottom
+  struct Wear { std::string dir; V3 top, bottom; bool tint; int part = 0; bool flat = false; bool over = false; };  // over: worn over the others (a top)
   std::vector<Wear> clothes;
 };
 
@@ -507,6 +725,84 @@ struct HumanAssets {
   bool ok = false;
   bool load(const std::string &packPath, const std::string &assetRoot) {
     root = assetRoot; ok = pack.load(packPath); return ok;
+  }
+  std::vector<V3> rest; float restScale = 1.f;  // the last build's morphed body (unscaled) and its scale
+  std::vector<V3> restHeads; HumanBones stand;  // its bones' heads, and its standing pose (cached for posing)
+
+  // The bones for a pose of the SDF figure (rig), against its standing pose (rig0): each limb bone turned
+  // as the figure's limb turned from standing, from this body's own standing pose; the spine bowed, the
+  // head nodded, the body lowered with the hips (sitting)
+  std::vector<HBoneM> poseMats(const CharRig &rig, const CharRig &rig0) const {
+    const auto &hp = pack; const std::vector<V3> &v = rest;
+    const size_t nb = hp.bones.size();
+    if (v.empty() || !nb) return {};
+    const HumanBones &B0 = stand;  // standing (the arms down)
+    auto J = [&](int b) { return restHeads[b]; };
+    auto bone = [&](const std::string &n) { auto it = hp.boneByName.find(n); return it == hp.boneByName.end() ? -1 : it->second; };
+    struct Aim { int b, end; V3 g0, g1; };
+    std::vector<Aim> aims;
+    for (int k = 0; k < 2; ++k) {
+      const std::string sx = k ? ".L" : ".R";
+      auto add = [&](const char *b, const char *e, V3 a0, V3 b0, V3 a1, V3 b1) {
+        const int bi = bone(b + sx), ei = bone(e + sx);
+        if (bi >= 0 && ei >= 0) aims.push_back({bi, ei, b0 - a0, b1 - a1});
+      };
+      add("upperarm01", "lowerarm01", rig0.sh[k], rig0.el[k], rig.sh[k], rig.el[k]);
+      add("lowerarm01", "wrist", rig0.el[k], rig0.wr[k], rig.el[k], rig.wr[k]);
+      add("wrist", "finger3-1", rig0.wr[k], rig0.hand[k], rig.wr[k], rig.hand[k]);
+      add("upperleg01", "lowerleg01", rig0.hip[k], rig0.knee[k], rig.hip[k], rig.knee[k]);
+      add("lowerleg01", "foot", rig0.knee[k], rig0.ankle[k], rig.knee[k], rig.ankle[k]);
+      add("foot", "toe3-1", rig0.ankle[k], rig0.toe[k], rig.ankle[k], rig.toe[k]);
+    }
+    std::vector<int> aimOf(nb, -1);
+    for (size_t a = 0; a < aims.size(); ++a) aimOf[aims[a].b] = int(a);
+    auto rx = [](float a) { HMat3 m; const float c = std::cos(a), s = std::sin(a); m.r1 = {0, c, -s}; m.r2 = {0, s, c}; return m; };
+    const int spine = bone("spine05"), head = bone("head"), eyeL = bone("eye.L"), eyeR = bone("eye.R");
+    auto ry = [](float a) { HMat3 m; const float c = std::cos(a), s = std::sin(a); m.r0 = {c, 0, s}; m.r2 = {-s, 0, c}; return m; };
+    const HMat3 gaze = ry(rig.face[kFaceRigGazeX]) * rx(-rig.face[kFaceRigGazeY]);
+    // fingers: curled about the knuckles' line, as the figure's (more than its standing curl), the thumb less
+    std::vector<HMat3> fingerLoc(nb); std::vector<char> isFinger(nb, 0);
+    for (int k = 0; k < 2; ++k) {
+      const std::string sx = k ? ".L" : ".R";
+      const int f2 = bone("finger2-1" + sx), f5 = bone("finger5-1" + sx);
+      if (f2 < 0 || f5 < 0) continue;
+      const V3 across = norm(J(f5) - J(f2));
+      const float c = std::fmax(rig.curl[k] - rig0.curl[k], 0.f);
+      if (c < 0.01f) continue;
+      for (int fi = 1; fi <= 5; ++fi)
+        for (int seg = 1; seg <= 3; ++seg) {
+          const int b = bone("finger" + std::to_string(fi) + "-" + std::to_string(seg) + sx);
+          if (b < 0) continue;
+          const float a = c * (fi == 1 ? 0.35f : seg == 1 ? 1.f : 1.2f) * (k ? -1.f : 1.f);  // (toward the palm)
+          fingerLoc[b] = hAxisAngle(across, a); isFinger[b] = 1;
+        }
+    }
+    std::vector<HMat3> G(nb);
+    HumanPose P; P.rot.assign(nb, HMat3{});
+    for (size_t b = 0; b < nb; ++b) {
+      const int pa = hp.bones[b].parent;
+      const HMat3 Gp = pa >= 0 ? G[pa] : HMat3{};
+      HMat3 loc{};
+      if (int(b) == spine) loc = rx(rig.bow);
+      else if (int(b) == head) loc = rx(rig.nod);
+      else if (isFinger[b]) loc = fingerLoc[b];
+      else if (int(b) == eyeL || int(b) == eyeR) loc = gaze;
+      G[b] = Gp * loc;
+      if (aimOf[b] >= 0) {
+        const Aim &a = aims[aimOf[b]];
+        const V3 mh0 = B0.headP[a.end] - B0.headP[b];          // this body's limb, standing
+        const V3 want = hFromTo(a.g0, a.g1) * mh0;             // turned as the figure's turned
+        const V3 now = Gp * (J(a.end) - J(int(b)));             // where the parents leave it
+        G[b] = hFromTo(now, want) * Gp;
+      }
+      P.rot[b] = hTranspose(Gp) * G[b];
+    }
+    const HumanBones B = humanBones(hp, v, P, &restHeads);
+    // lowered with the hips (sitting), in this body's proportions
+    const int ul = bone("upperleg01.L");
+    const float mhHip = ul >= 0 ? J(ul).y * restScale : 0.9f;
+    const float dy = rig0.hipY0 > 0.1f ? (rig.hipY - rig0.hipY) * mhHip / rig0.hipY0 : 0.f;
+    return humanBoneMats(B, restScale, V3{0, dy, 0});
   }
   const HumanProxy *proxy(const std::string &rel) {  // e.g. "hair/short02/short02.mhclo"
     auto it = proxies.find(rel);
@@ -531,7 +827,10 @@ struct HumanAssets {
     float top = 0.f;
     for (const auto &f : pack.faces) if (f.part == kHumanSkin) for (int c = 0; c < 4 && f.v[c] >= 0; ++c) top = std::max(top, vp[f.v[c]].y);
     const float scale = L.height / std::max(top, 0.5f);
-    for (V3 &p : vp) p = p * scale;
+    rest = v; restScale = scale; stand = B;
+    restHeads.resize(pack.bones.size());
+    for (size_t b = 0; b < restHeads.size(); ++b) restHeads[b] = humanJoint(pack, v, pack.bones[b].head);
+    const std::vector<HBoneM> M = humanBoneMats(B, scale, V3{0, 0, 0});
     HumanMesh m;
     std::vector<char> hidden(v.size(), 0);
     std::vector<float> legBone(pack.bones.size(), 0.f);  // what trousers are: legs, and half the hips
@@ -541,30 +840,67 @@ struct HumanAssets {
                    : n.find("pelvis") != std::string::npos ? 0.6f : 0.f;
     }
     // mat2 >= 0: vertices weighted to the legs take mat2
-    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1) {
+    struct Piece { uint32_t base; const HumanProxy *px; };
+    std::vector<Piece> pieces;  // (each proxy's first vertex: the face units move them with the body beneath)
+    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
       const HumanProxy *px = proxy(rel);
       if (!px) return;
       std::vector<V3> pos; std::vector<HumanInfl> infl;
       px->fit(pack, v, pos, infl);
-      std::vector<int> vmat;
-      if (mat2 >= 0) {  // each connected piece (the shirt, the trousers) as a whole, by its mean leg weight
-        std::vector<int> par(pos.size());
-        for (size_t i = 0; i < par.size(); ++i) par[i] = int(i);
+      // each piece of the texture (the shirt, the trousers: cut apart in it even where the mesh joins), by its mean leg weight
+      std::vector<char> onLegs;  // per face
+      if (mat2 >= 0 || part) {
+        size_t nt = 0;
+        for (const auto &f : px->faces) for (int c = 0; c < 4; ++c) nt = std::max(nt, size_t(f.t[c] + 1));
+        std::vector<int> par(nt);
+        for (size_t i = 0; i < nt; ++i) par[i] = int(i);
         auto find = [&](int a) { while (par[a] != a) a = par[a] = par[par[a]]; return a; };
-        for (const auto &f : px->faces) for (int c = 1; c < 4 && f.v[c] >= 0; ++c) par[find(f.v[c])] = find(f.v[0]);
+        for (const auto &f : px->faces) for (int c = 1; c < 4 && f.t[c] >= 0; ++c) if (f.t[0] >= 0) par[find(f.t[c])] = find(f.t[0]);
         std::unordered_map<int, std::pair<float, int>> legs;
-        for (size_t i = 0; i < pos.size(); ++i) {
-          float lw = 0.f; for (auto [b, w] : infl[i]) lw += legBone[b] * w;
-          auto &e = legs[find(int(i))]; e.first += lw; ++e.second;
+        auto legW = [&](int i) { float lw = 0.f; for (auto [b, w] : infl[i]) lw += legBone[b] * w; return lw; };
+        for (const auto &f : px->faces) {
+          if (f.t[0] < 0) continue;
+          auto &e = legs[find(f.t[0])];
+          for (int c = 0; c < 4 && f.v[c] >= 0; ++c) { e.first += legW(f.v[c]); ++e.second; }
         }
-        vmat.resize(pos.size());
-        for (size_t i = 0; i < pos.size(); ++i) { const auto &e = legs[find(int(i))]; vmat[i] = e.first > 0.5f * float(e.second) ? mat2 : mat; }
+        onLegs.assign(px->faces.size(), 0);
+        for (size_t fi = 0; fi < px->faces.size(); ++fi) {
+          const auto &f = px->faces[fi];
+          if (f.t[0] < 0) continue;
+          const auto &e = legs[find(f.t[0])];
+          onLegs[fi] = e.first > (part == 2 ? 0.25f : 0.5f) * float(e.second);  // (taking the trousers from an outfit: their waistband too)
+        }
       }
-      for (size_t i = 0; i < pos.size(); ++i) pos[i] = humanSkinPoint(B, infl[i], pos[i]) * scale;
-      std::vector<std::array<int, 8>> faces;
-      for (const auto &f : px->faces) faces.push_back({f.v[0], f.v[1], f.v[2], f.v[3], f.t[0], f.t[1], f.t[2], f.t[3]});
-      humanAddTris(m, pos, px->uv, faces, mat, nullptr, mat2 >= 0 ? &vmat : nullptr);
-      if (hides) for (int d : px->deleteVerts) if (d >= 0 && size_t(d) < hidden.size()) hidden[d] = 1;
+      for (V3 &p : pos) p = p * scale;
+      if (over > 0.f) {  // worn over another piece (a shirt over trousers): stood off a little along its normals
+        std::vector<V3> n(pos.size(), V3{0, 0, 0});
+        for (const auto &f : px->faces) {
+          const int k = f.v[3] >= 0 ? 4 : 3;
+          for (int a = 1; a + 1 < k; ++a) {
+            const V3 fn = cross(pos[f.v[a]] - pos[f.v[0]], pos[f.v[a + 1]] - pos[f.v[0]]);
+            for (int c : {0, a, a + 1}) n[f.v[c]] = n[f.v[c]] + fn;
+          }
+        }
+        for (size_t i = 0; i < pos.size(); ++i) { const float l = dot(n[i], n[i]); if (l > 1e-20f) pos[i] = pos[i] + n[i] * (over / std::sqrt(l)); }
+      }
+      std::vector<std::array<int, 8>> faces; std::vector<int> fmat;
+      for (size_t fi = 0; fi < px->faces.size(); ++fi) {
+        const auto &f = px->faces[fi];
+        if (part && !onLegs.empty() && onLegs[fi] != (part == 2)) continue;  // (the other half of a whole outfit)
+        faces.push_back({f.v[0], f.v[1], f.v[2], f.v[3], f.t[0], f.t[1], f.t[2], f.t[3]});
+        fmat.push_back(mat2 >= 0 && onLegs[fi] ? mat2 : mat);
+      }
+      pieces.push_back({uint32_t(m.sv.size()), px});
+      humanAddSkinned(m, pos, infl, M, px->uv, faces, mat, nullptr, mat2 >= 0 ? &fmat : nullptr);
+      if (hides)
+        for (int d : px->deleteVerts) {
+          if (d < 0 || size_t(d) >= hidden.size()) continue;
+          if (part) {  // half an outfit hides only its half of the body
+            float lw = 0.f; for (auto [b, w] : pack.infl[d]) lw += legBone[b] * w;
+            if (part == 2 ? lw < 0.75f : lw > 0.25f) continue;  // (the waist between stays: another piece may not cover it)
+          }
+          hidden[d] = 1;
+        }
     };
     auto tex = [&](const std::string &rel, bool gray) { return rel.empty() ? -1 : mats.texture(root + rel, gray); };
     auto proxyTex = [&](const std::string &rel, bool normal, bool gray) {
@@ -584,17 +920,19 @@ struct HumanAssets {
     };
     // clothes first (they hide the skin beneath)
     for (const auto &c : L.clothes) {
-      const std::string rel = "clothes/" + c.dir + "/" + c.dir + ".mhclo";
+      const std::string rel = c.dir.find('/') != std::string::npos ? c.dir + ".mhclo" : "clothes/" + c.dir + "/" + c.dir + ".mhclo";
       const HumanProxy *px = proxy(rel);
       if (!px) continue;
       const int nt = proxyTex(rel, true, false);
-      if (c.tint) {
+      const float over = c.over ? 0.008f : 0.f;
+      if (c.flat) wear(rel, material(-1, c.top * 0.85f, 0.8f, nt, false), true, material(-1, c.bottom * 0.85f, 0.8f, nt, false), c.part, over);
+      else if (c.tint) {
         const int tx = proxyTex(rel, false, true);
-        wear(rel, material(tx, c.top * 2.f, 0.8f, nt, px->cutout), true, material(tx, c.bottom * 2.f, 0.8f, nt, px->cutout));
-      } else wear(rel, material(proxyTex(rel, false, false), V3{1, 1, 1}, 0.8f, nt, px->cutout), true);
+        wear(rel, material(tx, c.top * 2.f, 0.8f, nt, px->cutout), true, material(tx, c.bottom * 2.f, 0.8f, nt, px->cutout), c.part, over);
+      } else wear(rel, material(proxyTex(rel, false, false), V3{1, 1, 1}, 0.8f, nt, px->cutout), true, -1, c.part, over);
     }
     if (!L.hair.empty()) {
-      const std::string rel = "hair/" + L.hair + "/" + L.hair + ".mhclo";
+      const std::string rel = L.hair.find('/') != std::string::npos ? L.hair + ".mhclo" : "hair/" + L.hair + "/" + L.hair + ".mhclo";
       wear(rel, material(proxyTex(rel, false, true), L.hairColor * 2.f, 0.45f, proxyTex(rel, true, false), true), false);
     }
     if (!L.brows.empty()) {
@@ -617,11 +955,51 @@ struct HumanAssets {
     // the body: its skin texture, without what the clothes hide
     {
       const int skinMat = material(tex("skins/" + L.skin + "/" + skinDiffuse(L.skin), false), L.skinTint, 0.5f);
+      m.skinMat = skinMat;
       std::vector<std::array<int, 8>> faces;
       for (const auto &f : pack.faces) if (f.part == kHumanSkin) faces.push_back({f.v[0], f.v[1], f.v[2], f.v[3], f.t[0], f.t[1], f.t[2], f.t[3]});
-      humanAddTris(m, vp, pack.uv, faces, skinMat, &hidden);
+      std::vector<V3> vr(v.size());
+      for (size_t i = 0; i < v.size(); ++i) vr[i] = v[i] * scale;
+      const uint32_t bodyBase = uint32_t(m.sv.size());
+      humanAddSkinned(m, vr, pack.infl, M, pack.uv, faces, skinMat, &hidden);
+      faceMorphs(m, bodyBase, v.size(), scale, [&](auto &&fn) { for (const Piece &pc : pieces) fn(pc.base, pc.px); });
     }
     return m;
+  }
+  // The face units (kHumanUnits) as moves of the mesh's vertices: the body's own, and each proxy vertex's
+  // as the blend of its three body vertices' (MakeHuman's own units: decimetres)
+  std::vector<std::vector<std::pair<int, V3>>> units;  // loaded once
+  template <class EachPiece>
+  void faceMorphs(HumanMesh &m, uint32_t bodyBase, size_t nBody, float scale, EachPiece eachPiece) {
+    if (units.empty()) {
+      units.resize(kHumanUnitN);
+      for (int u = 0; u < kHumanUnitN; ++u) {
+        const std::string path = root + "../packs/faceunits01/targets/faceunits/" + kHumanUnits[u] + ".target";
+        FILE *f = fopen(path.c_str(), "r");
+        if (!f) { fprintf(stderr, "human: no face unit %s (tools/get_makehuman.sh)\n", path.c_str()); continue; }
+        char line[256]; int i; float x, y, z;
+        while (fgets(line, sizeof line, f)) if (line[0] != '#' && sscanf(line, "%d %f %f %f", &i, &x, &y, &z) == 4) units[u].push_back({i, V3{x, y, z} * 0.1f});
+        fclose(f);
+      }
+    }
+    std::vector<std::vector<V3>> D(kHumanUnitN, std::vector<V3>(m.sv.size(), V3{0, 0, 0}));
+    std::vector<char> used(m.sv.size(), 0);
+    for (int u = 0; u < kHumanUnitN; ++u) {
+      std::vector<V3> dB(nBody, V3{0, 0, 0});
+      for (auto [i, d] : units[u]) if (i >= 0 && size_t(i) < nBody) dB[i] = d * scale;
+      for (size_t i = 0; i < nBody; ++i) if (dot(dB[i], dB[i]) > 0.f) { D[u][bodyBase + i] = dB[i]; used[bodyBase + i] = 1; }
+      eachPiece([&](uint32_t base, const HumanProxy *px) {
+        for (size_t j = 0; j < px->refs.size(); ++j) {
+          const auto &r = px->refs[j];
+          V3 d{0, 0, 0};
+          for (int k = 0; k < 3; ++k) if (r.r[k] >= 0 && size_t(r.r[k]) < nBody) d = d + dB[r.r[k]] * r.w[k];
+          if (dot(d, d) > 1e-14f) { D[u][base + j] = d; used[base + j] = 1; }
+        }
+      });
+    }
+    m.faceVerts.clear(); m.faceD.clear();
+    for (size_t i = 0; i < used.size(); ++i) if (used[i]) m.faceVerts.push_back(uint32_t(i));
+    for (int u = 0; u < kHumanUnitN; ++u) for (uint32_t i : m.faceVerts) m.faceD.push_back(D[u][i]);
   }
   std::string skinDiffuse(const std::string &skin) {  // the .mhmat's diffuseTexture
     FILE *f = fopen((root + "skins/" + skin + "/" + skin + ".mhmat").c_str(), "r");

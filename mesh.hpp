@@ -418,6 +418,8 @@ struct BVHBuilder {
 };
 
 inline void buildBVH(MeshHost &m) { BVHBuilder(m).run(); }
+// ... and where each leaf-ordered triangle came from (order[k]: its index before the build)
+inline void buildBVH(MeshHost &m, std::vector<uint32_t> &order) { BVHBuilder b(m); b.run(); order = b.idx; }
 
 // ---------------------------------------------------------------------------
 // Device: traversal

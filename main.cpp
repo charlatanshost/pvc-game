@@ -124,25 +124,35 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   float best = 1e9f;
   for (auto &k : kEyes) { const V3 d = c.colors[kPartEyes] - k.c; if (dot(d, d) < best) { best = dot(d, d); L.eyes = k.n; } }
   // hair
-  static const char *kHairAsset[kNumHair] = {"", "short02", "long01", "braid01", "ponytail01", "afro01", "short04", "short01"};
+  static const char *kHairAsset[kNumHair] = {"", "short02", "long01", "../packs/hair02/hair/elvs_braid_bun/elvs_braid_bun", "ponytail01", "afro01", "short04", "short01"};  // (the bun: Hair 02, CC-BY, CREDITS.md)
   L.hair = kHairAsset[c.hairStyle];
   if (c.hat != kHatNone && c.hairStyle != kHairNone && c.hairStyle != kHairLong && c.hairStyle != kHairPony && c.hairStyle != kHairBun) L.hair = "short01";  // (under a hat)
   if (c.hairStyle == kHairLong && !female) L.hair = "bob01";
   V3 pc[kNumParts]; partColors(c, pc);  // (hair greyed with age, the hat's color, a dress in the shirt's)
   L.hairColor = pc[kPartHair];
-  // clothes: the nearest MakeHuman outfit (a top and bottom together), tinted to the shirt's and trousers' colors
-  std::string suit;
-  if (c.bottom == kBottomSkirt || c.bottom == kBottomDress) suit = "female_elegantsuit01";
-  else if (c.bottom == kBottomShorts) suit = "female_casualsuit02";
-  else if (c.top == kTopTank) suit = female ? "female_sportsuit01" : "male_casualsuit04";
-  else if (c.top == kTopTee) suit = female ? "female_casualsuit01" : "male_casualsuit06";
-  else if (c.top == kTopLong) suit = "male_casualsuit02";
-  else if (c.top == kTopJacket) suit = "male_casualsuit05";
-  else suit = "male_casualsuit01";  // (the hoodie: a work shirt)
+  // clothes: a top and a bottom, each tinted to its color (the shirt's, the trousers'; a dress: the shirt's). Some
+  // are half of a system outfit (part 1: its top, 2: its bottom), some from the CC0 packs (flat: a printed pattern)
   const bool tint = !getenv("PVC_HUMAN_RAW");
-  L.clothes.push_back({suit, pc[kPartShirt], pc[kPartPants], tint});
+  const std::string P = "../packs/";
+  using W = HumanLook::Wear;
+  switch (c.bottom) {
+    case kBottomShorts: L.clothes.push_back(W{P + "pants01/clothes/cortu_jeans_shorts/cortu_jeans_shorts", pc[kPartPants], pc[kPartPants], tint}); break;
+    case kBottomSkirt: L.clothes.push_back(W{P + "skirts01/clothes/toigo_skirt_with_lace_ruffle/toigo_skirt_with_lace_ruffle", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
+    case kBottomDress: L.clothes.push_back(W{P + "skirts01/clothes/toigo_long_full_skirt/toigo_long_full_skirt", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
+    default: L.clothes.push_back(W{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartPants], pc[kPartPants], tint, 2}); break;
+  }
+  switch (c.top) {
+    case kTopTee: L.clothes.push_back(W{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
+    case kTopLong: L.clothes.push_back(W{"male_casualsuit02", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
+    case kTopTank: L.clothes.push_back(female ? W{"female_sportsuit01", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}
+                                              : W{P + "shirts01/clothes/toigo_camisole_top/toigo_camisole_top", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
+    case kTopHoodie: L.clothes.push_back(W{P + "shirts01/clothes/toigo_fisherman_sweater/toigo_fisherman_sweater", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
+    default: L.clothes.push_back(W{"male_casualsuit05", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;  // the jacket
+  }
   if (c.shoes != kShoeBare) L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, V3{1, 1, 1}, false});
-  if (c.hat != kHatNone) L.clothes.push_back({"fedora01", pc[kPartHat], pc[kPartHat], tint});
+  if (c.hat == kHatBeanie) L.clothes.push_back(W{P + "hats01/clothes/aethelraed_unraed_cloche_hat/aethelraed_unraed_cloche_hat", pc[kPartHat], pc[kPartHat], tint, 0, true});
+  else if (c.hat == kHatCap) L.clothes.push_back(W{P + "hats01/clothes/jujube_newsboy_cap/jujube_newsboy_cap", pc[kPartHat], pc[kPartHat], tint});
+  else if (c.hat != kHatNone) L.clothes.push_back(W{"fedora01", pc[kPartHat], pc[kPartHat], tint});
   return L;
 }
 
@@ -3337,7 +3347,26 @@ int main(int argc, char **argv) {
       static CharacterParams wearing;
       if (openWorld && game) applyWorn(charParams);
       wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
+      if (const char *ca = getenv("PVC_CHARANIM")) {  // test: a pose held (key:value pairs: stride, phase, sit, seat, gest, gestt, work, workt, time)
+        char key[16]; float val; const char *c = ca; int used = 0;
+        while (sscanf(c, "%15[^:]:%f%n", key, &val, &used) == 2) {
+          const std::string k = key;
+          if (k == "stride") charAnim.amount = val; else if (k == "phase") charAnim.phase = val; else if (k == "time") charAnim.time = val;
+          else if (k == "sit") { charAnim.sitAmt = val; charAnim.sit = val > 0.f; } else if (k == "seat") charAnim.seatH = val;
+          else if (k == "gest") { charAnim.gesture = charAnim.gestKind = int(val); charAnim.gestAmt = 1.f; } else if (k == "gestt") charAnim.gestT = val;
+          else if (k == "work") { charAnim.workKind = int(val); charAnim.workAmt = 1.f; } else if (k == "workt") charAnim.workT = val;
+          else if (k == "lantern") { charAnim.lantern = val > 0.f; charAnim.lanternAmt = val; }
+          c += used; if (*c == ',') ++c; else break;
+        }
+      }
       buildCharacter(wearing, charAnim, poseRing[slot]);
+      static bool humanDrawn = false;  // (the MakeHuman body, last frame: the figure keeps only what's in hand)
+      int humanProps = 0;
+      if (humanDrawn) {
+        CharPose &cp = poseRing[slot]; int k = 0;
+        for (int i = 0; i < cp.count; ++i) { const int pt = cp.prims[i].part & 0xff; if (pt >= kPartWood && pt <= kPartLeaf && !(cp.prims[i].part >> 16)) cp.prims[k++] = cp.prims[i]; }
+        cp.count = k; humanProps = k > 0;
+      }
       V3 drawAt = g.pos; float drawYaw = charAnim.yaw;
       if (charAnim.sitAmt > 0.f && !customizing) {  // sitting: slid onto the seat and turned to face out of the chair
         const float a = std::fmin(charAnim.sitAmt * 1.5f, 1.f);
@@ -3400,7 +3429,7 @@ int main(int argc, char **argv) {
       }
       {  // the MakeHuman body (human.hpp), a prototype: PVC_HUMAN=1 draws the player with it
         static std::unique_ptr<HumanAssets> hassets; static std::unique_ptr<HumanGPU> hgpu;
-        static CharacterParams hLast; static bool hTried = false, hHave = false;
+        static CharacterParams hLast; static bool hTried = false, hHave = false; static CharRig hRig0;
         if (!hTried) {
           hTried = true;
           if (const char *e = getenv("PVC_HUMAN"); e && atoi(e) && wf) {
@@ -3426,9 +3455,28 @@ int main(int argc, char **argv) {
           }
           const HumanView hv = hgpu->upload(hm, hassets->mats.set);
           q.memcpy(gWorld, stage(&hv, sizeof hv), sizeof hv, offsetof(WorldState, human));
+          static CharPose standing; buildCharacter(charParams, CharacterAnim{}, standing);  // (the figure standing still: what poses are measured from)
+          hRig0 = standing.rig;
           if (getenv("PVC_PROFILE"))
             printf("MakeHuman body: %zu triangles, %zu textures (%.0f MB), built in %.1f ms\n", hm.tris.size(), hassets->mats.set.texs.size(),
                    hassets->mats.set.texels.size() * 4e-6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+        humanDrawn = hassets && hHave;
+        {
+          static int lastProps = -1;
+          if (humanDrawn && humanProps != lastProps) {
+            lastProps = humanProps;
+            q.memcpy(gWorld, stage(&humanProps, sizeof humanProps), sizeof humanProps, offsetof(WorldState, human) + offsetof(HumanView, props));
+          }
+        }
+        if (hassets && hHave && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
+          const auto t0 = std::chrono::steady_clock::now();
+          hgpu->pose(hassets->poseMats(poseRing[slot].rig, hRig0), humanUnitWeights(poseRing[slot].rig));
+          if (getenv("PVC_PROFILE")) {
+            static double hs = 0; static int hn = 0;
+            hs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (++hn % 120 == 0) { printf("  MakeHuman pose (host) %.2f ms\n", hs / 120); hs = 0; }
+          }
         }
       }
       if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
