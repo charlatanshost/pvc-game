@@ -41,11 +41,57 @@ using namespace sycl;
 #include "llm.hpp"
 #include "world.hpp"
 #include "customizer.hpp"
+#include "human.hpp"
 #include "upscale.hpp"
 #include "post.hpp"
 #include "vkpresent.hpp"
 #include "displaythread.hpp"
 #include <memory>
+
+// The MakeHuman blend for a character's sliders (human.hpp; MakeHuman's own 0..1 scales)
+static HumanShape humanShapeOf(const CharacterParams &c) {
+  HumanShape h;
+  auto cl = [](float x) { return std::fmin(std::fmax(x, 0.f), 1.f); };
+  h.macro[kHcGender] = 1.f - cl(c.sex);
+  h.macro[kHcAge] = humanAgeValue(c.age);
+  h.macro[kHcMuscle] = cl(0.5f + 0.9f * (c.muscle - 0.35f));
+  h.macro[kHcWeight] = cl(0.5f + 0.5f * c.weight + 1.6f * (c.build - 1.f) + 0.3f * c.belly);
+  h.macro[kHcCup] = cl(0.5f + 1.2f * (c.chest - 1.f));
+  return h;
+}
+
+// What a character wears and looks like as a MakeHuman person (the system assets, CC0)
+static HumanLook humanLookOf(const CharacterParams &c) {
+  HumanLook L;
+  L.shape = humanShapeOf(c);
+  L.height = c.height;
+  const bool female = c.sex > 0.5f;
+  const char *age = c.age < 35.f ? "young" : c.age < 60.f ? "middleage" : "old";
+  // skin: the texture nearest in tone (light, middle, dark), tinted to the chosen color
+  const V3 sk = c.colors[kPartSkin];
+  const float lum = 0.3f * sk.x + 0.59f * sk.y + 0.11f * sk.z;
+  const char *tone = lum > 0.42f ? "caucasian" : lum > 0.25f ? "asian" : "african";
+  L.skin = std::string(age) + "_" + tone + "_" + (female ? "female" : "male");
+  static const struct { const char *n; V3 c; } kSkinMean[] = {{"caucasian", {0.62f, 0.45f, 0.36f}}, {"asian", {0.5f, 0.36f, 0.26f}}, {"african", {0.24f, 0.15f, 0.1f}}};
+  for (auto &k : kSkinMean) if (!strcmp(k.n, tone)) L.skinTint = {std::fmin(sk.x / k.c.x, 1.6f), std::fmin(sk.y / k.c.y, 1.6f), std::fmin(sk.z / k.c.z, 1.6f)};
+  // eyes: the nearest of MakeHuman's colors
+  static const struct { const char *n; V3 c; } kEyes[] = {{"brown", {0.25f, 0.12f, 0.05f}}, {"brownlight", {0.4f, 0.25f, 0.1f}}, {"blue", {0.2f, 0.35f, 0.6f}},
+                                                          {"lightblue", {0.4f, 0.55f, 0.75f}}, {"green", {0.25f, 0.4f, 0.2f}}, {"grey", {0.45f, 0.47f, 0.5f}}};
+  float best = 1e9f;
+  for (auto &k : kEyes) { const V3 d = c.colors[kPartEyes] - k.c; if (dot(d, d) < best) { best = dot(d, d); L.eyes = k.n; } }
+  // hair
+  static const char *kHairAsset[kNumHair] = {"", "short02", "long01", "braid01", "ponytail01", "afro01", "short04", "short01"};
+  L.hair = c.hat != kHatNone ? std::string("short01") : kHairAsset[c.hairStyle];
+  if (c.hairStyle == kHairLong && !female) L.hair = "bob01";
+  L.hairColor = c.colors[kPartHair];
+  // clothes: the nearest outfit, tinted to the shirt's color; shoes
+  std::string suit;
+  if (female) suit = c.bottom == kBottomSkirt || c.bottom == kBottomDress ? "female_elegantsuit01" : c.top == kTopTank ? "female_sportsuit01" : "female_casualsuit01";
+  else suit = c.top == kTopTee || c.top == kTopTank ? "male_casualsuit06" : c.top == kTopJacket ? "male_casualsuit05" : "male_casualsuit03";
+  L.clothes.push_back({suit, c.colors[kPartShirt], false});
+  if (c.shoes != kShoeBare) L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, false});
+  return L;
+}
 
 // ---- main ------------------------------------------------------------------
 struct FrameParams {
@@ -3298,6 +3344,32 @@ int main(int argc, char **argv) {
         int want = (pathTrace && wavefront && wf && !getenv("PVC_PLAYER_SCENE")) ? 1 : 0;
         if (want != pass) { pass = want; q.memcpy(gWorld, stage(&pass, sizeof pass), sizeof pass, offsetof(WorldState, playerPass)); }
         if (wf) wf->player = pass && charRing[slot].visible;
+      }
+      {  // the MakeHuman body (human.hpp), a prototype: PVC_HUMAN=1 draws the player with it
+        static std::unique_ptr<HumanAssets> hassets; static std::unique_ptr<HumanGPU> hgpu;
+        static CharacterParams hLast; static bool hTried = false, hHave = false;
+        if (!hTried) {
+          hTried = true;
+          if (const char *e = getenv("PVC_HUMAN"); e && atoi(e) && wf) {
+            hassets = std::make_unique<HumanAssets>();
+            const auto t0 = std::chrono::steady_clock::now();
+            if (hassets->load("third_party/makehuman2/hm08.pvch", "third_party/makehuman_assets/system/")) {
+              hgpu = std::make_unique<HumanGPU>(q);
+              printf("MakeHuman body: %zu targets, %zu bones, loaded in %.0f ms\n", hassets->pack.targets.size(), hassets->pack.bones.size(),
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            } else { fprintf(stderr, "PVC_HUMAN: no third_party/makehuman2/hm08.pvch (tools/get_makehuman.sh)\n"); hassets.reset(); }
+          }
+        }
+        if (hassets && (!hHave || memcmp(&hLast, &charParams, sizeof charParams))) {
+          memcpy(&hLast, &charParams, sizeof charParams); hHave = true;
+          const auto t0 = std::chrono::steady_clock::now();
+          const HumanMesh hm = hassets->build(humanLookOf(charParams));
+          const HumanView hv = hgpu->upload(hm, hassets->mats.set);
+          q.memcpy(gWorld, stage(&hv, sizeof hv), sizeof hv, offsetof(WorldState, human));
+          if (getenv("PVC_PROFILE"))
+            printf("MakeHuman body: %zu triangles, %zu textures (%.0f MB), built in %.1f ms\n", hm.tris.size(), hassets->mats.set.texs.size(),
+                   hassets->mats.set.texels.size() * 4e-6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
       }
       if (getenv("PVC_PROFILE")) {  // the player's bake runs outside the timed render window: timed from 4 frames back (no wait)
         static sycl::event ring[4]; static bool full[4] = {}; static double bsum = 0; static long vsum = 0; static int bn = 0;

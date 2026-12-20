@@ -5,6 +5,7 @@
 #include "vecmath.hpp"
 #include "mesh.hpp"
 #include "bake.hpp"
+#include "human.hpp"
 #include "terrain.hpp"
 #include "sky.hpp"
 
@@ -131,6 +132,7 @@ struct WorldState {
   CharacterSDF character;          // the player
   int open, fireLight;             // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
   int playerPass, _p0;             // 1: the player is drawn by the character passes (charMarch), not scene()
+  HumanView human;                 // the player's MakeHuman body (human.hpp; on: instead of their SDF figure)
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
   V3 orbOrigin; float orbSpacing;  // collectible orbs: a kOrbGrid^2 lattice around orbOrigin
@@ -386,7 +388,7 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
   const NpcBound nb = w.npcBound;
   // the characters this ray can meet (most rays: none or one or two), by each one's bounding sphere
   uint32_t mask = 0; float tA = 1e30f, tB = 0.f, a, b;
-  if (w.playerPass && w.character.visible && charSphere(w.character, ro, rd, tMax, a, b)) {
+  if (w.playerPass && w.character.visible && !w.human.on && charSphere(w.character, ro, rd, tMax, a, b)) {
     mask = 1u << kPlayerBit; tA = a; tB = b;
   }
   float t0, t1;
@@ -410,6 +412,25 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
     t += d;
   }
   return false;
+}
+// The player's MakeHuman body (human.hpp), when on: the ray in character space through its own
+// BVH (hair, brows and lashes are alpha cutouts). Out: the hit distance, the world normal (normal
+// maps applied) and the surface.
+static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, SurfaceProps *surf, bool any) {
+  const WorldState &w = gWorld.get();
+  if (!w.human.on || !w.playerPass || !w.character.visible) return false;
+  const CharacterSDF &ch = w.character;
+  const V3 lo = characterLocal(ch, ro), ld{ch.cosY * rd.x - ch.sinY * rd.z, rd.y, ch.sinY * rd.x + ch.cosY * rd.z};
+  MeshView mv; mv.nodes = w.human.nodes; mv.pos = w.human.pos; mv.tris = w.human.tris; mv.valid = 1;
+  mv.mats = MaterialView{w.human.mats, w.human.texs, w.human.texels};
+  MeshHitInfo h; float t = tMax;
+  if (!traceMeshInline(mv, lo, ld, t, h, any)) return false;
+  tHit = t;
+  V3 n = h.n;
+  if (dot(n, ld) > 0.f) n = n * -1.f;  // (two-sided: hair cards, the inside of a sleeve)
+  nOut = {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};
+  if (surf) *surf = evalMaterial(mv.mats, h.mat, h.tu, h.tv);
+  return true;
 }
 #ifndef PVC_SKIN_SOFT
 #define PVC_SKIN_SOFT 0.015f  // (m: the soft skin normal's step; 0.0015 is the plain one)

@@ -58,6 +58,7 @@ Three in-order SYCL queues on the PVC:
 | `staging.hpp` | Pinned (USM host) staging ring for per-frame uploads: `stage(&x, n)` so a `q.memcpy` doesn't block the CPU |
 | `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
+| `human.hpp` | MakeHuman bodies (prototype): the pack, shape blends, skeleton and skinning, fitted clothes and hair, upload |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation (walking, work poses with a tool, expressions and gestures), per-frame GPU bake |
 | `expr.hpp` | Expressions (`kExpr`, the face values each sets: `exprFace`) and gestures (`kGest`): shared by character.hpp and errand.hpp's moods; no SYCL |
 | `dialogue.hpp` | What NPCs say: facts (`TalkInfo`), written lines (`npcSay`), the language model's prompt (`npcPrompt`) and reply checks (`npcClean`, `npcCheck`) |
@@ -347,6 +348,14 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - The panel has four tabs (`CustomizerTab`: BODY, FACE, LOOKS, CLOTHES). BODY starts with six body-type buttons (character.hpp `kBodyType`, `applyBodyType`, `bodyTypeOf`: a type sets ten sliders; the button lights while they all match). `CharacterParams::weight` is applied at the top of `buildCharacter` (a copy, `cpw`, with build, belly, thighs, hips, neck, chest, waist, jaw and cheeks raised, thicker limbs, a soft chin over 0.3, and a shirt layer over the hips for full figures). `randomCharacter` draws weight (more often for older villagers), freckles (mostly red hair or fair skin), blush and a 15% beauty mark, after every other draw, so existing seeds keep their looks. On FACE and LOOKS, main.cpp eases the camera to a head close-up (`custZoom`).
 - The save file lists every parameter by name. Missing keys keep their defaults, so older saves load.
 - `saveCharacter` / `loadCharacter` read and write `saves/character.txt`, which is loaded at startup.
+
+## MakeHuman bodies (human.hpp, a prototype: PVC_HUMAN=1)
+- Assets: MakeHuman's CC0 data only (none of its AGPL code), fetched by `tools/get_makehuman.sh` into `third_party/` (not in git): the hm08 base mesh, 856 shape targets, the macro blend rules, the default skeleton (163 bones) and weights, packed by `tools/makehuman_pack.py` into `third_party/makehuman2/hm08.pvch` (45 MB, metres, feet at 0, facing +z); and the "system assets" pack (clothes, shoes, hair, eyebrows, eyelashes, eyes, skins, teeth).
+- `HumanPack` loads the pack. `humanMorph` blends the targets: each macro component (gender, age, muscle, weight, proportions, height, breast size and firmness) gets piecewise-linear weights over its steps; a macro target's weight is the product of its components' (heritage: the given mix); detail targets add on. main.cpp `humanShapeOf` maps `CharacterParams` onto MakeHuman's 0-1 scales.
+- Pose: `humanBones` chains each bone's rotation (in rest axes, about its head joint, the mean of a helper cube's vertices) from its parent's; `humanSkinPoint` blends up to four bones. `humanStandPose` brings the arms down from MakeHuman's A pose.
+- Proxies (`HumanProxy`, .mhclo): each vertex is three body vertices' weighted sum plus an offset scaled by the body's own measure between reference vertices per axis; skin weights come from the three references. Clothes list the body vertices they hide (`delete_verts`), whose faces are dropped.
+- `HumanAssets::build` (main.cpp `humanLookOf` picks the assets: a skin by age, sex and tone, tinted; hair by style, tinted from a brightness-only texture; an outfit and shoes; eyes by color) makes the triangles; `HumanGPU` builds the BVH on the host and uploads it with the materials (materials.hpp: textures, alpha cutouts for hair, brows, lashes and the eyes' clear cornea, normal maps). It runs when `charParams` change (about 0.5 s the first time: texture loading).
+- Drawn in the character pass: `humanHit` (scene.hpp) traces the ray in the player's character space through the BVH (`traceMeshInline`, with the materials), in `npcHit` (closest hit: normal, albedo and roughness written there; `charSurface` skips it) and `shadowNpc` (any hit). `npcMarch` skips the player's SDF figure while `WorldState::human.on`.
 
 ## NPCs (npc.hpp)
 

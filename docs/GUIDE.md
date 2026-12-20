@@ -237,6 +237,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
 | `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
+| `PVC_HUMAN` | 0 | `1`: draw your character as a MakeHuman person (a prototype, pt mode; needs `tools/get_makehuman.sh` once) |
 | `PVC_SPIN` | 0 | radians: the figure in the character screen turned that far (test views: its eyes stay on the camera) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere, 19 Heronwick, 33 Brackenford, 47 Ashcombe) |

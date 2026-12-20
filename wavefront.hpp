@@ -452,7 +452,8 @@ class WavefrontPT {
 
   // NPCs (see npcMarch): rays that pass the crowd's sphere march its grids up to the current hit.
   void npcHit(int cur, const int *cnt, int bounce) {
-    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_, *ca = charAlb_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+    sycl::float2 *huv = hitUV_;
     size_t n = n_;
     float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
     rec(11, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
@@ -460,10 +461,13 @@ class WavefrontPT {
       if (i >= n || int(i) >= *cnt) return;
       V3 ro = o[i], rd = d[i];
       float th; int who;
-      if (npcMarch(ro, rd, hm[i] >= 0 ? ht[i] : range, th, who)) {
-        ht[i] = th; hm[i] = 7; hmm[i] = who;
+      float tEnd = hm[i] >= 0 ? ht[i] : range;
+      if (npcMarch(ro, rd, tEnd, th, who)) {
+        ht[i] = th; hm[i] = 7; hmm[i] = who; tEnd = th;
         hn[i] = characterNormal(characterRef(who), ro + rd * th);
       }
+      V3 nH; SurfaceProps sH;  // the player's MakeHuman body (human.hpp), when on: its surface here (charSurface skips it)
+      if (humanHit(ro, rd, tEnd, th, nH, &sH, false)) { ht[i] = th; hm[i] = 7; hmm[i] = 0; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.metallic, sH.roughness}; }
     }));
   }
   void shadowNpc(const int *cnt) {
@@ -474,7 +478,9 @@ class WavefrontPT {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || spid[i] < 0) return;
       float th; int who;
-      if (npcMarch(so[i], sd[i], sycl::fmin(range, stm[i]), th, who)) spid[i] = -1;  // blocked
+      if (npcMarch(so[i], sd[i], sycl::fmin(range, stm[i]), th, who)) { spid[i] = -1; return; }  // blocked
+      V3 nH;
+      if (humanHit(so[i], sd[i], sycl::fmin(range, stm[i]), th, nH, nullptr, true)) spid[i] = -1;
     }));
   }
   // The errand item (scene.hpp itemHit): small kernels of its own, like the NPCs. Even its
@@ -515,6 +521,7 @@ class WavefrontPT {
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
       V3 p = o[i] + d[i] * ht[i];
       if (hm[i] == 17) { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; return; }  // an item (hmm: which): matte
+      if (hmm[i] == 0 && gWorld.get().human.on) return;  // the player's MakeHuman body: npcHit shaded it
       const CharacterSDF &ch = characterRef(hmm[i]);
 #ifndef PVC_NOREFINE
       // Camera rays onto the exact surface: the grid's hit is up to a voxel off, more than an
