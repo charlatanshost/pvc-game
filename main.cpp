@@ -2653,8 +2653,13 @@ int main(int argc, char **argv) {
     if (getenv("PVC_SWEET") && b == 2) village.sweetDay = day - 9;  // (married a while)
     if (getenv("PVC_DATE") && sscanf(getenv("PVC_DATE"), "%d,%d", &a, &b) == 2 && a != b && a >= 0 && b >= 0 && a < crowd->count() && b < crowd->count()) {
       village.match = Village::Match{a, b, 4, day - 1, day, -1};
-      printf("date tonight: %s and %s\n", crowd->name(a), crowd->name(b));
+      printf("date tonight: %s and %s%s\n", crowd->name(a), crowd->name(b), village.canCourt(villageCtx(), a, b) ? "" : " (they can't court: it will be a no)");
     }
+  }
+  if (crowd && getenv("PVC_LIST_HEARTS")) {  // test aid: how each villager's heart goes (errand.hpp heartOf)
+    const VillageCtx hc = villageCtx();
+    for (int i = 0; i < crowd->count(); ++i)
+      printf("heart %d %s (trait %d, %.0f, village %d): %s\n", i, crowd->name(i), hc.traitOf(i) % 10, double(crowd->age(i)), crowd->groupOf(i), kHeartName[Village::heartOf(hc, i)]);
   }
   if (float lx, lz, ly; crowd && getenv("PVC_LINEUP") && sscanf(getenv("PVC_LINEUP"), "%f,%f,%f", &lx, &lz, &ly) == 3) {
     // test views: one child at 1, 3, 6, 9, 12, 15 and 18, side by side at x, z, facing yaw (degrees)
@@ -3896,6 +3901,12 @@ int main(int argc, char **argv) {
           const bool was = village.upset(w);
           village.social(soc, w, act, r, invited);
           if (!was && village.upset(w)) say(caps(std::string(crowd->name(w)) + " IS UPSET WITH YOU"), 3.5f);
+          if (r.res == 0 && village.sweet >= 0 && village.sweet != w && village.sweet < crowd->count() && !crowd->body(village.sweet).hidden) {  // your sweetheart saw that
+            V3 sd = crowd->body(village.sweet).pos - me; sd.y = 0.f;
+            const bool upset0 = village.upset(village.sweet);
+            if (len(sd) < 30.f) village.jealous(soc, w, act);
+            if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + " SAW THAT - AND IS UPSET WITH YOU"), 4.f);
+          }
           talkText = r.line; talkT = kTalkHold;
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
           const float dur = r.res == 0 ? socialSecs(act) : 0.f;
@@ -5608,6 +5619,7 @@ int main(int argc, char **argv) {
               if (m.tasteKnown & 2) t += (t.empty() ? "" : ", ") + std::string("CAN'T ABIDE ") + kHateWords[village.hateAct(vc, i)];
               ls.push_back({up(t), 0xd8d8d8});
             }
+            if (m.tasteKnown & 4) ls.push_back({kHeartName[Village::heartOf(vc, i)], 0xd8d8d8});  // (how their heart goes, once you've found out)
             if (village.upset(i)) ls.push_back({"UPSET WITH YOU - TALK TO THEM AND SAY SORRY", 0xffb080});
             {  // how they get on with the others: their friends, and who they're at odds with
               auto names = [&](const std::vector<int> &v) {

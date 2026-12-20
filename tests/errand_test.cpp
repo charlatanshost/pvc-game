@@ -1518,7 +1518,7 @@ int main() {
     // proposing: not too soon, not without a home, then yes; the wedding
     v.mem[2].friendship = 96;
     CHECK(v.romanceCan(sc, 2) == 10);
-    sc.day += Village::kSweetDays;
+    sc.day += Village::Village::kSweetDays;
     { VillageCtx nh = sc; nh.home = false; CHECK(v.romanceCan(nh, 2) == 9); }
     CHECK(v.romanceCan(sc, 2) == 0);
     for (int k = 0; k < 30 && v.sweetStage == kCourting; ++k) { VillageCtx d = sc; d.day = sc.day + k; v.mem[2].friendship = 96; v.social(d, 2, kSocRomance, r); if (v.sweetStage == kEngaged) sc.day = d.day; }
@@ -2013,6 +2013,73 @@ int main() {
       // asked what they like again: what they love to do, and can't abide
       { Village q = o; fresh(a, 60); q.mem[size_t(a)] = o.mem[size_t(a)];
         q.askLike(fc, a, s); CHECK(say(kNm[a], s) && s.written.find("Besides that?") != std::string::npos && q.mem[size_t(a)].tasteKnown == 3); }
+    }
+
+    printf("hearts:\n");
+    {
+      // how hearts go, over many islands: all four kinds; the bold only cheerful or jokers; friends-only never court
+      int kinds[4] = {};
+      for (uint32_t sd = 1; sd <= 40; ++sd) {
+        VillageCtx hc = pc; hc.seed = sd;
+        for (size_t k = 0; k < hc.traits.size(); k += 3) hc.traits[k] = kTraitJoker;  // (some jokers: the bold are among them)
+        for (int i = 0; i < int(hc.names.size()); ++i) {
+          const int hk = Village::heartOf(hc, i); ++kinds[hk];
+          if (hk == kHeartBold) CHECK(hc.traitOf(i) % 10 == kTraitCheerful || hc.traitOf(i) % 10 == kTraitJoker);
+          if (hk == kHeartFriends) for (int j = 0; j < int(hc.names.size()); ++j) CHECK(!v.canCourt(hc, i, j));
+        }
+      }
+      printf("  steady %d, slow %d, bold %d, friends %d\n", kinds[0], kinds[1], kinds[2], kinds[3]);
+      CHECK(kinds[0] > kinds[1] / 2 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0 && kinds[3] < kinds[0]);
+      // find, on some island, a villager you could court of each kind
+      auto find = [&](int kind, VillageCtx &out, int &who) {
+        for (uint32_t sd = 1; sd <= 200; ++sd) {
+          VillageCtx hc = pc; hc.seed = sd;
+          for (size_t k = 0; k < hc.traits.size(); k += 3) hc.traits[k] = kTraitJoker;
+          Village q = v; q.sweet = -1; q.match = Village::Match{};
+          for (int i = 0; i < int(hc.names.size()); ++i)
+            if (!q.passed(i) && q.canCourtYou(hc, i) && Village::heartOf(hc, i) == kind) { out = hc; who = i; return true; }
+        }
+        return false;
+      };
+      SocialResult r; TalkSpecial s; std::string line;
+      VillageCtx hc; int i = -1;
+      auto setUp = [&](Village &q, int f) { q = v; q.sweet = -1; q.match = Village::Match{}; for (auto &nd : q.needs) nd = NpcNeed{}; q.errand = Errand{};
+                                            NpcMemory &m = q.mem[size_t(i)]; m = NpcMemory{}; m.talks = 9; m.friendship = f; m.lastTalkDay = hc.day; };
+      // would rather stay friends: a kind no, no sting, and now you know; they never ask
+      CHECK(find(kHeartFriends, hc, i));
+      { Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 95);
+        CHECK(q.romanceCan(hc, i) == 11 && q.social(hc, i, kSocRomance, r) == 2 && say(kNm[i], TalkSpecial{r.line, "", {}, -1}) && r.line.find("not like that") != std::string::npos);
+        CHECK((q.mem[size_t(i)].tasteKnown & 4) && q.mem[size_t(i)].hurt == 0 && !q.upset(i));
+        for (int d = 60; d < 160; ++d) { VillageCtx dc = hc; dc.day = d; CHECK(q.romanceInvite(dc, i, line) < 0); } }
+      // slow to warm: not yet at 84, yes possible at 88 and over; proposing after twice as long
+      CHECK(find(kHeartSlow, hc, i));
+      { Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 84);
+        CHECK(q.romanceCan(hc, i) == 12 && q.social(hc, i, kSocRomance, r) == 2 && say(kNm[i], TalkSpecial{r.line, "", {}, -1}) && (q.mem[size_t(i)].tasteKnown & 4));
+        q.mem[size_t(i)].friendship = 92; CHECK(q.romanceCan(hc, i) == 0);
+        q.sweet = i; q.sweetStage = kCourting; q.sweetDay = 60; hc.home = true;
+        VillageCtx d5 = hc; d5.day = 60 + Village::kSweetDays + 1; CHECK(q.romanceCan(d5, i) == 10);
+        VillageCtx d9 = hc; d9.day = 60 + 2 * Village::kSweetDays; CHECK(q.romanceCan(d9, i) == 0);
+        hc.home = false; }
+      // bold: proposing sooner, and asking you out at a lower friendship than anyone else would
+      CHECK(find(kHeartBold, hc, i));
+      { Village q; hc.day = 60; setUp(q, 81); int asked = 0;
+        for (int d = 60; d < 200; ++d) { VillageCtx dc = hc; dc.day = d; asked += q.romanceInvite(dc, i, line) == kSocRomance; }
+        CHECK(asked > 0 && q.sweetDaysFor(hc, i) < Village::kSweetDays); }
+      { CHECK(find(kHeartSteady, hc, i)); Village q; hc.day = 60; setUp(q, 81);
+        for (int d = 60; d < 200; ++d) { VillageCtx dc = hc; dc.day = d; CHECK(q.romanceInvite(dc, i, line) < 0); } }
+      // jealousy: your sweetheart saw you dancing with someone else
+      { CHECK(find(kHeartSteady, hc, i)); Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 90);
+        q.sweet = i; q.sweetStage = kCourting; q.sweetDay = 55; q.mem[size_t(i)].sweetDay = hc.day;
+        const int o = i == 0 ? 1 : 0;
+        q.jealous(hc, o, kSocChat); CHECK(q.mem[size_t(i)].hurt == 0);
+        q.jealous(hc, o, kSocDance); CHECK(q.mem[size_t(i)].hurt > 0 && q.mem[size_t(i)].jealousOf == o && !q.upset(i));
+        q.mem[size_t(i)].lastTalkDay = hc.day - 1;
+        CHECK(q.greeting(hc, i, s) && say(kNm[i], s) && s.written.find(kNm[o]) != std::string::npos && q.mem[size_t(i)].jealousOf < 0);
+        for (int k = 0; k < 4 && !q.upset(i); ++k) q.jealous(hc, o, kSocHug);
+        CHECK(q.upset(i) && q.mem[size_t(i)].upsetWhy == kWhyJealous);
+        VillageCtx nd = hc; nd.day += 1; q.mem[size_t(i)].lastTalkDay = hc.day;
+        CHECK(q.greeting(nd, i, s) && say(kNm[i], s) && s.written.find("I saw you with") != std::string::npos);
+        VillageCtx later = nd; later.day += 3; CHECK(q.sorry(later, i, line) == 0); }
     }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);

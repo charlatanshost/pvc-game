@@ -208,6 +208,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ROUTEFIND` | unset | `x0,z0,x1,z1`: print the gentlest dry way between, as a scene `path` line (a 10 m grid, no water, no step steeper than 1 in 2) |
 | `PVC_LIST_AGES` | off | `1`: print every villager's age and work at startup, who has passed on (and when), and who retired, handing their work to whom (with `PVC_DAY` to look ahead) |
 | `PVC_LIST_HOUSES` | off | `1`: print who lives in each house at startup (yours marked; empty ones blank) |
+| `PVC_LIST_HEARTS` | off | `1`: print every villager's heart at startup (steady, slow to warm, bold, or would rather stay friends) |
 | `PVC_NEWCOMERS` | off | `n`: newcomers come over the water today to the first empty house of village `n` (1 Oakhollow, 2 Willowmere, 3 Brackenford, 4 Heronwick, 5 Ashcombe; test aid) |
 | `PVC_HOMELOG` | off | `1`: print each move into a house of their own and each household of newcomers as it happens |
 | `PVC_AGELOG` | off | `1`: print passings, retirements and your age at each turn of a season |
@@ -476,6 +477,17 @@ to them and choose 7 SAY SORRY. The warm and cheerful forgive at once; others wa
 grumpy and the worriers two. A present they'd like (their favorite, something you cooked,
 grew or made) is a start, and they forgive you when you say sorry. Leave it long enough and
 they'll let it go on their own, but only making up is remembered between you.
+
+**Hearts.** Love goes differently for different villagers. Most are steady. Some are slow to
+warm (mostly the shy, worriers, the wise and the practical): they want to be very close before
+they'll walk out with you ("I'm slow to these things - give it a little more time?"), rarely
+ask first, and take twice as long before they'd marry, among themselves too. A few are bold:
+they ask you out sooner, may ask again after a no, and are ready to marry sooner. And a few
+would rather stay friends with everyone: they turn you down kindly, with no hurt, and never
+court anyone. Once you find out, the villager book says how their heart goes. Your sweetheart
+can be jealous: a compliment, a hug or a dance with someone else where they can see (within
+about 30 m) hurts them. They'll mention it ("I saw you with Elin earlier. ...Never mind. It's
+nothing."), and enough of it and they're upset with you, until you say sorry.
 
 **Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
 Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
