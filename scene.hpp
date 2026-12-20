@@ -23,6 +23,7 @@ enum CharPart { kPartSkin, kPartShirt, kPartPants, kPartShoes, kPartHair, kPartE
                 kPartWhite, kPartPupil, kPartLips, kPartSole, kPartAccent, kPartMouth,
                 kPartWood, kPartMetal, kPartStraw, kPartLeaf,  // work tools (character.hpp work poses); the harvest
                 kPartHat,  // a hat: the accent color, a straw hat straw; the player's, their wardrobe's (CharacterParams::hatColor)
+                kPartTeeth,  // seen when the mouth opens
                 kNumParts };
 enum CharPrimType { kPrimRoundCone = 0, kPrimCap = 1, kPrimSphere = 2, kPrimTorus = 3, kPrimCyl = 4, kPrimEllipsoid = 5 };
 // CharPrim::part packs: bits 0-7 the part; bits 8-15 a second part used past
@@ -67,6 +68,7 @@ struct CharacterSDF {
   float lidLo, eyeTilt, bowSin, bowCos1;
   float bowY, bowZ, waistY, waistW;
   int style; float shoulderY, chestY, _p3;  // (style: top | bottom << 4 | hat << 8)
+  float gazeX, gazeY, _p4, _p5;             // where the eyes look (head-local direction: x and y over z)
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -449,11 +451,11 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
     V3 h = headLocal();
     const float side = h.x < 0.f ? -1.f : 1.f;
     V3 d = norm(h - V3{side * ch.eyeX, ch.eyeY, 0.66f});
-    V3 g = norm(V3{side * 0.04f, -0.02f, 1.f});
+    V3 g = norm(V3{ch.gazeX - side * 0.03f, ch.gazeY, 1.f});  // (as character.hpp's eyes)
     float cz = dot(d, g);
     V3 lat = d - g * cz;
     float r = cz > 0.f ? len(lat) : 2.f;
-    const float ri = 0.37f, rp = 0.13f;
+    const float ri = 0.46f, rp = 0.16f;  // (an iris about 11 mm across on a 24 mm eyeball)
     V3 sclera = V3{0.84f, 0.81f, 0.78f} * (1.f - 0.1f * sycl::smoothstep(0.5f, 0.95f, r));
     sclera = mixv(sclera, V3{0.8f, 0.6f, 0.58f}, 0.25f * sycl::smoothstep(0.6f, 0.95f, r));  // pinker into the corners
     c = sclera;
@@ -477,7 +479,7 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
     };
     float flush = 0.55f * blob(0.42f, -0.25f, 0.55f, 0.28f) + 0.5f * blob(0.f, -0.32f, 0.95f, 0.2f) + 0.45f * blob(0.78f, -0.08f, -0.08f, 0.25f);
     float shade = 0.5f * blob(0.31f, 0.05f, 0.7f, 0.16f);  // around the eyes
-    c = mul(c, V3{1.f + 0.06f * flush, 1.f - 0.1f * flush, 1.f - 0.08f * flush}) * (1.f - 0.2f * shade);
+    c = mul(c, V3{1.f + 0.06f * flush, 1.f - 0.1f * flush, 1.f - 0.08f * flush}) * (1.f - 0.1f * shade);
     c = c * (0.96f + 0.08f * gnoise(q.x * 90.f + q.z * 40.f, q.y * 90.f, 31u));  // pores and blotches, very faint
     // eyebrows, painted: an arch that tapers outward, with hair strands along it. (Modeled
     // brows blended with the brow ridge into dark wedges: hit points take the nearest shape's color.)
@@ -3127,6 +3129,7 @@ static inline SurfaceProps characterSurface(const CharacterSDF &ch, V3 p, bool d
   SurfaceProps s{characterColor(ch, p, &part, detail), {0, 0, 0}, 0.f, 1.f};
   if (part == kPartWhite || part == kPartEyes || part == kPartPupil) { s.metallic = 0.f; s.roughness = 0.04f; }  // (wet: a dielectric's gloss; more and they read as glass)
   else if (part == kPartLips) { s.metallic = 0.05f; s.roughness = 0.25f; }
+  else if (part == kPartTeeth) { s.metallic = 0.04f; s.roughness = 0.2f; }
   else if (part == kPartSkin) { s.metallic = 0.035f; s.roughness = 0.4f; }
   else if (part == kPartHair) { s.metallic = 0.05f; s.roughness = 0.3f; }
   else if (part == kPartMetal) { s.metallic = 0.6f; s.roughness = 0.35f; }

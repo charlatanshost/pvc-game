@@ -1051,6 +1051,7 @@ int main(int argc, char **argv) {
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
     custZoom = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
   }
+  if (const char *sp = getenv("PVC_SPIN")) previewSpin = float(atof(sp));  // test views: the character screen's figure turned (radians)
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
     custStatus = wardrobeOpen ? "CLICK WHAT YOU WANT TO WEAR" : "DRAG THE CHARACTER TO TURN IT"; }  // game: look slightly down at the character
   // saved games (savegame.hpp): F5 saves, F9 loads; saved on exit, loaded at start (PVC_NEWGAME=1: fresh)
@@ -3191,6 +3192,14 @@ int main(int argc, char **argv) {
       charAnim.expr = playerReactT > 0.f ? playerExpr : kExprNeutral;
       charAnim.gesture = playerReactT > 0.f && !customizing ? playerGest : kGestNone;
       if (exprTest[0] >= 0) { charAnim.expr = int(exprTest[0]); charAnim.gesture = int(exprTest[1]); }
+      charAnim.look = customizing;  // (the character screen: you look out at yourself)
+      if (customizing) {
+        const float cy = std::cos(charAnim.yaw), sy = std::sin(charAnim.yaw);
+        const V3 d = cam.pos - (g.pos + V3{0.f, 0.93f * charParams.height, 0.f});
+        const float lx = cy * d.x - sy * d.z, lz = sy * d.x + cy * d.z;
+        charAnim.lookX = std::atan2(lx, lz); charAnim.lookY = std::atan2(d.y, std::hypot(lx, lz));
+        if (std::fabs(charAnim.lookX) > 1.f) charAnim.look = false;
+      }
       if (static const char *pc = getenv("PVC_PLAYERCARRY"); pc) { charAnim.carry = charAnim.carryKind = atoi(pc); charAnim.carryAmt = 1.f; }  // (test views: a load in your arms)
       charAnim.update(dt, customizing ? 0.f : hs, hs > 1e-3f ? V3{g.vel.x / hs, 0, g.vel.z / hs} : V3{0, 0, 1},
                      g.onGround || fly || customizing);  // frozen physics: show the standing pose
@@ -5014,6 +5023,15 @@ int main(int argc, char **argv) {
       }
       auto c1 = std::chrono::steady_clock::now();
       if (exprTest[0] >= 0) { crowd->testExpr = int(exprTest[0]); crowd->testGest = int(exprTest[1]); crowd->testGestT = exprTest[2]; }
+      // villagers look at you (your head: the camera in first person, your character's otherwise),
+      // and move their mouths while their line is new
+      crowd->lookOn = true;
+      crowd->lookAt = game && thirdPerson ? gameHost->pos + V3{0.f, 0.93f * charParams.height, 0.f} : cam.pos;
+      {
+        static std::string spoke; static int spokeNpc = -1;
+        if (talkNpc < 0) { spoke.clear(); spokeNpc = -1; }
+        else if (ndt > 0.f && !talkText.empty() && (talkText != spoke || talkNpc != spokeNpc)) { crowd->speak(talkNpc, talkText.size()); spoke = talkText; spokeNpc = talkNpc; }
+      }
       crowd->bake(ndt, cam.pos);
       if (wf) wf->npcs = crowd->drawn();  // their ray passes run only when some are drawn
       if (npcLight0 >= 0) {  // the villagers' lanterns: the nearest few lit (a candle's flicker each)

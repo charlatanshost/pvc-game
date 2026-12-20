@@ -426,6 +426,11 @@ class NpcCrowd {
   // Pose the NPCs worth drawing (nearest first), bake them all in one kernel, and
   // hand them to the renderer (gWorld), in order with rendering on q.
   int testExpr = -1, testGest = kGestNone; float testGestT = 0.f;  // PVC_EXPR (test views): everyone's face and gesture
+  V3 lookAt{}; bool lookOn = false;  // set by the owner: where your head is (villagers near by look at you)
+  // Villager i is speaking a line for a while (the mouth moves): about 15 characters a second
+  void speak(int i, size_t chars) {
+    if (i >= 0 && i < n_) npcs_[size_t(i)].anim.talkT = std::fmin(0.6f + float(chars) / 15.f, 7.f);
+  }
   void bake(float dt, V3 cam) {
     if (!n_) return;
     const uint32_t slot = slot_++ % kRing;
@@ -450,6 +455,18 @@ class NpcCrowd {
       npc.anim.expr = br.reactT > 0.f ? br.reactExpr : br.moodExpr;
       npc.anim.gesture = br.reactT > 0.f && !br.wading && br.boatK < 2 ? br.reactGest : kGestNone;
       if (testExpr >= 0) { npc.anim.expr = testExpr; npc.anim.gesture = testGest; }
+      {  // the eyes: on you while you talk, or if you're close and in front of them; else about
+        npc.anim.look = false;
+        if (lookOn && !s.hidden && br.boatK < 2) {
+          const float cy = std::cos(s.yaw), sy = std::sin(s.yaw);
+          V3 hl = npc.pose.headR > 0.f ? npc.pose.head : V3{0.f, 0.92f * npc.params.height, 0.f};
+          const V3 hw = s.pos + V3{cy * hl.x + sy * hl.z, hl.y, -sy * hl.x + cy * hl.z};
+          const V3 d = lookAt - hw;
+          const float lx = cy * d.x - sy * d.z, lz = sy * d.x + cy * d.z, dist = len(d);
+          const float ax = std::atan2(lx, lz), ay = std::atan2(d.y, std::hypot(lx, lz)) + npc.pose.headPitch;  // (a nodding head: the eyes make up for it)
+          if (dist < 7.f && std::fabs(ax) < 1.f && (br.talking || dist < 3.5f)) { npc.anim.look = true; npc.anim.lookX = ax; npc.anim.lookY = ay; }
+        }
+      }
       npc.anim.update(dt, br.wading ? kWadeSpeed : s.speed, dir, true);
       if (dt <= 0.f) { npc.anim.snap(); if (testExpr >= 0) npc.anim.gestT = testGestT; }  // (paused test views: the face and gesture at once)
       if (br.gestSync >= 0.f) npc.anim.gestT = br.gestSync;  // (in step with the player's)

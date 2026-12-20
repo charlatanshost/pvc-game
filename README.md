@@ -148,6 +148,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/112_anniversary.png"><img src="screenshots/thumbs/112_anniversary.jpg" alt="Anton, your partner: a year today since we wed, do something with me today, a dance, a picnic, anything, just us"></a><br><sub><b>Anniversaries:</b> each year your partner marks the day you wed and asks you to do something together, and remembers if you forget. Married life changes as the years go by.</sub></td>
+<td><a href="screenshots/life_sim/113_faces.png"><img src="screenshots/thumbs/113_faces.jpg" alt="A red-haired character, head turned, eyes on the camera, smiling with the teeth just showing"></a><br><sub><b>Livelier faces:</b> eyes that look at you while you talk and flick about a face, uneven blinks, mouths that move as villagers speak, teeth when they laugh, cheeks that lift with a smile.</sub></td>
 </tr>
 </table>
 

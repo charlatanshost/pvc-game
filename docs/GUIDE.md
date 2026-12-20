@@ -86,7 +86,7 @@ Four tabs:
 
 In the open world, clothes are things you own (see "Your wardrobe" below): the CLOTHES tab lists them and the HAIR tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
 
-The character blinks, and walks, jumps and swings its arms in the game.
+The character blinks, and walks, jumps and swings its arms in the game. In the character screen it looks out at you.
 - **Preview:** drag outside the panel to turn the character.
 - **RANDOM:** a random look across all options (K does the same in the game).
 - **Saving:** SAVE writes `saves/character.txt`, and DONE saves and returns to the game. The saved character loads automatically at startup. The file is plain text, so you can edit it by hand.
@@ -235,6 +235,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
 | `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
+| `PVC_SPIN` | 0 | radians: the figure in the character screen turned that far (test views: its eyes stay on the camera) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere, 19 Heronwick, 33 Brackenford, 47 Ashcombe) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
@@ -422,6 +423,11 @@ lifts them for a few hours, something that went badly stings for as long. It sho
 they greet you too, and a language model told their mood lets it colour its lines. Friends
 wave hello; others nod. Villagers chatting with each other laugh, nod and shrug now and then,
 and at a gathering some dance or clap along.
+
+**Faces.** Villagers look at you while you talk, and when you're close in front of them. Their
+eyes flick about a face the way people's do, and now and then they glance away, more often and
+lower when they're sad, shy or tired. They blink at uneven times, and their mouths move while
+they say a new line. A laugh or a gasp shows their teeth, and a smile lifts their cheeks.
 
 **Doing things together (8).** CHAT A WHILE, TELL A JOKE, PAY A COMPLIMENT, HUG, DANCE,
 CHEER THEM UP, ASK HOW THEY ARE and TEASE. Greyed out: not yet (a hug needs a FRIEND, dancing

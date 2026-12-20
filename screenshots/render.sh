@@ -109,6 +109,7 @@ SHOTS=(
   "110_falling_out|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "111_jealous|SAVE=tests/golden/jealous_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "112_anniversary|SAVE=tests/golden/anniv_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
+  "113_faces|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_SPIN=0.45 PVC_EXPR=1,0,0"
 )
 
 for v in "${SHOTS[@]}"; do

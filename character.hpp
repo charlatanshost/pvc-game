@@ -90,8 +90,9 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
   const V3 skin = cp.colors[kPartSkin];
   out[kPartWhite] = {0.82f, 0.82f, 0.8f};
   out[kPartPupil] = {0.01f, 0.01f, 0.012f};
-  out[kPartLips] = mul(skin, V3{0.93f, 0.8f, 0.78f} + V3{0.f, -0.06f, -0.05f} * cp.sex);
-  out[kPartMouth] = mul(skin, V3{0.35f, 0.15f, 0.15f});
+  out[kPartLips] = mul(skin, V3{0.9f, 0.68f, 0.66f} + V3{0.f, -0.06f, -0.05f} * cp.sex);
+  out[kPartMouth] = mul(skin, V3{0.3f, 0.12f, 0.12f});
+  out[kPartTeeth] = V3{0.78f, 0.74f, 0.64f} * (1.f - 0.15f * std::fmin(std::fmax((cp.age - 40.f) / 40.f, 0.f), 1.f));  // (a little duller with age)
   out[kPartSole] = cp.shoes == kShoeSneaker ? V3{0.85f, 0.85f, 0.83f} : V3{0.06f, 0.05f, 0.05f};
   out[kPartWood] = {0.36f, 0.24f, 0.13f};
   out[kPartMetal] = {0.42f, 0.42f, 0.43f};
@@ -126,11 +127,53 @@ struct CharacterAnim {
   int carry = kCarryNone; int carryKind = kCarryNone; float carryAmt = 0.f;  // set by the owner: a load carried (kCarry); the one shown, blended in
   int expr = kExprNeutral; float face[kFaceN] = {};  // set by the owner: the expression (kExpr); the face shown, eased toward it
   int gesture = kGestNone, gestKind = kGestNone; float gestAmt = 0.f, gestT = 0.f;  // set by the owner: a gesture (kGest); the one shown, blended in; its time
+  // The eyes. Set by the owner: look (someone to look at) and where, lookX right / lookY up of straight
+  // ahead (radians, the head's frame). Shown: gazeX, gazeY, flicking (saccades) to a new point now and
+  // then: small flicks round a face they're looking at, now and then a glance away (more if sad, shy or
+  // tired, who also look lower); idly, round about ahead.
+  bool look = false; float lookX = 0.f, lookY = 0.f;
+  float gazeX = 0.f, gazeY = -0.04f, sacT = 0.f, sacX = 0.f, sacY = 0.f; uint32_t sacN = 0;
+  float blinkT = 1.f, blinkNext = -1.f;  // since the last blink began; till the next (irregular: 2-6 s, now and then two together)
+  float talkT = 0.f;                    // set by the owner: seconds of speaking left (the mouth moves)
+  static float hash01(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return float(x & 0xffffffu) / 16777216.f; }
+  void gazeTarget(float &tx, float &ty) const {
+    const bool down = expr == kExprSad || expr == kExprShy || expr == kExprTired;
+    tx = (look ? std::fmin(std::fmax(lookX, -0.55f), 0.55f) : 0.f) + sacX;
+    ty = (look ? std::fmin(std::fmax(lookY, -0.4f), 0.35f) : -0.05f) + sacY - (down ? 0.12f : 0.f);
+  }
   // paused views (dt 0): the face and the gesture at once
   void snap() {
     const float *t = exprFace(expr);
     for (int k = 0; k < kFaceN; ++k) face[k] = t[k];
     gestKind = gesture; gestAmt = gesture != kGestNone ? 1.f : 0.f;
+    sacX = sacY = 0.f; gazeTarget(gazeX, gazeY);
+  }
+  void eyesUpdate(float dt) {
+    if (dt <= 0.f) return;
+    sacT -= dt;
+    if (sacT <= 0.f) {  // a new point to look at
+      const uint32_t h = sacN++ * 0x9E3779B1u + uint32_t(time * 1000.f);
+      const float a = hash01(h), b = hash01(h + 1u), c = hash01(h + 2u);
+      const bool down = expr == kExprSad || expr == kExprShy || expr == kExprTired;
+      if (look && c > (down ? 0.6f : 0.85f)) {  // a glance away, short
+        sacX = (a < 0.5f ? -1.f : 1.f) * (0.2f + 0.2f * b); sacY = -0.05f - 0.15f * hash01(h + 3u); sacT = 0.4f + 0.6f * b;
+      } else if (look) {  // eye to eye, mouth: small flicks
+        sacX = 0.05f * (a - 0.5f); sacY = 0.06f * (b - 0.6f); sacT = 0.7f + 2.f * c;
+      } else {  // about
+        sacX = 0.5f * (a - 0.5f); sacY = 0.16f * (b - 0.5f); sacT = 0.8f + 2.5f * c;
+      }
+    }
+    float tx, ty; gazeTarget(tx, ty);
+    const float k = std::fmin(1.f, dt * 28.f);  // (quick: a flick, not a drift)
+    gazeX += (tx - gazeX) * k; gazeY += (ty - gazeY) * k;
+    if (blinkNext == -1.f) blinkNext = 0.5f + 4.f * hash01(uint32_t(time * 1000.f) + 7u);  // (out of step with everyone else's)
+    blinkT += dt; blinkNext -= dt;
+    if (blinkNext <= 0.f) {
+      blinkT = 0.f;
+      const float r = hash01(sacN * 0x85EBCA6Bu + uint32_t(time * 977.f));
+      blinkNext = r < 0.1f ? 0.35f : 2.f + 4.f * r;  // (a double blink now and then)
+    }
+    talkT = std::fmax(0.f, talkT - dt);
   }
 
   // speed: horizontal m/s; moveDir: horizontal velocity direction (if moving)
@@ -146,6 +189,7 @@ struct CharacterAnim {
     carryAmt += ((carry != kCarryNone && carry == carryKind ? 1.f : 0.f) - carryAmt) * std::fmin(1.f, dt * 4.f);
     const float *ft = exprFace(expr);
     for (int k = 0; k < kFaceN; ++k) face[k] += (ft[k] - face[k]) * std::fmin(1.f, dt * 6.f);
+    eyesUpdate(dt);
     if (gesture != gestKind && gestAmt < 0.05f) { gestKind = gesture; gestT = 0.f; }  // (the next one once the last has let go)
     gestAmt += ((gesture != kGestNone && gesture == gestKind ? 1.f : 0.f) - gestAmt) * std::fmin(1.f, dt * 5.f);
     gestT += dt;
@@ -366,7 +410,7 @@ struct CharPose {
   V3 hand[2]{};                           // the palms, left and right (character space: things held, a ball caught)
   float browLift = 0.f, browKnit = 0.f, headPitch = 0.f;  // the expression: brows up, inner ends down (head units); the head tipped forward (radians)
   // painted detail (characterColor): the eyes and their lids (head units), the torso's bow and levels, garment styles
-  float eyeX = 0.f, eyeY = 0.f, eyeR = 0.f, lidUp = 0.f, lidLo = 0.f, eyeTilt = 0.f;
+  float eyeX = 0.f, eyeY = 0.f, eyeR = 0.f, lidUp = 0.f, lidLo = 0.f, eyeTilt = 0.f, gazeX = 0.f, gazeY = 0.f;  // (gaze: head-local direction, x and y over z)
   float bow = 0.f, bowY = 0.f, bowZ = 0.f, waistY = 0.f, waistW = 0.f, shoulderY = 0.f, chestY = 0.f; int style = 0;
 };
 
@@ -407,10 +451,13 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const float breathe = 0.004f * std::sin(an.time * 2.2f);
   const float bob = 0.035f * amt * std::fabs(std::cos(an.phase)) * s;
   const float tuck = 0.9f * an.air;                                // knees up in the air
-  const float bt = std::fmod(an.time, 3.7f);                       // blink every 3.7 s, 0.16 s long
-  const float blink = bt < 0.16f ? std::sin(bt / 0.16f * 3.14159265f) : 0.f;
+  const float blink = an.blinkT < 0.16f ? std::sin(an.blinkT / 0.16f * 3.14159265f) : 0.f;  // 0.16 s long
   const float *fc = an.face;                                       // the expression (kFace)
   float mo = std::fmax(fc[kFaceOpen], 0.f);                  // mouth open: the jaw drops
+  if (an.talkT > 0.f) {  // speaking: the jaw moves with the syllables (a few a second, uneven), easing in and out
+    const float t = an.time, sy = 0.5f + 0.5f * std::sin(t * 13.f + 2.f * std::sin(t * 5.3f));
+    mo = std::fmax(mo, 0.2f * sy * std::fmin(an.talkT * 4.f, 1.f) * (0.6f + 0.4f * std::sin(t * 2.1f)));
+  }
 
   // ---- legs: thigh, knee, shin with a calf, foot. Proportions of an adult (1.75 m: hip joint at 0.91 m).
   const float thigh = 0.43f * L * s, shin = 0.41f * L * s, ankleH = 0.085f * s;
@@ -946,7 +993,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   for (int side = -1; side <= 1; side += 2) {
     cone(kPartSkin, H(side * 0.58f * jw, -0.3f, -0.1f), 0.16f * hr, H(side * 0.24f * jw, -0.86f - 0.12f * mo, 0.48f - 0.03f * mo), 0.12f * hr, 0.03f);  // jaw
     const float ck = cp.cheeks - 1.f;
-    ball(kPartSkin, H(side * (0.43f + 0.06f * ck), -0.1f + 0.04f * ck, 0.5f + 0.1f * ck), (0.17f + 0.05f * ck) * hr, 0.03f);  // cheekbone
+    const float lift = std::fmax(fc[kFaceSmile], 0.f);  // (a smile bunches the cheeks up and forward)
+    ball(kPartSkin, H(side * (0.43f + 0.06f * ck), -0.1f + 0.04f * ck + 0.05f * lift, 0.5f + 0.1f * ck + 0.05f * lift), (0.17f + 0.05f * ck + 0.02f * lift) * hr, 0.03f);  // cheekbone
     cone(kPartSkin, H(side * 0.05f, 0.24f, 0.8f), (0.09f + 0.03f * (1.f - f)) * hr,
          H(side * 0.48f, 0.27f, 0.6f), (0.07f + 0.02f * (1.f - f)) * hr, 0.03f);                                            // brow ridge
   }
@@ -966,7 +1014,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     ell(kPartSkin, H(side * 0.76f, -0.08f, -0.1f), V3{0.06f, 0.24f, 0.14f} * (hr * cp.earSize), 0.012f);
   // eye sockets: carved into everything so far
   const float ex = 0.31f * cp.eyeSpacing, ey = 0.05f, er = 0.12f * cp.eyeSize * (1.f + 0.05f * f);
-  for (int side = -1; side <= 1; side += 2) ball(kPartSkin | kCarve, H(side * ex, ey + 0.01f, 0.84f), 0.17f * hr, 0.02f);
+  for (int side = -1; side <= 1; side += 2) ball(kPartSkin | kCarve, H(side * ex, ey + 0.01f, 0.86f), 0.15f * hr, 0.03f);  // (shallow: no dark ring round the eye)
 
   // where the face surface is: march straight back from in front of the head (head units)
   auto faceZ = [&](float x, float y) {
@@ -980,7 +1028,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   };
 
   // beard and mustache (before the lips and the mouth carve, so the mouth stays open)
-  const float my = -0.56f, mw = 0.21f * cp.mouthWidth * (1.f + 0.08f * std::fmax(fc[kFaceSmile], 0.f) - 0.1f * mo), sm = 0.06f * cp.smile + 0.09f * fc[kFaceSmile];
+  // (a smile pulls the corners wide and back more than up: no V)
+  const float my = -0.56f, mw = 0.21f * cp.mouthWidth * (1.f + 0.15f * std::fmax(fc[kFaceSmile], 0.f) - 0.1f * mo), sm = 0.06f * cp.smile + 0.06f * fc[kFaceSmile];
   const float lz = faceZ(0.f, my), cz = faceZ(mw, my + sm);
   if (cp.facialHair == kFaceBeard)
     clip(ell(kPartHair, H(0, -0.42f, 0.2f), V3{0.66f * jw, 0.62f, 0.62f} * hr, 0.02f), V3{0, -1, -0.15f}, H(0, my + 0.05f, 0));
@@ -995,8 +1044,19 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     cone(kPartLips, H(0, my + 0.03f + 0.03f * mo, lz - 0.012f), 0.028f * lipF * hr, corner, 0.01f * hr, 0.008f);
     cone(kPartLips, H(0, my - 0.035f - 0.17f * mo, lz - 0.02f - 0.04f * mo), 0.035f * lipF * hr, corner, 0.01f * hr, 0.008f);
   }
-  for (int side = -1; side <= 1; side += 2)  // (open: a wider carve, down between the parted lips)
-    cone(kPartMouth | kCarve, H(0, my - 0.07f * mo, lz + 0.06f), (0.012f + 0.09f * mo) * hr, H(side * mw * 1.02f, my + sm - 0.02f * mo, cz + 0.03f), (0.007f + 0.02f * mo) * hr, 0.004f);
+  // the philtrum: two faint ridges from under the nose to the upper lip's bow
+  for (int side = -1; side <= 1; side += 2)
+    cone(kPartSkin, H(side * 0.045f, -0.38f, faceZ(0.045f, -0.38f) - 0.03f), 0.022f * hr, H(side * 0.04f, my + 0.06f, lz - 0.025f), 0.02f * hr, 0.02f);
+  // the mouth line (closed: lips meeting, no dark band) or open: a wider carve, down between the parted
+  // lips, a cavity behind them, dark within, the teeth top and bottom (the lower with the jaw)
+  for (int side = -1; side <= 1; side += 2)  // (lip-colored: the dark is the cavity's)
+    cone(kPartLips | kCarve, H(0, my - 0.07f * mo, lz + 0.06f), (0.018f + 0.09f * mo) * hr, H(side * mw * 1.02f, my + sm - 0.02f * mo, cz + 0.03f), (0.007f + 0.02f * mo) * hr, 0.004f);
+  if (mo > 0.06f) {
+    ell(kPartMouth | kCarve, H(0, my - 0.06f * mo, lz - 0.12f), V3{0.8f * mw, 0.03f + 0.1f * mo, 0.14f} * hr, 0.01f);
+    ell(kPartMouth, H(0, my - 0.06f * mo, lz - 0.34f), V3{0.85f * mw, 0.05f + 0.12f * mo, 0.1f} * hr, 0.f);  // (the back, in shadow)
+    ell(kPartTeeth, H(0, my + 0.005f, lz - 0.1f), V3{0.72f * mw, 0.045f, 0.07f} * hr, 0.f);
+    ell(kPartTeeth, H(0, my - 0.025f - 0.15f * mo, lz - 0.12f), V3{0.62f * mw, 0.035f, 0.06f} * hr, 0.f);
+  }
   // eyes in their sockets: upper lid (blinks) and lower lid, then white, iris, pupil (hard
   // edges; the iris and pupil are painted on in characterColor, these give the cornea's bulge).
   // The lids come first so they can blend into the socket (no ball-in-a-hole edge) without
@@ -1013,9 +1073,12 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     cap(kPartSkin, e, er * 1.12f * hr, V3{-side * tilt, 1, 0.35f}, open * er * hr, 0.006f);
     cap(kPartSkin, e, er * 1.08f * hr, V3{side * tilt, -1, 0.25f}, lower * er * hr, 0.006f);
   }
+  // the gaze (head-local): where they look, both eyes turned in a little to meet there
+  const float gx = std::tan(an.gazeX), gy = std::tan(an.gazeY);
+  out.gazeX = gx; out.gazeY = gy;
   for (int side = -1; side <= 1; side += 2) {
     V3 e = H(side * ex, ey, 0.66f);
-    V3 gaze = norm(V3{side * 0.04f, -0.02f, 1.f});
+    V3 gaze = norm(V3{gx - side * 0.03f, gy, 1.f});
     ball(kPartWhite, e, er * hr, 0.f);
     float ir = 0.5f * er, pr = 0.42f * ir;
     ball(kPartEyes, e + gaze * ((er + 0.08f * er - ir) * hr), ir * hr, 0.f);
@@ -1243,6 +1306,7 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   out.browLift = pose.browLift; out.browKnit = pose.browKnit;
   out.headSin = std::sin(pose.headPitch); out.headCos1 = std::cos(pose.headPitch) - 1.f;
   out.eyeX = pose.eyeX; out.eyeY = pose.eyeY; out.eyeR = pose.eyeR; out.lidUp = pose.lidUp; out.lidLo = pose.lidLo; out.eyeTilt = pose.eyeTilt;
+  out.gazeX = pose.gazeX; out.gazeY = pose.gazeY;
   out.bowSin = std::sin(pose.bow); out.bowCos1 = std::cos(pose.bow) - 1.f; out.bowY = pose.bowY; out.bowZ = pose.bowZ;
   out.waistY = pose.waistY; out.waistW = pose.waistW; out.style = pose.style; out.shoulderY = pose.shoulderY; out.chestY = pose.chestY;
   out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
