@@ -4776,6 +4776,12 @@ int main(int argc, char **argv) {
         if (festPhase == 3 && festSaid != day) { festSaid = day; say("LANTERN NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
         static int feastSaid = -1, seasonSaid = day;  // the harvest feast, a new season: said once each
         static int winterSaid = -1;
+        static int annivSaid = -1;  // your wedding anniversary: the day before, and the day
+        if (annivSaid != day && hour >= 6.f && village.sweet >= 0 && (village.annivYears(day) || village.annivYears(day + 1)) && village.annivDone != day) {
+          annivSaid = day;
+          const std::string nm = caps(crowd->name(village.sweet));
+          say("YOUR ANNIVERSARY WITH " + nm + (village.annivYears(day) ? " IS TODAY" : " IS TOMORROW"), 4.5f);
+        }
         if (mwPhase == 3 && winterSaid != day) { winterSaid = day; say("MIDWINTER NIGHT - THE VILLAGE IS GATHERING ROUND THE FIRE", 4.5f); }
         if (fireOn && feastPhase(day, hour) == 3 && feastSaid != day) { feastSaid = day; say("THE HARVEST FEAST - THE VILLAGE IS EATING TOGETHER ON THE GREEN", 4.5f); }
         if (seasonSaid != day) {
@@ -5676,7 +5682,8 @@ int main(int argc, char **argv) {
               if (village.sweet == i)
                 ls.push_back({village.sweetStage == kCourting ? "YOUR SWEETHEART" + std::string(village.romanceCan(vc, i) == 0 ? " - YOU COULD PROPOSE" : "")
                               : village.sweetStage == kEngaged ? std::string("ENGAGED TO YOU - THE WEDDING IS ") + (village.sweetWed == day ? "TODAY AT 3" : village.sweetWed == day + 1 ? "TOMORROW AT 3" : "IN " + std::to_string(village.sweetWed - day) + " DAYS")
-                              : std::string("YOUR PARTNER - MARRIED ON DAY ") + std::to_string(village.sweetDay + 1), 0xff80b0});
+                              : std::string("YOUR PARTNER - ") + (village.marriedYears(day) ? "MARRIED " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " YEAR" : " YEARS") : "MARRIED ON DAY " + std::to_string(village.sweetDay + 1)) +
+                                  (village.annivYears(day) ? (village.annivDone == day ? " - ANNIVERSARY MARKED" : " - ANNIVERSARY TODAY") : village.annivYears(day + 1) ? " - ANNIVERSARY TOMORROW" : ""), 0xff80b0});
             }
             const int sk = village.storyNow(vc, i);
             if (sk >= 0) {

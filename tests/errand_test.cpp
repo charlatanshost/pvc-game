@@ -2080,6 +2080,56 @@ int main() {
         VillageCtx nd = hc; nd.day += 1; q.mem[size_t(i)].lastTalkDay = hc.day;
         CHECK(q.greeting(nd, i, s) && say(kNm[i], s) && s.written.find("I saw you with") != std::string::npos);
         VillageCtx later = nd; later.day += 3; CHECK(q.sorry(later, i, line) == 0); }
+
+      printf("anniversaries:\n");
+      CHECK(find(kHeartSteady, hc, i));
+      auto wed = [&](Village &q) { setUp(q, 90); q.sweet = i; q.sweetStage = kMarried; q.sweetDay = 60; };
+      auto greet = [&](Village &q, VillageCtx &dc) { q.mem[size_t(i)].sweetDay = -1; q.mem[size_t(i)].lastTalkDay = dc.day - 1; return q.greeting(dc, i, s) && say(kNm[i], s); };
+      { Village q; hc.day = 60; hc.hour = 10.f; wed(q);
+        CHECK(q.annivYears(60) == 0 && q.annivYears(60 + kYearDays) == 1 && q.annivYears(61 + kYearDays) == 0 && q.annivYears(60 + 2 * kYearDays) == 2);
+        CHECK(q.marriedYears(60 + kYearDays - 1) == 0 && q.marriedYears(70 + 2 * kYearDays) == 2);
+        // the day: they say so; something together marks it (once), and it's remembered
+        VillageCtx dc = hc; dc.day = 60 + kYearDays;
+        CHECK(greet(q, dc) && s.written.find("since we wed") != std::string::npos);
+        const int f0 = q.mem[size_t(i)].friendship;
+        CHECK(q.annivHonour(dc, i) == 1 && q.annivHonour(dc, i) == 0 && q.annivDone == dc.day && q.mem[size_t(i)].friendship > f0 && q.memoryOf(i, kMemAnniv));
+        for (int y = 1; y <= 12; ++y) { TalkSpecial t{Village::annivThanks(y), "", {"anniversary"}, -1}; CHECK(say(kNm[i], t)); }
+        CHECK(greet(q, dc) && s.written.find("since we wed") == std::string::npos);  // (marked: the usual)
+        // no one else's anniversary to mark
+        CHECK(q.annivHonour(dc, i == 0 ? 1 : 0) == 0);
+        // remembered later
+        VillageCtx lt = dc; lt.day += 3; q.mem[size_t(i)].shared = {q.mem[size_t(i)].shared.back()}; q.mem[size_t(i)].recallDay = -1;
+        CHECK(q.memoryLine(lt, i, s) && say(kNm[i], s) && s.written.find("anniversary") != std::string::npos); }
+      { Village q; wed(q);  // what they asked for: they're glad to (anything but what they can't abide), and it marks it
+        VillageCtx dc = hc; dc.day = 60 + kYearDays; SocialResult r2;
+        const int act = q.hateAct(dc, i) == kSocDance ? kSocHug : kSocDance;
+        q.mem[size_t(i)].socialTimes[act] = 5;  // (done it to death today: they'd say no any other day)
+        q.mem[size_t(i)].socialDay = dc.day;
+        CHECK(q.social(dc, i, act, r2) == 0 && r2.line.find("anniversary") != std::string::npos && q.annivDone == dc.day); }
+      { Village q; wed(q); q.bag[0] = 1;  // a present marks it
+        VillageCtx dc = hc; dc.day = 60 + 2 * kYearDays;
+        CHECK(q.give(dc, i, 0, s) && say(kNm[i], s) && s.written.find("anniversary") != std::string::npos && q.annivDone == dc.day); }
+      { Village q; wed(q);  // forgotten: the next day they're sad (not upset, once); two years: "Two years"
+        VillageCtx dc = hc; dc.day = 60 + 2 * kYearDays; q.needDay = -1; q.newDay(dc);
+        CHECK(greet(q, dc) && s.written.find("Two years") != std::string::npos);
+        const int f0 = q.mem[size_t(i)].friendship;
+        VillageCtx nd = dc; nd.day += 1; q.needDay = -1; q.newDay(nd);
+        CHECK(q.annivForgot == dc.day && q.mem[size_t(i)].friendship < f0 && q.mem[size_t(i)].hurt > 0 && !q.upset(i));
+        CHECK(greet(q, nd) && s.written.find("You forgot what yesterday was") != std::string::npos && q.annivForgot < 0);
+        CHECK(greet(q, nd) && s.written.find("You forgot") == std::string::npos);
+        // already hurt: it upsets them, and they say why
+        Village u; wed(u); u.mem[size_t(i)].hurt = 35; u.needDay = -1; u.newDay(dc); u.needDay = -1; u.newDay(nd);
+        CHECK(u.upset(i) && u.mem[size_t(i)].upsetWhy == kWhyForgot && greet(u, nd) && s.written.find("anniversary came and went") != std::string::npos && u.annivForgot < 0);
+        // not married: no anniversaries (and a save's leftovers are dropped)
+        Village c2; wed(c2); c2.sweetStage = kEngaged; CHECK(c2.annivYears(60 + kYearDays) == 0);
+        c2.annivForgot = 70; c2.validate(int(hc.names.size()), 2); CHECK(c2.annivForgot < 0); }
+      { Village q; wed(q); q.sweet = -1;  // a village couple's own anniversary: they tell you, once that day
+        int b = 0; while (b == i || q.passed(b)) ++b;
+        const int a = i;
+        q.couples = {Village::Couple{std::min(a, b), std::max(a, b), kMarried, 30, 30}};
+        VillageCtx dc = hc; dc.day = 30 + 3 * kYearDays;
+        CHECK(q.coupleAnnivLine(dc, a, s) && say(kNm[a], s) && s.written.find(kNm[b]) != std::string::npos && s.written.find("three years") != std::string::npos);
+        CHECK(!q.coupleAnnivLine(dc, a, s)); dc.day += 1; CHECK(!q.coupleAnnivLine(dc, b, s)); }
     }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);

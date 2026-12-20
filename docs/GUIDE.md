@@ -489,6 +489,18 @@ can be jealous: a compliment, a hug or a dance with someone else where they can 
 about 30 m) hurts them. They'll mention it ("I saw you with Elin earlier. ...Never mind. It's
 nothing."), and enough of it and they're upset with you, until you say sorry.
 
+**Anniversaries.** Each year to the day after your wedding (a year is four seasons, 28 days)
+is your anniversary. The day before, a note says it's tomorrow; on the day, another says it's
+today, and your partner greets you with it ("A year today since we wed! Do something with me
+today - a dance, a picnic, anything. Just us."). Do something together (anything from DO
+SOMETHING... but what they can't abide, and they'll gladly say yes) or give them a present, and
+they thank you for it, it's remembered, and they bring it up later. Let the day go by and the
+next morning they'll say "You forgot what yesterday was, didn't you?". That stings, and on top
+of other hurts it can leave them upset with you. Married life changes over the years: newlyweds
+are still giddy about it, and later they talk of all the years together. The villager book shows
+how long you've been married and when the anniversary is. Villagers who married each other in
+play mention their own anniversaries too.
+
 **Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
 Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
 bow, cheering and clapping, and good friends (or anyone at a festival) dance along. Strangers

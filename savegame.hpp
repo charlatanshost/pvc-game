@@ -114,6 +114,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   // per villager: the day they said no to you, you said no to them, what they've said of it, a parting word due
   if (v.sweet >= 0 || v.sweetEndWho >= 0)
     fprintf(f, "sweet %d %d %d %d %d %d %d %d\n", v.sweet, v.sweetStage, v.sweetDay, v.sweetWed, v.sweetEnd, v.sweetEndWho, v.sweetEndBy, v.sweetMissed);
+  if (v.annivDone >= 0 || v.annivForgot >= 0) fprintf(f, "anniv %d %d\n", v.annivDone, v.annivForgot);  // the last anniversary marked, one forgotten (not yet spoken of)
   for (size_t i = 0; i < v.mem.size(); ++i) {
     const NpcMemory &m = v.mem[i];
     if (m.askNoDay >= 0 || m.romanceNo || m.sweetSeen || m.sweetGone) fprintf(f, "heart %zu %d %d %d %d %d\n", i, m.askNoDay, m.romanceNo, m.sweetSeen, m.sweetGone, m.youNoDay);
@@ -292,6 +293,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %d %d %d %d %d", &vg.sweet, &vg.sweetStage, &vg.sweetDay, &vg.sweetWed, &vg.sweetEnd, &vg.sweetEndWho, &vg.sweetEndBy, &vg.sweetMissed);
     }
+    else if (!strcmp(key, "anniv")) sscanf(v, "%d %d", &d.village.annivDone, &d.village.annivForgot);
     else if (!strcmp(key, "kidnews")) {
       int i = -1, a = 0, b = 0;
       if (sscanf(v, "%d %d %d", &i, &a, &b) >= 2 && i >= 0 && i < 256) {

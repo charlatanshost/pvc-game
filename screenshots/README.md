@@ -129,6 +129,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 109_missed_you.png | A close friend who hasn't seen you in four days (`tests/golden/close_save.txt`) |
 | 110_falling_out.png | A friend upset with you, and SAY SORRY (`tests/golden/upset_save.txt`) |
 | 111_jealous.png | Your sweetheart saw you with someone else (`tests/golden/jealous_save.txt`) |
+| 112_anniversary.png | Your wedding anniversary: your partner asks you to do something together (`tests/golden/anniv_save.txt`) |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |

@@ -146,6 +146,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/110_falling_out.png"><img src="screenshots/thumbs/110_falling_out.jpg" alt="Anton, upset with you: oh, it's you, I don't care for being teased, with 7 SAY SORRY among the talk choices"></a><br><sub><b>Tastes and falling out:</b> each villager loves one thing and can't abide another. Hurt them enough and they're upset with you until you say sorry, forgiven at their nature's pace.</sub></td>
 <td><a href="screenshots/life_sim/111_jealous.png"><img src="screenshots/thumbs/111_jealous.jpg" alt="Anton, your sweetheart: I saw you with Elin earlier, never mind, it's nothing"></a><br><sub><b>Hearts and jealousy:</b> some villagers are slow to warm, some bold, some would rather stay friends; your sweetheart notices you being sweet on someone else.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/112_anniversary.png"><img src="screenshots/thumbs/112_anniversary.jpg" alt="Anton, your partner: a year today since we wed, do something with me today, a dance, a picnic, anything, just us"></a><br><sub><b>Anniversaries:</b> each year your partner marks the day you wed and asks you to do something together, and remembers if you forget. Married life changes as the years go by.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

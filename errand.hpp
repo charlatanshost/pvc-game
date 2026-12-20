@@ -82,10 +82,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 struct NpcMemory {
   int talks = 0;        // lines heard from them (0 = never met)
@@ -131,6 +131,7 @@ struct NpcMemory {
   int romanceNo = 0;           // how many times you said no when they asked you out (most won't again; the bold may: romanceBold)
   int sweetSeen = 0;           // what they've said about you and your sweetheart (1 + kCourting.. stage)
   int sweetDay = -1;           // your sweetheart: the day they last greeted you as one (not saved)
+  int annivTold = -1;          // the day they last told you it's their own wedding anniversary (not saved)
   int sweetGone = 0;           // your courting ended: they've a word to say about it
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
@@ -209,7 +210,7 @@ struct SocialResult {
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
 [[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
 // Falling out with you: hurt (0-100) from what they didn't like, fading kHurtFade a day; kUpsetAt and over: upset with you
-constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18;
+constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19;
 // How a villager's heart goes (Village::heartOf): steady; slow to warm; bold; or they'd rather stay friends
 enum { kHeartSteady = 0, kHeartSlow, kHeartBold, kHeartFriends };
 [[maybe_unused]] static const char *kHeartName[] = {"STEADY IN LOVE", "SLOW TO WARM", "BOLD IN LOVE", "WOULD RATHER STAY FRIENDS"};
@@ -1350,7 +1351,7 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
-    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyJealous); if (m.jealousOf >= nNpc) m.jealousOf = -1; }
+    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyForgot); if (m.jealousOf >= nNpc) m.jealousOf = -1; }
     moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
       for (size_t k = m.shared.size(); k-- > 0;) {
@@ -1365,6 +1366,7 @@ struct Village {
     }
     if (match.stage < 0 || match.stage > 5 || (match.stage > 0 && (!who(match.a) || !who(match.b) || match.a == match.b))) match = Match{};
     if (!who(sweet) || sweetStage < kCourting || sweetStage > kMarried) sweet = -1;
+    if (sweet < 0 || sweetStage != kMarried) annivDone = annivForgot = -1;
     if (sweet >= 0) for (size_t k = couples.size(); k-- > 0;) if (couples[k].a == sweet || couples[k].b == sweet) couples.erase(couples.begin() + long(k));
     if (sweet < 0) sweetWed = -1;
     if (!who(sweetEndWho)) sweetEndWho = -1;
@@ -1593,6 +1595,7 @@ struct Village {
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
+    if (coupleAnnivLine(c, i, s)) return true;  // their own wedding anniversary
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -2034,6 +2037,16 @@ struct Village {
   }
   // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).
   bool give(const VillageCtx &c, int i, int item, TalkSpecial &s) {
+    if (!giveOne(c, i, item, s)) return false;
+    if (!upset(i)) if (const int y = annivHonour(c, i)) {  // (on your anniversary)
+      s.written = std::string(y <= 1 ? "A present, today of all days! " : "A present - you remembered! ") + annivThanks(y);
+      if (s.written.size() > 170) s.written = annivThanks(y);
+      s.task = "the traveller, your partner, gives you a present on your wedding anniversary; thank them lovingly.";
+      s.must = {"anniversary"}; s.number = -1; s.writtenOnly = true;
+    }
+    return true;
+  }
+  bool giveOne(const VillageCtx &c, int i, int item, TalkSpecial &s) {
     if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;
     bringForward(i);
     --bag[size_t(item)];
@@ -2812,7 +2825,8 @@ struct Village {
       if (md.kind == kMoodTired) p -= act == kSocDance ? 0.3f : 0.1f;
     }
     if (act != kSocAsk) p -= 0.3f * float(m.socialTimes[act]) + 0.1f * float(std::max(0, m.socialN - 3));  // (the same again: less funny)
-    const bool good = float(h & 0xffffu) / 65536.f < p;
+    const bool anniv = i == sweet && annivYears(c.day) && annivDone != c.day && act != hate && act != kSocTease && act != kSocPeace && !upset(i);  // (they asked for it)
+    const bool good = anniv || float(h & 0xffffu) / 65536.f < p;
     static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5}, kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1};
     static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20};
     static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6};
@@ -2981,6 +2995,8 @@ struct Village {
       m.tasteKnown |= 1;
     }
     if (upset(i)) { r.npcExpr = kExprCross; r.npcMood = kMoodCross; }  // (that did it: upset with you)
+    else if (r.res == 0 && act != kSocChat && act != kSocAsk)
+      if (const int y = annivHonour(c, i)) { r.line = annivThanks(y); r.npcExpr = kExprLaugh; r.friendDelta += 8; }
     return r.res;
   }
 
@@ -3099,6 +3115,30 @@ struct Village {
   // sweetMissed: you missed your own wedding (they tell you, once).
   int sweet = -1, sweetStage = kCourting, sweetDay = 0, sweetWed = -1;
   int sweetEnd = -1, sweetEndWho = -1, sweetEndBy = 0, sweetMissed = 0;  // sweetEndBy: 0 they ended it, 1 you did
+  // anniversaries (married: each year to the day): annivDone the last one you marked (did something together, or a
+  // present), annivForgot one that went by unmarked that they've yet to speak of (-1: none)
+  int annivDone = -1, annivForgot = -1;
+  // Years married on `day` if it's your wedding anniversary (0: not)
+  int annivYears(int day) const {
+    if (sweet < 0 || sweetStage != kMarried || day <= sweetDay || (day - sweetDay) % kYearDays) return 0;
+    return (day - sweetDay) / kYearDays;
+  }
+  int marriedYears(int day) const { return sweet >= 0 && sweetStage == kMarried && day > sweetDay ? (day - sweetDay) / kYearDays : 0; }
+  // You marked your anniversary with villager i (something together, or a present): the years (0: not theirs, or done)
+  int annivHonour(const VillageCtx &c, int i) {
+    const int y = i == sweet ? annivYears(c.day) : 0;
+    if (!y || annivDone == c.day || size_t(i) >= mem.size()) return 0;
+    annivDone = c.day;
+    remember(i, kMemAnniv, c.day, y);
+    mem[size_t(i)].friendship = std::min(100, mem[size_t(i)].friendship + 8);
+    addLift(i, float(c.day) * 24.f + c.hour, 25, kMoodHappy);
+    return y;
+  }
+  static std::string annivThanks(int y) {
+    if (y <= 1) return "A whole year married, and I'd marry you all over again. Happy anniversary, love.";
+    const char *w = dayWord(y);
+    return std::string(1, char(std::toupper(w[0]))) + (w + 1) + " years married, and I'd marry you all over again. Happy anniversary, love.";
+  }
   // Could villager i be your sweetheart? Grown, single (a partner in the city counts), of your village.
   bool canCourtYou(const VillageCtx &c, int i) const {
     if (i < 0 || size_t(i) >= c.names.size() || ageOf(c, i) < 20.f || partnerOf(c, i) >= 0) return false;
@@ -3311,6 +3351,12 @@ struct Village {
       return;
     }
     if (sweetStage == kEngaged && c.day > sweetWed) sweetMissedWedding(c);
+    if (annivYears(c.day - 1) && annivDone != c.day - 1) {  // (your anniversary went by unmarked)
+      annivForgot = c.day - 1;
+      m.friendship = std::max(0, m.friendship - 6);
+      addLift(sweet, float(c.day) * 24.f, -20, kMoodSad);
+      hurtBy(c, sweet, 20, kWhyForgot);
+    }
   }
   void sweetMissedWedding(const VillageCtx &c) {
     sweetWed = wedDayFrom(c.day - kEngagedDays + 1);
@@ -3360,6 +3406,29 @@ struct Village {
                                    "Hello, you. Walk with me a while?"};
     static const char *kWed[] = {"Good morning, love. Did you sleep well?", "There you are! I kept a seat for you by the fire.",
                                  "Home's nicer with you in it, you know."};
+    if (const int y = annivYears(c.day); y && annivDone != c.day) {  // your anniversary
+      const char *yw = dayWord(y);
+      char w[200];
+      static const char *kDo[] = {"Do something with me today - a dance, a picnic, anything. Just us.",
+                                  "Let's do something together today, just the two of us.", "Spend a little of today with me, won't you?"};
+      if (y == 1) snprintf(w, sizeof w, "A year today since we wed! %s", kDo[h % 3u]);
+      else snprintf(w, sizeof w, "%c%s years today since we wed! %s", char(std::toupper(yw[0])), yw + 1, kDo[h % 3u]);
+      s = {w, "today is your wedding anniversary with the traveller, your partner; say so happily and ask them to do something with you today.", {"wed"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (annivForgot >= 0) {  // they forgot it
+      const int y = std::max(1, (annivForgot - sweetDay) / kYearDays);
+      const char *yw = dayWord(y);
+      const bool yest = c.day - annivForgot == 1;
+      char w[200];
+      if (y == 1) snprintf(w, sizeof w, "You forgot what %s was, didn't you? A year since we wed. ...I'm not cross. Just a little sad.", yest ? "yesterday" : "the other day");
+      else snprintf(w, sizeof w, "You forgot what %s was, didn't you? %c%s years since we wed. ...I'm not cross. Just a little sad.", yest ? "yesterday" : "the other day", char(std::toupper(yw[0])), yw + 1);
+      annivForgot = -1;
+      s = {w, "the traveller, your partner, forgot your wedding anniversary; say so, more sad than cross.", {"forgot"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
     if (m.awayDays >= 2 && !(sweetStage == kEngaged && sweetWed - c.day <= 1)) {  // you've stayed away
       char w[200];
       const char *dw = dayWord(m.awayDays);
@@ -3375,9 +3444,34 @@ struct Village {
       s = {sweetWed == c.day ? "It's today! At three, on the green. Don't be late!" : "Tomorrow we'll be married! At three, on the green. Are you nervous? I am.",
            "you're marrying the traveller at three o'clock on the green; say so, excited.", {"three"}, -1};
       s.must.push_back("green");
+    } else if (sweetStage == kMarried && (h >> 4) % 4u == 0) {  // (how long you've been wed)
+      const int y = marriedYears(c.day);
+      static const char *kNew[] = {"Still not used to calling you my partner. I like it, though.", "Married! I still have to pinch myself some mornings."};
+      static const char *kOld[] = {"All these years, and you still make me smile.", "Remember when we were newlyweds? Feels like yesterday."};
+      s = {y == 0 ? kNew[h % 2u] : y >= 2 ? kOld[h % 2u] : "A year and more wed, and I'd not change a thing.",
+           y == 0 ? "you married the traveller not long ago; greet them, still giddy about it." : "you and the traveller have been married a good while; greet them fondly.", {}, -1};
     } else s = {sweetStage == kMarried ? kWed[h % 3u] : kCourt[h % 3u], std::string("greet the traveller, your ") + kind + ", fondly.", {}, -1};
     s.writtenOnly = true;
     return true;
+  }
+  // A married villager on their own wedding anniversary (a wedding you saw come about: couples), once that day
+  bool coupleAnnivLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.talks < 1 || m.annivTold == c.day) return false;
+    for (const Couple &e : couples) {
+      if (e.stage != kMarried || (e.a != i && e.b != i) || c.day <= e.day || (c.day - e.day) % kYearDays) continue;
+      const int o = e.a == i ? e.b : e.a;
+      if (passed(o) || size_t(o) >= c.names.size()) continue;
+      m.annivTold = c.day;
+      const int y = (c.day - e.day) / kYearDays;
+      char w[200], t[260];
+      if (y == 1) snprintf(w, sizeof w, "%s and I were wed a year ago today! Where does the time go?", c.names[size_t(o)]);
+      else snprintf(w, sizeof w, "%s and I were wed %s years ago today! Where does the time go?", c.names[size_t(o)], dayWord(y));
+      snprintf(t, sizeof t, "today is your wedding anniversary with %s; tell the traveller, happily.", c.names[size_t(o)]);
+      s = {w, t, {c.names[size_t(o)], "wed"}, -1};
+      return true;
+    }
+    return false;
   }
   // Others' word on you and your sweetheart, once each stage
   bool sweetGossip(const VillageCtx &c, int i, TalkSpecial &s) {
@@ -4372,6 +4466,11 @@ struct Village {
         snprintf(t, sizeof t, "you and the traveller fell out %s and made up. Say you're glad of it.", wn);
         must = {"behind"};
         break;
+      case kMemAnniv:
+        snprintf(w, sizeof w, "Our anniversary %s - you remembered. That meant more to me than I can say.", wn);
+        snprintf(t, sizeof t, "the traveller, your partner, remembered your wedding anniversary %s. Say how much it meant.", wn);
+        must = {"anniversary"};
+        break;
       default:  // kMemMatch
         snprintf(w, sizeof w, "If it weren't for you, %s and I might never have found each other. I won't forget it.", b);
         snprintf(t, sizeof t, "the traveller brought you and %s together. Thank them.", b);
@@ -4944,6 +5043,7 @@ struct Village {
         snprintf(w, sizeof w, "Oh. It's you. I saw you with %s. ...I'd rather not talk just now.", c.names[size_t(m.jealousOf)]);
         m.jealousOf = -1;
       } else if (why == kWhyJealous) snprintf(w, sizeof w, "Oh. It's you. I know what I saw. ...I'd rather not talk just now.");
+      else if (why == kWhyForgot) { snprintf(w, sizeof w, "Oh. It's you. Our anniversary came and went without a word from you. ...I'd rather not talk just now."); annivForgot = -1; }
       else snprintf(w, sizeof w, "Oh. It's you. I don't care for %s, you know. I'd rather not talk just now.", kHateWords[std::clamp(why, 0, kSocKinds - 1)][0] ? kHateWords[std::clamp(why, 0, kSocKinds - 1)] : "that");
     } else {
       static const char *kCold[10] = {"Oh... hello. I'm not really myself today.", "Hmph. Still here, are you?", "Oh... hello.", "Hello. I'm not in the mood for questions.",
