@@ -57,6 +57,49 @@ static HumanShape humanShapeOf(const CharacterParams &c) {
   h.macro[kHcMuscle] = cl(0.5f + 0.9f * (c.muscle - 0.35f));
   h.macro[kHcWeight] = cl(0.5f + 0.5f * c.weight + 1.6f * (c.build - 1.f) + 0.3f * c.belly);
   h.macro[kHcCup] = cl(0.5f + 1.2f * (c.chest - 1.f));
+  // the face and body sliders as MakeHuman's detail targets; each as -1..1 about its default
+  auto two = [&](const char *dir, const char *n, const char *pos, const char *neg, float v) {
+    h.add(std::string(dir) + "/" + n + "-" + pos, std::string(dir) + "/" + n + "-" + neg, v);
+  };
+  auto id = [&](const char *dir, const char *n, float v) { two(dir, n, "incr", "decr", v); };
+  // face
+  id("eyes", "l-eye-scale", (c.eyeSize - 1.f) / 0.4f);
+  two("eyes", "l-eye-trans", "out", "in", (c.eyeSpacing - 1.f) / 0.2f);
+  two("eyes", "l-eye-corner2", "up", "down", c.eyeTilt);
+  id("eyes", "l-eye-height2", (c.eyeOpen - 1.f) / 0.4f);
+  id("nose", "nose-scale-vert", (c.noseSize - 1.f) / 0.8f);
+  id("nose", "nose-scale-depth", (c.noseSize - 1.f) / 0.8f);
+  id("nose", "nose-scale-horiz", (c.noseWidth - 1.f) / 0.5f + (c.noseSize - 1.f) / 1.6f);
+  id("nose", "nose-hump", c.noseBridge);
+  two("nose", "nose-point", "up", "down", c.noseTip);
+  id("ears", "l-ear-scale", (c.earSize - 1.f) / 0.8f);
+  id("mouth", "mouth-scale-horiz", (c.mouthWidth - 1.f) / 0.35f);
+  id("mouth", "mouth-upperlip-volume", (c.lips - 1.f) / 0.7f);
+  id("mouth", "mouth-lowerlip-volume", (c.lips - 1.f) / 0.7f);
+  two("mouth", "mouth-angles", "up", "down", 0.4f * (c.smile - 0.35f));
+  id("chin", "chin-width", (c.jaw - 1.f) / 0.3f);
+  id("chin", "chin-bones", (c.jaw - 1.f) / 0.3f);
+  id("chin", "chin-prominent", (c.chin - 1.f) / 0.5f);
+  id("cheek", "l-cheek-bones", (c.cheeks - 1.f) / 0.6f);
+  id("forehead", "forehead-scale-vert", (c.forehead - 1.f) / 0.14f);
+  id("head", "head-fat", 0.6f * c.weight);
+  for (const char *ax : {"head-scale-vert", "head-scale-horiz", "head-scale-depth"}) id("head", ax, (c.headSize - 1.f) / 0.25f);
+  // body
+  id("measure", "measure-shoulder-dist", (c.shoulders - 1.f) / 0.25f);
+  id("hip", "hip-scale-horiz", (c.hips - 1.f) / 0.3f);
+  id("measure", "measure-waist-circ", (c.waist - 1.f) / 0.25f);
+  id("measure", "measure-thigh-circ", (c.thighs - 1.f) / 0.3f);
+  id("buttocks", "buttocks-volume", (c.thighs - 1.f) / 0.3f);
+  id("stomach", "stomach-pregnant", 0.5f * c.belly);
+  id("torso", "torso-scale-vert", (c.torso - 1.f) / 0.12f);
+  id("measure", "measure-neck-circ", (c.neck - 1.f) / 0.3f);
+  id("measure", "measure-neck-height", (c.neckLength - 1.f) / 0.3f);
+  id("armslegs", "l-hand-scale", (c.hands - 1.f) / 0.2f);
+  id("armslegs", "l-foot-scale", (c.feet - 1.f) / 0.2f);
+  id("measure", "measure-upperarm-length", (c.armLength - 1.f) / 0.15f);
+  id("measure", "measure-lowerarm-length", (c.armLength - 1.f) / 0.15f);
+  id("armslegs", "upperlegs-height", (c.legLength - 1.f) / 0.15f);
+  id("armslegs", "lowerlegs-height", (c.legLength - 1.f) / 0.15f);
   return h;
 }
 
@@ -74,6 +117,7 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   L.skin = std::string(age) + "_" + tone + "_" + (female ? "female" : "male");
   static const struct { const char *n; V3 c; } kSkinMean[] = {{"caucasian", {0.62f, 0.45f, 0.36f}}, {"asian", {0.5f, 0.36f, 0.26f}}, {"african", {0.24f, 0.15f, 0.1f}}};
   for (auto &k : kSkinMean) if (!strcmp(k.n, tone)) L.skinTint = {std::fmin(sk.x / k.c.x, 1.6f), std::fmin(sk.y / k.c.y, 1.6f), std::fmin(sk.z / k.c.z, 1.6f)};
+  if (getenv("PVC_HUMAN_RAW")) L.skinTint = {1, 1, 1};
   // eyes: the nearest of MakeHuman's colors
   static const struct { const char *n; V3 c; } kEyes[] = {{"brown", {0.25f, 0.12f, 0.05f}}, {"brownlight", {0.4f, 0.25f, 0.1f}}, {"blue", {0.2f, 0.35f, 0.6f}},
                                                           {"lightblue", {0.4f, 0.55f, 0.75f}}, {"green", {0.25f, 0.4f, 0.2f}}, {"grey", {0.45f, 0.47f, 0.5f}}};
@@ -81,15 +125,24 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   for (auto &k : kEyes) { const V3 d = c.colors[kPartEyes] - k.c; if (dot(d, d) < best) { best = dot(d, d); L.eyes = k.n; } }
   // hair
   static const char *kHairAsset[kNumHair] = {"", "short02", "long01", "braid01", "ponytail01", "afro01", "short04", "short01"};
-  L.hair = c.hat != kHatNone ? std::string("short01") : kHairAsset[c.hairStyle];
+  L.hair = kHairAsset[c.hairStyle];
+  if (c.hat != kHatNone && c.hairStyle != kHairNone && c.hairStyle != kHairLong && c.hairStyle != kHairPony && c.hairStyle != kHairBun) L.hair = "short01";  // (under a hat)
   if (c.hairStyle == kHairLong && !female) L.hair = "bob01";
-  L.hairColor = c.colors[kPartHair];
-  // clothes: the nearest outfit, tinted to the shirt's color; shoes
+  V3 pc[kNumParts]; partColors(c, pc);  // (hair greyed with age, the hat's color, a dress in the shirt's)
+  L.hairColor = pc[kPartHair];
+  // clothes: the nearest MakeHuman outfit (a top and bottom together), tinted to the shirt's and trousers' colors
   std::string suit;
-  if (female) suit = c.bottom == kBottomSkirt || c.bottom == kBottomDress ? "female_elegantsuit01" : c.top == kTopTank ? "female_sportsuit01" : "female_casualsuit01";
-  else suit = c.top == kTopTee || c.top == kTopTank ? "male_casualsuit06" : c.top == kTopJacket ? "male_casualsuit05" : "male_casualsuit03";
-  L.clothes.push_back({suit, c.colors[kPartShirt], false});
-  if (c.shoes != kShoeBare) L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, false});
+  if (c.bottom == kBottomSkirt || c.bottom == kBottomDress) suit = "female_elegantsuit01";
+  else if (c.bottom == kBottomShorts) suit = "female_casualsuit02";
+  else if (c.top == kTopTank) suit = female ? "female_sportsuit01" : "male_casualsuit04";
+  else if (c.top == kTopTee) suit = female ? "female_casualsuit01" : "male_casualsuit06";
+  else if (c.top == kTopLong) suit = "male_casualsuit02";
+  else if (c.top == kTopJacket) suit = "male_casualsuit05";
+  else suit = "male_casualsuit01";  // (the hoodie: a work shirt)
+  const bool tint = !getenv("PVC_HUMAN_RAW");
+  L.clothes.push_back({suit, pc[kPartShirt], pc[kPartPants], tint});
+  if (c.shoes != kShoeBare) L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, V3{1, 1, 1}, false});
+  if (c.hat != kHatNone) L.clothes.push_back({"fedora01", pc[kPartHat], pc[kPartHat], tint});
   return L;
 }
 
@@ -3364,6 +3417,13 @@ int main(int argc, char **argv) {
           memcpy(&hLast, &charParams, sizeof charParams); hHave = true;
           const auto t0 = std::chrono::steady_clock::now();
           const HumanMesh hm = hassets->build(humanLookOf(charParams));
+          if (const char *dp = getenv("PVC_HUMAN_DUMP")) {  // test aid: the triangles as text (x y z of 3 corners, u v of 3, material)
+            if (FILE *f = fopen(dp, "w")) {
+              for (const Tri &t : hm.tris) fprintf(f, "%g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %d\n", t.v0.x, t.v0.y, t.v0.z, t.v1.x, t.v1.y, t.v1.z,
+                                                   t.v2.x, t.v2.y, t.v2.z, t.uv[0], t.uv[1], t.uv[2], t.uv[3], t.uv[4], t.uv[5], t.mat);
+              fclose(f);
+            }
+          }
           const HumanView hv = hgpu->upload(hm, hassets->mats.set);
           q.memcpy(gWorld, stage(&hv, sizeof hv), sizeof hv, offsetof(WorldState, human));
           if (getenv("PVC_PROFILE"))

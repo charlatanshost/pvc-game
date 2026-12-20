@@ -153,6 +153,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/115_freckles.png"><img src="screenshots/thumbs/115_freckles.jpg" alt="A red-haired character with freckles, rosy cheeks and a beauty mark, the LOOKS tab open"></a><br><sub><b>Softer skin:</b> skin shaded soft and warm, with freckles, blush and a beauty mark in the new LOOKS tab.</sub></td>
+<td><a href="screenshots/life_sim/116_makehuman.png"><img src="screenshots/thumbs/116_makehuman.jpg" alt="A red-haired woman drawn as a MakeHuman person, with textured skin and eyes, mesh hair and a white jacket, the FACE tab open"></a><br><sub><b>MakeHuman people (prototype):</b> your character as a MakeHuman person, shaped by your sliders and dressed in your colors.</sub></td>
 </tr>
 </table>
 

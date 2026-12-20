@@ -18,3 +18,4 @@ if [ ! -d third_party/makehuman_assets/system/clothes ]; then
   unzip -q -o third_party/makehuman_assets/system_assets.zip -d third_party/makehuman_assets/system
 fi
 python3 tools/makehuman_pack.py
+python3 tools/makehuman_clean.py
