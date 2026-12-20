@@ -530,10 +530,10 @@ class WavefrontPT {
           if (k == 0 && sycl::fabs(e) <= 2e-4f) break;
           dt = sycl::clamp(dt + e, -lim, lim);
         }
-        if (sycl::fabs(e) < 1e-3f && sycl::fabs(dt) > 2e-4f) {
-          ht[i] = t + dt; p = o[i] + d[i] * ht[i];
-          hn[i] = characterNormal(ch, p);
-        }
+        const bool moved = sycl::fabs(e) < 1e-3f && sycl::fabs(dt) > 2e-4f;
+        if (moved) { ht[i] = t + dt; p = o[i] + d[i] * ht[i]; }
+        if (moved) hn[i] = characterNormal(ch, p);
+        if (part == kPartSkin) hn[i] = characterSoftNormal(ch, p, hn[i]);  // (seen rays only)
       }
 #endif
       SurfaceProps s = characterSurface(ch, p, cam);

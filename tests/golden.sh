@@ -42,6 +42,8 @@ VIEWS=(
   "carry|PVC_GAME=0 PVC_CARRY=1 PVC_DAY=9 PVC_TIME=16 PVC_CAM=13.3,4.0,41.7,-42,-14"
   "game_hud|PVC_TIME=9.5"
   "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
+  "customizer_looks|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=2 PVC_CHARSET=freckles:0.9,blush:0.6,mole:1"
+  "customizer_body|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_BODYTYPE=4"
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
   "ask_about|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOABOUT=1 PVC_DUMP_FRAMES=110"
   "memory|GOLDEN_SAVE=tests/golden/memory_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"

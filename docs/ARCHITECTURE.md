@@ -320,11 +320,12 @@ The character is a list of up to 160 primitives (about 110 in use) in character 
 **GPU side, every frame (`CharacterBaker`):**
 - The primitives are baked into a tight 6 mm fp16 distance grid (`PVC_CHAR_VOXEL`). Each voxel skips primitives whose bounding sphere can't affect a value clamped to `kCharClamp`.
 - Rays sample that grid: a box test plus 8 reads, no matter how many primitives there are.
-- The exact primitives are evaluated only at hit points, for normals and part colors (`characterNormal`, `characterColor`). They use `characterNear`, which skips primitives more than a few cm away, and a 4-sample tetrahedral gradient.
+- The exact primitives are evaluated only at hit points, for normals and part colors (`characterNormal`, `characterColor`). They use `characterNear`, which skips primitives more than a few cm away, and a 4-sample tetrahedral gradient. On skin the normal is blended (35/65) with a gradient taken 15 mm apart (`PVC_SKIN_SOFT`, a compile-time define), which smooths the 6 mm shape detail and the hard creases round the eyes, nose and mouth: a soft, plasticine-free look, cheaper than real subsurface scattering (four more exact evaluations at skin hits only).
 - Camera hits on near characters are moved onto the exact surface (`charSurface` in wavefront.hpp: up to 4 exact-field steps along the ray; the normal is recomputed). Without this the grid's error, up to a voxel, is larger than an eyelid's thickness.
 - Painted detail (`characterColor`, camera rays only) is computed from the exact primitives in head, eye or garment coordinates:
   - eyes: iris, pupil and sclera on the eyeball, from `CharacterSDF::eyeX/eyeY/eyeR`; lash lines and creases from the lid planes `lidUp/lidLo/eyeTilt`;
   - lips and hair (locks and strands, periodic around the head);
+  - skin: a slight warm tint, the cheek flush (`CharacterSDF::blush`), freckles (`freckles`: two noise octaves over the nose and cheeks) and a beauty mark (`mole`: 1 cheek, 2 above the lip, 3 chin), all in head axes;
   - cloth weave, hems from the nearest cone's color split or clip plane (`characterNear` returns that primitive), and seams;
   - a button placket, a hoodie pocket or a jacket's open front (the accent color, a V down to `chestY` - 7 cm) on the torso with the bow undone (`bowSin/bowCos1/bowY/bowZ`, `waistY/waistW`, `shoulderY/chestY`, `style`).
 - Garment shapes (`buildCharacter`, after the torso and before the arms): `surf` marches the shapes built so far to place clothes on the body.
@@ -343,7 +344,7 @@ The bake is enqueued on `q`, so it is ordered with rendering.
 - The game freezes: `GameInput.dt = 0`, so no movement and no timer.
 - The camera frames the character to the right of the panel. Dragging turns the character (`previewSpin`).
 - Sliders, buttons and swatches edit `CharacterParams` directly; the next frame's pose and GPU bake pick up the change.
-- The panel has four tabs (`CustomizerTab`). On FACE and HAIR, main.cpp eases the camera to a head close-up (`custZoom`).
+- The panel has four tabs (`CustomizerTab`: BODY, FACE, LOOKS, CLOTHES). BODY starts with six body-type buttons (character.hpp `kBodyType`, `applyBodyType`, `bodyTypeOf`: a type sets ten sliders; the button lights while they all match). `CharacterParams::weight` is applied at the top of `buildCharacter` (a copy, `cpw`, with build, belly, thighs, hips, neck, chest, waist, jaw and cheeks raised, thicker limbs, a soft chin over 0.3, and a shirt layer over the hips for full figures). `randomCharacter` draws weight (more often for older villagers), freckles (mostly red hair or fair skin), blush and a 15% beauty mark, after every other draw, so existing seeds keep their looks. On FACE and LOOKS, main.cpp eases the camera to a head close-up (`custZoom`).
 - The save file lists every parameter by name. Missing keys keep their defaults, so older saves load.
 - `saveCharacter` / `loadCharacter` read and write `saves/character.txt`, which is loaded at startup.
 

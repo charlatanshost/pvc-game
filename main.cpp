@@ -955,6 +955,16 @@ int main(int argc, char **argv) {
     printf("Character: seed %s sex %.2f age %.0f height %.2f hair %d facial %d\n", cs, charParams.sex, charParams.age, charParams.height,
            charParams.hairStyle, charParams.facialHair);
   }
+  if (const char *bt = getenv("PVC_BODYTYPE")) applyBodyType(charParams, atoi(bt));  // test views: a body type (kBody)
+  if (const char *cs = getenv("PVC_CHARSET")) {  // test views: "key value;key value" as in a character file, or "key:value,key:value" (no spaces)
+    std::string all = cs;
+    for (char &c : all) c = c == ':' ? ' ' : c == ',' ? ';' : c;
+    for (size_t a = 0; a < all.size();) {
+      size_t b = all.find(';', a); if (b == std::string::npos) b = all.size();
+      setCharacterKey(charParams, all.substr(a, b - a));
+      a = b + 1;
+    }
+  }
   if (const char *ca = getenv("PVC_CHILD")) {  // test views: a child of this character and seed 2's, at that age
     charParams = childAt(childLook(charParams, randomCharacter(2u * 2654435761u), uint32_t(atoi(getenv("PVC_CHILDSEED") ? getenv("PVC_CHILDSEED") : "7"))), float(atof(ca)));
     printf("Character: a child of %.0f, height %.2f, head %.2f\n", charParams.age, charParams.height, charParams.headSize);

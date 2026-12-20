@@ -26,6 +26,7 @@ enum ShoeStyle { kShoeSneaker, kShoeBoot, kShoeBare, kNumShoe };
 enum FacialHair { kFaceNone, kFaceMustache, kFaceBeard, kFaceGoatee, kNumFace };
 enum HatStyle { kHatNone, kHatBeanie, kHatCap, kHatStraw, kNumHat };
 enum GlassesStyle { kGlassesNone, kGlassesRound, kGlassesShades, kNumGlasses };
+enum MoleSpot { kMoleNone, kMoleCheek, kMoleLip, kMoleChin, kNumMole };
 
 struct CharacterParams {
   // body
@@ -48,6 +49,7 @@ struct CharacterParams {
   float neckLength = 1.f;  // 0.75 .. 1.3
   float hands = 1.f;       // 0.85 .. 1.2
   float feet = 1.f;        // 0.85 .. 1.2
+  float weight = 0.f;      // 0 .. 1: fuller (body, belly, limbs, neck, cheeks, a soft chin); 0 as before
   // face
   float eyeSize = 1.f;     // 0.7 .. 1.4
   float eyeSpacing = 1.f;  // 0.8 .. 1.2
@@ -67,6 +69,10 @@ struct CharacterParams {
   float noseWidth = 1.f;   // 0.7 .. 1.5
   float noseTip = 0.f;     // -1 down .. 1 upturned
   float lips = 1.f;        // 0.6 thin .. 1.7 full
+  // skin detail (painted): freckles over the cheeks and nose, rosy cheeks, a beauty mark (kMole)
+  float freckles = 0.f;    // 0 .. 1
+  float blush = 0.25f;     // 0 .. 1
+  int mole = 0;            // kMole
   // styles
   int hairStyle = kHairShort, facialHair = kFaceNone, hat = kHatNone, glasses = kGlassesNone;
   int top = kTopTee, bottom = kBottomPants, shoes = kShoeSneaker;
@@ -313,6 +319,12 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   if (u(0.f, 1.f) < (female ? 0.1f : 0.16f) && c.top != kTopTank) c.top = kTopJacket;
   if (u(0.f, 1.f) < 0.45f && c.bottom == kBottomSkirt) c.bottom = kBottomDress;
   if (u(0.f, 1.f) < 0.04f + 0.12f * old && c.hat == kHatNone) c.hat = kHatStraw;
+  // weight and skin detail (drawn last too): most lean to middling, some heavier (more with age);
+  // freckles mostly on fair skin (red hair most), rosy cheeks, now and then a beauty mark
+  c.weight = clampf(0.85f * std::pow(u(0.f, 1.f), 1.6f) + 0.15f * old * u(0.f, 1.f), 0.f, 1.f);
+  c.freckles = u(0.f, 1.f) < (hi == 6 ? 0.6f : t < 0.3f ? 0.22f : 0.03f) ? u(0.3f, 1.f) : 0.f;
+  c.blush = clampf(gauss(0.3f, 0.15f), 0.f, 0.8f);
+  c.mole = u(0.f, 1.f) < 0.15f ? 1 + pick(3) : kMoleNone;
   return c;
 }
 
@@ -355,6 +367,7 @@ inline CharacterParams childAt(const CharacterParams &grown, float age) {
   age = std::fmin(std::fmax(age, 0.f), 18.f);
   c.age = age;
   if (age >= 18.f) return c;
+  c.weight *= 0.5f; c.mole = kMoleNone;  // (puppy fat is in the shape already)
   // height as a share of the grown one (girls finish a little sooner)
   static const float kGrow[10] = {0.29f, 0.43f, 0.49f, 0.58f, 0.66f, 0.73f, 0.80f, 0.87f, 0.95f, 1.f};  // ages 0, 1, 2, 4, 6, 8, 10, 12, 14, 18
   static const float kAt[10] = {0.f, 1.f, 2.f, 4.f, 6.f, 8.f, 10.f, 12.f, 14.f, 18.f};
@@ -403,6 +416,34 @@ inline CharacterParams childAt(const CharacterParams &grown, float age) {
   return c;
 }
 
+// Body types (the customizer's quick picks): build, weight, muscle, shoulders, chest, waist, belly, hips, thighs, neck
+enum { kBodySlim, kBodyAverage, kBodyFit, kBodyCurvy, kBodyHeavy, kBodyStocky, kNumBodyTypes };
+static const float kBodyType[kNumBodyTypes][10] = {
+    {0.84f, 0.f, 0.25f, 0.94f, 0.85f, 0.92f, 0.f, 0.94f, 0.9f, 0.92f},       // slim
+    {1.f, 0.2f, 0.35f, 1.f, 1.f, 1.f, 0.1f, 1.f, 1.f, 1.f},                   // average
+    {1.04f, 0.05f, 0.9f, 1.12f, 1.12f, 0.92f, 0.f, 0.98f, 1.06f, 1.1f},      // fit
+    {1.f, 0.4f, 0.3f, 0.96f, 1.3f, 0.9f, 0.1f, 1.24f, 1.22f, 1.f},           // curvy
+    {1.16f, 0.9f, 0.3f, 1.06f, 1.15f, 1.18f, 0.3f, 1.12f, 1.12f, 1.12f},     // heavy
+    {1.2f, 0.45f, 0.65f, 1.18f, 1.1f, 1.1f, 0.3f, 1.02f, 1.1f, 1.22f}};      // stocky
+inline float CharacterParams::*const *bodyTypeFields() {
+  static float CharacterParams::*const k[10] = {&CharacterParams::build, &CharacterParams::weight, &CharacterParams::muscle, &CharacterParams::shoulders,
+                                                &CharacterParams::chest, &CharacterParams::waist, &CharacterParams::belly, &CharacterParams::hips,
+                                                &CharacterParams::thighs, &CharacterParams::neck};
+  return k;
+}
+inline void applyBodyType(CharacterParams &c, int t) {
+  if (t < 0 || t >= kNumBodyTypes) return;
+  for (int k = 0; k < 10; ++k) c.*(bodyTypeFields()[k]) = kBodyType[t][k];
+}
+inline int bodyTypeOf(const CharacterParams &c) {  // the type these match (-1: their own)
+  for (int t = 0; t < kNumBodyTypes; ++t) {
+    bool same = true;
+    for (int k = 0; k < 10 && same; ++k) same = std::fabs(c.*(bodyTypeFields()[k]) - kBodyType[t][k]) < 0.005f;
+    if (same) return t;
+  }
+  return -1;
+}
+
 // The posed character in character space: x right, y up, z forward, feet at the origin.
 struct CharPose {
   CharPrim prims[kMaxCharPrims]; int count = 0; V3 head{}; float headR = 0.f, browX = 0.f, browW = 0.f, browArc = 0.f;
@@ -416,7 +457,16 @@ struct CharPose {
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
 // carve only cuts what was added before it.
-inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, CharPose &out) {
+inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, CharPose &out) {
+  // weight (0 as given): wider and deeper, a belly, fuller thighs, chest, waist, neck, jaw and cheeks
+  const float fat = std::fmin(std::fmax(cp0.weight, 0.f), 1.f);
+  CharacterParams cpw = cp0;
+  if (fat > 0.f) {
+    cpw.build *= 1.f + 0.14f * fat; cpw.belly = std::fmin(cpw.belly + 0.3f * fat, 1.f); cpw.thighs *= 1.f + 0.18f * fat;
+    cpw.hips *= 1.f + 0.06f * fat; cpw.neck *= 1.f + 0.22f * fat; cpw.chest *= 1.f + 0.1f * fat; cpw.waist *= 1.f + 0.12f * fat;
+    cpw.jaw *= 1.f + 0.1f * fat; cpw.cheeks += 0.3f * fat;
+  }
+  const CharacterParams &cp = cpw;
   const float s = cp.height / 1.75f, w = cp.build, L = cp.legLength, A = cp.armLength;
   const float f = std::fmin(std::fmax(cp.sex, 0.f), 1.f);                  // 0 male .. 1 female
   const float old = std::fmin(std::fmax((cp.age - 35.f) / 45.f, 0.f), 1.f);  // 0 up to 35 .. 1 at 80
@@ -473,7 +523,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   const bool skirted = cp.bottom == kBottomSkirt || cp.bottom == kBottomDress;
   const int thighPart = cp.bottom == kBottomPants ? kPartPants : skirted ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
   const int shinPart = cp.bottom == kBottomPants ? kPartPants : kPartSkin;
-  const float legR = mixf(1.f, 0.95f, f) * std::sqrt(w) * (1.f + 0.16f * mus);
+  const float legR = mixf(1.f, 0.95f, f) * std::sqrt(w) * (1.f + 0.16f * mus) * (1.f + 0.1f * fat);
   const float thR = cp.thighs, fl = cp.feet;  // thigh thickness, foot length
   float kneeY = 0.f;
   V3 lap[2] = {};  // sitting: where each hand rests, on the thigh
@@ -536,7 +586,10 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
     }
   }
   if (cp.belly > 0.01f)
-    ball(kPartShirt, V3{0, waistY - 0.03f * s, 0.035f * s + 0.05f * cp.belly * s}, (0.07f + 0.07f * cp.belly) * w * s, 0.1f);
+    ell(kPartShirt, V3{0, waistY - 0.035f * s, 0.03f * s + 0.045f * cp.belly * s},
+        V3{(0.085f + 0.05f * cp.belly) * w, 0.075f + 0.045f * cp.belly, (0.065f + 0.055f * cp.belly) * std::sqrt(w)} * s, 0.1f);  // (wide and soft, not a ball)
+  if (!skirted && (fat > 0.25f || cp.belly > 0.4f))  // fuller figures: the shirt hangs over the top of the hips (no trousers showing through)
+    ell(kPartShirt, V3{0, pelvisY + 0.035f * s, -0.004f * s}, V3{0.152f * w * hp + 0.012f, 0.07f, 0.1f * std::sqrt(w) + 0.014f} * s, 0.04f);
   int skirtAt = -1;
   if (skirted) {  // (sitting: over the lap, toward the knees; a dress reaches down the calves)
     skirtAt = n;
@@ -875,7 +928,7 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
   };
 
   // ---- arms, swinging opposite to the legs
-  const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus);
+  const float upper = 0.29f * A * s, fore = 0.255f * A * s, armR = mixf(1.f, 0.86f, f) * std::sqrt(w) * (1.f + 0.3f * mus) * (1.f + 0.18f * fat);
   const float hs = s * (1.f - 0.08f * f) * cp.hands;  // hand size
   const float la = an.lanternAmt * (1.f - wb) * (1.f - st) * (1.f - cb) * (1.f - gW[1]);  // the lantern (not while at work, sitting, carrying or using the hand)
   V3 rWr{}, rFd{0, -1, 0};                      // the right hand, for the lantern
@@ -999,6 +1052,8 @@ inline void buildCharacter(const CharacterParams &cp, const CharacterAnim &an, C
          H(side * 0.48f, 0.27f, 0.6f), (0.07f + 0.02f * (1.f - f)) * hr, 0.03f);                                            // brow ridge
   }
   ball(kPartSkin, H(0, -0.88f - 0.14f * mo, 0.58f - 0.03f * mo), (0.15f + 0.03f * (1.f - f)) * cp.chin * hr, 0.025f);                                // chin
+  if (fat > 0.3f)  // a soft fullness under the jaw
+    ell(kPartSkin, H(0, -0.9f - 0.1f * mo, 0.2f), V3{0.44f * jw, 0.2f, 0.4f} * ((0.75f + 0.35f * fat) * hr), 0.06f);
   // nose: bridge from between the eyes (via a midpoint: flat .. high, aquiline), rounded tip
   // (down .. upturned), nostril wings (width)
   const float ns = cp.noseSize, nb = cp.noseBridge, nw = cp.noseWidth, nt = cp.noseTip;
@@ -1307,6 +1362,7 @@ inline CharacterSDF charSDF(const CharGridPlan &g, const CharPose &pose, const C
   out.headSin = std::sin(pose.headPitch); out.headCos1 = std::cos(pose.headPitch) - 1.f;
   out.eyeX = pose.eyeX; out.eyeY = pose.eyeY; out.eyeR = pose.eyeR; out.lidUp = pose.lidUp; out.lidLo = pose.lidLo; out.eyeTilt = pose.eyeTilt;
   out.gazeX = pose.gazeX; out.gazeY = pose.gazeY;
+  out.freckles = cp.freckles; out.blush = cp.blush; out.mole = float(cp.mole);
   out.bowSin = std::sin(pose.bow); out.bowCos1 = std::cos(pose.bow) - 1.f; out.bowY = pose.bowY; out.bowZ = pose.bowZ;
   out.waistY = pose.waistY; out.waistW = pose.waistW; out.style = pose.style; out.shoulderY = pose.shoulderY; out.chestY = pose.chestY;
   out.prevPos = pos; out.prevCosY = out.cosY; out.prevSinY = out.sinY;  // no motion unless the caller knows better
@@ -1383,11 +1439,13 @@ static const CharKeyF kCharFloats[] = {
     {"necklength", &CharacterParams::neckLength}, {"hands", &CharacterParams::hands}, {"feet", &CharacterParams::feet},
     {"eyetilt", &CharacterParams::eyeTilt}, {"eyeopen", &CharacterParams::eyeOpen}, {"browarch", &CharacterParams::browArch},
     {"forehead", &CharacterParams::forehead}, {"cheeks", &CharacterParams::cheeks}, {"nosebridge", &CharacterParams::noseBridge},
-    {"nosewidth", &CharacterParams::noseWidth}, {"nosetip", &CharacterParams::noseTip}, {"lips", &CharacterParams::lips}};
+    {"nosewidth", &CharacterParams::noseWidth}, {"nosetip", &CharacterParams::noseTip}, {"lips", &CharacterParams::lips},
+    {"weight", &CharacterParams::weight}, {"freckles", &CharacterParams::freckles}, {"blush", &CharacterParams::blush}};
 static const CharKeyI kCharInts[] = {
     {"hair", &CharacterParams::hairStyle, kNumHair}, {"facialhair", &CharacterParams::facialHair, kNumFace},
     {"hat", &CharacterParams::hat, kNumHat}, {"glasses", &CharacterParams::glasses, kNumGlasses},
-    {"top", &CharacterParams::top, kNumTop}, {"bottom", &CharacterParams::bottom, kNumBottom}, {"shoes", &CharacterParams::shoes, kNumShoe}};
+    {"top", &CharacterParams::top, kNumTop}, {"bottom", &CharacterParams::bottom, kNumBottom}, {"shoes", &CharacterParams::shoes, kNumShoe},
+    {"mole", &CharacterParams::mole, kNumMole}};
 struct CharKeyC { const char *k; int part; };
 static const CharKeyC kCharColors[] = {{"skin", kPartSkin}, {"shirt", kPartShirt}, {"pants", kPartPants}, {"shoecolor", kPartShoes},
                                        {"haircolor", kPartHair}, {"eyes", kPartEyes}, {"accent", kPartAccent}};
@@ -1408,6 +1466,15 @@ inline bool saveCharacter(const CharacterParams &c, const std::string &path) {
   return true;
 }
 
+// One "key value" line of a character file (as loadCharacter reads it): false if the key is unknown
+inline bool setCharacterKey(CharacterParams &c, const std::string &line) {
+  char key[32]; float v; int iv;
+  if (sscanf(line.c_str(), "%31s", key) != 1) return false;
+  const char *rest = line.c_str() + strlen(key);
+  for (auto &e : kCharFloats) if (!strcmp(key, e.k) && sscanf(rest, "%f", &v) == 1) { c.*e.p = v; return true; }
+  for (auto &e : kCharInts) if (!strcmp(key, e.k) && sscanf(rest, "%d", &iv) == 1) { c.*e.p = std::min(std::max(iv, 0), e.n - 1); return true; }
+  return false;
+}
 inline bool loadCharacter(CharacterParams &c, const std::string &path) {
   FILE *f = fopen(path.c_str(), "r");
   if (!f) return false;

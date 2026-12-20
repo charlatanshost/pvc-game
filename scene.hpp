@@ -67,8 +67,8 @@ struct CharacterSDF {
   float eyeX, eyeY, eyeR, lidUp;
   float lidLo, eyeTilt, bowSin, bowCos1;
   float bowY, bowZ, waistY, waistW;
-  int style; float shoulderY, chestY, _p3;  // (style: top | bottom << 4 | hat << 8)
-  float gazeX, gazeY, _p4, _p5;             // where the eyes look (head-local direction: x and y over z)
+  int style; float shoulderY, chestY, mole;  // (style: top | bottom << 4 | hat << 8; mole: kMole, as a float)
+  float gazeX, gazeY, freckles, blush;      // where the eyes look (head-local direction: x and y over z); skin detail (0..1)
 };
 constexpr float kCharClamp = 0.25f;
 // NPCs (npc.hpp): the visible ones, nearest first, and a sphere around all of
@@ -411,6 +411,9 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
   }
   return false;
 }
+#ifndef PVC_SKIN_SOFT
+#define PVC_SKIN_SOFT 0.015f  // (m: the soft skin normal's step; 0.0015 is the plain one)
+#endif
 // Exact normal at a character hit (from the primitives, not the grid: no facets).
 static inline V3 characterNormal(const CharacterSDF &ch, V3 p) {
   V3 q = characterLocal(ch, p);
@@ -420,6 +423,18 @@ static inline V3 characterNormal(const CharacterSDF &ch, V3 p) {
   V3 k0{1, -1, -1}, k1{-1, -1, 1}, k2{-1, 1, -1}, k3{1, 1, 1};
   V3 n = norm(k0 * D(k0 * e) + k1 * D(k1 * e) + k2 * D(k2 * e) + k3 * D(k3 * e));
   return {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};  // back to world
+}
+// Soft skin (camera rays on near characters): the exact normal n (world) blended with the
+// gradient over a wider step. Light scatters under skin, so no chiselled creases; far cheaper
+// than subsurface scattering (four more evaluations, skin hits only).
+static inline V3 characterSoftNormal(const CharacterSDF &ch, V3 p, V3 n) {
+  V3 q = characterLocal(ch, p);
+  const float es = PVC_SKIN_SOFT; int part;
+  auto D = [&](V3 o) { return characterNear(ch.prims, ch.bounds, ch.count, q + o, part, 0.03f); };
+  V3 k0{1, -1, -1}, k1{-1, -1, 1}, k2{-1, 1, -1}, k3{1, 1, 1};
+  V3 w = norm(k0 * D(k0 * es) + k1 * D(k1 * es) + k2 * D(k2 * es) + k3 * D(k3 * es));
+  w = {ch.cosY * w.x + ch.sinY * w.z, w.y, -ch.sinY * w.x + ch.cosY * w.z};
+  return norm(n * 0.35f + w * 0.65f);
 }
 static inline int characterPart(const CharacterSDF &ch, V3 p) {
   int part; characterNear(ch.prims, ch.bounds, ch.count, characterLocal(ch, p), part, 0.03f);
@@ -477,10 +492,23 @@ static inline V3 characterColor(const CharacterSDF &ch, V3 p, int *partOut = nul
       V3 d = V3{sycl::fabs(h.x) - x, h.y - y, h.z - z};
       return sycl::exp(-dot(d, d) / (r * r));
     };
-    float flush = 0.55f * blob(0.42f, -0.25f, 0.55f, 0.28f) + 0.5f * blob(0.f, -0.32f, 0.95f, 0.2f) + 0.45f * blob(0.78f, -0.08f, -0.08f, 0.25f);
+    float flush = 0.55f * (0.4f + 2.4f * ch.blush) * blob(0.42f, -0.25f, 0.55f, 0.28f) + 0.5f * blob(0.f, -0.32f, 0.95f, 0.2f) + 0.45f * blob(0.78f, -0.08f, -0.08f, 0.25f);  // (rosy cheeks: blush)
     float shade = 0.5f * blob(0.31f, 0.05f, 0.7f, 0.16f);  // around the eyes
     c = mul(c, V3{1.f + 0.06f * flush, 1.f - 0.1f * flush, 1.f - 0.08f * flush}) * (1.f - 0.1f * shade);
     c = c * (0.96f + 0.08f * gnoise(q.x * 90.f + q.z * 40.f, q.y * 90.f, 31u));  // pores and blotches, very faint
+    c = mul(c, V3{1.03f, 0.985f, 0.97f});  // (a little warmth: light that scattered under the skin comes out redder)
+    if (ch.freckles > 0.f && h.z > 0.3f) {  // freckles: specks over the cheeks and the bridge of the nose
+      const float zone = sycl::fmin(blob(0.3f, -0.18f, 0.72f, 0.3f) + 0.8f * blob(0.f, -0.12f, 0.95f, 0.16f), 1.f);
+      const float sp = gnoise(h.x * 34.f, h.y * 34.f, 45u) + 0.3f * gnoise(h.x * 90.f, h.y * 90.f, 46u);
+      const float spot = sycl::smoothstep(0.55f - 0.38f * ch.freckles * zone, 0.7f - 0.38f * ch.freckles * zone, sp) * zone;
+      c = mixv(c, mul(c, V3{0.74f, 0.56f, 0.46f}), 0.8f * spot);
+    }
+    if (ch.mole > 0.5f && h.z > 0.3f) {  // a beauty mark: on a cheek, above the lip or on the chin
+      const int mk = int(ch.mole + 0.5f);
+      const float px = mk == 1 ? 0.34f : mk == 2 ? 0.16f : -0.13f, py = mk == 1 ? -0.3f : mk == 2 ? -0.44f : -0.8f;
+      const float dm = sycl::sqrt((h.x - px) * (h.x - px) + (h.y - py) * (h.y - py));
+      c = mixv(c, mul(c, V3{0.32f, 0.22f, 0.18f}), 0.9f * sycl::smoothstep(0.03f, 0.018f, dm));
+    }
     // eyebrows, painted: an arch that tapers outward, with hair strands along it. (Modeled
     // brows blended with the brow ridge into dark wedges: hit points take the nearest shape's color.)
     float bt = (sycl::fabs(h.x) - ch.browX) * 3.f;  // 0 inner end .. 1 outer end

@@ -48,7 +48,8 @@ enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kNumTabs };
 inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const char *status, int &tab, WardrobeView *wd = nullptr) {
   CustomizerResult r;
   const int u = ui.u;
-  const int x0 = 12, y0 = 12, pw = 200 * u, row = 13 * u;
+  const int x0 = 12, y0 = 12, pw = 200 * u;
+  int row = 13 * u;
   const int labelW = 51 * u, ctrlX = x0 + 6 * u + labelW, ctrlW = pw - labelW - 12 * u;
   int y = 0;
   auto sliderRow = [&](int id, const char *name, float &v, float lo, float hi) {
@@ -85,7 +86,9 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
   static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE", "JACKET"};
   static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT", "DRESS"};
   static const char *kShoeNames[kNumShoe] = {"SNEAKER", "BOOTS", "BARE"};
-  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "HAIR", "CLOTHES"};
+  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "LOOKS", "CLOTHES"};
+  static const char *kBodyNames[kNumBodyTypes] = {"SLIM", "AVERAGE", "FIT", "CURVY", "HEAVY", "STOCKY"};
+  static const char *kMoleNames[kNumMole] = {"NONE", "CHEEK", "LIP", "CHIN"};
 
   auto layout = [&]() {
     y = y0 + 3 * u;
@@ -98,12 +101,23 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       y += row + u;
     }
     if (tab == kTabBody) {
+      row = 12 * u;  // (a long tab: a little tighter)
+      {  // quick picks: a body type sets the shape sliders below
+        const int bt = bodyTypeOf(c), gap = 2 * u, bw = (ctrlW - 2 * gap) / 3;  // (three a row: the names are long)
+        ui.label(x0 + 6 * u, y + 3 * u, "TYPE");
+        for (int k = 0; k < kNumBodyTypes; ++k) {
+          if (k == 3) y += row - u;
+          if (ui.button(180 + k, ctrlX + (k % 3) * (bw + gap), y + u, bw, 11 * u, kBodyNames[k], bt == k)) applyBodyType(c, k);
+        }
+        y += row;
+      }
       sliderRow(20, "SEX M-F", c.sex, 0.f, 1.f);
       sliderRow(21, "AGE", c.age, 18.f, 85.f);
       if (wd && wd->youAge) { static const char *kNoYes[2] = {"NO", "YES"}; choiceRow(170, "YOU AGE", kNoYes, 2, *wd->youAge); }
       if (wd && wd->elders) { static const char *kElders[2] = {"LIVE ON", "PASS ON"}; choiceRow(175, "ELDERS", kElders, 2, *wd->elders); }
       sliderRow(1, "HEIGHT", c.height, 1.45f, 2.05f);
       sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
+      sliderRow(19, "WEIGHT", c.weight, 0.f, 1.f);
       sliderRow(22, "MUSCLE", c.muscle, 0.f, 1.f);
       sliderRow(3, "SHOULDER", c.shoulders, 0.8f, 1.25f);
       sliderRow(23, "CHEST", c.chest, 0.6f, 1.6f);
@@ -119,7 +133,6 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(8, "HEAD", c.headSize, 0.8f, 1.25f);
       sliderRow(29, "HANDS", c.hands, 0.85f, 1.2f);
       sliderRow(30, "FEET", c.feet, 0.85f, 1.2f);
-      colorRow(200, "SKIN", kPartSkin, kSkinTones);
     } else if (tab == kTabFace) {
       sliderRow(10, "EYES", c.eyeSize, 0.7f, 1.4f);
       sliderRow(11, "SPACING", c.eyeSpacing, 0.8f, 1.2f);
@@ -141,9 +154,13 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(18, "CHIN", c.chin, 0.6f, 1.5f);
       colorRow(220, "EYES", kPartEyes, kEyeColors);
       choiceRow(100, "BEARD", kFaceNames, kNumFace, c.facialHair);
-    } else if (tab == kTabHair) {
-      choiceRow(110, "STYLE", kHairNames, kNumHair, c.hairStyle);
-      colorRow(240, "COLOR", kPartHair, kHairColors);
+    } else if (tab == kTabHair) {  // (looks: skin, then hair and the rest)
+      colorRow(200, "SKIN", kPartSkin, kSkinTones);
+      sliderRow(40, "FRECKLES", c.freckles, 0.f, 1.f);
+      sliderRow(41, "BLUSH", c.blush, 0.f, 1.f);
+      choiceRow(190, "MARK", kMoleNames, kNumMole, c.mole);
+      choiceRow(110, "HAIR", kHairNames, kNumHair, c.hairStyle);
+      colorRow(240, "HAIR COL", kPartHair, kHairColors);
       if (!(wd && wd->on)) choiceRow(120, "HAT", kHatNames, kNumHat, c.hat);  // (in the game: a hat is clothes, from the wardrobe)
       choiceRow(130, "GLASSES", kGlassNames, kNumGlasses, c.glasses);
       colorRow(260, "ACCENT", kPartAccent, kClothColors);

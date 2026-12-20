@@ -79,12 +79,12 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 **Character customizer (Tab):**
 Four tabs:
-- **BODY:** sex (male to female), age, height, build, muscle, shoulders, chest, waist, belly, hips, thighs, torso length, arms, legs, neck thickness and length, head size, hands, feet; skin tone.
+- **BODY:** six quick body types at the top (SLIM, AVERAGE, FIT, CURVY, HEAVY, STOCKY: each sets build, weight, muscle, shoulders, chest, waist, belly, hips, thighs and neck, and you can fine-tune from there); then sex (male to female), age, height, build, weight (fuller all over: body, belly, limbs, neck, cheeks and a soft chin), muscle, shoulders, chest, waist, belly, hips, thighs, torso length, arms, legs, neck thickness and length, head size, hands, feet.
 - **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
-- **HAIR:** 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap, straw); glasses (round, shades); an accent color for hats, frames and hoodie strings.
+- **LOOKS:** skin tone, freckles (none to a full spread over nose and cheeks), blush (pale to rosy cheeks), and a beauty mark (cheek, lip or chin); hair: 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap, straw); glasses (round, shades); an accent color for hats, frames and hoodie strings.
 - **CLOTHES:** top (tee, button-up long sleeves, tank, hoodie, jacket over a shirt in the accent color), bottom (trousers, shorts, skirt, dress: a long skirt in the top's color), shoes (sneakers, boots, barefoot), each with its color.
 
-In the open world, clothes are things you own (see "Your wardrobe" below): the CLOTHES tab lists them and the HAIR tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
+In the open world, clothes are things you own (see "Your wardrobe" below): the CLOTHES tab lists them and the LOOKS tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
 
 The character blinks, and walks, jumps and swings its arms in the game. In the character screen it looks out at you.
 - **Preview:** drag outside the panel to turn the character.
@@ -160,11 +160,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_QUARREL` | off | `1`: every chat between villagers ends in a quarrel (test aid) |
 | `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
-| `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 hair, 3 clothes |
+| `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 looks, 3 clothes |
 | `PVC_WARDROBE` | off | `1` with `PVC_CUSTOMIZE`: open it as at your wardrobe, so clothes can be changed (test aid) |
 | `PVC_CHARACTER` | `saves/character.txt` | character file to load (and to SAVE to) |
 | `PVC_NPCS` | on | `0`: no NPCs (ignore `npc` lines) |
 | `PVC_CHAR_SEED` | unset | number: use a random character from this seed (repeatable) instead of the saved one |
+| `PVC_BODYTYPE` | unset | 0-5: give your character that body type (slim, average, fit, curvy, heavy, stocky); test views |
+| `PVC_CHARSET` | unset | `key value;key value` or `key:value,key:value`: set character-file keys (e.g. `weight:1,freckles:0.8,mole:1`); test views |
 | `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
@@ -427,7 +429,9 @@ and at a gathering some dance or clap along.
 **Faces.** Villagers look at you while you talk, and when you're close in front of them. Their
 eyes flick about a face the way people's do, and now and then they glance away, more often and
 lower when they're sad, shy or tired. They blink at uneven times, and their mouths move while
-they say a new line. A laugh or a gasp shows their teeth, and a smile lifts their cheeks.
+they say a new line. A laugh or a gasp shows their teeth, and a smile lifts their cheeks. Skin is soft-shaded and
+warm rather than hard-edged, and villagers come in all shapes: some are fuller, some freckled,
+some rosy-cheeked, a few with a beauty mark.
 
 **Doing things together (8).** CHAT A WHILE, TELL A JOKE, PAY A COMPLIMENT, HUG, DANCE,
 CHEER THEM UP, ASK HOW THEY ARE and TEASE. Greyed out: not yet (a hug needs a FRIEND, dancing

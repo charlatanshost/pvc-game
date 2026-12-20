@@ -149,6 +149,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/112_anniversary.png"><img src="screenshots/thumbs/112_anniversary.jpg" alt="Anton, your partner: a year today since we wed, do something with me today, a dance, a picnic, anything, just us"></a><br><sub><b>Anniversaries:</b> each year your partner marks the day you wed and asks you to do something together, and remembers if you forget. Married life changes as the years go by.</sub></td>
 <td><a href="screenshots/life_sim/113_faces.png"><img src="screenshots/thumbs/113_faces.jpg" alt="A red-haired character, head turned, eyes on the camera, smiling with the teeth just showing"></a><br><sub><b>Livelier faces:</b> eyes that look at you while you talk and flick about a face, uneven blinks, mouths that move as villagers speak, teeth when they laugh, cheeks that lift with a smile.</sub></td>
+<td><a href="screenshots/life_sim/114_body_types.png"><img src="screenshots/thumbs/114_body_types.jpg" alt="One character six ways: slim, average, fit, curvy, heavy and stocky"></a><br><sub><b>Body types:</b> six quick picks in the character screen and a weight slider; villagers come in all shapes.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/115_freckles.png"><img src="screenshots/thumbs/115_freckles.jpg" alt="A red-haired character with freckles, rosy cheeks and a beauty mark, the LOOKS tab open"></a><br><sub><b>Softer skin:</b> skin shaded soft and warm, with freckles, blush and a beauty mark in the new LOOKS tab.</sub></td>
 </tr>
 </table>
 

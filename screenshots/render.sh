@@ -110,6 +110,7 @@ SHOTS=(
   "111_jealous|SAVE=tests/golden/jealous_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "112_anniversary|SAVE=tests/golden/anniv_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "113_faces|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_SPIN=0.45 PVC_EXPR=1,0,0"
+  "115_freckles|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=2 PVC_CHAR_SEED=3 PVC_SPIN=0.3 PVC_EXPR=1,0,0 PVC_CHARSET=freckles:0.9,blush:0.6,mole:1"
 )
 
 for v in "${SHOTS[@]}"; do
@@ -144,6 +145,24 @@ W = Image.new('RGB', (1920, 960))
 for e in range(8):
     W.paste(Image.open(sys.argv[1] + '/e%d.ppm' % e).crop((1120, 250, 1700, 830)).resize((480, 480), Image.LANCZOS), ((e % 4) * 480, (e // 4) * 480))
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/88_expressions.png" && echo "wrote $OUT/88_expressions.png"
+fi
+
+# 114_body_types: one character (PVC_CHAR_SEED=5) as each body type, whole figure in the customizer
+# (character.hpp kBodyType order: slim, average, fit, curvy, heavy, stocky), side by side
+if [ -z "$FILTER" ] || [[ 114_body_types == *"$FILTER"* ]]; then
+  for t in 0 1 2 3 4 5; do
+    rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/b$t.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_CHAR_SEED=5 PVC_BODYTYPE=$t PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+      || { echo "FAIL 114_body_types (log below)"; tail -5 "$TMP/log"; break; }
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 800))
+for t in range(6):
+    W.paste(Image.open(sys.argv[1] + '/b%d.ppm' % t).crop((1110, 180, 1430, 980)), (t * 320, 0))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/114_body_types.png" && echo "wrote $OUT/114_body_types.png"
 fi
 
 # 96_outfits: five people dressed from screenshots/outfits/ (a jacket over a shirt, a button-up shirt,
