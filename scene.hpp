@@ -132,7 +132,7 @@ struct WorldState {
   CharacterSDF character;          // the player
   int open, fireLight;             // 1: open world (terrain, water, trees) instead of the gallery; the cooking fire's light (-1: none)
   int playerPass, _p0;             // 1: the player is drawn by the character passes (charMarch), not scene()
-  HumanView humans[kHumanSlots];   // MakeHuman bodies (human.hpp; on: instead of an SDF figure): [0] the player's, then villagers'
+  HumanView humans[kHumanSlots];  // (static_assert below: room for every drawn villager)   // MakeHuman bodies (human.hpp; on: instead of an SDF figure): [0] the player's, then villagers'
   int humanN, _phu;                // (slots in use)
   TerrainView terrain;             // open world only
   SkyState sky;                    // sun/moon light, sky table, fog (updated every frame)
@@ -377,6 +377,7 @@ static inline bool raySphere(V3 ro, V3 rd, V3 c, float r, float &t0, float &t1) 
 // The player too, in the wavefront path tracer (WorldState::playerPass): in scene() it cost
 // every march step of every ray (about 1 ms of sdfHit and 0.4 ms of shadowSdf). Mask bit
 // kPlayerBit is the player.
+static_assert(kHumanSlots >= kMaxNpcs + 1, "a MakeHuman slot for the player and each drawn villager");
 constexpr int kPlayerBit = 31;
 static_assert(kMaxNpcs <= kPlayerBit, "NPC mask bits");
 static inline bool charSphere(const CharacterSDF &ch, V3 ro, V3 rd, float tMax, float &a, float &b) {

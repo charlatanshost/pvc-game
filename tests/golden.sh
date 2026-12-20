@@ -119,12 +119,17 @@ VIEWS=(
   "wedding|NOPAUSE=1 PVC_WEDDING=1 PVC_GAME=0 PVC_TIME=15.0 PVC_CAM=-15.2,5.2,29.2,-134,-20 PVC_DUMP_FRAMES=1150"
   "date_fire|NOPAUSE=1 PVC_DATE=7,4 PVC_GAME=0 PVC_TIME=19.9 PVC_CAM=-17.6,4.4,24.2,-126,-15 PVC_DUMP_FRAMES=600"
   "remembrance|PVC_GAME=0 PVC_DAY=420 PVC_TIME=16 PVC_CAM=-9.5,4.0,22.5,75,-18"
+  # MakeHuman people (the default when the data is fetched; the views above keep the SDF figures, the fallback)
+  "human_talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_HUMAN=1 PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
+  "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
+  "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )
 
 fail=0; ran=0
 for v in "${VIEWS[@]}"; do
   name=${v%%|*}; envs=${v#*|}
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
+  if [[ "$envs" == *PVC_HUMAN=1* ]] && [ ! -f third_party/makehuman2/hm08.pvch ]; then echo "skip $name: no MakeHuman data (tools/get_makehuman.sh)"; continue; fi
   ran=$((ran + 1))
   img="$OUT/$name.ppm"
   # a scratch save file and a seeded character: never read or write the player's saves;
@@ -134,7 +139,7 @@ for v in "${VIEWS[@]}"; do
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   pause=PVC_PAUSE=1; [[ "$envs" == *NOPAUSE=1* ]] && pause=
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=$FRAMES \
-       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 $envs \
+       PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 PVC_HUMAN=0 PVC_HUMAN_SYNC=1 $envs \
        timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
   fi

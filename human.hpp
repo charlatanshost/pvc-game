@@ -29,7 +29,7 @@ struct HumanView {
   int on, props;  // props: the SDF figure still draws what's in hand (tools, the lantern: wood, metal, straw, leaf)
   int who, _p3;   // whose body: 0 the player, 1 + k the k-th villager drawn (characterRef: where, which way)
 };
-constexpr int kHumanSlots = 16;  // MakeHuman bodies drawn at once: the player's and the nearest villagers'
+constexpr int kHumanSlots = 29;  // MakeHuman bodies drawn at once: the player's and every villager drawn (kMaxNpcs)
 
 struct HumanPack {
   struct Face { int v[4], t[4]; uint8_t part; };

@@ -124,7 +124,7 @@ for v in "${SHOTS[@]}"; do
   [ -n "$save" ] && { cp "$save" "$TMP/save.txt"; newgame=; }
   [[ "$envs" == *NOPAUSE=1* ]] && pause=
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/shot.ppm" \
-       PVC_SAVE="$TMP/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 $envs \
+       PVC_SAVE="$TMP/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_DAY_MINUTES=12 $envs \
        timeout 300 ./pvcgame $SIZE >"$TMP/log" 2>&1 || [ ! -s "$TMP/shot.ppm" ]; then
     echo "FAIL $name (log below)"; tail -5 "$TMP/log"; continue
   fi
@@ -138,7 +138,7 @@ if [ -z "$FILTER" ] || [[ 88_expressions == *"$FILTER"* ]]; then
   for e in 0 1 2 3 4 5 6 7; do
     rm -f "$TMP/save.txt"
     env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/e$e.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
-        PVC_CHAR_SEED=5 PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_EXPR=$e,0,0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+        PVC_CHAR_SEED=5 PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_EXPR=$e,0,0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
       || { echo "FAIL 88_expressions (log below)"; tail -5 "$TMP/log"; break; }
   done
   python3 -c "
@@ -156,7 +156,7 @@ if [ -z "$FILTER" ] || [[ 114_body_types == *"$FILTER"* ]]; then
   for t in 0 1 2 3 4 5; do
     rm -f "$TMP/save.txt"
     env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/b$t.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
-        PVC_CHAR_SEED=5 PVC_BODYTYPE=$t PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+        PVC_CHAR_SEED=5 PVC_BODYTYPE=$t PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
       || { echo "FAIL 114_body_types (log below)"; tail -5 "$TMP/log"; break; }
   done
   python3 -c "
@@ -174,7 +174,7 @@ if [ -z "$FILTER" ] || [[ 96_outfits == *"$FILTER"* ]]; then
   for o in jacket shirt dress hoodie tee; do
     rm -f "$TMP/save.txt"
     env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/o_$o.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
-        PVC_CHARACTER=screenshots/outfits/$o.txt PVC_LLM=0 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+        PVC_CHARACTER=screenshots/outfits/$o.txt PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
       || { echo "FAIL 96_outfits (log below)"; tail -5 "$TMP/log"; break; }
   done
   python3 -c "

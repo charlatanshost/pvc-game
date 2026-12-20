@@ -12,6 +12,10 @@ how it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md).
 ./play.sh open         # the open world: a 2 km island (any size works too: ./play.sh open 1760 940)
 ```
 
+**People:** run `tools/get_makehuman.sh` once (it fetches MakeHuman's free CC0 and CC-BY data, about 1 GB
+to fetch and 2 GB on disk, into `third_party/`) and you and every villager are drawn as MakeHuman people. Without it,
+or with `PVC_HUMAN=0`, people are the game's own rounded figures.
+
 `play.sh` is `./build.sh` plus `PVC_MODE=pt ./pvcgame [width height]`. You
 can also run those yourself after `source /opt/intel/oneapi/setvars.sh`.
 
@@ -237,10 +241,11 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
 | `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
-| `PVC_HUMAN_STILL` | off | `1`: with `PVC_HUMAN`, the MakeHuman body stays standing (no posing each frame: a comparison) |
+| `PVC_HUMAN_STILL` | off | `1`: MakeHuman bodies stay standing (no posing each frame: a comparison) |
 | `PVC_CHARANIM` | off | `key:value,...`: hold your character in a pose (test views): `stride` 0-1 and `phase` (walking), `sit` 0-1 and `seat` (m), `gest` (a gesture, as `PVC_EXPR`'s) and `gestt`, `work` (a work pose) and `workt`, `lantern` 0-1, `time` |
-| `PVC_HUMAN` | 0 | `1`: draw your character and the nearest villagers as MakeHuman people (a prototype, pt mode; needs `tools/get_makehuman.sh` once; your sliders, colors and clothes carry over; a villager's body appears a moment after they come near) |
-| `PVC_HUMAN_NPCS` | 6 | with `PVC_HUMAN`: how many of the nearest villagers are MakeHuman people (0 to 15; the rest stay figures) |
+| `PVC_HUMAN` | on | MakeHuman people: you and the villagers (pt mode, when `tools/get_makehuman.sh` has been run; your sliders, colors and clothes carry over). `0`: the rounded SDF figures instead |
+| `PVC_HUMAN_NPCS` | 28 | how many of the nearest villagers drawn are MakeHuman people (0 to 28; the rest stay figures). At 28 every villager's body is built in the background at the start, nearest first (a few seconds; until theirs is ready a villager is a figure) |
+| `PVC_HUMAN_SYNC` | off | `1`: build villagers' bodies at once, the frame waiting (test aid: repeatable images; the goldens and screenshots use it) |
 | `PVC_SPIN` | 0 | radians: the figure in the character screen turned that far (test views: its eyes stay on the camera) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere, 19 Heronwick, 33 Brackenford, 47 Ashcombe) |

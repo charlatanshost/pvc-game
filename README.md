@@ -157,7 +157,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/117_makehuman_work.png"><img src="screenshots/thumbs/117_makehuman_work.jpg" alt="A red-haired woman drawn as a MakeHuman person in a white sweater and jeans, holding an axe in both fists and smiling"></a><br><sub><b>MakeHuman people move:</b> walking, sitting, working, gestures and expressions, bent on the GPU each frame.</sub></td>
 </tr>
 <tr>
-<td><a href="screenshots/life_sim/118_makehuman_villagers.png"><img src="screenshots/thumbs/118_makehuman_villagers.jpg" alt="A village green with villagers drawn as MakeHuman people: a woman with a braided bun in a pale blue sweater, men in yellow and green shirts"></a><br><sub><b>MakeHuman villagers:</b> the nearest villagers become MakeHuman people too, each with their own looks and clothes.</sub></td>
+<td><a href="screenshots/life_sim/118_makehuman_villagers.png"><img src="screenshots/thumbs/118_makehuman_villagers.jpg" alt="A village green with villagers drawn as MakeHuman people: a woman with a braided bun in a pale blue sweater, men in yellow and green shirts"></a><br><sub><b>MakeHuman villagers:</b> every villager is a MakeHuman person too, each with their own looks and clothes (the default once the data is fetched).</sub></td>
 </tr>
 </table>
 
@@ -188,7 +188,10 @@ More pictures: [screenshots/](screenshots/). Every shot can be re-rendered with 
 ./play.sh open          # the island and the village (builds first if needed, about a minute)
 ./play.sh open 1920 1080
 ./play.sh               # the small test scene
+tools/get_makehuman.sh  # once (about 1 GB to fetch, 2 GB on disk; CC0 and CC-BY): people drawn as MakeHuman people
 ```
+
+Without the MakeHuman data, people are drawn as the game's own rounded figures.
 
 Move with **W A S D**, look by dragging the mouse, **E** to talk or use things, **Tab** for the
 character customizer, **F5 / F9** to save / load. All keys and options are in the [guide](docs/GUIDE.md#controls).
