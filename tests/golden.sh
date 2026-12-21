@@ -46,6 +46,7 @@ VIEWS=(
   "customizer_body|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_BODYTYPE=4"
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
   "ask_about|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOABOUT=1 PVC_DUMP_FRAMES=110"
+  "type_box|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_TYPEBOX=Do:you:have:any:family? PVC_DUMP_FRAMES=110"
   "memory|GOLDEN_SAVE=tests/golden/memory_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "newcomer|GOLDEN_SAVE=tests/golden/newcomer_save.txt PVC_NEWCOMERS=4 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
   "missed_you|GOLDEN_SAVE=tests/golden/close_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"

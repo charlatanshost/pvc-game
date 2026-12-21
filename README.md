@@ -161,6 +161,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/119_wardrobe_items.png"><img src="screenshots/thumbs/119_wardrobe_items.jpg" alt="The WEAR tab of the character screen, a slot a row, and a woman in a green peasant blouse and midi skirt with butterfly wings and a sling purse"></a><br><sub><b>Every MakeHuman item:</b> about 650 pieces from MakeHuman's asset packs in the WEAR tab, from hair and beards to horns and wings. Villagers wear them too, the odd ones rarely.</sub></td>
 <td><a href="screenshots/life_sim/120_features.png"><img src="screenshots/thumbs/120_features.jpg" alt="The FEATURES tab of the character screen and a close-up of a woman with cat's ears and high cheekbones"></a><br><sub><b>Features:</b> the packs' shape targets with a strength each: an animal's ears, head or muzzle, noses, cheeks, arm and hand detail. A villager now and then has something of an animal.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/121_typed_talk.png"><img src="screenshots/thumbs/121_typed_talk.jpg" alt="Talking to Anton on the village green: you typed What gift would you like? and he answers that he'd love a wool scarf but can't stand books"></a><br><sub><b>Typed dialogue:</b> say anything to a villager (9 ASK ABOUT, 6 SAY SOMETHING). The language model answers in their voice from what the game knows of them: family, tastes, shared memories, the way to the nearest orb.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

@@ -27,6 +27,8 @@ struct TalkSpecial {
   std::vector<std::string> must;  // case doesn't matter; "orb" also matches "orbs"
   int number = -1;                // the one number the reply may say (-1: none)
   bool writtenOnly = false;       // always the written line: what the player must do or did (errand.hpp)
+  bool chat = false;              // a reply to what the player typed (chatTask): looser checks (npcCheck)
+  std::string said;               // (chat) what they typed
 };
 
 struct TalkInfo {
@@ -52,6 +54,9 @@ struct TalkInfo {
   const char *family = nullptr;                    // their family (errand.hpp Village::familySummary: "Mara (your partner), ...")
   const char *shared = nullptr;                    // what they and the traveller have done together (Village::memorySummary)
   int mood = 0;                                    // how they feel (errand.hpp kMood: 0 content, 1 happy, 2 elated, 3 sad, 4 cross, 5 tired, 6 unwell)
+  const char *bond = nullptr;                      // (chat) what the traveller is to them ("a close friend", "your sweetheart")
+  const char *likes = nullptr;                     // (chat) their favourite gift and the one they can't stand ("honey; never a mushroom")
+  const char *home = nullptr;                      // (chat) their own village's name
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -225,6 +230,8 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   p += answer("Could you find two more of those orbs and bring them by? I'd love to see one up close.");
   p += turn("user", "Villager: Maud, 52, practical and brief. Morning, fair.\nTASK: thank the traveller warmly: they just brought you a loaf of bread from Erik.");
   p += answer("Bread from Erik? Thank you, that's kind of you both.");
+  p += turn("user", "Villager: Bram, 60, grumpy but kind. Evening, clear.\nTASK: the traveller says to you: \"do you like living here?\" Reply to what they said.");
+  p += answer("Forty years I've lived here. Quiet, good fish, nobody bothers me. Mostly.");
   // this request
   static const char *kSky[4] = {"clear", "fair", "cloudy", "overcast"};
   char head[256];
@@ -251,6 +258,17 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   else if (t.boatOut) who += std::string(t.boatOut) + ", the fisher, is out on the lake in their rowing boat right now.\n";
   else if (t.village && t.from)
     who += std::string("You live in ") + t.village + ", a small hamlet by a lake, up the shore from " + t.from + ", where the traveller comes from.\n";
+  if (t.special && t.sp.chat) {  // a typed line could be about anything: what else they know
+    if (t.home) who += std::string("You live in ") + t.home + (t.away ? "" : ", the village you are in now") + ". You are " + std::to_string(int(t.age)) + " years old.\n";
+    if (t.bond) who += std::string("The traveller is ") + t.bond + ".\n";
+    if (t.likes) who += std::string("Your favourite gift: ") + t.likes + ".\n";
+    if (t.won) who += "The traveller has found every orb on the island.\n";
+    else if (t.orbDist >= 0.f)
+      who += std::string("If asked the way to an orb: the nearest is to the ") + compassWord(t.orbBearing) + ", " +
+             (t.orbDist < 25.f ? std::string("very close") : roundDist(t.orbDist)) + ".\n";
+    if (t.poiName)
+      who += std::string("A place the traveller hasn't seen: ") + t.poiName + ", to the " + compassWord(t.poiBearing) + ", " + roundDist(t.poiDist) + ".\n";
+  }
   std::string task;
   char b[256];
   switch (t.special ? -1 : talkKind(t.line)) {
@@ -334,6 +352,62 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
       }
     }
   r = norm;
+  if (t.special && t.sp.chat) {  // a reply to a typed line: no made-up ways or distances, and in character
+    for (const char *w : {"as an ai", "language model", "i'm an ai", "i am an ai", "chatbot", "the player", "the game", "npc"})
+      if (r.find(w) != std::string::npos) return false;
+    std::string said;
+    for (char c : t.sp.said) said += char(std::tolower((unsigned char)c));
+    {  // not an echo: a reply that opens with the traveller's own words (three or more, as said)
+      std::string a, b;
+      for (char c : said) if (std::isalnum((unsigned char)c) || c == ' ') a += c;
+      for (char c : r) if (std::isalnum((unsigned char)c) || c == ' ') b += c;
+      int words = 0; size_t k = 0;
+      while (k < a.size() && k < b.size() && a[k] == b[k]) { if (a[k] == ' ') ++words; ++k; }
+      if (k == a.size() && k <= b.size() && (k == b.size() || b[k] == ' ')) ++words;  // (the whole of what they said)
+      if (words >= 3) return false;
+    }
+    {  // their own name only as "I'm Anton" (the model sometimes answers as if it were the traveller: "Goodbye, Anton")
+      std::string nm;
+      for (const char *c = t.name; *c; ++c) nm += char(std::tolower((unsigned char)*c));
+      for (size_t k = r.find(nm); k != std::string::npos; k = r.find(nm, k + 1)) {
+        const std::string before = r.substr(k >= 8 ? k - 8 : 0, k >= 8 ? 8 : k);
+        if (before.find("i'm ") == std::string::npos && before.find("i am ") == std::string::npos && before.find("name is ") == std::string::npos &&
+            before.find("call me ") == std::string::npos) return false;
+      }
+    }
+    if (t.poiName) {  // (the place's name is no direction)
+      std::string pn;
+      for (const char *c = t.poiName; *c; ++c) pn += char(std::tolower((unsigned char)*c));
+      for (size_t k; (k = r.find(pn)) != std::string::npos;) r.erase(k, pn.size());
+    }
+    const char *dirs[2] = {!t.won && t.orbDist >= 0.f ? compassWord(t.orbBearing) : nullptr, t.poiName ? compassWord(t.poiBearing) : nullptr};
+    // every way said must be one they were given, whole (the two-part ones go first, so a lone "north" is checked as itself)
+    for (const char *w : {"north-east", "north-west", "south-east", "south-west", "north", "south", "east", "west"})
+      for (size_t k; (k = r.find(w)) != std::string::npos;) {
+        if (!((dirs[0] && std::strcmp(dirs[0], w) == 0) || (dirs[1] && std::strcmp(dirs[1], w) == 0))) return false;
+        r.erase(k, std::strlen(w));
+      }
+    {  // spelled-out numbers: none but their age's ("thirty" for 34), unless the traveller said it
+      static const char *kTens[] = {"twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
+      const int tens = int(t.age) / 10;
+      for (int k = 0; k < 8; ++k)
+        if (k + 2 != tens && r.find(kTens[k]) != std::string::npos && said.find(kTens[k]) == std::string::npos) return false;
+      for (const char *w : {"hundred", "thousand", "kilomet", " km", "metre", "meter", "miles"})  // distances only when they know one
+        if (r.find(w) != std::string::npos && t.orbDist < 0.f && !t.poiName) return false;
+    }
+    for (size_t k = 0; k < r.size();) {  // numbers: their age, a distance they know, or one the traveller said
+      if (!std::isdigit((unsigned char)r[k])) { ++k; continue; }
+      size_t k0 = k;
+      int v = 0;
+      while (k < r.size() && std::isdigit((unsigned char)r[k])) v = v * 10 + (r[k++] - '0');
+      const std::string num = r.substr(k0, k - k0);
+      bool fits = v == int(t.age) || said.find(num) != std::string::npos;
+      for (float d : {t.orbDist, t.poiName ? t.poiDist : -1.f})
+        if (d >= 0.f && std::fabs(v - d) <= 0.35f * d + 10.f) fits = true;
+      if (!fits) return false;
+    }
+    return true;
+  }
   if (t.special) {  // the words it must say; then no directions, distances or other numbers
     for (const std::string &w : t.sp.must) {
       std::string lw;
@@ -395,4 +469,38 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
     if (want < 0.f || std::fabs(v - want) > 0.35f * want + 10.f) return false;
   }
   return true;
+}
+
+// ---- typed lines (the player's own words, answered by the model) ---------------
+// What the player typed, made safe for the prompt: printable ASCII, no markup, at most 120 characters.
+static inline std::string chatSaid(const std::string &in) {
+  std::string s;
+  for (char c : in) {
+    unsigned char u = (unsigned char)c;
+    if (u < 32 || u >= 127 || c == '<' || c == '>' || c == '|' || c == '"' || c == '\\' || c == '`') continue;
+    if (!(c == ' ' && (s.empty() || s.back() == ' '))) s += c;
+  }
+  while (!s.empty() && s.back() == ' ') s.pop_back();
+  if (s.size() > 120) s.resize(120);
+  return s;
+}
+// The model's task for a typed line; earlier: this talk's last exchanges (what you said, what they said), oldest first.
+static inline std::string chatTask(const std::string &said, const std::vector<std::pair<std::string, std::string>> &earlier) {
+  std::string t;
+  if (!earlier.empty()) {
+    t += "earlier in this talk";
+    for (auto &e : earlier) t += ", the traveller said \"" + e.first + "\" and you answered \"" + e.second + "\"";
+    t += ". Now ";
+  }
+  t += "the traveller says to you: \"" + said + "\" Reply to what they said, in your own voice, from what you know. "
+       "If you don't know, say so: never make up places, people, ways or distances.";
+  return t;
+}
+// The written answer when the model's isn't fit to show (or is too slow).
+static inline std::string chatFallback(const TalkInfo &t, uint32_t pick) {
+  static const char *kShy[] = {"Hm. I'm not sure what to say to that.", "Oh! I'll have to think about that one.", "Ha - you've lost me there, I'm afraid.",
+                               "I couldn't tell you, honestly.", "Now there's a question. Ask me another day?"};
+  static const char *kCross[] = {"Hm. Not now.", "I'm not in the mood for riddles."};
+  if (t.mood == 4) return kCross[pick % 2u];
+  return kShy[pick % 5u];
 }

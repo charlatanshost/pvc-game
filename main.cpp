@@ -1164,7 +1164,11 @@ int main(int argc, char **argv) {
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
-  bool askMode = false;                // talking: "Ask about..." chosen, 1-5 what to ask (errand.hpp kAsk)
+  bool askMode = false;                // talking: "Ask about..." chosen, 1-5 what to ask (errand.hpp kAsk), 6 say something
+  // talking: typing your own words (6 under "Ask about..."; the language model answers, dialogue.hpp chatTask)
+  bool typing = false, chatSend = false; std::string typeBuf, chatLine;
+  std::vector<std::pair<std::string, std::string>> chatLog;  // this conversation's typed lines and their answers (the last two go with the next)
+  int chatWho = -1;                    // who chatLog is with
   int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;  // your face and gesture from one (expr.hpp), for a while
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
@@ -3148,6 +3152,16 @@ int main(int argc, char **argv) {
       if (e.type == KeyPress || e.type == KeyRelease) {
         KeySym ks = XLookupKeysym(&e.xkey, 0);
         bool down = e.type == KeyPress;
+        if (typing) {  // typing to a villager: printable keys, Backspace, Enter says it, Escape goes back
+          if (!down) { if (ks < 256) keys[ks] = false; continue; }
+          char cb[8] = {};
+          const int n = XLookupString(&e.xkey, cb, sizeof cb - 1, nullptr, nullptr);
+          if (ks == XK_Return || ks == XK_KP_Enter) { if (!chatSaid(typeBuf).empty()) chatSend = true; typing = false; }
+          else if (ks == XK_Escape) typing = false;
+          else if (ks == XK_BackSpace) { if (!typeBuf.empty()) typeBuf.pop_back(); }
+          else if (n == 1 && cb[0] >= 32 && cb[0] < 127 && typeBuf.size() < 100) typeBuf += cb[0];
+          continue;
+        }
         if (naming && down) {  // naming a pet: letters, Backspace rubs one out, Enter (or Escape) is done
           if (ks >= XK_a && ks <= XK_z) nameBuf = petName(nameBuf + char('A' + (ks - XK_a)));
           else if (ks == XK_BackSpace && !nameBuf.empty()) nameBuf.pop_back();
@@ -4308,7 +4322,30 @@ int main(int argc, char **argv) {
         if (talkNpc < 0) askMode = false;
         if (askMode && giveKey >= 0 && !talkReq) {  // asking about their family, themselves, their friends, you, who's courting
           if (giveKey < kAskKinds) { ask = 10 + giveKey; askMode = false; }
+          else if (giveKey == kAskKinds) {  // 6: say something of your own
+            if (llm && llm->ready()) { typing = true; typeBuf.clear(); askMode = false; talkT = std::max(talkT, kTalkHold); }
+            else say(llm ? "THE LANGUAGE MODEL IS STILL LOADING" : "TYPING NEEDS THE LANGUAGE MODEL", 3.f);
+          }
           giveKey = -1;
+        }
+        static const char *autoSay = getenv("PVC_AUTOSAY");  // test: type this to them after the first line (| between lines: one each time they answer)
+        static std::string autoSayLeft = [] { std::string s = autoSay ? autoSay : ""; for (char &c : s) if (c == ':') c = ' '; return s; }();  // (':' for a space, as in scripts)
+        static int autoSayAt = 0;  // (waits for the model to load)
+        if (autoTalk && !autoSayLeft.empty() && talkFrames >= 70 && talkNpc >= 0 && talkReq == 0 && !typing && !chatSend && llm && llm->ready()) {
+          if (int(chatLog.size()) == autoSayAt && (chatWho == talkNpc || chatLog.empty())) {  // (the last one answered)
+            const size_t bar = autoSayLeft.find('|');
+            typeBuf = autoSayLeft.substr(0, bar); autoSayLeft = bar == std::string::npos ? "" : autoSayLeft.substr(bar + 1);
+            chatSend = true; ++autoSayAt;
+          }
+        }
+        static const char *typeBox = getenv("PVC_TYPEBOX");  // test view: the typing line open with this typed (no model needed)
+        if (autoTalk && typeBox && talkFrames == 70 && talkNpc >= 0) { typing = true; typeBuf = typeBox; for (char &c : typeBuf) if (c == ':') c = ' '; }
+        if (talkNpc < 0) typing = false;
+        if (typing) { talkT = std::max(talkT, kTalkHold); giveKey = -1; talkPressed = false; }
+        if (chatSend) {
+          chatSend = false;
+          if (talkNpc >= 0 && !talkReq && llm && llm->ready()) { chatLine = chatSaid(typeBuf); ask = 20; }
+          typeBuf.clear();
         }
         if (socialMode && giveKey == 8) { socialPage ^= 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the other page
         if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
@@ -4628,6 +4665,22 @@ int main(int argc, char **argv) {
             VillageCtx vc = villageCtx();
             if (ask == 1) ti.special = village.askNeed(vc, talkNpc, ti.sp);
             else if (ask == 3) { village.askLike(vc, talkNpc, ti.sp); ti.special = true; }
+            else if (ask == 20) {  // your own words: the model answers (dialogue.hpp chatTask)
+              if (chatWho != talkNpc) { chatLog.clear(); chatWho = talkNpc; }
+              std::vector<std::pair<std::string, std::string>> recent(chatLog.end() - std::min<ptrdiff_t>(2, ptrdiff_t(chatLog.size())), chatLog.end());
+              ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.said = chatLine;
+              ti.sp.task = chatTask(chatLine, recent);
+              ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())));
+              static std::string bondWords, likeWords;
+              const int lv = village.level(talkNpc);
+              bondWords = village.sweet == talkNpc ? (village.sweetStage == kMarried ? "your husband or wife" : village.sweetStage == kEngaged ? "your fiance" : "your sweetheart")
+                        : lv >= 3 ? "a close friend of yours" : lv == 2 ? "your friend" : lv == 1 ? "someone you know a little" : "almost a stranger to you";
+              if (village.upset(talkNpc)) bondWords += ", and you are upset with them just now";
+              ti.bond = bondWords.c_str();
+              likeWords = std::string(kErrandItems[Village::likes(vc, talkNpc)][0]) + "; you can't stand being given a " + kErrandItems[Village::dislikes(vc, talkNpc)][0];
+              ti.likes = likeWords.c_str();
+              if (!villageNames[size_t(own)].empty()) ti.home = villageNames[size_t(own)].c_str();
+            }
             else if (ask >= 10) { village.askAbout(vc, talkNpc, ask - 10, ti.sp); ti.special = true; }
             else if (talkLine > 0 && village.kidLine(vc, talkNpc, ti.sp, talkLine)) ti.special = true;  // (a child chatters on in their own way)
             else ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp, false);
@@ -4642,6 +4695,7 @@ int main(int argc, char **argv) {
             if (!m.empty()) say(m, 4.f);
           }
           ti.mood = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : 0;
+          if (ti.sp.chat) ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())));  // (cross ones are short with you)
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);  // (in winter, rain is snow: dialogue.hpp)
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
@@ -4669,6 +4723,8 @@ int main(int argc, char **argv) {
           talkT = kTalkHold;
           if (llm && llm->ready() && !(ti.special && ti.sp.writtenOnly)) {
             talkReq = llm->ask(npcPrompt(ti), 60, talkHash(frameCounter));
+            static const bool promptLog = getenv("PVC_PROMPTLOG") != nullptr;  // test: print what the model was told (the last turn)
+            if (promptLog) { const std::string pr = npcPrompt(ti); const size_t at = pr.rfind("<|im_start|>user"); printf("prompt: %s\n", pr.substr(at).c_str()); }
             talkAsked = std::chrono::steady_clock::now();
             talkText = "...";
           } else {
@@ -4684,9 +4740,12 @@ int main(int argc, char **argv) {
             bool ok = npcCheck(talkInfo, c);
             talkText = ok ? c : talkFallback;
             talkReq = 0; talkT = kTalkHold;
-            if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
+            if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
+            if (talkLog && talkInfo.sp.chat) printf("talk %s (you said \"%s\"; model %.0f ms%s): %s\n", talkInfo.name, talkInfo.sp.said.c_str(), waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
+            else if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
           } else if (waited > 5.f) {
             talkText = talkFallback; talkReq = 0; talkT = kTalkHold;  // too slow: its answer is dropped
+            if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
             if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
           } else talkT = std::max(talkT, kTalkHold);
         }
@@ -6296,7 +6355,25 @@ int main(int argc, char **argv) {
           } else if (talkNpc >= 0) {
             const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
             const int mk = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : kMoodContent;  // (and how they seem)
+            auto wrapIn = [&](const std::string &text, size_t first) {  // word wrap onto lines (first: the prefix's width on the first line)
+              std::string cur, word; size_t lim = size_t(maxC) - std::min(first, size_t(maxC) / 2);
+              for (size_t k = 0; k <= text.size(); ++k) {
+                char c = k < text.size() ? text[k] : ' ';
+                if (c != ' ') { word += c; continue; }
+                if (!cur.empty() && cur.size() + 1 + word.size() > lim) { lines.push_back(cur); cur.clear(); lim = size_t(maxC); }
+                cur += (cur.empty() ? "" : " ") + word; word.clear();
+              }
+              if (!cur.empty()) lines.push_back(cur);
+            };
+            size_t nameAt = 0;  // (the name's line: your typed words can come first)
+            if (talkInfo.sp.chat && talkInfo.name == crowd->name(talkNpc) && !typing) {  // what you said, above their answer
+              std::string y = "YOU: " + caps(talkInfo.sp.said);
+              wrapIn(y, 0);
+              cols.resize(lines.size(), 0x9ab8ff);
+              nameAt = lines.size();
+            }
             lines.push_back(std::string(crowd->name(talkNpc)) + (village.upset(talkNpc) ? std::string(" - UPSET WITH YOU") : mk != kMoodContent ? std::string(" - ") + kMoodName[mk] : std::string()) + ":");
+            if (nameAt > 0) cols.push_back(0xffd040);
             std::string cur, word;
             for (size_t k = 0; k <= talkText.size(); ++k) {  // word wrap
               char c = k < talkText.size() ? talkText[k] : ' ';
@@ -6305,14 +6382,21 @@ int main(int argc, char **argv) {
               cur += (cur.empty() ? "" : " ") + word; word.clear();
             }
             if (!cur.empty()) lines.push_back(cur);
-            if (!talkReq && proposing) {  // their suggestion: yes or no
+            if (typing) {  // your own words, as you type them
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
-              cols[0] = 0xffd040;
+              cols[nameAt] = 0xffd040;
+              const std::string t = caps(typeBuf) + (frameCounter / 20u % 2u ? "_" : " ");
+              wrapIn("SAY: " + t, 0);
+              cols.resize(lines.size(), 0xffffff);
+              lines.push_back("ENTER: SAY IT    ESC: BACK"); cols.push_back(0xffd040);
+            } else if (!talkReq && proposing) {  // their suggestion: yes or no
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
               lines.push_back("1  YES!"); cols.push_back(0xc8ffe0);
               lines.push_back("2  NO, THANKS"); cols.push_back(0xc8ffe0);
             } else if (!talkReq && socialMode) {  // what to do together, 1-8 on this page, 9 the other page (grey: not now)
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
-              cols[0] = 0xffd040;
+              cols[nameAt] = 0xffd040;
               lines.push_back("DO WHAT?  E: BACK"); cols.push_back(0xffd040);
               const VillageCtx sc = villageCtx();
               const std::vector<int> sh = shownActs(talkNpc, socialPage);
@@ -6324,12 +6408,13 @@ int main(int argc, char **argv) {
               lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
             } else if (!talkReq && askMode) {  // what to ask them about, 1-5
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
-              cols[0] = 0xffd040;
+              cols[nameAt] = 0xffd040;
               lines.push_back("ASK ABOUT WHAT?  E: BACK"); cols.push_back(0xffd040);
               for (int k = 0; k < kAskKinds; ++k) { lines.push_back(std::to_string(k + 1) + "  " + kAskName[k]); cols.push_back(0xc8ffe0); }
+              lines.push_back(std::to_string(kAskKinds + 1) + "  SAY SOMETHING..."); cols.push_back(llm && llm->ready() ? 0xc8ffe0 : 0x8a8a8a);
             } else if (!talkReq && (giftMode || swapK >= 0)) {  // what to give (or swap): the bag, 1-9
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
-              cols[0] = 0xffd040;
+              cols[nameAt] = 0xffd040;
               std::string head = "GIVE WHAT?  E: BACK";
               if (swapK >= 0) {
                 const int good = stallGood(village.job(talkNpc), seasonOf(day), swapK);
@@ -6347,7 +6432,7 @@ int main(int argc, char **argv) {
               }
             } else if (!talkReq && !talkBye) {  // the choices
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
-              cols[0] = 0xffd040;
+              cols[nameAt] = 0xffd040;
               const bool canGive = village.bagSlot(0) >= 0;
               const char *ch[] = {"1  WHAT DID YOU NEED?", "2  ANY NEWS?", "3  WHAT DO YOU LIKE?", "4  GIVE A GIFT...", "5  GOODBYE"};
               for (int k = 0; k < 5; ++k) { lines.push_back(ch[k]); cols.push_back(k == 3 && !canGive ? 0x8a8a8a : 0xc8ffe0); }

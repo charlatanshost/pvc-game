@@ -137,6 +137,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 117_makehuman_work.png | The MakeHuman person posed by the game's own animation: chopping with an axe (the SDF figure's tool in a fist), smiling (`PVC_CHARANIM=work:3,workt:0.3 PVC_EXPR=1,0,0`) |
 | 118_makehuman_villagers.png | The nearest villagers as MakeHuman people too, each with their own looks and clothes, while you talk with Anton (`PVC_HUMAN=1`) |
 | 120_features.png | The FEATURES tab: shape targets from the packs, each with a strength; here feline ears, high cheekbones and a Greek nose |
+| 121_typed_talk.png | Typed dialogue (9 ASK ABOUT, 6 SAY SOMETHING): you ask Anton what gift he'd like, and the language model answers from what the game knows of him |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |

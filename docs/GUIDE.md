@@ -158,6 +158,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-13, both pages of the menu in order; test aid) |
+| `PVC_AUTOSAY` | off | `text` with `PVC_AUTOTALK`: type this to them after the first line, once the model is ready (`\|` between lines: the next once they answer; `:` for a space; test aid) |
+| `PVC_TYPEBOX` | off | `text` with `PVC_AUTOTALK`: open the typing line with this typed, no model needed (`:` for a space; test view) |
+| `PVC_PROMPTLOG` | off | print the last turn of every prompt sent to the language model (test aid) |
 | `PVC_AUTOABOUT` | off | `n` with `PVC_AUTOTALK`: after the first line, ask about (1-5, the ASK ABOUT... page in order; 9 only opens the page; test aid) |
 | `PVC_APPROACH` | off | `n` with `PVC_AUTOTALK`: villager n comes over to you with something in mind, on frame 30 (test aid; `PVC_AUTOTALK_N=0` counts frames without pressing E) |
 | `PVC_AUTOPROPOSE` | off | `1` or `2`: answer a villager who came over, yes or no thanks, 1.5 s after they ask (test aid) |
@@ -407,7 +410,13 @@ after that the villager book shows them all), 2 YOURSELF (their age, their work 
 retired from, their village and their nature), 3 YOUR FRIENDS (who they're closest to; once
 you're FRIENDLY, who they don't get on with or had words with), 4 WHAT THEY MAKE OF YOU (how well
 you know each other, or more) and 5 WHO'S COURTING WHO (the courting and engaged couples of
-their village, themselves included). E goes back.
+their village, themselves included). 6 SAY SOMETHING... opens a line to type your own words:
+Enter says it, Backspace rubs out, Esc goes back. The villager answers in their own voice from what
+the game knows of them (their family, age, village, work, tastes, what you've done together, how
+well they know you, the way to the nearest orb and an unseen place), and remembers the last two
+things you said in this conversation. It needs the language model (below); without it the line is grey.
+A reply that names a way or a distance they weren't given, a wrong age, or talks like a program is
+replaced by a short written one ("I couldn't tell you, honestly."). E goes back.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their
@@ -961,6 +970,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 - The game still decides what each line is about and supplies the facts. The model only puts them in the villager's own words and personality. A reply that gets a direction or distance wrong is replaced by the written line.
 - Without the setup, or with `PVC_LLM=0`, villagers use their written lines.
 - Errand offers, reminders and thanks are always the written lines, since they tell you what to do; the model words memories and gossip.
+- Typed lines (9 ASK ABOUT, 6 SAY SOMETHING) are the one place the model answers freely. It gets the villager's facts and the last two exchanges; its reply is still checked (no ways, distances or ages it wasn't given, its own name only as "I'm ..."), and a failed one becomes a short written line.
 
 ## Tests
 
