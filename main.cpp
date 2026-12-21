@@ -2997,7 +2997,8 @@ int main(int argc, char **argv) {
   if (crowd && getenv("PVC_LIST_HEARTS")) {  // test aid: how each villager's heart goes (errand.hpp heartOf)
     const VillageCtx hc = villageCtx();
     for (int i = 0; i < crowd->count(); ++i)
-      printf("heart %d %s (trait %d, %.0f, village %d): %s\n", i, crowd->name(i), hc.traitOf(i) % 10, double(crowd->age(i)), crowd->groupOf(i), kHeartName[Village::heartOf(hc, i)]);
+      printf("heart %d %s (trait %d, %.0f, village %d): %s, %s\n", i, crowd->name(i), hc.traitOf(i) % 10, double(crowd->age(i)), crowd->groupOf(i), kHeartName[Village::heartOf(hc, i)],
+             kCompanyName[Village::companyOf(hc, i)]);
   }
   if (float lx, lz, ly; crowd && getenv("PVC_LINEUP") && sscanf(getenv("PVC_LINEUP"), "%f,%f,%f", &lx, &lz, &ly) == 3) {
     // test views: one child at 1, 3, 6, 9, 12, 15 and 18, side by side at x, z, facing yaw (degrees)
@@ -4754,7 +4755,8 @@ int main(int argc, char **argv) {
               ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.typed = true; ti.sp.said = chatLine;
               const bool wasUpset = village.upset(talkNpc);
               ti.sp.earlier = recent;
-              ti.sp.task = chatTask(chatLine, chatToneTask(chatToneNow, village.sweet == talkNpc, village.level(talkNpc), wasUpset));
+              ti.sp.task = chatTask(chatLine, chatToneTask(chatToneNow, village.sweet == talkNpc, village.level(talkNpc), wasUpset,
+                                                           village.young(vc, talkNpc) ? -1 : Village::heartOf(vc, talkNpc)));
               {  // how it came across: friendship, their face, a word on screen; your sweetheart may see you flirting
                 SocialResult tr;
                 village.chatTone(vc, talkNpc, chatToneNow, tr);
@@ -4778,6 +4780,17 @@ int main(int argc, char **argv) {
                         : lv >= 3 ? "a close friend of yours" : lv == 2 ? "your friend" : lv == 1 ? "someone you know a little" : "almost a stranger to you";
               if (village.upset(talkNpc)) bondWords += ", and you are upset with them just now";
               ti.bond = bondWords.c_str();
+              {  // how they take flirting, and how much company they like (what the model is told; tone already scored)
+                static std::string heartWords;
+                static const char *kHeartSay[4] = {"In love you are steady: kind, sincere, in no hurry.",
+                                                   "In love you are slow to warm: flirting flusters you unless you know someone very well.",
+                                                   "In love you are bold: you enjoy a bit of flirting and give as good as you get.",
+                                                   "You would rather stay friends with everyone: you turn flirting aside kindly, with a smile."};
+                static const char *kCompanySay[3] = {"", " You love company and seeing friends every day.", " You like your own company and some room between visits."};
+                heartWords = std::string(kHeartSay[Village::heartOf(vc, talkNpc)]) + kCompanySay[Village::companyOf(vc, talkNpc)];
+                ti.heart = village.young(vc, talkNpc) ? nullptr : heartWords.c_str();
+                ti.heartKind = village.young(vc, talkNpc) ? -1 : Village::heartOf(vc, talkNpc);
+              }
               likeWords = std::string(kErrandItems[Village::likes(vc, talkNpc)][0]) + "; you can't stand being given a " + kErrandItems[Village::dislikes(vc, talkNpc)][0];
               ti.likes = likeWords.c_str();
               if (!villageNames[size_t(own)].empty()) ti.home = villageNames[size_t(own)].c_str();
@@ -6497,6 +6510,7 @@ int main(int argc, char **argv) {
                 ab.items.push_back((m.tasteKnown & 1) ? It{"Loves", nice(kLoveWords[village.loveAct(vc, i)])} : It{"Loves", q, kDim});
                 ab.items.push_back((m.tasteKnown & 2) ? It{"Can't abide", nice(kHateWords[village.hateAct(vc, i)])} : It{"Can't abide", q, kDim});
                 if (m.tasteKnown & 4) ab.items.push_back({"In love", nice(kHeartName[Village::heartOf(vc, i)])});
+                if (m.tasteKnown & 32) ab.items.push_back({"Company", nice(kCompanyName[Village::companyOf(vc, i)])});
                 if (m.tasteKnown & 16) { It c{"Color", nice(kDyes[village.favDye(vc, i)].name)}; c.swatch = favRgb(i); ab.items.push_back(c); }
                 else ab.items.push_back({"Color", q, kDim});
                 // how to find out more

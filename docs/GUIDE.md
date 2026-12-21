@@ -536,10 +536,22 @@ they'll walk out with you ("I'm slow to these things - give it a little more tim
 ask first, and take twice as long before they'd marry, among themselves too. A few are bold:
 they ask you out sooner, may ask again after a no, and are ready to marry sooner. And a few
 would rather stay friends with everyone: they turn you down kindly, with no hurt, and never
-court anyone. Once you find out, the villager book says how their heart goes. Your sweetheart
+court anyone. Flirting goes the same way: the bold flirt back (and like you a little more for
+it), those who'd rather stay friends shrug it off with a smile, and the slow are flustered even
+when you're friends. Once you find out, the villager book says how their heart goes. Your sweetheart
 can be jealous: a compliment, a hug or a dance with someone else where they can see (within
 about 30 m) hurts them. They'll mention it ("I saw you with Elin earlier. ...Never mind. It's
 nothing."), and enough of it and they're upset with you, until you say sorry.
+
+**Company.** Villagers differ in how often they want to see you. Most like a visit now and
+then. Some love company (mostly the cheerful, the soft-hearted and worriers): they miss you after
+two days, your friendship fades sooner when you stay away, and coming by the day after counts a
+little more ("Back again! I do love it when you come by every day."). Others like some room
+(mostly the grumpy, curious, dreamy and practical): they don't miss you until five days, your
+friendship holds for six, a visit after three or four days is just right and warms them a little,
+but coming by four days running is a bit much ("You'll wear a path to my door"), and that day's
+talk counts for nothing. They tell you when you ask about themselves, and the book's profile shows
+it under Company once you know.
 
 **Anniversaries.** Each year to the day after your wedding (a year is four seasons, 28 days)
 is your anniversary. The day before, a note says it's tomorrow; on the day, another says it's

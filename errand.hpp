@@ -140,12 +140,13 @@ struct NpcMemory {
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
   int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
   int awayDays = 0;            // days since you'd last talked, as this day's first talk began (not saved)
+  int streak = 0;              // days in a row you've talked, this day's included (not saved)
   // falling out with you (Village::hurtBy): hurt builds from what they didn't like and fades by the day;
   // at kUpsetAt they're upset with you (upsetDay, why: a kSoc act, kWhyDeclined or kWhyGift) until you
   // say sorry and they accept, or they let it go
   int hurt = 0, upsetDay = -1, upsetWhy = 0, amends = 0;
   int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes;
-                               // 8 they've told you about themselves (age, nature); 16 their favorite color)
+                               // 8 they've told you about themselves (age, nature); 16 their favorite color; 32 how they like your company)
   int jealousOf = -1;          // your sweetheart saw you being sweet on this villager (jealousLine; saved with hurt)
   int sorryDay = -1;           // the last day you said sorry (not saved)
   int coldDay = -1;            // the last day they greeted you coldly (not saved)
@@ -222,6 +223,14 @@ enum { kHeartSteady = 0, kHeartSlow, kHeartBold, kHeartFriends };
 [[maybe_unused]] static const char *kNatureWords[10] = {"a cheerful sort", "a bit of a grump", "on the shy side", "curious about everything", "a dreamer",
                                                          "a practical sort", "soft-hearted", "a joker", "wiser than I look", "a worrier"};
 [[maybe_unused]] static const char *kHeartName[] = {"STEADY IN LOVE", "SLOW TO WARM", "BOLD IN LOVE", "WOULD RATHER STAY FRIENDS"};
+// How much of your company a villager wants (Village::companyOf): a visit now and then; close (they love to see
+// you every day, miss you sooner, drift sooner); free (they like some room: miss you later, drift later, and
+// seeing you day after day is a bit much)
+enum { kCompanyEasy = 0, kCompanyClose, kCompanyFree };
+[[maybe_unused]] static const char *kCompanyName[] = {"LIKES A VISIT NOW AND THEN", "LOVES TO SEE YOU OFTEN", "LIKES SOME ROOM"};
+// ...per kind: days away before a friend misses you; before your friendship starts to fade (kFriendAway)
+static const int kCompanyMiss[3] = {3, 2, 5}, kCompanyAway[3] = {3, 2, 6};
+constexpr int kCompanyStreak = 4;  // free: this many days in a row and it's a bit much (no friendship for that day's talk)
 // What each nature loves to do with you and can't abide (kSoc; a villager's own pick of each, Village::loveAct, hateAct)
 static const int kTraitLoves[10][3] = {{kSocDance, kSocHighFive, kSocCatch}, {kSocAsk, kSocPicnic, kSocChat}, {kSocCompliment, kSocPicnic, kSocAsk},
                                        {kSocChat, kSocCatch, kSocAsk}, {kSocSing, kSocPicnic, kSocChat}, {kSocAsk, kSocPicnic, kSocCompliment},
@@ -239,7 +248,7 @@ static const char *kHateWords[kSocKinds] = {"idle chatter", "jokes", "flattery",
 // How long a nature takes to forgive after you say sorry (days), and how far hurt counts with them (percent)
 static const int kForgiveDays[10] = {0, 2, 1, 0, 1, 1, 0, 0, 1, 2};
 static const int kHurtTake[10] = {70, 120, 130, 90, 100, 100, 70, 80, 90, 130};
-constexpr int kMissDays = 3;  // a friend (FRIEND or more) you've not talked to in this many days has missed you (your sweetheart: 2)
+// (A friend, FRIEND or more, you've not talked to has missed you after kCompanyMiss days, as they are; your sweetheart after 2, 3 if free.)
 // A close friend's hello, by their nature (kTrait)
 static const char *kCloseHello[10] = {
     "There's my favorite person! Oh, it's good to see you.",
@@ -1260,8 +1269,10 @@ struct Village {
     sweetNewDay(c);
     kidsNewDay(c);
     hurtNewDay(c);
-    for (NpcMemory &m : mem)  // friends you stay away from drift apart
-      if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kFriendAway) m.friendship = std::max(0, m.friendship - kFriendFade);
+    for (int k = 0; k < int(mem.size()); ++k) {  // friends you stay away from drift apart (sooner or later, as they are)
+      NpcMemory &m = mem[size_t(k)];
+      if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kCompanyAway[companyOf(c, k)]) m.friendship = std::max(0, m.friendship - kFriendFade);
+    }
     int sick = 0;
     for (int i = 0; i < n; ++i) {
       NpcNeed &d = needs[size_t(i)];
@@ -1580,7 +1591,12 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     if (m.lastTalkDay != c.day) {  // a talk a day
       m.awayDays = m.lastTalkDay >= 0 ? c.day - m.lastTalkDay : 0;
-      m.lastTalkDay = c.day; if (m.upsetDay < 0) m.friendship = std::min(100, m.friendship + kFriendTalk);
+      m.streak = m.awayDays == 1 ? m.streak + 1 : 1;
+      m.lastTalkDay = c.day;
+      const int co = companyOf(c, i);
+      // (free: day after day is a bit much, the talk gives nothing; close: a talk on the day after, a little more)
+      const int gain = co == kCompanyFree && m.streak >= kCompanyStreak ? 0 : kFriendTalk + (co == kCompanyClose && m.streak >= 2 && level(i) >= 1 ? 1 : 0);
+      if (m.upsetDay < 0) m.friendship = std::min(100, m.friendship + gain);
     } else m.awayDays = 0;
     const bool said = greetingLine(c, i, s);
     if (said && giftItem >= 0 && giftFrom == i) {  // done a favor: something for your trouble
@@ -1962,6 +1978,7 @@ struct Village {
       return true;
     }
     if (missedLine(c, i, s)) return true;  // a friend you've not seen in days (before their present: that keeps)
+    if (companyLine(c, i, s)) return true;  // how they like your company: every day, or with some room
     if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
       const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
       m.presentDay = c.day;
@@ -3314,11 +3331,24 @@ struct Village {
     if ((h >> 8) % 10u < (cautious ? 6u : 1u)) return kHeartSlow;
     return kHeartSteady;
   }
+  // How much of your company villager i wants: close (mostly the cheerful, soft-hearted and worriers: 45% of
+  // them, 10% of others), free (mostly the grumpy, curious, dreamy and practical: 35% of them, 10% of others),
+  // the rest easy
+  static int companyOf(const VillageCtx &c, int i) {
+    const int tr = c.traitOf(i) % 10;
+    const uint32_t h = talkHash(c.seed * 0x27D4EB2Fu + uint32_t(i) * 0x165667B1u + 11u) % 20u;
+    const bool warm = tr == kTraitWarm || tr == kTraitCheerful || tr == kTraitWorrier;
+    const bool cool = tr == kTraitGrumpy || tr == kTraitCurious || tr == kTraitDreamy || tr == kTraitPractical;
+    if (h < (warm ? 9u : 2u)) return kCompanyClose;
+    if (h >= (cool ? 13u : 18u)) return kCompanyFree;
+    return kCompanyEasy;
+  }
   // How far along your sweetheart must be (days courting) before a proposal: slow hearts twice as long, the bold sooner
   int sweetDaysFor(const VillageCtx &c, int i) const { const int h = heartOf(c, i); return h == kHeartSlow ? 2 * kSweetDays : h == kHeartBold ? kSweetDays - 1 : kSweetDays; }
   // What you typed to villager i, by its tone (dialogue.hpp chatTone): kind words warm a friendship a little
   // (within the day's kSocialFriendMax, shared with doing things together); rude ones hurt (hurtBy, kWhyRude);
-  // flirting pleases your sweetheart, flusters a friend, takes a stranger aback. Returns the friendship change;
+  // flirting pleases your sweetheart, flusters a friend, takes a stranger aback (as their heart goes: the bold
+  // flirt back, those who'd rather stay friends shrug it off, the slow are flustered even as friends). Returns the friendship change;
   // r: their face and gesture. (Help, sorry and goodbye go to the talk menu's own choices: main.cpp.)
   int chatTone(const VillageCtx &c, int i, int tone, SocialResult &r) {
     r = SocialResult{};
@@ -3347,8 +3377,18 @@ struct Village {
         df = std::min(1, std::max(0, kSocialFriendMax - m.socialGain));
         addLift(i, now, 10, kMoodHappy);
         r.npcExpr = kExprShy; r.npcGest = kGestNone;
-      } else if (lv >= 2 && !upset(i)) { addLift(i, now, 4, kMoodHappy); r.npcExpr = kExprShy; }
-      else r.npcExpr = kExprSurprised;
+      } else if (upset(i)) r.npcExpr = kExprSurprised;
+      else {  // as their heart goes: the bold flirt back, those who'd rather stay friends turn it aside, the slow are flustered
+        const int hk = heartOf(c, i);
+        if (hk == kHeartFriends) { r.npcExpr = kExprNeutral; r.npcGest = kGestShrug; m.tasteKnown |= 4; }
+        else if (hk == kHeartBold && lv >= 1) {
+          df = std::min(1, std::max(0, kSocialFriendMax - m.socialGain));
+          addLift(i, now, 8, kMoodHappy);
+          r.npcExpr = kExprHappy; r.npcGest = kGestLaugh; m.tasteKnown |= 4;
+        } else if (hk == kHeartSlow) { r.npcExpr = lv >= 2 ? kExprShy : kExprSurprised; if (lv >= 2) addLift(i, now, 2, kMoodHappy); }
+        else if (lv >= 2) { addLift(i, now, 4, kMoodHappy); r.npcExpr = kExprShy; }
+        else r.npcExpr = kExprSurprised;
+      }
     }
     m.socialGain += std::max(df, 0);
     m.friendship = std::clamp(m.friendship + df, 0, 100);
@@ -4350,7 +4390,7 @@ struct Village {
     const std::string vil = size_t(g) < c.villages.size() && !c.villages[size_t(g)].empty() ? c.villages[size_t(g)] : std::string("the village");
     const char *nature = kNature[std::clamp(c.traitOf(i), 0, 9)];
     if (size_t(i) < mem.size()) mem[size_t(i)].tasteKnown |= 8;  // (the book shows their age and nature now)
-    char w[240];
+    char w[360];
     if (age < 14) {
       snprintf(w, sizeof w, age < 4 ? "Me! I'm %d! ...Is it nap time?" : "I'm %d! I live in %s and I'm going to be the fastest runner on the whole island.",
                age, vil.c_str());
@@ -4359,7 +4399,11 @@ struct Village {
       std::string work = jb != kJobNone ? std::string("the ") + kJobName[jb] + " here in " + vil
                        : rj != kJobNone ? std::string("the old ") + kJobName[rj] + " of " + vil + ", retired now"
                        : age < 20 ? "still finding my way, here in " + vil : "happy keeping a quiet life here in " + vil;
-      snprintf(w, sizeof w, "Me? I'm %d, and I'm %s. Folk say I'm %s.", age, work.c_str(), nature);
+      const int co = companyOf(c, i);
+      snprintf(w, sizeof w, "Me? I'm %d, and I'm %s. Folk say I'm %s.%s", age, work.c_str(), nature,
+               co == kCompanyClose ? " And I do love company - the more visits the better!"
+               : co == kCompanyFree ? " I like my own company, mind. A visit now and then suits me best." : "");
+      if (co != kCompanyEasy && size_t(i) < mem.size()) mem[size_t(i)].tasteKnown |= 32;
     }
     s = {w, "", {}, age};
     s.writtenOnly = true;
@@ -5016,14 +5060,15 @@ struct Village {
   }
   // ---- close bonds: missing you, coming to find you, saying goodbye ----
   // How many days a friend (FRIEND or more) or your sweetheart has gone without seeing you, if they've
-  // missed you (kMissDays; your sweetheart 2); else 0
+  // missed you (kCompanyMiss, as they like company; your sweetheart 2, 3 if free); else 0
   int missing(const VillageCtx &c, int i) const {
     if (size_t(i) >= mem.size() || young(c, i)) return 0;
     const NpcMemory &m = mem[size_t(i)];
     if (!m.talks || m.lastTalkDay < 0) return 0;
     const int d = c.day - m.lastTalkDay;
-    if (i == sweet) return d >= 2 ? d : 0;
-    return level(i) >= 2 && d >= kMissDays ? d : 0;
+    const int co = companyOf(c, i);
+    if (i == sweet) return d >= (co == kCompanyFree ? 3 : 2) ? d : 0;
+    return level(i) >= 2 && d >= kCompanyMiss[co] ? d : 0;
   }
   // They came over to you (Villagers come to you): that's your talk for the day
   void cameToYou(const VillageCtx &c, int i) {
@@ -5036,8 +5081,10 @@ struct Village {
   bool missedLine(const VillageCtx &c, int i, TalkSpecial &s) {
     NpcMemory &m = mem[size_t(i)];
     const int d = m.awayDays, lv = level(i);
-    if (d < kMissDays || lv < 2 || i == sweet || young(c, i) || m.talks < 1) return false;
+    const int co = companyOf(c, i);
+    if (d < kCompanyMiss[co] || lv < 2 || i == sweet || young(c, i) || m.talks < 1) return false;
     m.awayDays = 0;
+    m.tasteKnown |= 32;  // (they missed you, after however long: now you know how they are)
     char w[200];
     const char *dw = dayWord(d);
     const char D = char(std::toupper(dw[0]));
@@ -5047,6 +5094,38 @@ struct Village {
     s = {w, lv == 3 ? "you haven't seen the traveller, one of your closest friends, for days; say you missed them and were worried."
                     : "you haven't seen the traveller, a friend of yours, for days; say so, glad to see them.", {}, -1};
     return true;
+  }
+  // How they like your company, on the first hello of the day (friendly or more, not your sweetheart: sweetLine).
+  // Free: back after a few days (not yet missing you): just right, a little more friendship; day after day
+  // (kCompanyStreak): a bit much (that day's talk gave nothing). Close: the second day running or more, now and then.
+  bool companyLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    const int co = companyOf(c, i), lv = level(i), d = m.awayDays;
+    if (co == kCompanyEasy || lv < 1 || i == sweet || young(c, i) || m.talks < 1 || upset(i)) return false;
+    const uint32_t h = talkHash(uint32_t(c.day) * 89u + uint32_t(i) * 7919u);
+    if (co == kCompanyFree && d >= 3 && d < kCompanyMiss[co]) {
+      m.friendship = std::min(100, m.friendship + 2);
+      m.tasteKnown |= 32; m.awayDays = 0;
+      s = {h & 1u ? "There you are. A few days to myself and then a good visit - that's just how I like it."
+                  : "Ah, good to see you. Not too often, not too seldom - you've got the knack of it.",
+           "the traveller visits after a few days away. You like some room between visits: say this was just right, glad to see them.", {}, -1};
+      return true;
+    }
+    if (co == kCompanyFree && m.streak == kCompanyStreak) {  // (once, the day it starts to be a bit much)
+      m.tasteKnown |= 32;
+      s = {lv >= 2 ? "You again! Ha - you'll wear a path to my door. I like a bit of room now and then, you know."
+                   : "Back again? I don't mind... much. I'm one for a bit of peace and quiet, that's all.",
+           "the traveller has come to see you every day for days. You like some room: say so, kindly, with a smile.", {}, -1};
+      return true;
+    }
+    if (co == kCompanyClose && m.streak >= 2 && lv >= 2 && h % 3u == 0u) {
+      m.tasteKnown |= 32;
+      s = {lv >= 3 ? "Back again! I do love it when you come by every day. It makes the whole day better."
+                   : "You came again! I like seeing you every day, you know.",
+           "the traveller came to see you again today, as yesterday. You love company: say how glad you are.", {}, -1};
+      return true;
+    }
+    return false;
   }
   // What they say as you leave (talk choice 5), if anything: friends and your sweetheart see you off
   bool farewell(const VillageCtx &c, int i, std::string &line) const {

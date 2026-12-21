@@ -59,6 +59,8 @@ struct TalkInfo {
   const char *bond = nullptr;                      // (chat) what the traveller is to them ("a close friend", "your sweetheart")
   const char *likes = nullptr;                     // (chat) their favourite gift and the one they can't stand ("honey; never a mushroom")
   const char *home = nullptr;                      // (chat) their own village's name
+  const char *heart = nullptr;                     // (chat) how they are in love and with company (main.cpp, from errand.hpp heartOf, companyOf)
+  int heartKind = -1;                              // (chat) errand.hpp kHeart: 0 steady, 1 slow to warm, 2 bold, 3 would rather stay friends (-1: not said)
   const char *told = nullptr;                      // what the traveller has said to them before (Village::toldSummary)
 };
 
@@ -266,6 +268,7 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     if (t.home) who += std::string("You live in ") + t.home + (t.away ? "" : ", the village you are in now") + ". You are " + std::to_string(int(t.age)) + " years old.\n";
     if (t.bond) who += std::string("The traveller is ") + t.bond + ".\n";
     if (t.likes) who += std::string("Your favourite gift: ") + t.likes + ".\n";
+    if (t.heart) who += std::string(t.heart) + "\n";
     if (t.won) who += "The traveller has found every orb on the island.\n";
     else if (t.orbDist >= 0.f)
       who += std::string("If asked the way to an orb: the nearest is to the ") + compassWord(t.orbBearing) + ", " +
@@ -519,7 +522,11 @@ static inline std::string chatFallback(const TalkInfo &t, uint32_t pick, int ton
   switch (tone) {
     case 1: return t.mood == 4 ? one({"Hm. Well. Thank you.", "...Thanks."}) : one({"That's kind of you. Thank you.", "Oh, you're sweet. Thank you.", "Ha - you've made my day."});
     case 2: return t.mood == 3 ? one({"That's... not a kind thing to say.", "Oh. I see."}) : one({"Well! There's no need for that.", "Charming. Really.", "That's not very nice, you know."});
-    case 3: return one({"Oh! I... don't know what to say.", "Ha - you're a flatterer, you are.", "Goodness. Well."});
+    case 3:
+      if (t.heartKind == 2 && !(t.bond && std::strstr(t.bond, "stranger"))) return one({"Ha! Careful - I might start believing you.", "Oh, go on. Say it again - I liked that."});
+      if (t.heartKind == 3) return one({"Ha - you're sweet. But let's stay friends, eh?", "Oh, you charmer. Friends, though - that suits me best."});
+      if (t.heartKind == 1) return one({"Oh! I... goodness. I don't know where to look.", "I - well. You'll have me blushing."});
+      return one({"Oh! I... don't know what to say.", "Ha - you're a flatterer, you are.", "Goodness. Well."});
     default: break;
   }
   if (t.mood == 4) return one({"Hm. Not now.", "I'm not in the mood for riddles."});
@@ -581,12 +588,15 @@ static inline int chatTone(const std::string &said) {
   return kToneNone;
 }
 // How the villager should take it, for the model (who: what the traveller is to them, from Village::chatTone's effect)
-static inline const char *chatToneTask(int tone, bool sweet, int level, bool upset) {
+static inline const char *chatToneTask(int tone, bool sweet, int level, bool upset, int heart = -1) {
   switch (tone) {
     case kToneKind: return upset ? "They are being kind, but you are still hurt: soften a little, no more." : "They are being kind to you: take it warmly, in your own way.";
     case kToneRude: return "They are being rude to you: you are hurt or cross, so react in character, briefly.";
     case kToneFlirt:
       return sweet ? "They are flirting with you, and you are sweet on each other: be warm and a little flustered."
+           : heart == 3 ? "They are flirting with you: you would rather stay friends, so turn it aside kindly, with a smile."
+           : heart == 2 && level >= 1 ? "They are flirting with you, and you enjoy it: flirt back, playfully."
+           : heart == 1 ? "They are flirting with you: you are slow to warm, so be flustered and shy."
            : level >= 2 ? "They are flirting with you: be flustered and kind, but don't promise anything."
                         : "They are flirting with you, though you hardly know each other: be taken aback, politely.";
     default: return nullptr;

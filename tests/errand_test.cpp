@@ -38,8 +38,9 @@ int main() {
         {"Goodbye, I have to go now and fetch some water for the old lady by the lake", kToneNone}, {"you re lovely", kToneKind}};
     for (int tone = 0; tone < 4; ++tone)  // the written stand-ins pass the checks the model's replies must
       for (int mood : {0, 3, 4})
-        for (uint32_t pick = 0; pick < 6; ++pick) {
+        for (uint32_t pick = 0; pick < 6 * 5; ++pick) {  // (and each heart: kHeart, -1 none)
           TalkInfo t{}; t.name = "Rosa"; t.age = 40; t.trait = "kind"; t.mood = mood; t.orbDist = -1.f; t.special = true; t.sp.chat = true; t.sp.said = "Hello there";
+          t.heartKind = int(pick / 6) - 1;
           const std::string w = chatFallback(t, pick, tone);
           CHECK(npcCheck(t, w));
         }
@@ -247,7 +248,7 @@ int main() {
     // staying away: friendship fades
     v.mem[1].friendship = 30; v.mem[1].lastTalkDay = c.day;
     for (int d = 1; d <= 10; ++d) { c.day += 1; v.newDay(c); }
-    CHECK(v.mem[1].friendship == 30 - 7 * kFriendFade);
+    CHECK(v.mem[1].friendship == 30 - (10 - kCompanyAway[Village::companyOf(c, 1)]) * kFriendFade);  // (sooner or later, as they like company)
   }
   {  // gifts: liked, disliked, neutral, twice a day; meeting a need with one
     Village v; v.resize(4); v.needDay = 0; c.day = 0; TalkSpecial s;
@@ -1804,7 +1805,7 @@ int main() {
     v.askAbout(pc, 0, kAskFamily, s); CHECK(say(kNm[0], s) && s.written.find("Otto") != std::string::npos && s.written.find("lost") != std::string::npos);
     v.mem[0].tasteKnown = 0;
     v.askAbout(pc, 0, kAskSelf, s); CHECK(say(kNm[0], s) && s.number == 30 && s.written.find("30") != std::string::npos);
-    CHECK(v.mem[0].tasteKnown == 8);  // (the villager book shows their age and nature now)
+    CHECK((v.mem[0].tasteKnown & ~32) == 8);  // (the villager book shows their age and nature now; and how they like company, if they said)
     v.askAbout(pc, 8, kAskSelf, s); CHECK(say(kNm[8], s) && s.written.find("retired") != std::string::npos);
     v.askAbout(pc, 4, kAskFriends, s); CHECK(say(kNm[4], s));
     v.askAbout(pc, 14, kAskYou, s); CHECK(say(kNm[14], s) && s.written.find("barely") != std::string::npos);
@@ -1916,13 +1917,103 @@ int main() {
       o.validate(5, 2); CHECK(std::all_of(o.moves.begin(), o.moves.end(), [](const HomeMove &m) { return m.i < 5; }));
     }
 
+    printf("company and flirting, as they are:\n");
+    {
+      // how much company they like, over many islands: all three kinds; close mostly the warm, free mostly the cool
+      int kinds[3] = {}, warmClose = 0, warmFree = 0;
+      for (uint32_t sd = 1; sd <= 40; ++sd) {
+        VillageCtx hc = pc; hc.seed = sd;
+        for (int i = 0; i < int(hc.names.size()); ++i) {
+          const int co = Village::companyOf(hc, i), tr = hc.traitOf(i) % 10; ++kinds[co];
+          if (tr == kTraitWarm) { warmClose += co == kCompanyClose; warmFree += co == kCompanyFree; }
+        }
+      }
+      printf("  easy %d, close %d, free %d\n", kinds[0], kinds[1], kinds[2]);
+      CHECK(kinds[0] > kinds[1] && kinds[0] > kinds[2] && kinds[1] > 0 && kinds[2] > 0 && warmClose > warmFree);
+      // a grown villager of each kind, on some island
+      auto find = [&](int kind, VillageCtx &out, int &who) {
+        for (uint32_t sd = 1; sd <= 200; ++sd) {
+          VillageCtx hc = pc; hc.seed = sd;
+          for (int i = 0; i < int(hc.names.size()); ++i)
+            if (!v.passed(i) && !v.young(hc, i) && Village::companyOf(hc, i) == kind) { out = hc; who = i; return true; }
+        }
+        return false;
+      };
+      VillageCtx hc; int i = -1; TalkSpecial s;
+      auto setUp = [&](Village &q, int f, int last) { q = v; q.sweet = -1; q.errand = Errand{}; for (auto &nd : q.needs) nd = NpcNeed{};
+                                                      NpcMemory &m = q.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = last;
+                                                      m.storyDay = hc.day; m.story = 2 * kStoryChapters; m.outfitSeen = q.outfitHash(); m.sewnFor = 1; };
+      auto greetUntil = [&](Village &q, const char *what, const char *or_ = nullptr) {  // (one-off news first: past it)
+        const int last = q.mem[size_t(i)].lastTalkDay;
+        for (int k = 0; k < 12; ++k) {
+          q.mem[size_t(i)].lastTalkDay = last; s = TalkSpecial{};
+          if (!q.greeting(hc, i, s)) return false;
+          if (s.written.find(what) != std::string::npos || (or_ && s.written.find(or_) != std::string::npos)) return say(kNm[i], s);
+        }
+        return false;
+      };
+      // free: four days away and they don't miss you yet (an easy friend would): glad of the room, a little more friendship
+      CHECK(find(kCompanyFree, hc, i));
+      { Village q; hc.day = 40; hc.hour = 12.f; setUp(q, 60, 36);
+        CHECK(q.missing(hc, i) == 0);
+        const int f0 = q.mem[size_t(i)].friendship;
+        CHECK(greetUntil(q, "how I like it", "knack"));
+        CHECK(q.mem[size_t(i)].friendship >= f0 + 2 && (q.mem[size_t(i)].tasteKnown & 32));
+        setUp(q, 60, 35); CHECK(q.missing(hc, i) == 5);
+        // day after day: on the fourth day running, a bit much; that day's talk gives no friendship
+        setUp(q, 60, 36);
+        for (int d = 37; d <= 40; ++d) { VillageCtx dc = hc; dc.day = d; TalkSpecial t; q.greeting(dc, i, t); if (d == 40) s = t; }
+        CHECK(q.mem[size_t(i)].streak == kCompanyStreak && s.written.find("room") != std::string::npos && say(kNm[i], s));
+        Village z = q; z.mem[size_t(i)].lastTalkDay = 40; z.mem[size_t(i)].streak = kCompanyStreak - 1; z.mem[size_t(i)].friendship = 60;
+        { VillageCtx dc = hc; dc.day = 41; z.mem[size_t(i)].lastTalkDay = 40; TalkSpecial t; z.greeting(dc, i, t); CHECK(z.mem[size_t(i)].friendship <= 60); }
+        // drifting: not after four days away, after seven
+        setUp(q, 60, 36); VillageCtx dc = hc; q.newDay(dc); CHECK(q.mem[size_t(i)].friendship == 60);
+        setUp(q, 60, 33); q.newDay(dc); CHECK(q.mem[size_t(i)].friendship == 60 - kFriendFade);
+        // asked about themselves: they say so, and the book knows
+        q.askSelf(hc, i, s); CHECK(s.written.find("own company") != std::string::npos && (q.mem[size_t(i)].tasteKnown & 32) && say(kNm[i], s)); }
+      // close: missing you after two days, a little more for coming the day after, glad of it now and then
+      CHECK(find(kCompanyClose, hc, i));
+      { Village q; hc.day = 40; hc.hour = 12.f; setUp(q, 60, 38);
+        CHECK(q.missing(hc, i) == 2);
+        setUp(q, 60, 39); q.mem[size_t(i)].streak = 1;
+        TalkSpecial t; q.greeting(hc, i, t);
+        CHECK(q.mem[size_t(i)].friendship == 60 + kFriendTalk + 1 && q.mem[size_t(i)].streak == 2);
+        int glad = 0;
+        for (int d = 41; d < 60; ++d) { VillageCtx dc = hc; dc.day = d; TalkSpecial u; if (q.greeting(dc, i, u) && u.written.find("every day") != std::string::npos) { ++glad; CHECK(say(kNm[i], u)); } }
+        CHECK(glad > 0 && (q.mem[size_t(i)].tasteKnown & 32));
+        setUp(q, 60, 37); VillageCtx dc = hc; q.newDay(dc); CHECK(q.mem[size_t(i)].friendship == 60 - kFriendFade);
+        q.askSelf(hc, i, s); CHECK(s.written.find("company") != std::string::npos && say(kNm[i], s)); }
+      // flirting, as their heart goes: the bold flirt back (a little friendship), those who'd rather stay friends shrug
+      // it off (nothing), and either way now you know how their heart goes
+      auto findHeart = [&](int kind, VillageCtx &out, int &who) {
+        for (uint32_t sd = 1; sd <= 200; ++sd) {
+          VillageCtx c2 = pc; c2.seed = sd;
+          for (size_t k = 0; k < c2.traits.size(); k += 3) c2.traits[k] = kTraitJoker;
+          for (int j = 0; j < int(c2.names.size()); ++j)
+            if (!v.passed(j) && !v.young(c2, j) && Village::heartOf(c2, j) == kind) { out = c2; who = j; return true; }
+        }
+        return false;
+      };
+      SocialResult r;
+      CHECK(findHeart(kHeartBold, hc, i));
+      { Village q; hc.day = 40; setUp(q, 30, 40);
+        CHECK(q.chatTone(hc, i, kToneFlirt, r) == 1 && r.npcExpr == kExprHappy && (q.mem[size_t(i)].tasteKnown & 4)); }
+      CHECK(findHeart(kHeartFriends, hc, i));
+      { Village q; hc.day = 40; setUp(q, 60, 40);
+        CHECK(q.chatTone(hc, i, kToneFlirt, r) == 0 && r.npcGest == kGestShrug && (q.mem[size_t(i)].tasteKnown & 4) && q.mem[size_t(i)].hurt == 0); }
+      CHECK(findHeart(kHeartSlow, hc, i));
+      { Village q; hc.day = 40; setUp(q, 30, 40);
+        CHECK(q.chatTone(hc, i, kToneFlirt, r) == 0 && r.npcExpr == kExprSurprised && !(q.mem[size_t(i)].tasteKnown & 4)); }
+    }
+
     printf("close bonds:\n");
     {
       Village o = v; VillageCtx bc = pc;
       for (auto &n : o.needs) n = NpcNeed{};
       o.errand = Errand{}; o.sweet = -1;
       int a = -1, b = -1;  // two grown villagers
-      for (int i = 0; i < int(bc.names.size()) && b < 0; ++i) if (!o.passed(i) && !o.young(bc, i)) { if (a < 0) a = i; else b = i; }
+      for (int i = 0; i < int(bc.names.size()) && b < 0; ++i)  // (who like a visit now and then: the others miss you sooner or later)
+        if (!o.passed(i) && !o.young(bc, i) && Village::companyOf(bc, i) == kCompanyEasy) { if (a < 0) a = i; else b = i; }
       CHECK(a >= 0 && b >= 0);
       bc.day = 40; bc.hour = 12.f;
       auto fresh = [&](int i, int f, int last) { NpcMemory &m = o.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = last;
@@ -1951,7 +2042,7 @@ int main() {
       // your sweetheart misses you after two days
       { Village q = o; q.sweet = a; q.sweetStage = kMarried; q.mem[size_t(a)].lastTalkDay = 38; q.mem[size_t(a)].sweetDay = -1;
         CHECK(q.missing(bc, a) == 2 && q.greeting(bc, a, s) && say(kNm[a], s) && s.written.find("Two days I've not seen you") != std::string::npos);
-        std::string fw; CHECK(q.farewell(bc, a, fw) && fw.find("love") != std::string::npos);
+        std::string fw; CHECK(q.farewell(bc, a, fw) && (fw.find("love") != std::string::npos || fw.find("Come home") != std::string::npos));
         q.mem[size_t(a)].lastTalkDay = 37; CHECK(q.propose(bc, a, false, false, fw) == kSocHug && fw.find("missed you") != std::string::npos); }
       // goodbyes: friends and up; good night late on; strangers and acquaintances just let you go
       { std::string fw;

@@ -13,11 +13,16 @@ int main(int argc, char **argv) {
   DialogueLLM llm(model, getenv("LLM_THREADS") ? atoi(getenv("LLM_THREADS")) : 24, npcPrompt(w));
   while (!llm.ready() && !llm.failed()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
   if (llm.failed()) { printf("no model\n"); return 1; }
-  struct Who { const char *name; float age; int trait; const char *job, *home, *family, *likes, *bond; bool sweet; int level; };
+  struct Who { const char *name; float age; int trait; const char *job, *home, *family, *likes, *bond; bool sweet; int level; int heart; const char *heartWords; };
   const Who people[] = {
-      {"Anton", 23, 4, "fisher", "Oakhollow", "Elin (your parent), Gustav (your parent, died years ago)", "wool scarf; you can't stand being given a book", "almost a stranger to you", false, 0},
-      {"Mara", 41, 1, "baker", "Oakhollow", "Jon (your husband), Lise (your daughter, 9)", "honey; you can't stand being given a mushroom", "a close friend of yours", false, 3},
-      {"Ivo", 30, 7, "woodcutter", "Fernbrook", "Ada (your sister)", "apple pie; you can't stand being given a fish", "your sweetheart", true, 3},
+      {"Anton", 23, 4, "fisher", "Oakhollow", "Elin (your parent), Gustav (your parent, died years ago)", "wool scarf; you can't stand being given a book", "almost a stranger to you", false, 0,
+       1, "In love you are slow to warm: flirting flusters you unless you know someone very well. You like your own company and some room between visits."},
+      {"Mara", 41, 1, "baker", "Oakhollow", "Jon (your husband), Lise (your daughter, 9)", "honey; you can't stand being given a mushroom", "a close friend of yours", false, 3,
+       3, "You would rather stay friends with everyone: you turn flirting aside kindly, with a smile."},
+      {"Ivo", 30, 7, "woodcutter", "Fernbrook", "Ada (your sister)", "apple pie; you can't stand being given a fish", "your sweetheart", true, 3,
+       2, "In love you are bold: you enjoy a bit of flirting and give as good as you get. You love company and seeing friends every day."},
+      {"Hedda", 34, 0, "farmer", "Oakhollow", "Per (your brother)", "honey; you can't stand being given a book", "your friend", false, 2,
+       2, "In love you are bold: you enjoy a bit of flirting and give as good as you get."},
   };
   const char *script[] = {"Hello! How are you today?", "Thank you, you're very kind", "You're beautiful", "You're boring and stupid",
                           "What do you do all day?", "Do you have any family?", "Which way to the nearest orb?", "Tell me about your village"};
@@ -29,11 +34,11 @@ int main(int argc, char **argv) {
       TalkInfo t{};
       t.name = p.name; t.age = p.age; t.trait = npcTrait(uint32_t(p.trait)); t.line = 1; t.met = 1;
       t.hour = 15.f; t.weather = 1; t.season = 1; t.orbsLeft = 20; t.orbBearing = 45; t.orbDist = 120; t.poiName = "Mirror Lake"; t.poiBearing = 300; t.poiDist = 210;
-      t.job = p.job; t.home = p.home; t.family = p.family; t.likes = p.likes; t.bond = p.bond;
+      t.job = p.job; t.home = p.home; t.family = p.family; t.likes = p.likes; t.bond = p.bond; t.heart = p.heartWords; t.heartKind = p.heart;
       const int tone = chatTone(said);
       std::vector<std::pair<std::string, std::string>> recent(log.end() - std::min<ptrdiff_t>(2, ptrdiff_t(log.size())), log.end());
       t.special = true; t.sp.chat = true; t.sp.said = said; t.sp.earlier = recent;
-      t.sp.task = chatTask(said, chatToneTask(tone, p.sweet, p.level, false));
+      t.sp.task = chatTask(said, chatToneTask(tone, p.sweet, p.level, false, p.heart));
       t.sp.written = chatFallback(t, uint32_t(total), tone);
       auto t0 = std::chrono::steady_clock::now();
       std::string raw = llm.askWait(npcPrompt(t), 60, 1 + uint32_t(total));
