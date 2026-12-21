@@ -166,6 +166,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/122_typed_rude.png"><img src="screenshots/thumbs/122_typed_rude.jpg" alt="You typed You're boring and stupid to Anton, who is now sad and answers I don't like that"></a><br><sub><b>Words matter:</b> kind words warm a friendship, rude ones hurt and can upset them, flirting pleases a sweetheart and takes a stranger aback. Offering help, saying sorry and goodbye work like the menu's choices.</sub></td>
 <td><a href="screenshots/life_sim/123_told_book.png"><img src="screenshots/thumbs/123_told_book.jpg" alt="The villager book open at Anton the fisher, with the line YOU FLIRTED: YOU HAVE LOVELY EYES"></a><br><sub><b>They remember what you said:</b> kind, rude or flirty words and things you tell them about yourself stay with them. A day or more later they bring it up ("You said my bread was awful. I still remember."), and the book shows the last one.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/124_villager_profile.png"><img src="screenshots/thumbs/124_villager_profile.jpg" alt="The villager book open at Hugo's profile: everyone you've met down the left with hearts for friendship, and on the right his age, nature, tastes and favorite color, his family, friends and what you've done together"></a><br><sub><b>Villager profiles:</b> the book lists everyone you've met with hearts for friendship and marks for who needs you; choose one for their profile, filled in as you get to know them</sub></td>
+<td><a href="screenshots/life_sim/125_refined_talk.png"><img src="screenshots/thumbs/125_refined_talk.jpg" alt="The talk box with Anton's name and an UPSET WITH YOU tag, his line in normal type, and the choices with keycaps"></a><br><sub><b>A refined UI:</b> Noto Sans type, keycaps for keys, rounded panels with soft shadows, and a talk box with the villager's name and mood</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

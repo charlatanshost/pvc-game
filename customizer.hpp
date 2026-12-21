@@ -92,7 +92,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
 
   auto layout = [&]() {
     y = y0 + 3 * u;
-    ui.label(x0 + 6 * u, y + 3 * u, "CHARACTER", 0x9fc4ff);
+    ui.L.bold(x0 + 6 * u, y + 2 * u, u + 1, "Character", uicol::kGold);
     y += row;
     {  // tabs, two rows of three
       const int per = 3, tw = (pw - 12 * u - (per - 1) * 2 * u) / per;
@@ -131,7 +131,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(6, "ARMS", c.armLength, 0.85f, 1.15f);
       sliderRow(7, "LEGS", c.legLength, 0.85f, 1.15f);
       sliderRow(27, "NECK", c.neck, 0.8f, 1.3f);
-      sliderRow(28, "NECK LEN", c.neckLength, 0.75f, 1.3f);
+      sliderRow(28, "NECK LENGTH", c.neckLength, 0.75f, 1.3f);
       sliderRow(8, "HEAD", c.headSize, 0.8f, 1.25f);
       sliderRow(29, "HANDS", c.hands, 0.85f, 1.2f);
       sliderRow(30, "FEET", c.feet, 0.85f, 1.2f);
@@ -146,7 +146,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(35, "CHEEKS", c.cheeks, 0.4f, 1.6f);
       sliderRow(13, "NOSE", c.noseSize, 0.5f, 1.8f);
       sliderRow(36, "BRIDGE", c.noseBridge, -1.f, 1.f);
-      sliderRow(37, "NOSE W", c.noseWidth, 0.7f, 1.5f);
+      sliderRow(37, "NOSE WIDTH", c.noseWidth, 0.7f, 1.5f);
       sliderRow(38, "NOSE TIP", c.noseTip, -1.f, 1.f);
       sliderRow(14, "EARS", c.earSize, 0.5f, 1.8f);
       sliderRow(15, "MOUTH", c.mouthWidth, 0.7f, 1.35f);
@@ -293,10 +293,8 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     y += 10 * u;
   };
   // background first (drawn under everything), sized once the open tab is laid out
-  ui.L.rect(x0, y0, pw, 1, 0x14171c, 0);
-  int bg = ui.L.nRects - 1;
+  const int bg = ui.L.reserve(2);  // (the panel: its shadow and itself)
   layout();
-  ui.L.rects[bg] = {x0, y0, pw, y - y0, 0x14171c, 210, 0, 0};
-  ui.L.grow(x0, y0, pw, y - y0);
+  ui.L.panelAt(bg, x0, y0, pw, y - y0, 225);
   return r;
 }

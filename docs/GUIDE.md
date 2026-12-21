@@ -58,7 +58,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
 | R | new game: all orbs back, timer and discoveries reset |
-| J | the villager book: your errands and everyone you've met (W/S or the arrows choose, E follows the one chosen on the compass, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
+| J | the villager book: your errands and everyone you've met down the left, the one chosen in full on the right (W/S or the arrows choose, E follows the one chosen on the compass, Q changes the order, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
 | Q | beside a piece of furniture or a yard piece you made: pick it up (the only way to pick up a chair or garden bench, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
@@ -201,7 +201,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PATHCHECK` | off | `1`: print each footpath leg's lowest point above the water and steepest slope (marked WET or STEEP), for laying out `path` lines |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
-| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
+| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKSORT=n` lists the villagers in order n (0 by friendship, 1 who needs you, 2 not seen lately, 3 by name); `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
+| `PVC_UI_NOBIN` | off | `1`: the UI pass without its tiles (every pixel visits every rect and text run): for checking the tiled pass draws the same |
 | `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader, 8 Animal friend, 9 Matchmaker; test aid) |
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
@@ -580,15 +581,43 @@ a thing found, enough gathered). Choose another in the book, or just talk to the
 waiting errand is from or for: it becomes the one you're on. When one's done, the next one
 waiting takes its place.
 
-**The villager book (J).** Your errands, the one you're on first, then everyone you've met,
-friendliest first, with a friendship bar (marks at FRIENDLY, FRIEND and CLOSE FRIEND). Choose
-one with W/S (or the arrows) to see more: where they are and how far, how many points to the
-next level, what they like (once someone has told you), their story's chapters, what you've
-done together today (talked, a gift, a hand at work) and whether they want a hand with
-something. Before the empty house is yours, the top line counts the friends it takes. E on
-an errand: it's the one you're on. E on a villager: follow them, a cyan mark on the compass
-and an arrow over their head, until you reach them (E again stops). While the book is open
-you stand still.
+**The villager book (J).** A window with two pages; A/D turn between them, J closes it,
+and you stand still while it's open.
+
+The first page lists your errands (the one you're on first) and then everyone you've met down
+the left, each with a badge of their initial, three hearts for your friendship (filled up to
+FRIENDLY, FRIEND, CLOSE FRIEND) and a mark when something's up: ! upset with you, a star
+wanting a hand, a heart your sweetheart, an arrow the one you're following. Q changes the
+order: by friendship, who needs you (upset first, then wanting a hand), not seen lately, or by
+name. Before the empty house is yours, the top of the list counts the friends it takes; the
+bridge's progress shows there too.
+
+Choose someone with W/S (or the arrows) and their profile fills the right:
+- At the top: their name and work, their village, their age (once they've told you about
+  themselves), tags (UPSET, SWEETHEART or PARTNER, FOLLOWING), and your friendship: a bar with
+  marks at each level and how many points to the next.
+- ABOUT: what you've learned of them. Age and nature (ask them about themselves), what they
+  like and dislike as gifts (ask what they like), what they love to do with you and can't abide
+  (you find out together), how their heart goes in love, their favorite color (once they've
+  said, or made you something in it; their badge takes that color). What you don't know yet
+  shows as ?, with a line on how to find out.
+- FAMILY: their relatives you've met by name, each with your hearts for them, those away or
+  passed on once they've told you, how many you've not met, and who they're courting or
+  engaged to.
+- FRIENDS: who they're close to, and who they're at odds with or had words with.
+- YOU TWO: your courting or marriage, the latest things you did together, and the last thing
+  you said to them that stuck.
+- NOW: where they are and how far, what you've done together today, why they're upset (and to
+  say sorry), whether they want a hand or you can lend one at their work, and their story.
+
+E on an errand: it's the one you're on. E on a villager: follow them, a cyan mark on the
+compass and an arrow over their head, until you reach them (E again stops). The second page
+lists your life goals with a dot for each milestone; the chosen one's milestones, rewards and
+next step are on the right.
+
+**The look of the menus.** Text is set in Noto Sans, and keys show as keycaps. Panels have
+rounded corners and soft shadows. The talk box puts the villager's name at the top, with how
+they seem in a tag beside it.
 
 **Gathering.** Things grow wild all over the island: mushrooms under trees, berries
 beside bushes, herbs on hillsides and high ground, wildflowers in low meadows. Walk over

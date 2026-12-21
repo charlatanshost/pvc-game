@@ -1187,6 +1187,7 @@ int main(int argc, char **argv) {
   // the villager book (J): your errands (E on one: it's the one you're on, the compass follows it) and
   // the villagers you've met (E: follow them on the compass, `trackNpc`). W/S or the arrows choose.
   bool bookOpen = getenv("PVC_BOOK") && atoi(getenv("PVC_BOOK")), bookPick = false;
+  int bookSort = getenv("PVC_BOOKSORT") ? atoi(getenv("PVC_BOOKSORT")) & 3 : 0;  // the book's villagers: by friendship, who needs you, not seen lately, by name (Q)
   int bookSel = getenv("PVC_BOOKSEL") ? atoi(getenv("PVC_BOOKSEL")) : 0, bookMove = 0;
   // the book's pages (A/D): 0 the villagers and errands, 1 your life goals (errand.hpp kGoals; W/S choose, E: pursue it)
   int bookPage = getenv("PVC_BOOKPAGE") ? atoi(getenv("PVC_BOOKPAGE")) : 0, bookTurn = 0, goalSel = 0;
@@ -1209,7 +1210,7 @@ int main(int argc, char **argv) {
   const int uiUnit = H >= 1000 ? 3 : 2;  // font pixel size
   UiMouse mouse;
   int uiActive = -1;                     // widget being dragged
-  UiList lastUi;                         // previous frame's UI box: clicks there don't move the camera
+  struct { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; } lastUi;  // previous frame's UI box: clicks there don't move the camera
   bool customizing = false;              // Tab: character customizer (PVC_CUSTOMIZE=1 starts there)
   float previewSpin = 0.f, custCamYaw = 0.f;
   int custTab = kTabBody;   // open customizer tab
@@ -1419,10 +1420,43 @@ int main(int argc, char **argv) {
     for (size_t k = 0; k < village.queued.size(); ++k) r.push_back({0, int(k) + 1});
     std::vector<int> met;
     for (int i = 0; crowd && i < crowd->count(); ++i) if (size_t(i) < village.mem.size() && village.mem[size_t(i)].talks > 0) met.push_back(i);
-    std::stable_sort(met.begin(), met.end(), [&](int a, int b) { return village.mem[size_t(a)].friendship > village.mem[size_t(b)].friendship; });
+    auto needy = [&](int i) {  // upset with you, wanting a hand, then the rest
+      return village.upset(i) ? 2 : size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i) ? 1 : 0;
+    };
+    std::stable_sort(met.begin(), met.end(), [&](int a, int b) {
+      const NpcMemory &ma = village.mem[size_t(a)], &mb = village.mem[size_t(b)];
+      if (village.passed(a) != village.passed(b)) return village.passed(b);  // (those passed on last)
+      switch (bookSort & 3) {
+        case 1: if (needy(a) != needy(b)) return needy(a) > needy(b); break;
+        case 2: if (ma.lastTalkDay != mb.lastTalkDay) return ma.lastTalkDay < mb.lastTalkDay; break;
+        case 3: return strcmp(crowd->name(a), crowd->name(b)) < 0;
+      }
+      return ma.friendship > mb.friendship;
+    });
     for (int i : met) r.push_back({1, i});
     return r;
   };
+  // Names that keep their capitals when a line in capitals is put in sentence case (uiSentence):
+  // villagers, families, villages, places (lower case, longest first; rebuilt when the crowd changes)
+  auto properNames = [&]() -> const std::vector<std::string> & {
+    static std::vector<std::string> proper;
+    static int n = -2;
+    const int now = crowd ? crowd->count() : -1;
+    if (n == now) return proper;
+    n = now; proper.clear();
+    auto add = [&](std::string t) { for (char &ch : t) ch = char(std::tolower((unsigned char)ch)); if (t.size() > 1) proper.push_back(t); };
+    if (crowd) {
+      const VillageCtx vc = villageCtx();
+      for (int i = 0; i < crowd->count(); ++i) { add(crowd->name(i)); add(families.surnameOf(i)); }
+      for (const std::string &v : vc.villages) add(v);
+      for (const std::string &q : vc.pois) add(q);
+    }
+    for (const Poi &q : pois) add(q.name);
+    std::sort(proper.begin(), proper.end(), [](const std::string &a, const std::string &b) { return a.size() > b.size(); });
+    proper.erase(std::unique(proper.begin(), proper.end()), proper.end());
+    return proper;
+  };
+  auto sent = [&](const std::string &t) { return uiSentence(t, properNames()); };
   // small things on the ground, drawn by their own ray passes (scene.hpp ItemsState): the
   // errand item and the plants nearest the player. Uploaded when the list changes.
   ItemsState itemsUp{}; itemsUp.n = -1;
@@ -3210,7 +3244,13 @@ int main(int argc, char **argv) {
         if (down && bookOpen && (ks == XK_s || ks == XK_Down)) ++bookMove;
         if (down && bookOpen && (ks == XK_a || ks == XK_Left)) --bookTurn;
         if (down && bookOpen && (ks == XK_d || ks == XK_Right)) ++bookTurn;
-        if (down && ks == XK_q) pickPressed = true;
+        if (down && ks == XK_q && bookOpen && bookPage == 0) {  // the book: the villagers' order (keeping the one chosen)
+          const std::vector<BookRow> r0 = bookRows();
+          const BookRow cur = size_t(bookSel) < r0.size() ? r0[size_t(bookSel)] : BookRow{-1, -1};
+          bookSort = (bookSort + 1) & 3;
+          const std::vector<BookRow> r1 = bookRows();
+          for (size_t k = 0; k < r1.size(); ++k) if (r1[k].kind == cur.kind && r1[k].idx == cur.idx) bookSel = int(k);
+        } else if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_0 && craftOpen) craftYard = !craftYard;
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
@@ -5825,7 +5865,7 @@ int main(int argc, char **argv) {
       denoiseReset = true;
     }
     if (game) {
-      UiList &L = uiRenderer.begin();
+      UiList &L = uiRenderer.begin(uiUnit);
       UiBuilder ui(L, mouse, uiActive, uiUnit);
       const GameState &g = *gameHost;
       if (customizing) {
@@ -5908,14 +5948,57 @@ int main(int argc, char **argv) {
                                                 : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
         snprintf(l2, sizeof l2, "%s", openWorld ? "[ ] TIME  G WEATHER  F5 SAVE  F9 LOAD  R NEW GAME" : "F5 SAVE  F9 LOAD  R NEW GAME");
         const int u = uiUnit;
+        (void)l1; (void)l2;
+        int toastX = W / 2, toastY = 12 + 14 * u;  // a message (say): under the compass and its lines, drawn last (over the rest)
+        std::vector<std::array<int, 4>> boxes;      // open windows and menus (x0, y0, x1, y1): the message keeps off them
         // stats top left; controls bottom left (the compass takes the top center)
-        L.rect(12, 12, UiList::textWidth(l0, u) + 4 * u, 9 * u + 2 * u, 0x000000, 150);
-        L.text(12 + 2 * u, 12 + 2 * u, u, l0);
-        int tw = std::max(UiList::textWidth(l1, u), UiList::textWidth(l2, u)), by = H - 12 - 2 * 9 * u - 2 * u;
+        {  // (a leading "J  " is a key: a keycap)
+          std::string top = l0;
+          const bool jk = top.rfind("J  ", 0) == 0;
+          if (jk) top = top.substr(3);
+          {  // each part (between two or more spaces) in sentence case on its own: "SPRING 3  10:30  FAIR" -> "Spring 3  10:30  Fair"
+            std::string o;
+            size_t a2 = 0;
+            while (a2 < top.size()) {
+              size_t e = top.find("  ", a2);
+              if (e == std::string::npos) e = top.size();
+              o += sent(top.substr(a2, e - a2));
+              size_t f = e;
+              while (f < top.size() && top[f] == ' ') ++f;
+              o += top.substr(e, f - e);
+              a2 = f;
+            }
+            top = o;
+          }
+          const int tw0 = jk ? UiList::hintWidth(u, "J", top.c_str()) : UiList::textWidth(top.c_str(), u);
+          L.panel(12, 12, tw0 + 6 * u, 12 * u, 200);
+          if (jk) L.hint(12 + 3 * u, 12 + 3 * u, "J", top.c_str(), uicol::kText);
+          else L.text(12 + 3 * u, 12 + 3 * u, u, top.c_str(), uicol::kText);
+        }
+        // the controls: keycaps and what they do, two rows
+        using Hint = std::pair<const char *, const char *>;
+        const std::vector<Hint> r1 = g.won ? std::vector<Hint>{{"R", "Play again"}}
+                                   : openWorld ? std::vector<Hint>{{"WASD", "Move"}, {"SHIFT", "Run"}, {"SPACE", "Jump"}, {"F", "Fly"}, {"V", "View"}, {"TAB", "Character"}}
+                                               : std::vector<Hint>{{"WASD", "Move"}, {"SPACE", "Jump"}, {"V", "View"}, {"TAB", "Character"}};
+        const std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}}
+                                               : std::vector<Hint>{{"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}};
+        auto rowW = [&](const std::vector<Hint> &r, const char *lead) {
+          int w = lead ? UiList::textWidth(lead, u, 1) + 4 * u : 0;
+          for (size_t k = 0; k < r.size(); ++k) w += UiList::hintWidth(u, r[k].first, r[k].second) + (k + 1 < r.size() ? 5 * u : 0);
+          return w;
+        };
+        const char *lead = g.won ? "ALL ORBS FOUND!" : nullptr;
+        const int rowH = 11 * u;
+        int tw = std::max(rowW(r1, lead), rowW(r2, nullptr)), by = H - 12 - 2 * rowH - 3 * u;
         int bottomTop = by;  // the top of what's along the bottom (controls, bag): the talk box stays above it
-        L.rect(12, by, tw + 4 * u, 2 * 9 * u + 2 * u, 0x000000, 110);
-        L.text(12 + 2 * u, by + 2 * u, u, l1, g.won ? 0xffd040 : 0xd8d8d8);
-        L.text(12 + 2 * u, by + 2 * u + 9 * u, u, l2, 0xd8d8d8);
+        L.panel(12, by, tw + 6 * u, 2 * rowH + 3 * u, 175);
+        auto drawRow = [&](const std::vector<Hint> &r, int y, const char *ld) {
+          int x = 12 + 3 * u;
+          if (ld) x += L.bold(x, y, u, ld, uicol::kGold) + 4 * u;
+          for (const Hint &h : r) x += L.hint(x, y, h.first, h.second, 0xd0d6e0) + 5 * u;
+        };
+        drawRow(r1, by + 3 * u, lead);
+        drawRow(r2, by + 3 * u + rowH, nullptr);
         // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
         struct Waypoint { V3 p; uint32_t col; std::string label; };
         std::vector<Waypoint> waypoints;  // (also marked where they are in the view, below)
@@ -5927,8 +6010,8 @@ int main(int argc, char **argv) {
             cx = statsR + cw / 2;
             if (cx + cw / 2 > W - 12) { cx = W / 2; cy = 12 + 11 * u + 3 * u; }
           }
-          L.rect(cx - cw / 2, cy, cw, chh, 0x000000, 150);
-          L.rect(cx - u / 2, cy, std::max(u / 2, 1) + u / 2, chh, 0xffffff, 120);  // center line
+          L.panel(cx - cw / 2 - 2 * u, cy, cw + 4 * u, chh, 190);
+          L.rect(cx - u / 2, cy + u, std::max(u / 2, 1) + u / 2, chh - 2 * u, 0xffffff, 140);  // center line
           const float head = cam.yaw * 57.29578f;
           auto rel = [&](float b) { return std::remainder(b - head, 360.f); };  // -180..180, however far you've turned
           auto xOf = [&](float r) { return cx + int(r / 90.f * (cw / 2)); };
@@ -6007,37 +6090,37 @@ int main(int argc, char **argv) {
             snprintf(info, sizeof info, "%s  %d M", ahead->name.c_str(), int(std::sqrt(dx * dx + dz * dz) + 0.5f));
           }
           int ly = cy + chh + 2 * u;
-          if (info[0]) {
-            int iw = UiList::textWidth(info, u);
-            L.rect(cx - iw / 2 - 2 * u, ly, iw + 4 * u, 9 * u, 0x000000, 120);
-            L.text(cx - iw / 2, ly + u, u, info, ahead ? 0xffd040 : 0xc8ffe0);
-            ly += 10 * u;
+          toastX = cx; toastY = ly;
+          if (info[0] && !bookOpen) {
+            const std::string is = sent(info);
+            int iw = UiList::textWidth(is.c_str(), u);
+            L.panel(cx - iw / 2 - 4 * u, ly, iw + 8 * u, 10 * u, 170);
+            L.text(cx - iw / 2, ly + 3 * u / 2, u, is.c_str(), ahead ? uicol::kGold : uicol::kHint);
+            ly += 12 * u;
           }
-          if (std::string el = village.hudLine(villageCtx()); !el.empty()) {
+          if (std::string el = bookOpen ? std::string() : village.hudLine(villageCtx()); !el.empty()) {
             if (goal) {
               float dx = goalP.x - g.pos.x, dz = goalP.z - g.pos.z;
               el += "  " + std::to_string(int(std::sqrt(dx * dx + dz * dz) + 0.5f)) + " M";
             }
+            el = sent(el);
             int ew = UiList::textWidth(el.c_str(), u);
-            L.rect(cx - ew / 2 - 2 * u, ly, ew + 4 * u, 9 * u, 0x000000, 120);
-            L.text(cx - ew / 2, ly + u, u, el.c_str(), 0xff90ff);
-            ly += 10 * u;
+            L.panel(cx - ew / 2 - 4 * u, ly, ew + 8 * u, 10 * u, 170);
+            L.text(cx - ew / 2, ly + 3 * u / 2, u, el.c_str(), 0xff9cf0);
+            ly += 12 * u;
           }
-          if (crowd && trackNpc >= 0 && trackNpc < crowd->count()) {
+          if (crowd && trackNpc >= 0 && trackNpc < crowd->count() && !bookOpen) {
             const V3 tp = crowd->body(trackNpc).pos;
             std::string fl = "FOLLOWING " + std::string(crowd->name(trackNpc)) + "  " + std::to_string(int(std::hypot(tp.x - g.pos.x, tp.z - g.pos.z) + 0.5f)) + " M" +
                              (crowd->body(trackNpc).hidden ? "  - INDOORS" : "");
             for (char &ch : fl) ch = char(std::toupper((unsigned char)ch));
+            fl = sent(fl);
             int fw = UiList::textWidth(fl.c_str(), u);
-            L.rect(cx - fw / 2 - 2 * u, ly, fw + 4 * u, 9 * u, 0x000000, 120);
-            L.text(cx - fw / 2, ly + u, u, fl.c_str(), 0x40e0ff);
-            ly += 10 * u;
+            L.panel(cx - fw / 2 - 4 * u, ly, fw + 8 * u, 10 * u, 170);
+            L.text(cx - fw / 2, ly + 3 * u / 2, u, fl.c_str(), uicol::kCyan);
+            ly += 12 * u;
           }
-          if (toastT > 0.f && !toast.empty()) {
-            int tw2 = UiList::textWidth(toast.c_str(), u);
-            L.rect(cx - tw2 / 2 - 3 * u, ly + u, tw2 + 6 * u, 10 * u, 0x000000, 170);
-            L.text(cx - tw2 / 2, ly + 2 * u + u / 2, u, toast.c_str(), 0xffffff);
-          }
+          toastY = ly;
         }
         // waypoints in the view: a marker over each (the errand's goal magenta, a villager you follow cyan), its distance under it
         if (!bookOpen && !customizing) {
@@ -6054,220 +6137,439 @@ int main(int argc, char **argv) {
             std::string t = std::to_string(int(dist + 0.5f)) + " M";
             if (!wp.label.empty()) t = wp.label + "  " + t;
             for (char &ch : t) ch = char(std::toupper((unsigned char)ch));
+            t = sent(t);
             const int tw2 = UiList::textWidth(t.c_str(), u);
-            L.rect(sx - tw2 / 2 - u, sy - 13 * u, tw2 + 2 * u, 9 * u, 0x000000, 110);
-            L.text(sx - tw2 / 2, sy - 12 * u, u, t.c_str(), wp.col);
+            L.round(sx - tw2 / 2 - 3 * u, sy - 14 * u, tw2 + 6 * u, 10 * u, 5 * u, 0x1a2030, 0x10141c, 160, std::max(1, u / 2), wp.col, 150);
+            L.text(sx - tw2 / 2, sy - 12 * u - u / 2, u, t.c_str(), wp.col);
           }
         }
-        // the villager book (J): your errands, then everyone you've met; details of the one chosen below
+        // the villager book (J): a window with two pages. Villagers: your errands and everyone you've met down the
+        // left, the one chosen in full on the right (what you know of them, their family, what you've done together,
+        // where they are now). Life goals: the goals down the left, the chosen one's milestones on the right.
         if (bookOpen && crowd && game) {
+          using namespace uicol;
           const VillageCtx vc = villageCtx();
           const std::vector<BookRow> rows = bookRows();
-          struct Ln { std::string t; uint32_t c; int bar = -1; int sel = 0; };  // (bar: friendship 0-100 drawn after the text)
-          std::vector<Ln> ls;
-          auto up = [](std::string t) { for (char &ch : t) ch = char(std::toupper((unsigned char)ch)); return t; };
-          auto pad = [](std::string t, size_t n) { if (t.size() < n) t.resize(n, ' '); return t; };
-          if (bookPage == 1) {  // your life goals: how far along each, the chosen one's milestones
-            ls.push_back({"LIFE GOALS", 0xffd040});
-            ls.push_back({"", 0});
-            for (int gl = 0; gl < kGoalKinds; ++gl) {
-              const int st = village.goalSteps[gl];
-              ls.push_back({(village.lifeGoal == gl ? "> " : "  ") + pad(up(kGoalName[gl]), 16) + (st >= kGoalSteps ? std::string("DONE") : std::to_string(st) + " OF " + std::to_string(kGoalSteps)),
-                            village.lifeGoal == gl ? 0xffe070u : st >= kGoalSteps ? 0x8ce070u : 0xd8d8d8u, -1, gl == goalSel ? 1 : 0});
+          // the game's lines are in capitals: in sentence case here, villagers', villages' and places' names kept
+          auto nice = [&](std::string t) { return uiSentence(std::move(t), properNames(), true); };
+          auto fit = [&](std::string t, int maxW, int sc = 0, int st = 0) {
+            sc = sc ? sc : u;
+            if (UiList::textWidth(t.c_str(), sc, st) <= maxW) return t;
+            while (t.size() > 1 && UiList::textWidth((t + "...").c_str(), sc, st) > maxW) t.pop_back();
+            while (!t.empty() && t.back() == ' ') t.pop_back();
+            return t + "...";
+          };
+          auto levelCol = [](int lv) { return lv >= 3 ? 0xffd040u : lv == 2 ? 0x8ce070u : lv == 1 ? 0x60b0e0u : 0x8d96a6u; };
+          auto hearts = [&](int x, int y, int lv, int sc) {  // three hearts, as many filled as the friendship level
+            std::string on(size_t(std::clamp(lv, 0, 3)), '\x01'), off(size_t(3 - std::clamp(lv, 0, 3)), '\x08');
+            const int w = on.empty() ? 0 : L.text(x, y, sc, on.c_str(), levelCol(lv), 0, false);
+            return w + (off.empty() ? 0 : L.text(x + w, y, sc, off.c_str(), kDim, 0, false));
+          };
+          auto heartsW = [&](int sc) { return UiList::textWidth("\x01\x01\x01", sc); };
+          auto favRgb = [&](int i) { const Dye &d = kDyes[village.favDye(vc, i)]; return packRGB(V3{d.rgb[0], d.rgb[1], d.rgb[2]}); };
+          auto badge = [&](int x, int y, int d, int i) {  // a round badge with their initial, in their favorite color once you know it
+            const bool known = size_t(i) < village.mem.size() && (village.mem[size_t(i)].tasteKnown & 16);
+            const uint32_t c = village.passed(i) ? 0x5a6070 : known ? favRgb(i) : 0x4a5670;
+            auto lift = [](uint32_t v, int k) { uint32_t o = 0; for (int s = 0; s < 24; s += 8) o |= uint32_t(std::min(255, int((v >> s) & 255) + k)) << s; return o; };
+            L.round(x, y, d, d, d / 2, lift(c, 40), c, 255, std::max(1, u / 2), 0x000000, 110);
+            const char in[2] = {crowd->name(i)[0], 0};
+            const int s2 = std::clamp(d / 9, 1, 6);  // (the letter's size for the badge's)
+            const UiFace &fc = uiFont().f(1, s2);
+            L.text(x + (d - UiList::textWidth(in, s2, 1)) / 2, y + d / 2 - fc.base + int(fc.em * 0.714f) / 2, s2, in, 0xffffff, 1);
+          };
+          // the window: a title and the page tabs, the body, the keys along the bottom
+          const int ww = std::min(W - 16 * u, 400 * u), wh = std::min(H - 16 * u, 290 * u), wx = W / 2 - ww / 2, wy = H / 2 - wh / 2;
+          L.panel(wx, wy, ww, wh, 238);
+          boxes.push_back({wx, wy, wx + ww, wy + wh});
+          const int headH = 16 * u, footH = 14 * u;
+          {
+            int x = wx + 7 * u;
+            x += L.bold(x, wy + 4 * u, u + 1, "Villager book", kGold) + 10 * u;
+            const char *tabs[2] = {"Villagers", "Life goals"};
+            for (int t = 0; t < 2; ++t) {
+              const int tw2 = UiList::textWidth(tabs[t], u, 1) + 8 * u;
+              if (t == bookPage) L.round(x, wy + 3 * u, tw2, 10 * u, 5 * u, 0x4f8ff0, 0x2f63c0, 235, std::max(1, u / 2), 0x9fc4ff, 200);
+              else L.round(x, wy + 3 * u, tw2, 10 * u, 5 * u, 0x2a3242, 0x222836, 200);
+              L.bold(x + 4 * u, wy + 4 * u + u / 2, u, tabs[t], t == bookPage ? 0xffffff : kMuted);
+              x += tw2 + 3 * u;
             }
-            ls.push_back({"", 0});
-            ls.push_back({up(std::string(kGoalName[goalSel]) + ": " + kGoalAbout[goalSel]), 0xffffff});
+            L.rule(wx + 4 * u, wy + headH, ww - 8 * u);
+          }
+          {  // the keys
+            using Hint = std::pair<const char *, std::string>;
+            static const char *kSortName[] = {"By friendship", "Who needs you", "Not seen lately", "By name"};
+            const std::vector<Hint> hs = bookPage == 1 ? std::vector<Hint>{{"W S", "Choose"}, {"E", "Pursue"}, {"A", "Villagers"}, {"J", "Close"}}
+                                                        : std::vector<Hint>{{"W S", "Choose"}, {"E", "Follow"}, {"Q", std::string("Sort: ") + kSortName[bookSort & 3]}, {"D", "Life goals"}, {"J", "Close"}};
+            const int fy = wy + wh - footH + 3 * u;
+            L.rule(wx + 4 * u, wy + wh - footH, ww - 8 * u);
+            int x = wx + 7 * u;
+            for (const Hint &h : hs) x += L.hint(x, fy + u, h.first, h.second.c_str(), 0xd0d6e0) + 7 * u;
+          }
+          const int bodyY = wy + headH + 4 * u, bodyH = wh - headH - footH - 7 * u;
+          const int listW = std::max(90 * u, std::min(118 * u, ww * 3 / 10)), listX = wx + 5 * u;
+          const int paneX = listX + listW + 7 * u, paneW = wx + ww - 7 * u - paneX;
+          L.rect(paneX - 4 * u, bodyY, std::max(1, u / 2), bodyH, kRule, 200);
+          const int rh = 11 * u;
+          // a section on the right: a heading, then label-and-value lines (wrapped), hearts or a color swatch after some
+          struct It { std::string label, text; uint32_t col = kText; int hearts = -1; int64_t swatch = -1; bool bullet = false; };
+          struct Sec { std::string title; std::vector<It> items; };
+          auto labelW = [&](const Sec &s) { int w = 0; for (const It &t : s.items) if (!t.label.empty()) w = std::max(w, UiList::textWidth(t.label.c_str(), u)); return w ? w + 4 * u : 0; };
+          auto itemLines = [&](const It &t, int colW, int lw) {
+            const int extra = (t.hearts >= 0 ? heartsW(u) + 3 * u : 0) + (t.swatch >= 0 ? 9 * u : 0) + (t.bullet ? UiList::textWidth(UI_BULLET, u) + 3 * u : 0);
+            return wrapPx(t.text, std::max(20 * u, colW - lw - extra), u);
+          };
+          const int lineH = 10 * u;
+          auto secH = [&](const Sec &s, int colW) {
+            int h = 11 * u;
+            const int lw = labelW(s);
+            for (const It &t : s.items) h += int(std::max<size_t>(1, itemLines(t, colW, lw).size())) * lineH;
+            return h + 4 * u;
+          };
+          auto drawSec = [&](const Sec &s, int x, int y, int colW, int maxY) {
+            if (y + 11 * u + lineH > maxY) return y;
+            L.bold(x, y, u, s.title.c_str(), kMuted);
+            L.rule(x + UiList::textWidth(s.title.c_str(), u, 1) + 3 * u, y + 4 * u, colW - UiList::textWidth(s.title.c_str(), u, 1) - 3 * u);
+            y += 11 * u;
+            const int lw = labelW(s);
+            for (const It &t : s.items) {
+              const std::vector<std::string> ls = itemLines(t, colW, lw);
+              if (y + lineH > maxY) { L.text(x + lw, y - 2 * u, u, "...", kDim); return maxY; }
+              if (!t.label.empty()) L.text(x, y, u, t.label.c_str(), kMuted);
+              int tx = x + lw;
+              if (t.bullet) { L.text(tx, y, u, UI_BULLET, kDim, 0, false); tx += UiList::textWidth(UI_BULLET, u) + 3 * u; }
+              if (t.swatch >= 0) { L.round(tx, y + u / 2, 6 * u, 6 * u, 2 * u, uint32_t(t.swatch), uint32_t(t.swatch), 255, 1, 0x000000, 120); tx += 9 * u; }
+              int lastW = 0;
+              for (size_t k = 0; k < ls.size() && y + lineH <= maxY; ++k) { lastW = L.text(tx, y, u, ls[k].c_str(), t.col); if (k + 1 < ls.size()) y += lineH; }
+              if (t.hearts >= 0) hearts(tx + lastW + 3 * u, y, t.hearts, u);
+              y += lineH;
+            }
+            return y + 4 * u;
+          };
+          // lays sections out in one or two columns, each into the shorter column; what doesn't fit is cut short
+          auto drawSecs = [&](const std::vector<Sec> &secs, int x, int y, int w, int maxY) {
+            const int two = w >= 220 * u ? 2 : 1, colW = (w - (two - 1) * 8 * u) / two;
+            int cy[2] = {y, y};
+            for (const Sec &s : secs) {
+              if (s.items.empty()) continue;
+              const int c = two == 2 && cy[1] < cy[0] ? 1 : 0;
+              cy[c] = drawSec(s, x + c * (colW + 8 * u), cy[c], colW, maxY);
+              (void)secH;
+            }
+          };
+
+          if (bookPage == 1) {  // ---- life goals
+            const int n = kGoalKinds;
+            const int first = std::clamp(goalSel - bodyH / rh / 2, 0, std::max(0, n - bodyH / rh));
+            for (int gl = first, y = bodyY; gl < n && y + rh <= bodyY + bodyH; ++gl, y += rh) {
+              const int st = village.goalSteps[gl];
+              if (gl == goalSel) L.round(listX - 2 * u, y - u, listW + 2 * u, rh, 2 * u, 0x355a80, kSelect, 230, std::max(1, u / 2), 0x5a8ac0, 200);
+              const bool on = village.lifeGoal == gl;
+              L.text(listX + 2 * u, y + u, u, on ? UI_STAR : " ", kGold, 0, false);
+              L.text(listX + 8 * u, y + u, u, fit(kGoalName[gl], listW - 30 * u).c_str(), on ? kGold : st >= kGoalSteps ? kGood : kText, on ? 1 : 0);
+              for (int k = 0; k < kGoalSteps; ++k)  // a dot per milestone
+                L.round(listX + listW - 6 * u - (kGoalSteps - 1 - k) * 6 * u, y + 3 * u, 4 * u, 4 * u, 2 * u, k < st ? kGood : 0x3a4252, k < st ? 0x5ca040 : 0x2e3440);
+            }
+            const int st = village.goalSteps[goalSel];
+            int y = bodyY;
+            L.bold(paneX, y, u + 1, kGoalName[goalSel], kGold);
+            y += 13 * u;
+            for (const std::string &l : wrapPx(nice(kGoalAbout[goalSel]), paneW, u)) { L.text(paneX, y, u, l.c_str(), kMuted); y += lineH; }
+            y += 4 * u;
             for (int k = 0; k < kGoalSteps; ++k) {
               const GoalStep &stp = kGoals[goalSel][k];
-              const int st = village.goalSteps[goalSel];
-              std::string t = (k < st ? "  DONE   " : k == st ? "  NEXT   " : "         ") + up(k == st ? village.goalNext(vc, goalSel) : std::string(stp.what));
-              if (stp.reward >= 0) t += up("   +" + std::to_string(stp.rewardN) + " " + kErrandItems[stp.reward][1]);
-              ls.push_back({t, k < st ? 0x8ce070u : k == st ? 0xffe070u : 0xa0a0a0u});
+              const bool done = k < st, next = k == st;
+              const uint32_t c = done ? kGood : next ? kGold : kDim;
+              L.round(paneX, y - u, 9 * u, 9 * u, 9 * u / 2, done ? 0x5ca040 : next ? 0x8a6a20 : 0x2e3440, done ? 0x3c7a2a : next ? 0x6a5018 : 0x262a34);
+              L.text(paneX + 2 * u, y, u, done ? UI_CHECK : std::to_string(k + 1).c_str(), done || next ? 0xffffff : kMuted, 1, false);
+              std::string t = nice(next ? village.goalNext(vc, goalSel) : std::string(stp.what));
+              for (const std::string &l : wrapPx(t, paneW - 14 * u, u)) { L.text(paneX + 14 * u, y, u, l.c_str(), c, next ? 1 : 0); y += lineH; }
+              if (stp.reward >= 0) { L.text(paneX + 14 * u, y, u, (std::string("Reward: ") + std::to_string(stp.rewardN) + " " + kErrandItems[stp.reward][1]).c_str(), kMuted); y += lineH; }
+              y += 3 * u;
             }
-            ls.push_back({"", 0});
-            ls.push_back({village.lifeGoal == goalSel ? std::string("YOU'RE PURSUING THIS ONE: THE TOP LINE SHOWS ITS NEXT STEP") : std::string("E  PURSUE THIS ONE"), 0xd8d8d8});
-            ls.push_back({"", 0});
-            ls.push_back({"W S  CHOOSE    E  PURSUE    A  VILLAGERS    J  CLOSE", 0xc8ffe0});
-          } else {
-          ls.push_back({"VILLAGER BOOK", 0xffd040});
-          if (homeIdx >= 0 && !village.homeOwned())
-            ls.push_back({village.friendlyCount() >= kHomeFriends ? std::string("TALK TO A FRIENDLY VILLAGER: THE EMPTY HOUSE IS YOURS NOW")
-                          : "FRIENDLY WITH " + std::to_string(village.friendlyCount()) + " OF " + std::to_string(kHomeFriends) + " VILLAGERS - THEN THE EMPTY HOUSE IS YOURS", 0xffe0a0});
-          if (bridge.on && village.projStage >= 0)  // the village project, once it's been brought up
-            ls.push_back({"THE BRIDGE: " + (!village.projBuilding() ? std::string("FINISHED")
-                                            : upperS(kProj[village.projStage].name) + " - " +
-                                              (village.projReady() ? "BEING BUILT - " + std::to_string(int(village.projWork * 10.f)) + "/10 DONE"
-                                                                   : "THE SITE WANTS " + upperS(village.projWants()))), 0xffe0a0});
-          ls.push_back({"", 0});
-          ls.push_back({"ERRANDS  " + std::to_string(village.errandCount()) + " OF " + std::to_string(kErrandMax), 0xff90ff});
-          if (village.errandCount() == 0) ls.push_back({"  NONE - ASK SOMEONE WHAT THEY NEED", 0x8a8a8a});
-          size_t k = 0;
-          for (; k < rows.size() && rows[k].kind == 0; ++k) {
-            const Errand &e = rows[k].idx == 0 ? village.errand : village.queued[size_t(rows[k].idx - 1)];
-            std::string t = village.errandLine(vc, e);
-            if (t.rfind("ERRAND: ", 0) == 0) t = t.substr(8);
-            const bool on = rows[k].idx == 0 && trackNpc < 0;
-            ls.push_back({(on ? "> " : "  ") + t, on ? 0xff90ffu : 0xd8b0d8u, -1, int(k) == bookSel ? 1 : 0});
-          }
-          ls.push_back({"", 0});
-          ls.push_back({"VILLAGERS YOU'VE MET  " + std::to_string(rows.size() - k) + " OF " + std::to_string(crowd->count()), 0x40e0ff});
-          for (; k < rows.size(); ++k) {
-            const int i = rows[k].idx, lv = village.level(i);
-            const NpcMemory &m = village.mem[size_t(i)];
-            std::string t = (trackNpc == i ? "> " : "  ") + pad(up(crowd->name(i)), 8) + pad(village.job(i) != kJobNone ? kJobTitle[village.job(i)] : "", 12) +
-                            pad(village.passed(i) ? "REMEMBERED" : lv ? kFriendLevel[lv] : "STRANGER", 14);
-            ls.push_back({t, trackNpc == i ? 0x40e0ffu : 0xd8d8d8u, m.friendship, int(k) == bookSel ? 1 : 0});
-          }
-          // the chosen one, in more detail
-          ls.push_back({"", 0});
-          if (size_t(bookSel) < rows.size() && rows[size_t(bookSel)].kind == 1) {
-            const int i = rows[size_t(bookSel)].idx, lv = village.level(i);
-            const NpcMemory &m = village.mem[size_t(i)];
-            const NpcBody &nb = crowd->body(i);
-            if (village.passed(i)) {  // (passed on: remembered)
-              ls.push_back({up(std::string(crowd->name(i))) + " - PASSED ON AT " + std::to_string(village.passedAge[size_t(i)]) + ", ON DAY " + std::to_string(village.passedDay[size_t(i)] + 1), 0xffffff});
-              ls.push_back({"REMEMBERED WITH A STONE BY THE GREEN", 0xd8d8d8});
+            y += 2 * u;
+            L.text(paneX, y, u, village.lifeGoal == goalSel ? "You're pursuing this one: the top line shows its next step." : st >= kGoalSteps ? "Done! Pursue it again to keep it on the top line." : "Press E to pursue this one.",
+                   village.lifeGoal == goalSel ? kGold : kText);
+          } else {  // ---- villagers
+            int y = bodyY;
+            // what's in reach: the empty house, the bridge (a line each, along the top of the list)
+            std::vector<std::pair<std::string, uint32_t>> notes;
+            if (homeIdx >= 0 && !village.homeOwned())
+              notes.push_back({village.friendlyCount() >= kHomeFriends ? std::string("Talk to a friendly villager: the empty house is yours now")
+                                : "Friendly with " + std::to_string(village.friendlyCount()) + " of " + std::to_string(kHomeFriends) + " - then the empty house is yours", 0xffe0a0});
+            if (bridge.on && village.projStage >= 0)
+              notes.push_back({"The bridge: " + (!village.projBuilding() ? std::string("finished")
+                                                 : nice(kProj[village.projStage].name) + (village.projReady() ? ", " + std::to_string(int(village.projWork * 10.f)) + "/10 built"
+                                                                                                             : ", wants " + village.projWants())), 0xffe0a0});
+            for (const auto &nt : notes) {
+              for (const std::string &l : wrapPx(nt.first, listW, u)) { L.text(listX, y, u, l.c_str(), nt.second); y += lineH; }
+              y += u;
+            }
+            if (!notes.empty()) { L.rule(listX, y, listW); y += 3 * u; }
+            // the list: errands, then villagers (scrolled to keep the chosen one in sight)
+            struct Ent { int row; std::string head; };
+            std::vector<Ent> ents;
+            size_t k0 = 0;
+            for (; k0 < rows.size() && rows[k0].kind == 0; ++k0) {}
+            ents.push_back({-1, "ERRANDS  " + std::to_string(village.errandCount()) + " OF " + std::to_string(kErrandMax)});
+            if (k0 == 0) ents.push_back({-2, ""});
+            for (size_t k = 0; k < k0; ++k) ents.push_back({int(k), ""});
+            ents.push_back({-1, "VILLAGERS  " + std::to_string(rows.size() - k0) + " OF " + std::to_string(crowd->count())});
+            for (size_t k = k0; k < rows.size(); ++k) ents.push_back({int(k), ""});
+            const int vis = std::max(1, (bodyY + bodyH - y) / rh);
+            int selAt = 0;
+            for (size_t e = 0; e < ents.size(); ++e) if (ents[e].row == bookSel) selAt = int(e);
+            const int top = std::clamp(selAt - vis / 2, 0, std::max(0, int(ents.size()) - vis));
+            if (top > 0) L.text(listX + listW - 6 * u, y - 4 * u, u, UI_UP, kDim, 0, false);
+            for (int e = top; e < int(ents.size()) && e < top + vis; ++e, y += rh) {
+              const Ent &en = ents[size_t(e)];
+              if (en.row == -1) { L.bold(listX, y + 2 * u, u, en.head.c_str(), en.head[0] == 'E' ? 0xff9cf0 : kCyan); continue; }
+              if (en.row == -2) { L.text(listX + 2 * u, y + u, u, "None - ask someone what they need", kDim); continue; }
+              const BookRow &r = rows[size_t(en.row)];
+              const bool sel = en.row == bookSel;
+              if (sel) L.round(listX - 2 * u, y - u, listW + 2 * u, rh, 2 * u, 0x355a80, kSelect, 230, std::max(1, u / 2), 0x5a8ac0, 200);
+              if (r.kind == 0) {
+                const Errand &er = r.idx == 0 ? village.errand : village.queued[size_t(r.idx - 1)];
+                std::string t = village.errandLine(vc, er);
+                if (t.rfind("ERRAND: ", 0) == 0) t = t.substr(8);
+                const bool on = r.idx == 0 && trackNpc < 0;
+                L.text(listX + 2 * u, y + u, u, on ? UI_ARROW : UI_BULLET, on ? 0xff9cf0 : kDim, 0, false);
+                L.text(listX + 9 * u, y + u, u, fit(nice(t), listW - 11 * u).c_str(), on ? 0xffc8f8 : 0xd8b0d8);
+                continue;
+              }
+              const int i = r.idx, lv = village.level(i);
+              const NpcMemory &m = village.mem[size_t(i)];
+              badge(listX, y, 8 * u, i);
+              // status marks at the right: upset, wants a hand, your sweetheart, followed
+              std::string marks; uint32_t mc = kText;
+              if (village.upset(i)) { marks = "!"; mc = kBad; }
+              else if (size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i)) { marks = UI_STAR; mc = kGold; }
+              else if (village.sweet == i) { marks = UI_HEART; mc = kPink; }
+              else if (trackNpc == i) { marks = UI_ARROW; mc = kCyan; }
+              const int hw = heartsW(u), right = listX + listW - 2 * u;
+              if (!village.passed(i)) hearts(right - hw, y + u, lv, u);
+              else L.text(right - UiList::textWidth("remembered", u), y + u, u, "remembered", kDim);
+              const int mw = marks.empty() ? 0 : UiList::textWidth(marks.c_str(), u, 1) + 3 * u;
+              if (!marks.empty()) L.bold(right - hw - mw, y + u, u, marks.c_str(), mc);
+              L.text(listX + 11 * u, y + u, u, fit(crowd->name(i), right - hw - mw - listX - 13 * u, u, sel ? 1 : 0).c_str(),
+                     trackNpc == i ? kCyan : village.passed(i) ? kMuted : kText, sel ? 1 : 0);
+              (void)m;
+            }
+            if (top + vis < int(ents.size())) L.text(listX + listW - 6 * u, bodyY + bodyH - 3 * u, u, UI_DOWN, kDim, 0, false);
+
+            // ---- the chosen one, on the right
+            const int px = paneX, pw = paneW, maxY = bodyY + bodyH;
+            if (size_t(bookSel) < rows.size() && rows[size_t(bookSel)].kind == 1) {
+              const int i = rows[size_t(bookSel)].idx, lv = village.level(i);
+              const NpcMemory &m = village.mem[size_t(i)];
+              const NpcBody &nb = crowd->body(i);
+              const int g0 = crowd->groupOf(i);
+              const std::string home = size_t(g0) < vc.villages.size() && !vc.villages[size_t(g0)].empty() ? vc.villages[size_t(g0)] : std::string("the village");
+              const int jb = village.job(i), rj = size_t(i) < village.retiredJob.size() ? village.retiredJob[size_t(i)] : kJobNone;
+              const int age = int(village.ageOf(vc, i));
+              const bool selfKnown = m.tasteKnown & 8;
+              // header: badge, name, who they are; tags at the right
+              const int bd = 22 * u;
+              badge(px, bodyY, bd, i);
+              const int hx = px + bd + 6 * u;
+              L.bold(hx, bodyY + u, u + 1, crowd->name(i), 0xffffff);
+              std::string who = jb != kJobNone ? nice(kJobName[jb]) : rj != kJobNone ? "Retired " + std::string(kJobName[rj]) : village.young(vc, i) ? std::string("Too young to work") : std::string("Keeps a quiet life");
+              who += std::string("  " UI_BULLET "  ") + home;
+              if (selfKnown) who += std::string("  " UI_BULLET "  ") + std::to_string(age);
+              L.text(hx, bodyY + 13 * u, u, fit(who, pw - bd - 6 * u).c_str(), kMuted);
+              {
+                std::vector<std::pair<std::string, uint32_t>> tags;
+                if (village.passed(i)) tags.push_back({"REMEMBERED", kMuted});
+                if (village.upset(i)) tags.push_back({"UPSET", kBad});
+                if (village.sweet == i) tags.push_back({village.sweetStage == kMarried ? "PARTNER" : village.sweetStage == kEngaged ? "ENGAGED" : "SWEETHEART", kPink});
+                if (trackNpc == i) tags.push_back({"FOLLOWING", kCyan});
+                int tx = px + pw;
+                for (const auto &tg : tags) {
+                  const int gw = UiList::textWidth(tg.first.c_str(), u, 1) + 6 * u;
+                  tx -= gw;
+                  L.pill(tx, bodyY + u, gw, 9 * u, tg.second, 55);
+                  L.bold(tx + 3 * u, bodyY + 2 * u, u, tg.first.c_str(), tg.second);
+                  tx -= 3 * u;
+                }
+              }
+              int y2 = bodyY + bd + 5 * u;
+              if (village.passed(i)) {
+                L.text(px, y2, u, (std::string("Passed on at ") + std::to_string(village.passedAge[size_t(i)]) + ", on day " + std::to_string(village.passedDay[size_t(i)] + 1) + ".").c_str(), kText);
+                y2 += lineH;
+                L.text(px, y2, u, "Remembered with a stone by the green.", kMuted);
+                y2 += lineH + 4 * u;
+              } else {
+                // the bond: their level, a bar to the next, how far to go
+                const int next = lv == 0 ? 20 : lv == 1 ? 50 : lv == 2 ? 80 : -1;
+                const std::string lvName = nice(lv ? kFriendLevel[lv] : "STRANGER");
+                const int lw2 = L.bold(px, y2, u, lvName.c_str(), levelCol(lv));
+                const int bx2 = px + std::max(lw2, UiList::textWidth("Close friend", u, 1)) + 6 * u, bw2 = std::clamp(pw - (bx2 - px) - 80 * u, 24 * u, 90 * u);
+                L.round(bx2, y2 + u, bw2, 5 * u, 5 * u / 2, 0x2a303c, 0x343c4a);
+                const uint32_t lc = levelCol(lv);
+                L.round(bx2, y2 + u, std::max(5 * u, bw2 * m.friendship / 100), 5 * u, 5 * u / 2, lc, lc);
+                for (int t : {20, 50, 80}) L.rect(bx2 + bw2 * t / 100, y2, std::max(1, u / 2), 7 * u, 0x10141c, 200);
+                L.text(bx2 + bw2 + 4 * u, y2, u, fit(std::to_string(m.friendship) + (next > 0 ? "  " UI_BULLET "  " + std::to_string(next - m.friendship) + " more to " + nice(kFriendLevel[lv + 1]) : std::string("  " UI_BULLET "  the closest there is")),
+                                                     px + pw - (bx2 + bw2 + 4 * u)).c_str(), kMuted);
+                y2 += lineH + 6 * u;
+              }
+              std::vector<Sec> secs;
+              const char *q = "?";
+              if (!village.passed(i)) {
+                Sec ab{"ABOUT", {}};
+                ab.items.push_back(selfKnown ? It{"Age", std::to_string(age)} : It{"Age", q, kDim});
+                ab.items.push_back(selfKnown ? It{"Nature", nice(kNatureWords[std::clamp(vc.traitOf(i) % 10, 0, 9)])} : It{"Nature", q, kDim});
+                if (m.likeKnown) {
+                  ab.items.push_back({"Likes", nice(std::string("a ") + kErrandItems[Village::likes(vc, i)][0])});
+                  ab.items.push_back({"Dislikes", nice(std::string("a ") + kErrandItems[Village::dislikes(vc, i)][0])});
+                } else ab.items.push_back({"Likes", q, kDim});
+                ab.items.push_back((m.tasteKnown & 1) ? It{"Loves", nice(kLoveWords[village.loveAct(vc, i)])} : It{"Loves", q, kDim});
+                ab.items.push_back((m.tasteKnown & 2) ? It{"Can't abide", nice(kHateWords[village.hateAct(vc, i)])} : It{"Can't abide", q, kDim});
+                if (m.tasteKnown & 4) ab.items.push_back({"In love", nice(kHeartName[Village::heartOf(vc, i)])});
+                if (m.tasteKnown & 16) { It c{"Color", nice(kDyes[village.favDye(vc, i)].name)}; c.swatch = favRgb(i); ab.items.push_back(c); }
+                else ab.items.push_back({"Color", q, kDim});
+                // how to find out more
+                std::string how = !selfKnown ? "Ask about themselves" : "";
+                if (!m.likeKnown) how += (how.empty() ? "" : "; ") + std::string(lv ? "ask what they like" : "once friendly, ask what they like");
+                if (!(m.tasteKnown & 3) && how.size() < 40) how += (how.empty() ? "Spend" : "; spend") + std::string(" time together");
+                if (!how.empty()) { how[0] = char(std::toupper((unsigned char)how[0])); ab.items.push_back({"", how + ".", kDim}); }
+                secs.push_back(ab);
+              }
+              {  // family: those you've met by name (and your friendship with each), absent ones once they've told you
+                Sec fa{"FAMILY", {}};
+                const std::string sur = families.surnameOf(i);
+                const std::vector<Village::KinFact> ff = village.familyFacts(vc, i);
+                int unmet = 0;
+                for (size_t k = 0; k < ff.size(); ++k) {
+                  const Village::KinFact &f = ff[k];
+                  if (f.who >= 0 && village.mem[size_t(f.who)].talks > 0) {
+                    It t{nice(kKinWord[f.kind]), crowd->name(f.who)};
+                    t.hearts = village.passed(f.who) ? -1 : village.level(f.who);
+                    if (village.passed(f.who)) t.text += " (passed on)";
+                    fa.items.push_back(t);
+                  } else if (f.who < 0 && int(k) < m.kinTold) {
+                    const Absent &abs = families.gone[size_t(i)][size_t(f.gone)];
+                    fa.items.push_back({nice(kKinWord[abs.kin]), abs.name + (abs.where == kGoneLate ? std::string(", late") : std::string(", in the city")), kMuted});
+                  } else if (f.who >= 0) ++unmet;
+                }
+                if (unmet) fa.items.push_back({"", std::to_string(unmet) + (unmet == 1 ? " relative" : " relatives") + " you've not met", kDim});
+                if (fa.items.empty() && !sur.empty()) fa.items.push_back({"", "No one else on the island", kDim});
+                if (!sur.empty()) fa.title = "THE " + upperS(sur) + " FAMILY";
+                int st = 0;
+                const int p = village.partnerOf(vc, i, &st);
+                bool wed = false;
+                for (const Village::Couple &e : village.couples) wed = wed || ((e.a == i || e.b == i) && e.stage == kMarried);
+                if (p >= 0 && st != kMarried) {
+                  int wd = -1;
+                  for (const Village::Couple &e : village.couples) if ((e.a == i || e.b == i) && e.stage == kEngaged) wd = e.wedDay;
+                  fa.items.push_back({"", st == kEngaged ? "Engaged to " + std::string(crowd->name(p)) + (wd == day ? " - the wedding is today at 3" : wd == day + 1 ? " - the wedding is tomorrow" : std::string())
+                                                         : "Courting " + std::string(crowd->name(p)), kPink});
+                } else if (p >= 0 && wed) fa.items.push_back({"", "Newly married to " + std::string(crowd->name(p)), kPink});
+                const Village::Match &mt = village.match;
+                if (mt.a == i && mt.stage >= 1 && mt.stage <= 4) fa.items.push_back({"", "Sweet on " + std::string(crowd->name(mt.b)) + " - you're helping", kPink});
+                secs.push_back(fa);
+              }
+              if (!village.passed(i)) {  // how they get on with the others
+                Sec fr{"FRIENDS", {}};
+                const std::vector<int> fs = village.friendsOf(vc, i), rv = village.rivalsOf(vc, i);
+                auto names = [&](const std::vector<int> &v) { std::string t; for (size_t k = 0; k < v.size() && k < 4; ++k) t += (k ? ", " : "") + std::string(crowd->name(v[k])); return t; };
+                fr.items.push_back(fs.empty() ? It{"", "None to speak of", kDim} : It{"Close to", names(fs)});
+                const int qw = village.quarrelWith(i);
+                if (qw >= 0) fr.items.push_back({"", "Had words with " + std::string(crowd->name(qw)) + (lv ? " - you could help them make peace" : ""), kBad});
+                else if (!rv.empty()) fr.items.push_back({"At odds", names(rv)});
+                secs.push_back(fr);
+              }
+              {  // what you've done together, what you've said
+                Sec tg{"YOU TWO", {}};
+                if (village.sweet == i)
+                  tg.items.push_back({"", village.sweetStage == kCourting ? "Your sweetheart" + std::string(village.romanceCan(vc, i) == 0 ? " - you could propose" : "")
+                                         : village.sweetStage == kEngaged ? std::string("Engaged to you - the wedding is ") + (village.sweetWed == day ? "today at 3" : village.sweetWed == day + 1 ? "tomorrow at 3" : "in " + std::to_string(village.sweetWed - day) + " days")
+                                         : std::string("Your partner - ") + (village.marriedYears(day) ? "married " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " year" : " years") : "married on day " + std::to_string(village.sweetDay + 1)) +
+                                               (village.annivYears(day) ? (village.annivDone == day ? ", anniversary marked" : ", anniversary today!") : village.annivYears(day + 1) ? ", anniversary tomorrow" : ""), kPink});
+                for (const SharedMem *e : village.memories(i, 3)) { It t{"", nice(village.memoryTitle(vc, i, *e, true))}; t.bullet = true; tg.items.push_back(t); }
+                if (!m.told.empty()) {
+                  const ChatNote &n = m.told.back();
+                  static const char *kHow[kTones] = {"You told them", "You were kind", "You were rude", "You flirted", "", "", ""};
+                  tg.items.push_back({"", std::string(kHow[n.tone][0] ? kHow[n.tone] : "You said") + ": \"" + n.text + "\"", n.tone == kToneRude ? kBad : kBlue});
+                }
+                if (tg.items.empty()) tg.items.push_back({"", lv ? "Nothing much yet - do something together" : "You've only just met", kDim});
+                secs.push_back(tg);
+              }
+              if (!village.passed(i)) {  // right now
+                Sec nw{"NOW", {}};
+                const std::string where = village.ailing(i) ? "Unwell, keeping close to home" : crowd->atWork(i) ? "At work" : crowd->atHome(i, hour) ? "At home, at the table"
+                                        : nb.hidden ? "Indoors" : "Out and about";
+                const int dist = int(std::hypot(nb.pos.x - g.pos.x, nb.pos.z - g.pos.z) + 0.5f);
+                nw.items.push_back({"Where", where + ", " + std::to_string(dist) + " m away"});
+                std::string today = m.lastTalkDay == day ? "Talked" : "Not yet talked";
+                if (m.giftDay == day) today += ", gift given";
+                if (m.lentDay == day) today += ", helped at work";
+                nw.items.push_back({"Today", today, m.lastTalkDay == day ? kText : kMuted});
+                if (village.upset(i)) {
+                  const int why = m.upsetWhy;
+                  std::string r = why == kWhyDeclined ? "you turned them down once too often" : why == kWhyGift ? "that present" : why == kWhyForgot ? "you forgot your anniversary"
+                                : why == kWhyRude ? "what you said to them" : why == kWhyJealous ? "they saw you with someone else"
+                                : std::string("you know they can't abide ") + kHateWords[std::clamp(why, 0, kSocKinds - 1)];
+                  nw.items.push_back({"Upset", "Over " + r + ". Talk to them and say sorry.", kBad});
+                }
+                if (size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i))
+                  nw.items.push_back({"", UI_STAR " Wants a hand with something - ask what they need", kGold});
+                else if (crowd->atWork(i) && jb != kJobNone && m.lentDay != day) nw.items.push_back({"", "At work: you can lend a hand", kHint});
+                const int sk = village.storyNow(vc, i);
+                if (sk >= 0) {
+                  const int base = sk >= kStoryFirsts ? kStoryChapters : 0, done = std::min(std::max(m.story - base, 0), kStoryChapters);
+                  nw.items.push_back({"Story", nice(kStoryTitle[sk]) + " - " + (done >= kStoryChapters ? std::string("done") : std::to_string(done) + " of " + std::to_string(kStoryChapters) + " done") +
+                                                   (lv < 1 + (base > 0) ? std::string(" (once you're ") + nice(kFriendLevel[1 + (base > 0)]) + ")" : std::string())});
+                }
+                secs.push_back(nw);
+              }
+              drawSecs(secs, px, y2, pw, maxY);
+            } else if (size_t(bookSel) < rows.size()) {  // an errand
+              const BookRow &r = rows[size_t(bookSel)];
+              const Errand &er = r.idx == 0 ? village.errand : village.queued[size_t(r.idx - 1)];
+              std::string t = village.errandLine(vc, er);
+              if (t.rfind("ERRAND: ", 0) == 0) t = t.substr(8);
+              int y3 = bodyY;
+              L.bold(px, y3, u + 1, "Errand", 0xff9cf0);
+              y3 += 14 * u;
+              for (const std::string &l : wrapPx(nice(t), pw, u)) { L.text(px, y3, u, l.c_str(), kText); y3 += lineH; }
+              y3 += 4 * u;
+              L.text(px, y3, u, r.idx == 0 ? (trackNpc < 0 ? "You're on this one: the compass points the way." : "Press E to follow this one again.") : "Press E to follow this one instead.", kMuted);
             } else {
-            std::string where = village.ailing(i) ? "UNWELL, KEEPING CLOSE TO HOME" : crowd->atWork(i) ? "AT WORK" : crowd->atHome(i, hour) ? "AT HOME, AT THE TABLE"
-                              : nb.hidden ? "INDOORS" : "OUT AND ABOUT";
-            const int dist = int(std::hypot(nb.pos.x - g.pos.x, nb.pos.z - g.pos.z) + 0.5f);
-            ls.push_back({up(std::string(crowd->name(i)) + (village.job(i) != kJobNone ? std::string(" THE ") + kJobName[village.job(i)] : std::string())) + " - " + where + ", " + std::to_string(dist) + " M AWAY", 0xffffff});
-            const int next = lv == 0 ? 20 : lv == 1 ? 50 : lv == 2 ? 80 : -1;
-            ls.push_back({"FRIENDSHIP " + std::to_string(m.friendship) + " - " + (lv ? kFriendLevel[lv] : "STRANGER") +
-                          (next > 0 ? " - " + std::to_string(next - m.friendship) + " MORE TO " + kFriendLevel[lv + 1] : std::string()), 0xd8d8d8});
-            if (m.likeKnown) ls.push_back({up(std::string("LIKES A ") + kErrandItems[Village::likes(vc, i)][0] + ", NEVER A " + kErrandItems[Village::dislikes(vc, i)][0]), 0xd8d8d8});
-            else ls.push_back({lv ? "ASK THEM WHAT THEY LIKE" : "WHAT THEY LIKE: ASK ONCE YOU'RE FRIENDLY", 0x8a8a8a});
-            if (m.tasteKnown) {  // what they love to do with you, and can't abide (as far as you know)
-              std::string t = (m.tasteKnown & 1) ? std::string("LOVES ") + kLoveWords[village.loveAct(vc, i)] : std::string();
-              if (m.tasteKnown & 2) t += (t.empty() ? "" : ", ") + std::string("CAN'T ABIDE ") + kHateWords[village.hateAct(vc, i)];
-              ls.push_back({up(t), 0xd8d8d8});
-            }
-            if (m.tasteKnown & 4) ls.push_back({kHeartName[Village::heartOf(vc, i)], 0xd8d8d8});  // (how their heart goes, once you've found out)
-            if (village.upset(i)) ls.push_back({"UPSET WITH YOU - TALK TO THEM AND SAY SORRY", 0xffb080});
-            {  // how they get on with the others: their friends, and who they're at odds with
-              auto names = [&](const std::vector<int> &v) {
-                std::string t;
-                for (size_t k = 0; k < v.size() && k < 4; ++k) t += (k ? ", " : "") + up(crowd->name(v[k]));
-                return t;
-              };
-              const std::vector<int> fr = village.friendsOf(vc, i), rv = village.rivalsOf(vc, i);
-              const int q = village.quarrelWith(i);
-              ls.push_back({fr.empty() ? std::string("FRIENDS: NONE TO SPEAK OF") : "FRIENDS: " + names(fr), 0xd8d8d8});
-              if (q >= 0) ls.push_back({"HAD WORDS WITH " + up(crowd->name(q)) + (lv ? " - YOU COULD HELP THEM MAKE PEACE" : ""), 0xffb080});
-              else if (!rv.empty()) ls.push_back({"DOESN'T GET ON WITH " + names(rv), 0xd8d8d8});
-            }
-            {  // what you've done together (errand.hpp kMem): the latest three
-              const std::vector<const SharedMem *> sm = village.memories(i, 3);
-              std::string t;
-              for (const SharedMem *e : sm) {  // (short: as many as fit on the line)
-                const std::string one = village.memoryTitle(vc, i, *e, false);
-                if (!t.empty() && t.size() + 2 + one.size() > 50) break;
-                t += (t.empty() ? "" : ", ") + one;
-              }
-              if (!t.empty()) ls.push_back({"TOGETHER: " + t, 0xc8e0ff});
-            }
-            if (!m.told.empty()) {  // the last thing you said to them that stuck (Village::noteSaid)
-              const ChatNote &n = m.told.back();
-              std::string t = up(n.text);
-              if (t.size() > 44) { t.resize(41); t += "..."; }
-              static const char *kHow[kTones] = {"YOU TOLD THEM", "YOU WERE KIND", "YOU WERE RUDE", "YOU FLIRTED", "", "", ""};
-              ls.push_back({std::string(kHow[n.tone][0] ? kHow[n.tone] : "YOU SAID") + ": " + t, n.tone == kToneRude ? 0xffb080u : 0xc8e0ffu});
-            }
-            {  // their family (family.hpp): those you've met by name, absent ones once they've told you; and their sweetheart
-              const std::vector<Village::KinFact> ff = village.familyFacts(vc, i);
-              std::string t; int unmet = 0, shown = 0;
-              for (size_t k = 0; k < ff.size(); ++k) {
-                const Village::KinFact &f = ff[k];
-                std::string one;
-                if (f.who >= 0 && village.mem[size_t(f.who)].talks > 0) one = up(std::string(kKinWord[f.kind]) + " " + crowd->name(f.who));
-                else if (f.who < 0 && int(k) < m.kinTold) {
-                  const Absent &ab = families.gone[size_t(i)][size_t(f.gone)];
-                  one = up((ab.where == kGoneLate ? "LATE " : "") + std::string(kKinWord[ab.kin]) + " " + ab.name + (ab.where == kGoneLate ? "" : " IN THE CITY"));
-                } else if (f.who >= 0) ++unmet;
-                if (one.empty()) continue;
-                if (shown == 3) { ++unmet; continue; }
-                t += (shown++ ? ", " : "") + one;
-              }
-              if (unmet) t += (shown ? ", " : "") + std::to_string(unmet) + (shown ? " MORE" : " RELATIVES") + " YOU'VE NOT MET";
-              const std::string sur = up(families.surnameOf(i));
-              if (!sur.empty()) ls.push_back({"THE " + sur + " FAMILY" + (t.empty() ? std::string(" - NONE ELSE ON THE ISLAND") : " - " + t), 0xe8c8a0});
-              int st = 0;
-              const int p = village.partnerOf(vc, i, &st);
-              bool wed = false;
-              for (const Village::Couple &e : village.couples) wed = wed || ((e.a == i || e.b == i) && e.stage == kMarried);
-              if (p >= 0 && st != kMarried) {
-                int wd = -1;
-                for (const Village::Couple &e : village.couples) if ((e.a == i || e.b == i) && e.stage == kEngaged) wd = e.wedDay;
-                ls.push_back({st == kEngaged ? "ENGAGED TO " + up(crowd->name(p)) + (wd == day ? " - THE WEDDING IS TODAY AT 3" : wd == day + 1 ? " - THE WEDDING IS TOMORROW" : std::string())
-                                             : "COURTING " + up(crowd->name(p)), 0xffa0c0});
-              } else if (p >= 0 && wed) ls.push_back({"NEWLY MARRIED TO " + up(crowd->name(p)), 0xffa0c0});
-              const Village::Match &mt = village.match;
-              if (mt.a == i && mt.stage >= 1 && mt.stage <= 4) ls.push_back({"SWEET ON " + up(crowd->name(mt.b)) + " - YOU'RE HELPING", 0xffa0c0});
-              if (village.sweet == i)
-                ls.push_back({village.sweetStage == kCourting ? "YOUR SWEETHEART" + std::string(village.romanceCan(vc, i) == 0 ? " - YOU COULD PROPOSE" : "")
-                              : village.sweetStage == kEngaged ? std::string("ENGAGED TO YOU - THE WEDDING IS ") + (village.sweetWed == day ? "TODAY AT 3" : village.sweetWed == day + 1 ? "TOMORROW AT 3" : "IN " + std::to_string(village.sweetWed - day) + " DAYS")
-                              : std::string("YOUR PARTNER - ") + (village.marriedYears(day) ? "MARRIED " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " YEAR" : " YEARS") : "MARRIED ON DAY " + std::to_string(village.sweetDay + 1)) +
-                                  (village.annivYears(day) ? (village.annivDone == day ? " - ANNIVERSARY MARKED" : " - ANNIVERSARY TODAY") : village.annivYears(day + 1) ? " - ANNIVERSARY TOMORROW" : ""), 0xff80b0});
-            }
-            const int sk = village.storyNow(vc, i);
-            if (sk >= 0) {
-              const int base = sk >= kStoryFirsts ? kStoryChapters : 0, done = std::min(std::max(m.story - base, 0), kStoryChapters);
-              ls.push_back({up(std::string("STORY: ") + kStoryTitle[sk]) + " - " + (done >= kStoryChapters ? std::string("DONE") : std::to_string(done) + " OF " + std::to_string(kStoryChapters) + " DONE") +
-                            (lv < 1 + (base > 0) ? std::string(" - ONCE YOU'RE ") + kFriendLevel[1 + (base > 0)] : std::string()), 0xd8d8d8});
-            }
-            std::string today = m.lastTalkDay == day ? "TODAY: TALKED" : "TODAY: NOT YET TALKED";
-            if (m.giftDay == day) today += ", GIFT GIVEN";
-            if (m.lentDay == day) today += ", HELPED AT WORK";
-            else if (crowd->atWork(i) && village.job(i) != kJobNone) today += " - AT WORK: YOU CAN LEND A HAND";
-            ls.push_back({today, 0xd8d8d8});
-            if (size_t(i) < village.needs.size() && village.needs[size_t(i)].kind != kNeedNone && !village.givesErrand(i))
-              ls.push_back({"WANTS A HAND WITH SOMETHING - ASK THEM WHAT THEY NEED", 0xffd040});
-            }
-          } else if (size_t(bookSel) < rows.size()) {
-            ls.push_back({rows[size_t(bookSel)].idx == 0 ? (trackNpc < 0 ? "YOU'RE ON THIS ONE: THE COMPASS POINTS THE WAY" : "E  FOLLOW THIS ONE AGAIN") : "E  FOLLOW THIS ONE INSTEAD", 0xd8d8d8});
-          }
-          ls.push_back({"", 0});
-          ls.push_back({"W S  CHOOSE    E  FOLLOW    D  LIFE GOALS    J  CLOSE", 0xc8ffe0});
-          }
-          const int barW = 40 * u, lh = 10 * u;
-          int tw = 0;
-          for (const Ln &l : ls) tw = std::max(tw, UiList::textWidth(l.t.c_str(), u) + (l.bar >= 0 ? barW + 6 * u : 0));
-          const int bw = tw + 12 * u, bh = int(ls.size()) * lh + 8 * u, bx = W / 2 - bw / 2, by = std::max(4 * u, H / 2 - bh / 2);
-          L.rect(bx, by, bw, bh, 0x000000, 190);
-          for (size_t n = 0; n < ls.size(); ++n) {
-            const int y = by + 4 * u + int(n) * lh;
-            if (ls[n].sel) L.rect(bx + 2 * u, y - u, bw - 4 * u, lh, 0x305060, 200);
-            if (!ls[n].t.empty()) L.text(bx + 6 * u, y, u, ls[n].t.c_str(), ls[n].c);
-            if (ls[n].bar >= 0) {
-              const int x0 = bx + 6 * u + UiList::textWidth(ls[n].t.c_str(), u) + 4 * u, lv = friendLevel(ls[n].bar);
-              L.rect(x0, y + u, barW, 5 * u, 0x303030);
-              L.rect(x0, y + u, std::max(1, barW * ls[n].bar / 100), 5 * u, lv >= 3 ? 0xffd040 : lv == 2 ? 0x8ce070 : lv == 1 ? 0x60b0e0 : 0x909090);
-              for (int t : {20, 50, 80}) L.rect(x0 + barW * t / 100, y, std::max(1, u / 2), 7 * u, 0x000000);
+              L.text(px, bodyY, u, "No one yet - talk to a villager, and they'll be here.", kMuted);
             }
           }
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
-        if (game && village.bagSlot(0) >= 0) {
-          std::string b = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE:" : "BAG:";
+        if (game && village.bagSlot(0) >= 0 && !bookOpen) {
+          const char *head = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE" : "BAG";
+          struct Slot { std::string key, what; };
+          std::vector<Slot> sl;
           for (int k = 0; k < 9; ++k) {
             const int it = village.bagSlot(k);
             if (it < 0) break;
-            b += "  " + std::to_string(k + 1) + " " + kErrandItems[it][1];
-            if (village.bag[size_t(it)] > 1) b += " X" + std::to_string(village.bag[size_t(it)]);
+            std::string w = kErrandItems[it][1];
+            if (!w.empty()) w[0] = char(std::toupper((unsigned char)w[0]));
+            if (village.bag[size_t(it)] > 1) w += " x" + std::to_string(village.bag[size_t(it)]);
+            sl.push_back({std::to_string(k + 1), w});
           }
-          for (char &ch : b) ch = char(std::toupper((unsigned char)ch));
-          const int bw = UiList::textWidth(b.c_str(), u) + 4 * u, bh = 9 * u + 2 * u;
-          const bool beside = W - 12 - bw > 12 + tw + 4 * u + 4 * u;  // room right of the controls?
+          int bw = UiList::textWidth(head, u, 1) + 4 * u;
+          for (const Slot &e : sl) bw += UiList::hintWidth(u, e.key.c_str(), e.what.c_str()) + 4 * u;
+          bw += 2 * u;
+          const int bh = 12 * u;
+          const bool beside = W - 12 - bw > 12 + tw + 6 * u + 4 * u;  // room right of the controls?
           const int bx = beside ? W - 12 - bw : 12, byy = beside ? H - 12 - bh : by - bh - 2 * u;
           if (!beside) bottomTop = byy;
-          L.rect(bx, byy, bw, bh, 0x000000, 130);
-          L.text(bx + 2 * u, byy + 2 * u, u, b.c_str(), 0xffe0a0);
+          L.panel(bx, byy, bw, bh, 190, 0x2a2820, 0x16140f);
+          int x = bx + 3 * u;
+          x += L.bold(x, byy + 3 * u, u, head, 0xffd98a) + 4 * u;
+          for (const Slot &e : sl) x += L.hint(x, byy + 3 * u, e.key.c_str(), e.what.c_str(), 0xffe8c0) + 4 * u;
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
         if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
+          size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
+          std::string talkTag;
           uint32_t col = 0xffffff;
           if (naming && (namingPet >= 0 || namingKid >= 0)) {  // typing a pet's name (or your baby's)
             lines.push_back("NAME YOUR " + std::string(namingKid >= 0 ? "BABY" : pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf)); cols.push_back(0xffd040);
@@ -6399,42 +6701,27 @@ int main(int argc, char **argv) {
                             : nearFurn == kFurnWardrobe ? "E  YOUR WARDROBE" : "E  COOK AT THE FIRE");
             col = 0xc8ffe0;
           } else if (talkNpc >= 0) {
-            const int maxC = std::max(20, std::min(56, int(W * 0.6f) / (6 * u)));
+            const int maxW = std::max(160 * u, std::min(330 * u, int(W * 0.6f)));
             const int mk = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : kMoodContent;  // (and how they seem)
-            auto wrapIn = [&](const std::string &text, size_t first) {  // word wrap onto lines (first: the prefix's width on the first line)
-              std::string cur, word; size_t lim = size_t(maxC) - std::min(first, size_t(maxC) / 2);
-              for (size_t k = 0; k <= text.size(); ++k) {
-                char c = k < text.size() ? text[k] : ' ';
-                if (c != ' ') { word += c; continue; }
-                if (!cur.empty() && cur.size() + 1 + word.size() > lim) { lines.push_back(cur); cur.clear(); lim = size_t(maxC); }
-                cur += (cur.empty() ? "" : " ") + word; word.clear();
-              }
-              if (!cur.empty()) lines.push_back(cur);
-            };
+            auto wrapIn = [&](const std::string &text, size_t) { for (const std::string &l : wrapPx(text, maxW, u)) lines.push_back(l); };
             size_t nameAt = 0;  // (the name's line: your typed words can come first)
             if (talkInfo.sp.typed && talkInfo.name == crowd->name(talkNpc) && !typing) {  // what you said, above their answer
-              std::string y = "YOU: " + caps(talkInfo.sp.said);
-              wrapIn(y, 0);
+              wrapIn("You: " + talkInfo.sp.said, 0);
               cols.resize(lines.size(), 0x9ab8ff);
               nameAt = lines.size();
             }
-            lines.push_back(std::string(crowd->name(talkNpc)) + (village.upset(talkNpc) ? std::string(" - UPSET WITH YOU") : mk != kMoodContent ? std::string(" - ") + kMoodName[mk] : std::string()) + ":");
+            talkHead = nameAt;
+            talkTag = village.upset(talkNpc) ? std::string("UPSET WITH YOU") : mk != kMoodContent ? std::string(kMoodName[mk]) : std::string();
+            lines.push_back(std::string(crowd->name(talkNpc)));
             if (nameAt > 0) cols.push_back(0xffd040);
-            std::string cur, word;
-            for (size_t k = 0; k <= talkText.size(); ++k) {  // word wrap
-              char c = k < talkText.size() ? talkText[k] : ' ';
-              if (c != ' ') { word += c; continue; }
-              if (!cur.empty() && int(cur.size() + 1 + word.size()) > maxC) { lines.push_back(cur); cur.clear(); }
-              cur += (cur.empty() ? "" : " ") + word; word.clear();
-            }
-            if (!cur.empty()) lines.push_back(cur);
+            wrapIn(talkText, 0);
             if (typing) {  // your own words, as you type them
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
-              const std::string t = caps(typeBuf) + (frameCounter / 20u % 2u ? "_" : " ");
-              wrapIn("SAY: " + t, 0);
+              const std::string t = typeBuf + (frameCounter / 20u % 2u ? "_" : " ");
+              wrapIn("Say: " + t, 0);
               cols.resize(lines.size(), 0xffffff);
-              lines.push_back("ENTER: SAY IT    ESC: BACK"); cols.push_back(0xffd040);
+              lines.push_back("ENTER  Say it    ESC  Back"); cols.push_back(0xffd040);
             } else if (!talkReq && proposing) {  // their suggestion: yes or no
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
@@ -6513,26 +6800,123 @@ int main(int argc, char **argv) {
             lines.push_back(p);
             col = 0xc8ffe0;
           }
+          // a line "K  what" (K a key: a digit, a letter, ESC, ENTER...) is drawn as a keycap and its words
+          auto keyOf = [](const std::string &l, std::string &key, std::string &rest) {
+            const size_t sp = l.find("  ");
+            if (sp == std::string::npos || sp == 0 || sp > 9) return false;
+            key = l.substr(0, sp);
+            for (char ch : key) if (!(std::isupper((unsigned char)ch) || std::isdigit((unsigned char)ch) || ch == ' ')) return false;
+            rest = l.substr(sp + 2);
+            while (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+            return true;
+          };
+          // "A  this    B  that": pairs, each a keycap and its words (the first may be words alone: key "")
+          auto split = [&](const std::string &l) {
+            std::vector<std::pair<std::string, std::string>> v;
+            size_t at = 0;
+            while (at < l.size()) {
+              size_t e = l.find("    ", at);
+              const std::string part = l.substr(at, e == std::string::npos ? std::string::npos : e - at);
+              std::string k, r;
+              if (!keyOf(part, k, r)) {
+                if (at != 0) return std::vector<std::pair<std::string, std::string>>{};
+                k.clear(); r = part;
+              }
+              v.push_back({k, r});
+              if (e == std::string::npos) break;
+              at = e + 4;
+            }
+            return v;
+          };
+          // a line ending "  E: BACK" (a menu's heading): the words, and a keycap with "Back" at the right
+          std::vector<char> back(lines.size(), 0);
+          for (size_t k = 0; k < lines.size(); ++k) {
+            const size_t at = lines[k].rfind("  E: BACK");
+            if (at != std::string::npos && at + 9 == lines[k].size()) { back[k] = 1; lines[k] = lines[k].substr(0, at); }
+          }
+          const int backW = UiList::hintWidth(u, "E", "Back");
+          // the lines in capitals in sentence case (the keys stay as they are; not while typing a name)
+          for (size_t k = 0; k < lines.size() && !naming; ++k) {
+            if (talkNpc >= 0 && k == talkHead) continue;
+            const auto pr = split(lines[k]);
+            if (pr.empty()) { lines[k] = sent(lines[k]); continue; }
+            std::string j;
+            for (size_t q = 0; q < pr.size(); ++q) j += (q ? "    " : "") + (pr[q].first.empty() ? std::string() : pr[q].first + "  ") + sent(pr[q].second);
+            lines[k] = j;
+          }
+          auto lineW = [&](const std::string &l, size_t k) {
+            if (talkNpc >= 0 && k == talkHead) return UiList::textWidth(l.c_str(), u + 1, 1) + (talkTag.empty() ? 0 : UiList::textWidth(talkTag.c_str(), u, 1) + 8 * u);
+            const auto pr = split(l);
+            if (pr.empty()) return UiList::textWidth(l.c_str(), u);
+            int w = 0;
+            for (size_t q = 0; q < pr.size(); ++q)
+              w += (pr[q].first.empty() ? UiList::textWidth(pr[q].second.c_str(), u) : UiList::hintWidth(u, pr[q].first.c_str(), pr[q].second.c_str())) + (q + 1 < pr.size() ? 6 * u : 0);
+            return w;
+          };
           int tw = 0;
-          for (auto &l : lines) tw = std::max(tw, UiList::textWidth(l.c_str(), u));
+          for (size_t k = 0; k < lines.size(); ++k) tw = std::max(tw, lineW(lines[k], k) + (back[k] ? backW + 8 * u : 0));
           const bool petBox = talkNpc < 0 && (petOpen >= 0 || naming);  // (up on the left: the pet's on the ground near you, low on the screen)
-          const int lh = 10 * u, bh = int(lines.size()) * lh + 3 * u, bx = petBox ? std::max(4 * u, W / 4 - tw / 2 - 4 * u) : W / 2 - tw / 2 - 4 * u,
+          const int lh = 11 * u, headH = talkNpc >= 0 ? 4 * u : 0, bh = int(lines.size()) * lh + 5 * u + headH,
+                    bx = petBox ? std::max(4 * u, W / 4 - tw / 2 - 6 * u) : W / 2 - tw / 2 - 6 * u,
                     by = petBox ? std::min(112 * u, bottomTop - 2 * u - bh)  // (below the top lines and messages)
                                 : std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
-          L.rect(bx, by, tw + 8 * u, bh, 0x000000, 160);
-          for (size_t k = 0; k < lines.size(); ++k)
-            L.text(bx + 4 * u, by + 2 * u + int(k) * lh, u, lines[k].c_str(), k < cols.size() ? cols[k] : talkNpc >= 0 && k == 0 ? 0xffd040 : col);
+          L.panel(bx, by, tw + 12 * u, bh, 215);
+          boxes.push_back({bx, by, bx + tw + 12 * u, by + bh});
+          int y = by + 3 * u;
+          for (size_t k = 0; k < lines.size(); ++k) {
+            const uint32_t c = k < cols.size() ? cols[k] : talkNpc >= 0 && k == talkHead ? 0xffd040 : col;
+            std::string key, rest;
+            if (talkNpc >= 0 && k == talkHead) {  // their name, larger, with how they seem in a tag beside it; a rule under it
+              const int nw = L.bold(bx + 6 * u, y - u / 2, u + 1, lines[k].c_str(), uicol::kGold);
+              if (!talkTag.empty()) {
+                const int gw = UiList::textWidth(talkTag.c_str(), u, 1);
+                const uint32_t tc = village.upset(talkNpc) ? uicol::kBad : uicol::kBlue;
+                L.pill(bx + 6 * u + nw + 4 * u, y, gw + 4 * u, 9 * u, tc, 60);
+                L.bold(bx + 6 * u + nw + 6 * u, y + u, u, talkTag.c_str(), tc);
+              }
+              y += lh + u;
+              L.rule(bx + 6 * u, y - 2 * u, tw);
+              y += headH - u;
+              continue;
+            }
+            const auto pr = split(lines[k]);
+            if (!pr.empty()) {
+              int x = bx + 6 * u;
+              for (const auto &p2 : pr) x += (p2.first.empty() ? L.text(x, y, u, p2.second.c_str(), c) : L.hint(x, y + u / 2, p2.first.c_str(), p2.second.c_str(), c)) + 6 * u;
+            } else if (!lines[k].empty()) L.text(bx + 6 * u, y, u, lines[k].c_str(), c);
+            if (back[k]) L.hint(bx + 6 * u + tw - backW, y + u / 2, "E", "Back", uicol::kMuted);
+            y += lh;
+          }
         }
         if ((lendWho >= 0 || chopSpot >= 0) && crowd && !bookOpen) {  // lending a hand, splitting deadwood: how far along, above the talk box
           std::string h = chopSpot == kSiteSpot ? std::string("WORKING ON THE BRIDGE    W  STOP") : chopSpot >= 0 ? std::string("SPLITTING DEADWOOD    W  STOP") : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
           for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
-          const int tw = std::max(UiList::textWidth(h.c_str(), u), 90 * u), bw = tw + 8 * u, bh = 19 * u;
+          const int tw = std::max(UiList::textWidth(h.c_str(), u, 1), 90 * u), bw = tw + 12 * u, bh = 21 * u;
           const int bx = W / 2 - bw / 2, by = std::max(4 * u, int(H * 0.72f) - 60 * u - bh);
-          L.rect(bx, by, bw, bh, 0x000000, 160);
-          L.text(bx + 4 * u, by + 2 * u, u, h.c_str(), 0xffd040);
+          L.panel(bx, by, bw, bh, 210);
+          L.bold(bx + 6 * u, by + 3 * u, u, h.c_str(), uicol::kGold);
           const float fr = std::fmin(chopSpot >= 0 ? chopT / kChopTime : lendT / kLendTime, 1.f);
-          L.rect(bx + 4 * u, by + 12 * u, tw, 4 * u, 0x404040);
-          L.rect(bx + 4 * u, by + 12 * u, std::max(1, int(float(tw) * fr)), 4 * u, 0x8ce070);
+          L.round(bx + 6 * u, by + 13 * u, tw, 4 * u, 2 * u, 0x2a303c, 0x343c4a);
+          L.round(bx + 6 * u, by + 13 * u, std::max(4 * u, int(float(tw) * fr)), 4 * u, 2 * u, 0xa8f088, 0x6cc050);
+        }
+        if (toastT > 0.f && !toast.empty()) {
+          const std::string ts = sent(toast);
+          const int tw2 = UiList::textWidth(ts.c_str(), u, 1), cx = toastX, th = 14 * u;
+          // under the compass if that's clear of open boxes, else just above or below the first box it would cover
+          auto clear = [&](int y) {
+            if (y < 0 || y + th > H) return false;
+            for (const auto &b : boxes) if (cx + tw2 / 2 + 6 * u > b[0] && cx - tw2 / 2 - 6 * u < b[2] && y + th > b[1] && y < b[3]) return false;
+            return true;
+          };
+          int ly = toastY;
+          if (!clear(ly))
+            for (const auto &b : boxes) {
+              if (clear(b[1] - th)) { ly = b[1] - th; break; }
+              if (clear(b[3])) { ly = b[3]; break; }
+            }
+          L.panel(cx - tw2 / 2 - 6 * u, ly + u, tw2 + 12 * u, 12 * u, 225, 0x2c3a52, 0x1a2234);
+          L.rect(cx - tw2 / 2 - 6 * u + 2 * u, ly + u + 2 * u, std::max(2, u), 8 * u, uicol::kGold);  // (an accent at its left)
+          L.bold(cx - tw2 / 2, ly + 3 * u, u, ts.c_str(), 0xffffff);
         }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;
@@ -6540,11 +6924,18 @@ int main(int argc, char **argv) {
           L.rect(cx - 1, cy - 9, 2, 6, 0xffffff); L.rect(cx - 1, cy + 3, 2, 6, 0xffffff);
         }
       }
-      lastUi = L;
+      lastUi.x0 = L.x0; lastUi.y0 = L.y0; lastUi.x1 = L.x1; lastUi.y1 = L.y1;
       renderEv[0] = uiRenderer.draw(dev[cur], W, H);
+      if (profile) {  // the UI pass's GPU time (read 4 frames later: no wait)
+        static sycl::event ring[4]; static bool full[4] = {}; static double usum = 0; static int un = 0, rects = 0, texts = 0, got = 0;
+        const int r = un & 3;
+        if (full[r]) { usum += (ring[r].get_profiling_info<info::event_profiling::command_end>() - ring[r].get_profiling_info<info::event_profiling::command_start>()) * 1e-6; ++got; }
+        ring[r] = renderEv[0]; full[r] = true; rects += L.nRects; texts += L.nTexts;
+        if (++un % 120 == 0 && got) { printf("  UI pass %.3f ms (%d rects, %d texts)\n", usum / got, rects / 120, texts / 120); usum = 0; rects = texts = got = 0; }
+      }
     }
     if (showGraph) {  // last kGraphN frames' wall time; lines at 60 and 30 fps
-      UiList &L = graphRenderer.begin();
+      UiList &L = graphRenderer.begin(uiUnit);
       const int u = uiUnit, bw = u, gh = 40 * u, gw = kGraphN * bw;
       const float msMax = 50.f, pxPerMs = gh / msMax;
       float avg = 0, mx = 0;
@@ -6554,7 +6945,7 @@ int main(int argc, char **argv) {
       snprintf(t, sizeof t, "%.1f MS  %.0f FPS  MAX %.1f", avg, avg > 0 ? 1000.f / avg : 0.f, mx);
       const int boxW = std::max(gw, UiList::textWidth(t, u) + 4 * u), bx = W - 12 - boxW;
       const int gx = bx + boxW - gw, gy = 12 + 10 * u;  // bars right-aligned under the text
-      L.rect(bx, 12, boxW, gh + 10 * u, 0x000000, 140);
+      L.panel(bx, 12, boxW, gh + 10 * u, 180);
       L.text(bx + 2 * u, 12 + 2 * u, u, t);
       for (int k = 0; k < kGraphN; ++k) {
         float m = frameMs[(frameMsAt + k) % kGraphN];  // oldest first

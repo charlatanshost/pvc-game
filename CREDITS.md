@@ -1,5 +1,12 @@
 # Credits
 
+## Noto Sans (the UI font)
+
+The menus, the HUD and the villager book are set in Noto Sans, Regular and Bold, by Google, under the
+SIL Open Font License 1.1 (`assets/OFL-NotoSans.txt`). `tools/make_ui_font.py` bakes it into the
+glyph atlas `assets/ui_font.bin`; the few icons in that atlas (hearts, star, check, arrows) are drawn
+by the script itself.
+
 ## MakeHuman assets
 
 People are drawn with data from the MakeHuman community, fetched by `tools/get_makehuman.sh` into

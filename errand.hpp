@@ -144,7 +144,8 @@ struct NpcMemory {
   // at kUpsetAt they're upset with you (upsetDay, why: a kSoc act, kWhyDeclined or kWhyGift) until you
   // say sorry and they accept, or they let it go
   int hurt = 0, upsetDay = -1, upsetWhy = 0, amends = 0;
-  int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes)
+  int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes;
+                               // 8 they've told you about themselves (age, nature); 16 their favorite color)
   int jealousOf = -1;          // your sweetheart saw you being sweet on this villager (jealousLine; saved with hurt)
   int sorryDay = -1;           // the last day you said sorry (not saved)
   int coldDay = -1;            // the last day they greeted you coldly (not saved)
@@ -217,6 +218,9 @@ static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 2
 constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19, kWhyRude = 20;
 // How a villager's heart goes (Village::heartOf): steady; slow to warm; bold; or they'd rather stay friends
 enum { kHeartSteady = 0, kHeartSlow, kHeartBold, kHeartFriends };
+// A villager's nature in their own words (Village::askSelf; c.traitOf % 10)
+[[maybe_unused]] static const char *kNatureWords[10] = {"a cheerful sort", "a bit of a grump", "on the shy side", "curious about everything", "a dreamer",
+                                                         "a practical sort", "soft-hearted", "a joker", "wiser than I look", "a worrier"};
 [[maybe_unused]] static const char *kHeartName[] = {"STEADY IN LOVE", "SLOW TO WARM", "BOLD IN LOVE", "WOULD RATHER STAY FRIENDS"};
 // What each nature loves to do with you and can't abide (kSoc; a villager's own pick of each, Village::loveAct, hateAct)
 static const int kTraitLoves[10][3] = {{kSocDance, kSocHighFive, kSocCatch}, {kSocAsk, kSocPicnic, kSocChat}, {kSocCompliment, kSocPicnic, kSocAsk},
@@ -2404,7 +2408,7 @@ struct Village {
     if (level(i) >= 1 && mem[size_t(i)].likeKnown && !upset(i)) {  // asked again: what they like to do
       const int lv = loveAct(c, i), hv = hateAct(c, i);
       snprintf(w, sizeof w, "Besides that? I love %s. But I can't abide %s.", kLoveWords[lv], kHateWords[hv]);
-      mem[size_t(i)].tasteKnown = 3;
+      mem[size_t(i)].tasteKnown |= 3;
     } else if (level(i) >= 1) {
       snprintf(w, sizeof w, "Nothing makes my day like a %s. Just please, never a %s!", kErrandItems[likes(c, i)][0], kErrandItems[dislikes(c, i)][0]);
       mem[size_t(i)].likeKnown = 1;
@@ -4340,12 +4344,12 @@ struct Village {
   }
   // Asked about themselves: their age, their work and their village (the age the one number)
   void askSelf(const VillageCtx &c, int i, TalkSpecial &s) {
-    static const char *kNature[] = {"a cheerful sort", "a bit of a grump", "on the shy side", "curious about everything", "a dreamer",
-                                    "a practical sort", "soft-hearted", "a joker", "wiser than I look", "a worrier"};
+    const char *const *kNature = kNatureWords;
     const int age = int(ageOf(c, i));
     const int g = c.groupOf(i);
     const std::string vil = size_t(g) < c.villages.size() && !c.villages[size_t(g)].empty() ? c.villages[size_t(g)] : std::string("the village");
     const char *nature = kNature[std::clamp(c.traitOf(i), 0, 9)];
+    if (size_t(i) < mem.size()) mem[size_t(i)].tasteKnown |= 8;  // (the book shows their age and nature now)
     char w[240];
     if (age < 14) {
       snprintf(w, sizeof w, age < 4 ? "Me! I'm %d! ...Is it nap time?" : "I'm %d! I live in %s and I'm going to be the fastest runner on the whole island.",
@@ -4944,7 +4948,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[260], t[300];
     if (friendLevel(m.friendship) >= 2 && !m.sewnFor && int(clothes.size()) < kClothesMax) {
-      m.sewnFor = 1;
+      m.sewnFor = 1; m.tasteKnown |= 16;
       const int fd = favDye(c, i);
       const uint32_t h = talkHash(c.seed * 31u + uint32_t(i) * 101u + 3u);
       const int slot = h % 3u == 2u ? kWearHat : int(h % 2u);
@@ -4989,6 +4993,7 @@ struct Village {
       snprintf(t, sizeof t, "the traveller is wearing clothes you made for them. Say how pleased you are, warmly.");
     } else if (fav) {
       snprintf(w, sizeof w, "Oh, %s! That's my favorite color, you know. It suits you.", kDyes[fd].name);
+      m.tasteKnown |= 16;
       snprintf(t, sizeof t, "the traveller is wearing %s, your favorite color. Say so, delighted, and that it suits them.", kDyes[fd].name);
     } else if (other >= 0) {  // what someone else made you
       const char *by = c.names[size_t(other)];

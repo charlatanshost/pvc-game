@@ -1,0 +1,43 @@
+# screenshot fixture: a villager's profile in the book (screenshots/render.sh 124_villager_profile): Hugo, a friend
+# who has told you about himself, his tastes and his favorite color; three things done together; a kind word you said
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+day 2
+errand 6 2 -1 -1 11 3 0 0 8 -1
+queued 2 1 -1 0 0 0 0 0 6 -1 0.000 0.000
+queued 1 9 3 -1 2 0 0 0 1 -1 0.000 0.000
+favors 3
+villager 0 4 -1 -1 0 0 0 -1
+villager 1 12 -1 -1 2 0 2 -1
+villager 2 9 -1 -1 1 0 2 -1
+villager 3 2 -1 -1 0 0 0 -1
+villager 4 5 -1 -1 0 0 0 -1
+villager 5 6 -1 -1 1 0 1 -1
+villager 8 3 -1 -1 0 0 0 -1
+villager 9 7 -1 -1 1 0 1 -1
+friend 0 8 1 0 -1 -1 -1 -1
+friend 1 55 2 1 -1 -1 -1 -1
+friend 2 38 2 1 -1 2 -1 -1
+friend 3 5 0 0 -1 -1 -1 -1
+friend 4 19 1 0 -1 -1 -1 -1
+friend 5 24 2 0 -1 -1 -1 2
+friend 8 12 1 0 -1 -1 -1 -1
+friend 9 30 2 0 -1 -1 -1 -1
+bag 0 0 0 0 0 0 0 0 2 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+romance 1 -99 -1
+couple 2 4 0 1 -1
+kin 2 4 0
+hurt 1 0 -1 0 0 31 -1
+shared 1 0 0 -1 -1 2 -1
+shared 1 3 1 -1 -1 1 -1
+shared 1 9 1 -1 -1 1 -1
+told 1 1 1 0 Your boat is the finest on the lake

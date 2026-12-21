@@ -4,6 +4,7 @@
 // Build and run: tests/errand_test.sh
 #include "../errand.hpp"
 #include "../pet.hpp"
+#include "../uitext.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -18,6 +19,15 @@ static bool say(const char *who, const TalkSpecial &s) {
 }
 
 int main() {
+  {  // the UI's lines in capitals in sentence case (uitext.hpp): names keep their capitals
+    const std::vector<std::string> proper = {"mirror lake", "anton", "oakhollow"};
+    CHECK(uiSentence("FOLLOWING ANTON ON THE COMPASS", proper) == "Following Anton on the compass");
+    CHECK(uiSentence("TAKE THE FISH TO ANTON AT MIRROR LAKE", proper) == "Take the fish to Anton at Mirror Lake");
+    CHECK(uiSentence("I'M SURE I SAW ANTONIA", proper) == "I'm sure I saw antonia");  // (a name only as a whole word)
+    CHECK(uiSentence("Already in sentence case, Anton", proper) == "Already in sentence case, Anton");
+    CHECK(uiSentence("make friends here", proper, true) == "Make friends here");
+    CHECK(uiSentence("10:30  FAIR", proper) == "10:30  Fair" && uiSentence("", proper).empty());
+  }
   {  // typed lines: how they come across (dialogue.hpp chatTone)
     struct { const char *s; int tone; } kCases[] = {
         {"You're so stupid", kToneRude}, {"shut up!", kToneRude}, {"you're not stupid", kToneNone}, {"I'm sorry about earlier", kToneSorry},
@@ -1134,7 +1144,9 @@ int main() {
     CHECK(!w.outfitLine(cw, i, s));
     // their favorite color: pleased, once a day
     w.bag[size_t(kDyes[fd].item)] = 2;
+    CHECK(!(w.mem[size_t(i)].tasteKnown & 16));
     CHECK(w.dye(kWearTop, fd) == 0 && w.outfitLine(cw, i, s) && s.written.find(kDyes[fd].name) != std::string::npos);
+    CHECK(w.mem[size_t(i)].tasteKnown & 16);  // (the villager book shows their color now)
     printf("  favorite: %s\n", s.written.c_str());
     CHECK(w.mem[size_t(i)].friendship == 30 + kFriendOutfit);
     w.wear(kWearTop, 0); CHECK(w.outfitLine(cw, i, s));   // the linen tee again: remarked on
@@ -1790,7 +1802,9 @@ int main() {
       CHECK(v.mem[size_t(i)].kinTold == int(v.familyFacts(pc, i).size()));  // (all told: the villager book shows them)
     }
     v.askAbout(pc, 0, kAskFamily, s); CHECK(say(kNm[0], s) && s.written.find("Otto") != std::string::npos && s.written.find("lost") != std::string::npos);
+    v.mem[0].tasteKnown = 0;
     v.askAbout(pc, 0, kAskSelf, s); CHECK(say(kNm[0], s) && s.number == 30 && s.written.find("30") != std::string::npos);
+    CHECK(v.mem[0].tasteKnown == 8);  // (the villager book shows their age and nature now)
     v.askAbout(pc, 8, kAskSelf, s); CHECK(say(kNm[8], s) && s.written.find("retired") != std::string::npos);
     v.askAbout(pc, 4, kAskFriends, s); CHECK(say(kNm[4], s));
     v.askAbout(pc, 14, kAskYou, s); CHECK(say(kNm[14], s) && s.written.find("barely") != std::string::npos);
@@ -2073,7 +2087,8 @@ int main() {
         CHECK(q.upset(a) && q.mem[size_t(a)].upsetWhy == kWhyDeclined && q.greeting(fc, a, s) && say(kNm[a], s) && s.written.find("turned me down") != std::string::npos); }
       // asked what they like again: what they love to do, and can't abide
       { Village q = o; fresh(a, 60); q.mem[size_t(a)] = o.mem[size_t(a)];
-        q.askLike(fc, a, s); CHECK(say(kNm[a], s) && s.written.find("Besides that?") != std::string::npos && q.mem[size_t(a)].tasteKnown == 3); }
+        q.askLike(fc, a, s); CHECK(say(kNm[a], s) && s.written.find("Besides that?") != std::string::npos && q.mem[size_t(a)].tasteKnown == 3);
+        q.mem[size_t(a)].tasteKnown = 8 | 16; q.askLike(fc, a, s); CHECK(q.mem[size_t(a)].tasteKnown == (3 | 8 | 16)); }  // (what else they'd told you stays known)
     }
 
     printf("hearts:\n");

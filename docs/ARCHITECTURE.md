@@ -56,7 +56,8 @@ Three in-order SYCL queues on the PVC:
 | `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures |
 | `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
 | `staging.hpp` | Pinned (USM host) staging ring for per-frame uploads: `stage(&x, n)` so a `q.memcpy` doesn't block the CPU |
-| `ui.hpp` | GPU UI: bitmap font, per-frame draw list (rects + text) drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
+| `ui.hpp` | GPU UI: Noto Sans glyph atlas (assets/ui_font.bin), per-frame draw list (rounded rects, panels, keycaps, text) binned into tiles and drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
+| `uitext.hpp` | UI text helpers needing no GPU: `uiSentence` (a line in capitals in sentence case, names kept) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `human.hpp` | MakeHuman bodies (prototype): the pack, shape blends, skeleton and skinning, fitted clothes and hair, upload |
 | `wardrobe.hpp` | The wardrobe catalogue: every MakeHuman item by slot (catalog.txt), read on first use |
@@ -297,7 +298,12 @@ Results:
 
 **HUD and UI** (ui.hpp):
 - Every frame the host builds a `UiList` of rectangles and text runs. Widgets (`UiBuilder::slider`, `button`, `swatch`) hit-test the mouse as they are added (immediate mode).
-- `UiRenderer` uploads the list (from a ring of host copies) and one kernel draws it over the finished frame, covering only the UI's bounding box with 8x32 tiles.
+- **Rectangles** (`UiRect`): flat and sharp by default (bars, ticks). Optionally rounded, with a vertical gradient, a border band and a soft edge, from a rounded-box distance per pixel. `UiList::panel` is the standard box: a soft shadow under a dark gradient with a fine light edge. `keycap` and `hint` draw keys; `pill` a tag.
+- **Text:** Noto Sans Regular and Bold, pre-rendered (hinted, anti-aliased) for each UI scale 1-6 into one atlas by `tools/make_ui_font.py` (`assets/ui_font.bin`, loaded once by `uiFont()`), with a few drawn icons in codes 1-8 (`UI_HEART`, `UI_STAR`...). `UiList::text` lays a run out on the host (a pen position per character, `UiText::gx`); the kernel finds the character under a pixel by binary search over them and reads its coverage, with a soft shadow down and right. Widths are proportional (`UiList::textWidth`); `wrapPx` wraps to a width in pixels.
+- **Order:** items are drawn in the order added (`UiText::after` places each run among the rects), so a panel covers what was under it.
+- **Tiles:** before upload, `UiRenderer::bin` sorts the items into 32x32 pixel tiles (`binStart`, `binItem`, in order); each pixel visits only its tile's items. Only the used parts of the list are copied. Over `kMaxBin` entries, or `PVC_UI_NOBIN`, every pixel visits everything instead.
+- `UiRenderer` uploads the list (from a ring of host copies) and one kernel draws it over the finished frame, covering only the UI's bounding box with 8x32 work-groups.
+- **Words:** most of the game's lines are written in capitals. The HUD, the talk box's choices, messages and the book show them in sentence case (`uiSentence`), with villagers', families', villages' and places' names kept capitalized (main.cpp `properNames`). Villagers' own words were always in normal case.
 - The HUD (orb count, timer, help line, crosshair) and the customizer both use it.
 - The frame-time graph (F3) uses a second `UiRenderer`, so its bars don't stretch the HUD's box across the screen.
 - A click inside the previous frame's UI box goes to the UI, not to camera dragging.

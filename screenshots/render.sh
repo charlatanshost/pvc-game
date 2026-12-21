@@ -119,6 +119,8 @@ SHOTS=(
   "121_typed_talk|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=What:gift:would:you:like? PVC_DUMP_FRAMES=500"
   "122_typed_rude|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=You're:boring:and:stupid PVC_DUMP_FRAMES=320"
   "123_told_book|SAVE=screenshots/fixtures/told_save.txt PVC_BOOK=1 PVC_BOOKSEL=0"
+  "124_villager_profile|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3"
+  "125_refined_talk|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
 )
 
 for v in "${SHOTS[@]}"; do
