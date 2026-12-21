@@ -146,7 +146,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (const ChatNote &n : v.mem[i].told) fprintf(f, "told %zu %d %d %d %s\n", i, n.day, n.tone, n.recalled, n.text.c_str());  // what you said to them (the words last)
     {  // falling out with you, and their tastes you know
       const NpcMemory &m = v.mem[i];
-      if (m.hurt || m.upsetDay >= 0 || m.tasteKnown || m.jealousOf >= 0) fprintf(f, "hurt %zu %d %d %d %d %d %d\n", i, m.hurt, m.upsetDay, m.upsetWhy, m.amends, m.tasteKnown, m.jealousOf);
+      if (m.hurt || m.upsetDay >= 0 || m.tasteKnown || m.jealousOf >= 0) fprintf(f, "hurt %zu %d %d %d %d %d %d %d\n", i, m.hurt, m.upsetDay, m.upsetWhy, m.amends, m.tasteKnown, m.jealousOf, m.jealousBy);
     }
   }
   for (size_t i = 0; i < v.mem.size(); ++i)
@@ -340,11 +340,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
       }
     }
     else if (!strcmp(key, "hurt")) {
-      int i = -1, h = 0, ud = -1, why = 0, am = 0, tk = 0, jo = -1;
-      if (sscanf(v, "%d %d %d %d %d %d %d", &i, &h, &ud, &why, &am, &tk, &jo) >= 5 && i >= 0 && i < 256) {
+      int i = -1, h = 0, ud = -1, why = 0, am = 0, tk = 0, jo = -1, jb = -1;
+      if (sscanf(v, "%d %d %d %d %d %d %d %d", &i, &h, &ud, &why, &am, &tk, &jo, &jb) >= 5 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         NpcMemory &m = d.village.mem[size_t(i)];
-        m.hurt = h; m.upsetDay = ud; m.upsetWhy = why; m.amends = am; m.tasteKnown = tk; m.jealousOf = jo;
+        m.hurt = h; m.upsetDay = ud; m.upsetWhy = why; m.amends = am; m.tasteKnown = tk; m.jealousOf = jo; m.jealousBy = jb;
       }
     }
     else if (!strcmp(key, "shared")) {

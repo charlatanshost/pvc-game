@@ -169,7 +169,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_EMOTE` | off | `n` with `PVC_AUTOTALK`: emote n (1-8, the Z menu's order) on frame 60 (test aid) |
 | `PVC_MEET` | off | `a,b`: villager a appears beside villager b and they stop to talk (test aid; game only) |
 | `PVC_QUARREL` | off | `1`: every chat between villagers ends in a quarrel (test aid) |
-| `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines |
+| `PVC_TALKLOG` | off | `1`: print each villager line to the terminal, and whether it came from the model (with its time) or the written lines; and whether your sweetheart saw you being sweet on someone, or who'll tell them |
 | `PVC_CUSTOMIZE` | off | `1` starts in the character customizer |
 | `PVC_CUSTOMIZE_TAB` | `0` | customizer tab to open: 0 body, 1 face, 2 looks, 3 clothes |
 | `PVC_WARDROBE` | off | `1` with `PVC_CUSTOMIZE`: open it as at your wardrobe, so clothes can be changed (test aid) |
@@ -539,9 +539,14 @@ would rather stay friends with everyone: they turn you down kindly, with no hurt
 court anyone. Flirting goes the same way: the bold flirt back (and like you a little more for
 it), those who'd rather stay friends shrug it off with a smile, and the slow are flustered even
 when you're friends. Once you find out, the villager book says how their heart goes. Your sweetheart
-can be jealous: a compliment, a hug or a dance with someone else where they can see (within
-about 30 m) hurts them. They'll mention it ("I saw you with Elin earlier. ...Never mind. It's
-nothing."), and enough of it and they're upset with you, until you say sorry.
+can be jealous: a compliment, a hug, a dance or a flirting word with someone else where they can see
+(within about 30 m, outdoors) hurts them. Out of their sight, one of their family or friends from
+their village who's near you (within 15 m) may see it and tell them: it stings half as much ("Bram
+tells me you were with Elin earlier. ...Is there something I should know?"). They'll mention it
+("I saw you with Elin earlier. ...Never mind. It's nothing."), and enough of it and they're upset
+with you, until you say sorry. How much it stings goes with their heart: the bold shrug off more,
+the slow to warm take it harder. A few (about one in twelve) aren't the jealous sort at all: they
+say so ("Ha - don't look so worried. I'm not the jealous sort."), and the book notes it.
 
 **Company.** Villagers differ in how often they want to see you. Most like a visit now and
 then. Some love company (mostly the cheerful, the soft-hearted and worriers): they miss you after

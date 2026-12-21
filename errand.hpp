@@ -146,8 +146,10 @@ struct NpcMemory {
   // say sorry and they accept, or they let it go
   int hurt = 0, upsetDay = -1, upsetWhy = 0, amends = 0;
   int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes;
-                               // 8 they've told you about themselves (age, nature); 16 their favorite color; 32 how they like your company)
+                               // 8 they've told you about themselves (age, nature); 16 their favorite color; 32 how they like your company;
+                               // 64 they're not the jealous sort)
   int jealousOf = -1;          // your sweetheart saw you being sweet on this villager (jealousLine; saved with hurt)
+  int jealousBy = -1;          // ...or heard it from this one, who saw (-1: saw it themselves; saved with hurt)
   int sorryDay = -1;           // the last day you said sorry (not saved)
   int coldDay = -1;            // the last day they greeted you coldly (not saved)
   int forgave = 0;             // 2: they let it go on their own and have a word to say about it (not saved: then it's gone)
@@ -1359,7 +1361,7 @@ struct Village {
     for (Child &k : children) { f(k.pa); f(k.pb); }
     for (HomeMove &m : moves) f(m.i);
     for (Fallout &o : fallouts) f(o.i);
-    for (NpcMemory &m : mem) if (m.jealousOf >= 0) f(m.jealousOf);
+    for (NpcMemory &m : mem) { if (m.jealousOf >= 0) f(m.jealousOf); if (m.jealousBy >= 0) f(m.jealousBy); }
     for (int &i : passings) f(i);
     if (passedDay.size() > size_t(b)) { passedDay.insert(passedDay.begin() + b, size_t(d), -1); passedAge.insert(passedAge.begin() + b, size_t(d), 0); }
     for (Errand *e : {&errand, &news}) { f(e->giver); f(e->target); }
@@ -1370,7 +1372,7 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
-    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyRude); if (m.jealousOf >= nNpc) m.jealousOf = -1; }
+    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyRude); if (m.jealousOf >= nNpc) m.jealousOf = -1; if (m.jealousBy >= nNpc || m.jealousOf < 0) m.jealousBy = -1; }
     moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
       for (size_t k = m.shared.size(); k-- > 0;) {
@@ -3453,12 +3455,28 @@ struct Village {
     return true;
   }
   // Your sweetheart saw you being sweet on someone else (a compliment, a hug, a dance): it hurts (hurtBy, kWhyJealous)
-  void jealous(const VillageCtx &c, int other, int act) {
+  // by: they didn't see it, `by` (one close to them, who did) tells them: half the sting. As jealous as they are
+  // (jealousyOf): some not at all.
+  void jealous(const VillageCtx &c, int other, int act, int by = -1) {
     if (sweet < 0 || sweet == other || size_t(sweet) >= mem.size()) return;
     if (act != kSocCompliment && act != kSocHug && act != kSocDance) return;
     NpcMemory &m = mem[size_t(sweet)];
-    m.jealousOf = other;
-    hurtBy(c, sweet, act == kSocCompliment ? 14 : 20, kWhyJealous);
+    m.jealousOf = other; m.jealousBy = by;
+    const int pct = jealousyOf(c, sweet);
+    if (pct > 0) hurtBy(c, sweet, (act == kSocCompliment ? 14 : 20) * pct / (by >= 0 ? 200 : 100), kWhyJealous);
+  }
+  // How jealous villager i is, in percent: one in twelve not at all (0); else by their heart: the bold 60, the
+  // slow to warm 130, the steady 100
+  static int jealousyOf(const VillageCtx &c, int i) {
+    if (talkHash(c.seed * 0x1B873593u + uint32_t(i) * 0xCC9E2D51u + 5u) % 12u == 0u) return 0;
+    const int hk = heartOf(c, i);
+    return hk == kHeartBold ? 60 : hk == kHeartSlow ? 130 : 100;
+  }
+  // Who'd tell your sweetheart they saw you (main.cpp: one of these near you, your sweetheart out of sight):
+  // their kin or a friend, grown, of their village
+  bool telltale(const VillageCtx &c, int j) const {
+    if (sweet < 0 || j == sweet || size_t(j) >= c.names.size() || passed(j) || young(c, j) || c.groupOf(j) != c.groupOf(sweet)) return false;
+    return (c.fam && j < c.fam->n && sweet < c.fam->n && c.fam->kin(sweet, j) != kKinNone) || (rel(c, sweet, j) >= kRelFriend && !atOdds(sweet, j));
   }
   // Your sweetheart's word about it, once (not while upset: coldLine says it)
   bool jealousLine(const VillageCtx &c, int i, TalkSpecial &s) {
@@ -3466,12 +3484,23 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     if (m.jealousOf < 0 || size_t(m.jealousOf) >= c.names.size() || m.upsetDay >= 0) return false;
     const char *nm = c.names[size_t(m.jealousOf)];
-    m.jealousOf = -1;
-    char w[200];
+    const int by = m.jealousBy >= 0 && size_t(m.jealousBy) < c.names.size() ? m.jealousBy : -1;
+    const char *bn = by >= 0 ? c.names[size_t(by)] : "";
+    m.jealousOf = -1; m.jealousBy = -1;
+    char w[240];
     const int tr = c.traitOf(i) % 10;
-    snprintf(w, sizeof w, tr == kTraitJoker || tr == kTraitCheerful ? "I saw you with %s earlier. Should I be worried? Ha. ...Should I?"
-                        : tr == kTraitGrumpy ? "You and %s seemed very cosy earlier. Just saying." : "I saw you with %s earlier. ...Never mind. It's nothing.", nm);
-    s = {w, std::string("you saw the traveller, your sweetheart, being sweet on ") + nm + "; mention it, a little jealous.", {nm}, -1};
+    if (jealousyOf(c, i) == 0) {  // not the jealous sort: and now you know
+      m.tasteKnown |= 64;
+      if (by >= 0) snprintf(w, sizeof w, "%s tells me you and %s were getting on very well. Ha - %s does love a story. I'm not the jealous sort.", bn, nm, bn);
+      else snprintf(w, sizeof w, "I saw you with %s earlier. Ha - don't look so worried. I'm not the jealous sort.", nm);
+      s = {w, std::string("the traveller, your sweetheart, was sweet on ") + nm + " earlier. You are not the jealous sort: say so, easy and warm.", {nm}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (by >= 0) snprintf(w, sizeof w, tr == kTraitGrumpy ? "%s says you and %s were very cosy earlier. Just saying." : "%s tells me you were with %s earlier. ...Is there something I should know?", bn, nm);
+    else snprintf(w, sizeof w, tr == kTraitJoker || tr == kTraitCheerful ? "I saw you with %s earlier. Should I be worried? Ha. ...Should I?"
+                             : tr == kTraitGrumpy ? "You and %s seemed very cosy earlier. Just saying." : "I saw you with %s earlier. ...Never mind. It's nothing.", nm);
+    s = {w, std::string(by >= 0 ? std::string(bn) + " told you they saw the traveller, your sweetheart, being sweet on " : std::string("you saw the traveller, your sweetheart, being sweet on ")) + nm + "; mention it, a little jealous.", {nm}, -1};
     s.writtenOnly = true;
     return true;
   }
@@ -5224,8 +5253,10 @@ struct Village {
       if (why == kWhyDeclined) snprintf(w, sizeof w, "Oh. It's you. I'd rather not talk just now - you've turned me down once too often.");
       else if (why == kWhyGift) snprintf(w, sizeof w, "Oh. It's you. After that present... I'd rather not talk just now.");
       else if (why == kWhyJealous && m.jealousOf >= 0 && size_t(m.jealousOf) < c.names.size()) {
-        snprintf(w, sizeof w, "Oh. It's you. I saw you with %s. ...I'd rather not talk just now.", c.names[size_t(m.jealousOf)]);
-        m.jealousOf = -1;
+        if (m.jealousBy >= 0 && size_t(m.jealousBy) < c.names.size())
+          snprintf(w, sizeof w, "Oh. It's you. %s told me about you and %s. ...I'd rather not talk just now.", c.names[size_t(m.jealousBy)], c.names[size_t(m.jealousOf)]);
+        else snprintf(w, sizeof w, "Oh. It's you. I saw you with %s. ...I'd rather not talk just now.", c.names[size_t(m.jealousOf)]);
+        m.jealousOf = -1; m.jealousBy = -1;
       } else if (why == kWhyJealous) snprintf(w, sizeof w, "Oh. It's you. I know what I saw. ...I'd rather not talk just now.");
       else if (why == kWhyForgot) { snprintf(w, sizeof w, "Oh. It's you. Our anniversary came and went without a word from you. ...I'd rather not talk just now."); annivForgot = -1; }
       else if (why == kWhyRude) snprintf(w, sizeof w, "Oh. It's you. After what you said to me... I'd rather not talk just now.");

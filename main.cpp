@@ -3756,6 +3756,25 @@ int main(int argc, char **argv) {
         // talking: E with someone in reach starts or continues a conversation; walking off ends it
         const V3 me = gameHost->pos;
         nearNpc = crowd->nearest(me, 2.6f);
+        // you were sweet on villager `other` (act: kSoc): your sweetheart sees it from within 30 m, or one close to
+        // them (Village::telltale) within 15 m of you sees it and tells them. Returns who: 0 none, 1 they saw, 2 told
+        auto sweetSees = [&](const VillageCtx &cx, int other, int act) {
+          const int sw = village.sweet;
+          if (sw < 0 || sw == other || sw >= crowd->count()) return 0;
+          V3 sd = crowd->body(sw).pos - me; sd.y = 0.f;
+          if (!crowd->body(sw).hidden && len(sd) < 30.f) { village.jealous(cx, other, act); if (getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK")) printf("jealousy: %s saw it\n", crowd->name(sw)); return 1; }
+          int by = -1; float best = 15.f;
+          for (int j = 0; j < crowd->count(); ++j) {
+            if (j == other || crowd->body(j).hidden || !village.telltale(cx, j)) continue;
+            V3 d = crowd->body(j).pos - me; d.y = 0.f;
+            if (len(d) < best) { best = len(d); by = j; }
+          }
+          static const bool jlog = getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK");
+          if (jlog) printf("jealousy: %s %s\n", crowd->name(sw), by < 0 ? "didn't see (no one close to them near)" : (std::string("will hear from ") + crowd->name(by)).c_str());
+          if (by < 0) return 0;
+          village.jealous(cx, other, act, by);
+          return 2;
+        };
         static const bool autoTalk = getenv("PVC_AUTOTALK") != nullptr;  // test: press E every 45 frames, print the lines
         static const bool talkLog = autoTalk || getenv("PVC_TALKLOG");    // print conversations (and model timing) to the terminal
         static int talkFrames = 0;
@@ -4320,11 +4339,10 @@ int main(int argc, char **argv) {
           const bool was = village.upset(w);
           village.social(soc, w, act, r, invited);
           if (!was && village.upset(w)) say(caps(std::string(crowd->name(w)) + " IS UPSET WITH YOU"), 3.5f);
-          if (r.res == 0 && village.sweet >= 0 && village.sweet != w && village.sweet < crowd->count() && !crowd->body(village.sweet).hidden) {  // your sweetheart saw that
-            V3 sd = crowd->body(village.sweet).pos - me; sd.y = 0.f;
+          if (r.res == 0 && village.sweet >= 0 && village.sweet != w) {  // your sweetheart saw that (or will hear of it)
             const bool upset0 = village.upset(village.sweet);
-            if (len(sd) < 30.f) village.jealous(soc, w, act);
-            if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + " SAW THAT - AND IS UPSET WITH YOU"), 4.f);
+            const int how = sweetSees(soc, w, act);
+            if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + (how == 2 ? " HEARD ABOUT THAT - AND IS UPSET WITH YOU" : " SAW THAT - AND IS UPSET WITH YOU")), 4.f);
           }
           talkText = r.line; talkT = kTalkHold;
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
@@ -4765,10 +4783,9 @@ int main(int argc, char **argv) {
                 if (!wasUpset && village.upset(talkNpc)) say(caps(nm + " IS UPSET WITH YOU"), 3.5f);
                 else if (chatToneNow == kToneRude) say(caps(nm + " TOOK THAT BADLY"), 3.f);
                 else if (tr.friendDelta > 0) say(caps(nm + (chatToneNow == kToneFlirt ? " BLUSHES" : " LIKED THAT")), 2.5f);
-                if (chatToneNow == kToneFlirt && village.sweet >= 0 && village.sweet != talkNpc && village.sweet < crowd->count() && !crowd->body(village.sweet).hidden) {
-                  V3 sd = crowd->body(village.sweet).pos - me; sd.y = 0.f;
+                if (chatToneNow == kToneFlirt && village.sweet >= 0 && village.sweet != talkNpc) {
                   const bool upset0 = village.upset(village.sweet);
-                  if (len(sd) < 30.f) village.jealous(vc, talkNpc, kSocCompliment);
+                  sweetSees(vc, talkNpc, kSocCompliment);
                   if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + " HEARD THAT - AND IS UPSET WITH YOU"), 4.f);
                 }
                 if (talkLog) printf("typed: %s, friendship %+d\n", kToneName[chatToneNow], tr.friendDelta);
@@ -6510,6 +6527,7 @@ int main(int argc, char **argv) {
                 ab.items.push_back((m.tasteKnown & 1) ? It{"Loves", nice(kLoveWords[village.loveAct(vc, i)])} : It{"Loves", q, kDim});
                 ab.items.push_back((m.tasteKnown & 2) ? It{"Can't abide", nice(kHateWords[village.hateAct(vc, i)])} : It{"Can't abide", q, kDim});
                 if (m.tasteKnown & 4) ab.items.push_back({"In love", nice(kHeartName[Village::heartOf(vc, i)])});
+                if (m.tasteKnown & 64) ab.items.push_back({"Jealousy", "Not the jealous sort"});
                 if (m.tasteKnown & 32) ab.items.push_back({"Company", nice(kCompanyName[Village::companyOf(vc, i)])});
                 if (m.tasteKnown & 16) { It c{"Color", nice(kDyes[village.favDye(vc, i)].name)}; c.swatch = favRgb(i); ab.items.push_back(c); }
                 else ab.items.push_back({"Color", q, kDim});

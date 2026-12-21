@@ -2234,8 +2234,25 @@ int main() {
         CHECK(asked > 0 && q.sweetDaysFor(hc, i) < Village::kSweetDays); }
       { CHECK(find(kHeartSteady, hc, i)); Village q; hc.day = 60; setUp(q, 81);
         for (int d = 60; d < 200; ++d) { VillageCtx dc = hc; dc.day = d; CHECK(q.romanceInvite(dc, i, line) < 0); } }
+      // a villager you could court whose jealousy (Village::jealousyOf) is `pct`
+      auto findJ = [&](int pct, VillageCtx &out, int &who) {
+        for (uint32_t sd = 1; sd <= 400; ++sd) {
+          VillageCtx c2 = pc; c2.seed = sd;
+          for (size_t k = 0; k < c2.traits.size(); k += 3) c2.traits[k] = kTraitJoker;
+          Village q = v; q.sweet = -1; q.match = Village::Match{};
+          for (int j = 0; j < int(c2.names.size()); ++j)
+            if (!q.passed(j) && q.canCourtYou(c2, j) && Village::jealousyOf(c2, j) == pct) { out = c2; who = j; return true; }
+        }
+        return false;
+      };
+      {  // how jealous, over many islands: about one in twelve not at all
+        int none = 0, all = 0;
+        for (uint32_t sd = 1; sd <= 40; ++sd) { VillageCtx c2 = pc; c2.seed = sd; for (int j = 0; j < int(c2.names.size()); ++j) { ++all; none += Village::jealousyOf(c2, j) == 0; } }
+        printf("  not jealous: %d of %d\n", none, all);
+        CHECK(none > all / 25 && none < all / 6);
+      }
       // jealousy: your sweetheart saw you dancing with someone else
-      { CHECK(find(kHeartSteady, hc, i)); Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 90);
+      { CHECK(findJ(100, hc, i)); Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 90);
         q.sweet = i; q.sweetStage = kCourting; q.sweetDay = 55; q.mem[size_t(i)].sweetDay = hc.day;
         const int o = i == 0 ? 1 : 0;
         q.jealous(hc, o, kSocChat); CHECK(q.mem[size_t(i)].hurt == 0);
@@ -2247,6 +2264,34 @@ int main() {
         VillageCtx nd = hc; nd.day += 1; q.mem[size_t(i)].lastTalkDay = hc.day;
         CHECK(q.greeting(nd, i, s) && say(kNm[i], s) && s.written.find("I saw you with") != std::string::npos);
         VillageCtx later = nd; later.day += 3; CHECK(q.sorry(later, i, line) == 0); }
+      // heard of it from one close to them, who saw: half the sting, and they say who told them
+      { CHECK(findJ(100, hc, i)); Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 90);
+        q.sweet = i; q.sweetStage = kCourting; q.sweetDay = 55; q.mem[size_t(i)].sweetDay = hc.day;
+        const int o = i == 0 ? 1 : 0;
+        Village seen = q; seen.jealous(hc, o, kSocDance);
+        int teller = -1;
+        for (int j = 0; j < int(hc.names.size()) && teller < 0; ++j) if (j != o && q.telltale(hc, j)) teller = j;
+        CHECK(teller >= 0);
+        q.jealous(hc, o, kSocDance, teller);
+        CHECK(q.mem[size_t(i)].hurt > 0 && q.mem[size_t(i)].hurt * 2 <= seen.mem[size_t(i)].hurt + 1 && q.mem[size_t(i)].jealousBy == teller);
+        q.mem[size_t(i)].lastTalkDay = hc.day - 1;
+        CHECK(q.greeting(hc, i, s) && say(kNm[i], s) && s.written.find(kNm[teller]) != std::string::npos && s.written.find(kNm[o]) != std::string::npos);
+        CHECK(q.mem[size_t(i)].jealousOf < 0 && q.mem[size_t(i)].jealousBy < 0);
+        // not a telltale: themselves, a child, someone of another village
+        CHECK(!q.telltale(hc, i));
+        for (int j = 0; j < int(hc.names.size()); ++j) if (q.young(hc, j) || hc.groupOf(j) != hc.groupOf(i)) CHECK(!q.telltale(hc, j)); }
+      // the bold are less jealous, the slow more
+      { CHECK(findJ(60, hc, i)); CHECK(Village::heartOf(hc, i) == kHeartBold); CHECK(findJ(130, hc, i)); CHECK(Village::heartOf(hc, i) == kHeartSlow); }
+      // not the jealous sort: no hurt, an easy word about it, and now you know (the book says so)
+      { CHECK(findJ(0, hc, i)); Village q; hc.day = 60; hc.hour = 12.f; setUp(q, 90);
+        q.sweet = i; q.sweetStage = kCourting; q.sweetDay = 55; q.mem[size_t(i)].sweetDay = hc.day;
+        const int o = i == 0 ? 1 : 0;
+        for (int k = 0; k < 6; ++k) q.jealous(hc, o, kSocHug);
+        CHECK(q.mem[size_t(i)].hurt == 0 && !q.upset(i));
+        q.mem[size_t(i)].lastTalkDay = hc.day - 1;
+        CHECK(q.greeting(hc, i, s) && say(kNm[i], s) && s.written.find("not the jealous sort") != std::string::npos && (q.mem[size_t(i)].tasteKnown & 64));
+        q.jealous(hc, o, kSocDance, o == 2 ? 3 : 2); q.mem[size_t(i)].lastTalkDay = hc.day - 1;
+        CHECK(q.greeting(hc, i, s) && say(kNm[i], s) && s.written.find("does love a story") != std::string::npos); }
 
       printf("anniversaries:\n");
       CHECK(find(kHeartSteady, hc, i));
