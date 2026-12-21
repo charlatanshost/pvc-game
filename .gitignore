@@ -17,6 +17,7 @@
 
 # saved games (per player)
 /saves/game_*.txt
+/saves/*.portraits
 
 # editor / local
 .vscode/

@@ -171,6 +171,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/125_refined_talk.png"><img src="screenshots/thumbs/125_refined_talk.jpg" alt="The talk box with Anton's name and an UPSET WITH YOU tag, his line in normal type, and the choices with keycaps"></a><br><sub><b>A refined UI:</b> Noto Sans type, keycaps for keys, rounded panels with soft shadows, and a talk box with the villager's name and mood</sub></td>
 <td><a href="screenshots/life_sim/126_portraits.png"><img src="screenshots/thumbs/126_portraits.jpg" alt="The villager book with a small portrait of each villager down the list and a larger one of Hugo, in a green felt hat, at the top of his profile"></a><br><sub><b>Portraits:</b> talk with a villager and the game takes their picture, path traced on the GPU, for the book's list and their profile</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/127_talk_portrait.png"><img src="screenshots/thumbs/127_talk_portrait.jpg" alt="The talk box with a round portrait of Anton at its top left, beside his name and an UPSET WITH YOU tag"></a><br><sub><b>A face in the talk box:</b> once you've talked with someone, their portrait sits by their name whenever you speak, and it's kept with your save</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

@@ -2513,6 +2513,7 @@ int main(int argc, char **argv) {
     for (const WorkThing &w : piles) d.piles.push_back(w.amt);
     if (petsOn) { for (int k = 0; k < kPets; ++k) d.pets[k] = pets.pets[k]; d.petsSaved = true; }
     bool ok = writeSave(d, savePath);
+    if (ok && studio) studio->save(savePath + ".portraits");  // (the villagers' portraits, beside it)
     say(ok ? "GAME SAVED" : "COULD NOT SAVE!");
     return ok;
   };
@@ -2941,6 +2942,7 @@ int main(int argc, char **argv) {
       pets.trail.clear(); pets.stickOut = false; petOpen = -1; naming = false;
     }
     if (openWorld) village.goalUpdate(villageCtx(), true);
+    if (studio) studio->load(savePath + ".portraits");  // (the villagers' portraits as of this save; none: retaken as you talk)
     say("GAME LOADED");
     return true;
   };
@@ -6915,8 +6917,11 @@ int main(int argc, char **argv) {
             for (size_t q = 0; q < pr.size(); ++q) j += (q ? "    " : "") + (pr[q].first.empty() ? std::string() : pr[q].first + "  ") + sent(pr[q].second);
             lines[k] = j;
           }
+          // their portrait, if taken (portrait.hpp): a disc at the box's top left, rising above it, the name beside it
+          const int talkSlot = talkNpc >= 0 && studio ? studio->slotOf(talkNpc, portraitKey(talkNpc)) : -1;
+          const int faceD = 24 * u, faceW = talkSlot >= 0 ? faceD + 4 * u : 0;
           auto lineW = [&](const std::string &l, size_t k) {
-            if (talkNpc >= 0 && k == talkHead) return UiList::textWidth(l.c_str(), u + 1, 1) + (talkTag.empty() ? 0 : UiList::textWidth(talkTag.c_str(), u, 1) + 8 * u);
+            if (talkNpc >= 0 && k == talkHead) return faceW + UiList::textWidth(l.c_str(), u + 1, 1) + (talkTag.empty() ? 0 : UiList::textWidth(talkTag.c_str(), u, 1) + 8 * u);
             const auto pr = split(l);
             if (pr.empty()) return UiList::textWidth(l.c_str(), u);
             int w = 0;
@@ -6938,12 +6943,26 @@ int main(int argc, char **argv) {
             const uint32_t c = k < cols.size() ? cols[k] : talkNpc >= 0 && k == talkHead ? 0xffd040 : col;
             std::string key, rest;
             if (talkNpc >= 0 && k == talkHead) {  // their name, larger, with how they seem in a tag beside it; a rule under it
-              const int nw = L.bold(bx + 6 * u, y - u / 2, u + 1, lines[k].c_str(), uicol::kGold);
+              if (talkSlot >= 0) {  // (in a ring: their favorite color once you know it)
+                studio->touch(talkSlot);
+                const bool known = size_t(talkNpc) < village.mem.size() && (village.mem[size_t(talkNpc)].tasteKnown & 16);
+                const Dye &dy = kDyes[village.favDye(villageCtx(), talkNpc)];
+                const uint32_t rc = known ? packRGB(V3{dy.rgb[0], dy.rgb[1], dy.rgb[2]}) : 0x8a96b0;
+                const int fd = std::clamp(y + 8 * u, 11 * u, faceD);  // (smaller, near the top of the screen: it stays on it)
+                const int fx = bx + 5 * u + (faceD - fd) / 2, fy = y + 9 * u - fd;
+                L.shadow(fx, fy, fd, fd, fd / 2, 3 * u, 120);
+                L.round(fx, fy, fd, fd, fd / 2, rc, rc, 255);
+                const int b = std::max(1, u);
+                L.image(fx + b, fy + b, fd - 2 * b, fd - 2 * b, (fd - 2 * b) / 2, talkSlot);
+                boxes.push_back({fx, fy, fx + fd, fy + fd});  // (messages keep clear of it)
+              }
+              const int hx = bx + 6 * u + faceW;
+              const int nw = L.bold(hx, y - u / 2, u + 1, lines[k].c_str(), uicol::kGold);
               if (!talkTag.empty()) {
                 const int gw = UiList::textWidth(talkTag.c_str(), u, 1);
                 const uint32_t tc = village.upset(talkNpc) ? uicol::kBad : uicol::kBlue;
-                L.pill(bx + 6 * u + nw + 4 * u, y, gw + 4 * u, 9 * u, tc, 60);
-                L.bold(bx + 6 * u + nw + 6 * u, y + u, u, talkTag.c_str(), tc);
+                L.pill(hx + nw + 4 * u, y, gw + 4 * u, 9 * u, tc, 60);
+                L.bold(hx + nw + 6 * u, y + u, u, talkTag.c_str(), tc);
               }
               y += lh + u;
               L.rule(bx + 6 * u, y - 2 * u, tw);

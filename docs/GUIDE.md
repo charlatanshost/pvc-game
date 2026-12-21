@@ -599,9 +599,10 @@ name. Before the empty house is yours, the top of the list counts the friends it
 bridge's progress shows there too.
 
 **Portraits.** Talk with someone for a moment and the game takes their picture: a small
-head-and-shoulders portrait, path traced while they stand facing you, for their badge in the list
-and their profile. It's retaken if their looks change. Portraits aren't kept in the save, so after
-a restart a villager shows their initial until you talk again. `PVC_PORTRAITS=0` turns them off.
+head-and-shoulders portrait, path traced while they stand facing you, for their badge in the list,
+their profile, and the top of the talk box from then on. It's retaken if their looks change. They're
+kept beside your save (`saves/game_open.txt.portraits`, about 50 KB each). `PVC_PORTRAITS=0` turns
+them off.
 
 Choose someone with W/S (or the arrows) and their profile fills the right:
 - At the top: their name and work, their village, their age (once they've told you about

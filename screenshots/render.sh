@@ -122,12 +122,13 @@ SHOTS=(
   "124_villager_profile|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3"
   "125_refined_talk|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "126_portraits|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3 PVC_PORTRAIT_ALL=1 PVC_DUMP_FRAMES=400"
+  "127_talk_portrait|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=100"
 )
 
 for v in "${SHOTS[@]}"; do
   name=${v%%|*}; envs=${v#*|}
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
-  rm -f "$TMP/save.txt"; newgame=PVC_NEWGAME=1; pause=PVC_PAUSE=1
+  rm -f "$TMP/save.txt" "$TMP/save.txt.portraits"; newgame=PVC_NEWGAME=1; pause=PVC_PAUSE=1
   save=$(sed -n 's/.*SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
   [ -n "$save" ] && { cp "$save" "$TMP/save.txt"; newgame=; }
   [[ "$envs" == *NOPAUSE=1* ]] && pause=

@@ -136,7 +136,7 @@ for v in "${VIEWS[@]}"; do
   img="$OUT/$name.ppm"
   # a scratch save file and a seeded character: never read or write the player's saves;
   # written dialogue lines (the language model's timing and wording vary)
-  rm -f "$OUT/save.txt"; newgame=PVC_NEWGAME=1
+  rm -f "$OUT/save.txt" "$OUT/save.txt.portraits"; newgame=PVC_NEWGAME=1
   fixture=$(sed -n 's/.*GOLDEN_SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   pause=PVC_PAUSE=1; [[ "$envs" == *NOPAUSE=1* ]] && pause=
