@@ -367,6 +367,7 @@ struct HumanMaterials {
 // what a MakeHuman body follows (HumanAssets::poseMats). [0] the x < 0 side, [1] x > 0
 struct CharRig {
   V3 hip[2], knee[2], ankle[2], toe[2], sh[2], el[2], wr[2], hand[2];
+  V3 across[2];  // the hand's knuckle line (its roll about the forearm)
   float hipY = 0.f, hipY0 = 0.f, bow = 0.f, nod = 0.f;  // the hips' height, and standing still; the bow and nod (radians, forward +)
   float curl[2] = {0.f, 0.f};                             // the fingers curled (radians at the knuckle: gripping)
   float face[8] = {};  // the expression (kFaceRig*): smile, mouth open, eyes wide, brows up, brows knit, blink; the gaze (radians: right, up)
@@ -939,6 +940,12 @@ struct HumanAssets {
     }
     std::vector<int> aimOf(nb, -1);
     for (size_t a = 0; a < aims.size(); ++a) aimOf[aims[a].b] = int(a);
+    std::vector<int> wristSide(nb, -1); int knuckle[2][2] = {{-1, -1}, {-1, -1}};  // (the hands: [0] right, as the aims)
+    for (int k = 0; k < 2; ++k) {
+      const std::string sx = k ? ".L" : ".R";
+      const int w = bone("wrist" + sx); knuckle[k][0] = bone("finger2-1" + sx); knuckle[k][1] = bone("finger5-1" + sx);
+      if (w >= 0 && knuckle[k][0] >= 0 && knuckle[k][1] >= 0) wristSide[w] = k;
+    }
     auto rx = [](float a) { HMat3 m; const float c = std::cos(a), s = std::sin(a); m.r1 = {0, c, -s}; m.r2 = {0, s, c}; return m; };
     const int spine = bone("spine05"), head = bone("head"), eyeL = bone("eye.L"), eyeR = bone("eye.R");
     auto ry = [](float a) { HMat3 m; const float c = std::cos(a), s = std::sin(a); m.r0 = {c, 0, s}; m.r2 = {-s, 0, c}; return m; };
@@ -977,6 +984,24 @@ struct HumanAssets {
         const V3 want = hFromTo(a.g0, a.g1) * mh0;             // turned as the figure's turned
         const V3 now = Gp * (J(a.end) - J(int(b)));             // where the parents leave it
         G[b] = hFromTo(now, want) * Gp;
+        const int side = wristSide[b];
+        if (side >= 0) {  // the hand: rolled about the forearm as the figure's (its knuckle line turned as the figure's turned)
+          auto frame = [](V3 fd, V3 ac) { fd = norm(fd); ac = norm(ac - fd * dot(ac, fd)); const V3 c = cross(fd, ac); HMat3 m; m.r0 = {fd.x, ac.x, c.x}; m.r1 = {fd.y, ac.y, c.y}; m.r2 = {fd.z, ac.z, c.z}; return m; };
+          const V3 f0 = rig0.hand[side] - rig0.wr[side], f1 = rig.hand[side] - rig.wr[side];
+          if (dot(rig0.across[side], rig0.across[side]) > 0.5f && dot(rig.across[side], rig.across[side]) > 0.5f &&
+              std::fabs(dot(norm(f0), rig0.across[side])) < 0.95f && std::fabs(dot(norm(f1), rig.across[side])) < 0.95f) {
+            const HMat3 Rf = frame(f1, rig.across[side]) * hTranspose(frame(f0, rig0.across[side]));
+            const V3 k0 = B0.headP[knuckle[side][1]] - B0.headP[knuckle[side][0]];  // this body's knuckle line, standing
+            const V3 kw = Rf * k0, kn = G[b] * (J(knuckle[side][1]) - J(knuckle[side][0]));
+            const V3 ax = norm(want);
+            const V3 pw = kw - ax * dot(kw, ax), pn = kn - ax * dot(kn, ax);
+            if (dot(pw, pw) > 1e-10f && dot(pn, pn) > 1e-10f) {
+              const V3 nw = norm(pw), nn = norm(pn);
+              const float ang = std::atan2(dot(cross(nn, nw), ax), dot(nn, nw));
+              G[b] = hAxisAngle(ax, ang) * G[b];
+            }
+          }
+        }
       }
       P.rot[b] = hTranspose(Gp) * G[b];
     }

@@ -1093,7 +1093,7 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     const float flen[4] = {0.068f, 0.078f, 0.074f, 0.058f};
     if (side > 0) { rWr = wr; rFd = fd; }
     out.rig.curl[side > 0] = curl;
-    out.rig.sh[side > 0] = sh; out.rig.el[side > 0] = el; out.rig.wr[side > 0] = wr; out.rig.hand[side > 0] = wr + fd * (0.1f * hs);
+    out.rig.sh[side > 0] = sh; out.rig.el[side > 0] = el; out.rig.wr[side > 0] = wr; out.rig.hand[side > 0] = wr + fd * (0.1f * hs); out.rig.across[side > 0] = across;
     out.hand[side > 0] = wr + fd * (0.055f * hs) + inward * (0.025f * hs);
     for (int k = 0; k < 4; ++k) {
       V3 base = wr + fd * (0.075f * hs) + across * ((k - 1.5f) * 0.018f * hs);
@@ -1342,6 +1342,7 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     if (from == torsoStart) {
       for (V3 &h : out.hand) h = pt(h);
       for (int k = 0; k < 2; ++k) for (V3 *r : {&out.rig.sh[k], &out.rig.el[k], &out.rig.wr[k], &out.rig.hand[k]}) *r = pt(*r);
+      for (V3 &d : out.rig.across) d = rot(d);  // (a direction: turned, not moved)
     }
   };
   turn(headStart, nod, H(0, -0.62f, -0.2f), -1);
