@@ -18,6 +18,23 @@ static bool say(const char *who, const TalkSpecial &s) {
 }
 
 int main() {
+  {  // typed lines: how they come across (dialogue.hpp chatTone)
+    struct { const char *s; int tone; } kCases[] = {
+        {"You're so stupid", kToneRude}, {"shut up!", kToneRude}, {"you're not stupid", kToneNone}, {"I'm sorry about earlier", kToneSorry},
+        {"Do you need a hand with anything?", kToneHelp}, {"Can I help?", kToneHelp}, {"Goodbye!", kToneBye}, {"See you later, Anton", kToneBye},
+        {"You're beautiful", kToneFlirt}, {"Will you go out with me?", kToneFlirt}, {"Thank you so much", kToneKind}, {"Thanks, how are you?", kToneKind},
+        {"You did a great job with the boat", kToneKind}, {"Who is your best friend?", kToneNone}, {"Is the lake nice?", kToneNone},
+        {"Do you like fishing?", kToneNone}, {"What's the name of your village?", kToneNone}, {"I'll do it later", kToneNone},
+        {"Goodbye, I have to go now and fetch some water for the old lady by the lake", kToneNone}, {"you re lovely", kToneKind}};
+    for (int tone = 0; tone < 4; ++tone)  // the written stand-ins pass the checks the model's replies must
+      for (int mood : {0, 3, 4})
+        for (uint32_t pick = 0; pick < 6; ++pick) {
+          TalkInfo t{}; t.name = "Rosa"; t.age = 40; t.trait = "kind"; t.mood = mood; t.orbDist = -1.f; t.special = true; t.sp.chat = true; t.sp.said = "Hello there";
+          const std::string w = chatFallback(t, pick, tone);
+          CHECK(npcCheck(t, w));
+        }
+    for (auto &k : kCases) if (chatTone(k.s) != k.tone) { printf("FAIL chatTone(\"%s\") = %s, want %s\n", k.s, kToneName[chatTone(k.s)], kToneName[k.tone]); ++fails; }
+  }
   VillageCtx c;
   c.names = {"Rosa", "Bram", "Ida", "Olav"};
   c.pois = {titleCase("NORTH CAPE"), titleCase("GREY CRAGS")};
@@ -1958,6 +1975,24 @@ int main() {
                                        m.storyDay = fc.day; m.story = 2 * kStoryChapters; m.outfitSeen = o.outfitHash(); m.sewnFor = 1; m.likeKnown = 1; };
       fresh(a, 60);
       const int tr = fc.traitOf(a) % 10, wait = kForgiveDays[tr];
+      {  // typed words (Village::chatTone): kind warms a little, within the day's cap; rude hurts, enough of it upsets
+        Village q = o; SocialResult r;
+        const int f0 = q.mem[size_t(a)].friendship;
+        CHECK(q.chatTone(fc, a, kToneKind, r) == 1 && q.mem[size_t(a)].friendship == f0 + 1 && r.npcExpr != kExprNeutral);
+        int got = 1;
+        for (int k = 0; k < 20; ++k) got += q.chatTone(fc, a, kToneKind, r);
+        CHECK(got == kSocialFriendMax);  // (no more than doing things together would give in a day)
+        CHECK(q.chatTone(fc, a, kToneNone, r) == 0);
+        Village u = o;
+        for (int k = 0; k < 8 && !u.upset(a); ++k) CHECK(u.chatTone(fc, a, kToneRude, r) == -2);
+        CHECK(u.upset(a) && u.mem[size_t(a)].upsetWhy == kWhyRude);
+        TalkSpecial s; CHECK(u.greeting(fc, a, s) && say(kNm[a], s) && s.written.find("what you said") != std::string::npos);
+        Village f = o; f.sweet = -1;  // flirting: a stranger is taken aback (no friendship), your sweetheart pleased
+        f.mem[size_t(a)].friendship = 0;
+        CHECK(f.chatTone(fc, a, kToneFlirt, r) == 0 && r.npcExpr == kExprSurprised);
+        f.sweet = a; f.mem[size_t(a)].friendship = 80;
+        CHECK(f.chatTone(fc, a, kToneFlirt, r) == 1 && r.npcExpr == kExprShy);
+      }
       // hurt builds; at kUpsetAt they're upset: friendship down, the village hears
       o.hurtBy(fc, a, 10, kSocTease); CHECK(!o.upset(a) && o.mem[size_t(a)].hurt > 0);
       for (int k = 0; k < 8 && !o.upset(a); ++k) o.hurtBy(fc, a, 20, kSocTease);

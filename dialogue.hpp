@@ -29,6 +29,7 @@ struct TalkSpecial {
   bool writtenOnly = false;       // always the written line: what the player must do or did (errand.hpp)
   bool chat = false;              // a reply to what the player typed (chatTask): looser checks (npcCheck)
   std::string said;               // (chat) what they typed
+  std::vector<std::pair<std::string, std::string>> earlier;  // (chat) this talk's last exchanges (typed, answered): turns before this one
 };
 
 struct TalkInfo {
@@ -297,7 +298,15 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     default:
       task = t.goingHome ? "say you are heading home to bed." : "make small talk.";
   }
-  p += turn("user", who + "TASK: " + task);
+  if (t.special && t.sp.chat && !t.sp.earlier.empty()) {  // the talk so far, as turns: the facts with the first, then just the words
+    bool first = true;
+    for (auto &e : t.sp.earlier) {
+      p += turn("user", (first ? who : std::string()) + "TASK: the traveller says to you: \"" + e.first + "\" Reply to what they said.");
+      p += answer(e.second);
+      first = false;
+    }
+    p += turn("user", "TASK: " + task);
+  } else p += turn("user", who + "TASK: " + task);
   p += "<|im_start|>assistant\n<think>\n\n</think>\n\n";
   return p;
 }
@@ -339,8 +348,9 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
   if (reply.size() < 6 || reply.size() > 170) return false;
   std::string r;
   for (char c : reply) r += char(std::tolower((unsigned char)c));
-  for (const char *bad : {"assistant", "traveller:", "task", "villager:", "<", "think"})
+  for (const char *bad : {"assistant", "traveller:", "task", "villager:", "<", "/think"})
     if (r.find(bad) != std::string::npos) return false;
+  if (r.compare(0, 5, "think") == 0) return false;  // (a <think> block leaking through: npcClean drops the brackets; "I think" is fine)
   // directions: every one mentioned must be the one given (north-east also matches "north")
   auto has = [&](const std::string &w) { return r.find(w) != std::string::npos; };
   std::string norm = r;  // "northeast" / "north east" -> "north-east"
@@ -357,6 +367,14 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
       if (r.find(w) != std::string::npos) return false;
     std::string said;
     for (char c : t.sp.said) said += char(std::tolower((unsigned char)c));
+    for (auto &e : t.sp.earlier) {  // not what they said a moment ago (the first four words the same, or all of it)
+      std::string a, b;
+      for (char c : e.second) if (std::isalnum((unsigned char)c) || c == ' ') a += char(std::tolower((unsigned char)c));
+      for (char c : r) if (std::isalnum((unsigned char)c) || c == ' ') b += c;
+      int words = 0; size_t k = 0;
+      while (k < a.size() && k < b.size() && a[k] == b[k]) { if (a[k] == ' ') ++words; ++k; }
+      if (words >= 4 || (k == a.size() && k == b.size())) return false;
+    }
     {  // not an echo: a reply that opens with the traveller's own words (three or more, as said)
       std::string a, b;
       for (char c : said) if (std::isalnum((unsigned char)c) || c == ' ') a += c;
@@ -485,22 +503,89 @@ static inline std::string chatSaid(const std::string &in) {
   return s;
 }
 // The model's task for a typed line; earlier: this talk's last exchanges (what you said, what they said), oldest first.
-static inline std::string chatTask(const std::string &said, const std::vector<std::pair<std::string, std::string>> &earlier) {
-  std::string t;
-  if (!earlier.empty()) {
-    t += "earlier in this talk";
-    for (auto &e : earlier) t += ", the traveller said \"" + e.first + "\" and you answered \"" + e.second + "\"";
-    t += ". Now ";
-  }
-  t += "the traveller says to you: \"" + said + "\" Reply to what they said, in your own voice, from what you know. "
+static inline std::string chatTask(const std::string &said, const char *how = nullptr) {
+  std::string t = "the traveller says to you: \"" + said + "\"";
+  if (how) t += std::string(" (") + how + ")";
+  t += " Reply to what they said, in your own voice, from what you know, with something new: don't repeat yourself. "
        "If you don't know, say so: never make up places, people, ways or distances.";
   return t;
 }
-// The written answer when the model's isn't fit to show (or is too slow).
-static inline std::string chatFallback(const TalkInfo &t, uint32_t pick) {
-  static const char *kShy[] = {"Hm. I'm not sure what to say to that.", "Oh! I'll have to think about that one.", "Ha - you've lost me there, I'm afraid.",
-                               "I couldn't tell you, honestly.", "Now there's a question. Ask me another day?"};
-  static const char *kCross[] = {"Hm. Not now.", "I'm not in the mood for riddles."};
-  if (t.mood == 4) return kCross[pick % 2u];
-  return kShy[pick % 5u];
+// The written answer when the model's isn't fit to show (or is too slow), by how it came across (chatTone)
+static inline std::string chatFallback(const TalkInfo &t, uint32_t pick, int tone = 0) {
+  auto one = [&](std::initializer_list<const char *> l) { return std::string(*(l.begin() + pick % l.size())); };
+  switch (tone) {
+    case 1: return t.mood == 4 ? one({"Hm. Well. Thank you.", "...Thanks."}) : one({"That's kind of you. Thank you.", "Oh, you're sweet. Thank you.", "Ha - you've made my day."});
+    case 2: return t.mood == 3 ? one({"That's... not a kind thing to say.", "Oh. I see."}) : one({"Well! There's no need for that.", "Charming. Really.", "That's not very nice, you know."});
+    case 3: return one({"Oh! I... don't know what to say.", "Ha - you're a flatterer, you are.", "Goodness. Well."});
+    default: break;
+  }
+  if (t.mood == 4) return one({"Hm. Not now.", "I'm not in the mood for riddles."});
+  return one({"Hm. I'm not sure what to say to that.", "Oh! I'll have to think about that one.", "Ha - you've lost me there, I'm afraid.",
+              "I couldn't tell you, honestly.", "Now there's a question. Ask me another day?"});
+}
+
+// How a typed line comes across (Village::chatTone in errand.hpp acts on it; chatTask tells the model):
+// rude, sorry, offering help, goodbye, flirting, kind, or none of those. Word lists, first match in that order;
+// "not"/"don't"/"never" just before a phrase cancels it ("you're not stupid").
+enum { kToneNone = 0, kToneKind, kToneRude, kToneFlirt, kToneHelp, kToneSorry, kToneBye, kTones };
+static_assert(kToneKind == 1 && kToneRude == 2 && kToneFlirt == 3, "chatFallback's cases");
+[[maybe_unused]] static const char *kToneName[kTones] = {"none", "kind", "rude", "flirt", "help", "sorry", "bye"};
+static inline int chatTone(const std::string &said) {
+  std::string s = " ";
+  for (char c : said) {
+    const char l = char(std::tolower((unsigned char)c));
+    if (std::isalnum((unsigned char)l) || l == '\'') s += l;
+    else if (s.back() != ' ') s += ' ';
+  }
+  if (s.back() != ' ') s += ' ';
+  for (size_t k; (k = s.find(" you re ")) != std::string::npos;) s.replace(k, 8, " you're ");
+  auto any = [&](std::initializer_list<const char *> l) {
+    for (const char *w : l) {
+      const std::string p = std::string(" ") + w + " ";
+      for (size_t k = s.find(p); k != std::string::npos; k = s.find(p, k + 1)) {
+        const std::string before = s.substr(0, k + 1);
+        bool neg = false;
+        for (const char *n : {" not ", " don't ", " dont ", " never ", " isn't ", " aren't ", " no "})
+          if (before.size() >= std::strlen(n) && before.compare(before.size() - std::strlen(n), std::strlen(n), n) == 0) neg = true;
+        if (!neg) return true;
+      }
+    }
+    return false;
+  };
+  int words = 0;
+  for (size_t k = 1; k < s.size(); ++k) if (s[k] == ' ' && s[k - 1] != ' ') ++words;
+  if (any({"stupid", "idiot", "idiots", "dumb", "ugly", "shut up", "hate you", "go away", "get lost", "boring", "loser", "fool", "useless",
+           "pathetic", "moron", "you smell", "you stink", "annoying", "worthless", "leave me alone", "nobody likes you", "weirdo", "freak",
+           "jerk", "screw you", "dumbass", "hideous", "disgusting", "you're fat", "ignorant", "lazy", "coward", "liar", "creep", "creepy"}))
+    return kToneRude;
+  if (any({"sorry", "apologise", "apologize", "apologies", "forgive me", "my fault", "my bad"})) return kToneSorry;
+  if (any({"need help", "need a hand", "need any help", "can i help", "could i help", "may i help", "help you", "anything i can do",
+           "something i can do", "any errands", "an errand", "a favor", "a favour", "what do you need", "do you need anything", "lend a hand"}))
+    return kToneHelp;
+  if (words <= 6 && any({"goodbye", "bye", "see you", "farewell", "good night", "goodnight", "take care", "see ya", "see you later"})) return kToneBye;
+  if (any({"love you", "i love you", "beautiful", "handsome", "gorgeous", "cute", "you're pretty", "you are pretty", "so pretty", "kiss",
+           "a date", "date with", "go out with", "marry me", "darling", "my love", "adore you", "crush on", "attractive", "sexy",
+           "your eyes", "your smile", "sweetheart", "be mine", "fancy you", "i like you a lot"}))
+    return kToneFlirt;
+  if (any({"thank", "thanks", "thank you", "cheers"})) return kToneKind;
+  const bool question = said.find('?') != std::string::npos;  // (a question isn't a compliment: "is the lake nice?")
+  if (!question && any({"you're kind", "you are kind", "nice", "great", "wonderful", "amazing", "awesome", "good job", "well done", "i like you",
+                        "like your", "love your", "my friend", "be friends", "appreciate", "you're the best", "glad", "happy to see", "good to see",
+                        "nice to see", "miss you", "missed you", "proud of you", "you're smart", "so smart", "you're clever", "so clever",
+                        "you're funny", "so funny", "kind of you", "sweet of you", "helpful", "brilliant", "lovely", "you're great",
+                        "good work", "fantastic", "you're wise", "you're sweet"}))
+    return kToneKind;
+  return kToneNone;
+}
+// How the villager should take it, for the model (who: what the traveller is to them, from Village::chatTone's effect)
+static inline const char *chatToneTask(int tone, bool sweet, int level, bool upset) {
+  switch (tone) {
+    case kToneKind: return upset ? "They are being kind, but you are still hurt: soften a little, no more." : "They are being kind to you: take it warmly, in your own way.";
+    case kToneRude: return "They are being rude to you: you are hurt or cross, so react in character, briefly.";
+    case kToneFlirt:
+      return sweet ? "They are flirting with you, and you are sweet on each other: be warm and a little flustered."
+           : level >= 2 ? "They are flirting with you: be flustered and kind, but don't promise anything."
+                        : "They are flirting with you, though you hardly know each other: be taken aback, politely.";
+    default: return nullptr;
+  }
 }

@@ -210,7 +210,7 @@ struct SocialResult {
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
 [[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
 // Falling out with you: hurt (0-100) from what they didn't like, fading kHurtFade a day; kUpsetAt and over: upset with you
-constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19;
+constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19, kWhyRude = 20;
 // How a villager's heart goes (Village::heartOf): steady; slow to warm; bold; or they'd rather stay friends
 enum { kHeartSteady = 0, kHeartSlow, kHeartBold, kHeartFriends };
 [[maybe_unused]] static const char *kHeartName[] = {"STEADY IN LOVE", "SLOW TO WARM", "BOLD IN LOVE", "WOULD RATHER STAY FRIENDS"};
@@ -1351,7 +1351,7 @@ struct Village {
   void validate(int nNpc, int nPoi) {
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
-    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyForgot); if (m.jealousOf >= nNpc) m.jealousOf = -1; }
+    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyRude); if (m.jealousOf >= nNpc) m.jealousOf = -1; }
     moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     for (NpcMemory &m : mem)  // shared memories about someone who isn't there: dropped
       for (size_t k = m.shared.size(); k-- > 0;) {
@@ -3308,6 +3308,45 @@ struct Village {
   }
   // How far along your sweetheart must be (days courting) before a proposal: slow hearts twice as long, the bold sooner
   int sweetDaysFor(const VillageCtx &c, int i) const { const int h = heartOf(c, i); return h == kHeartSlow ? 2 * kSweetDays : h == kHeartBold ? kSweetDays - 1 : kSweetDays; }
+  // What you typed to villager i, by its tone (dialogue.hpp chatTone): kind words warm a friendship a little
+  // (within the day's kSocialFriendMax, shared with doing things together); rude ones hurt (hurtBy, kWhyRude);
+  // flirting pleases your sweetheart, flusters a friend, takes a stranger aback. Returns the friendship change;
+  // r: their face and gesture. (Help, sorry and goodbye go to the talk menu's own choices: main.cpp.)
+  int chatTone(const VillageCtx &c, int i, int tone, SocialResult &r) {
+    r = SocialResult{};
+    if (size_t(i) >= mem.size()) mem.resize(size_t(i) + 1);
+    NpcMemory &m = mem[size_t(i)];
+    if (m.socialDay != c.day) { m.socialDay = c.day; m.socialN = 0; m.socialGain = 0; for (int &t : m.socialTimes) t = 0; }
+    const int tr = c.traitOf(i) % 10, lv = level(i);
+    const float now = float(c.day) * 24.f + c.hour;
+    int df = 0;
+    r.npcExpr = kExprNeutral; r.npcGest = kGestNone;
+    if (tone == kToneKind) {
+      if (upset(i)) { m.hurt = std::max(0, m.hurt - 4); r.npcExpr = kExprSad; }  // (still hurt: it softens them, no more)
+      else {
+        df = std::min(1, std::max(0, kSocialFriendMax - m.socialGain));
+        addLift(i, now, 6, kMoodHappy);
+        r.npcExpr = tr == kTraitShy || lv < 1 ? kExprShy : kExprHappy; r.npcGest = tr == kTraitWise ? kGestBow : kGestNod;
+      }
+    } else if (tone == kToneRude) {
+      df = -2;
+      hurtBy(c, i, 15, kWhyRude);
+      const bool soft = tr == kTraitShy || tr == kTraitWorrier || tr == kTraitDreamy;
+      addLift(i, now, -10, soft ? kMoodSad : kMoodCross);
+      r.npcExpr = soft ? kExprSad : kExprCross;
+    } else if (tone == kToneFlirt) {
+      if (i == sweet && !upset(i)) {
+        df = std::min(1, std::max(0, kSocialFriendMax - m.socialGain));
+        addLift(i, now, 10, kMoodHappy);
+        r.npcExpr = kExprShy; r.npcGest = kGestNone;
+      } else if (lv >= 2 && !upset(i)) { addLift(i, now, 4, kMoodHappy); r.npcExpr = kExprShy; }
+      else r.npcExpr = kExprSurprised;
+    }
+    m.socialGain += std::max(df, 0);
+    m.friendship = std::clamp(m.friendship + df, 0, 100);
+    r.friendDelta = df; r.npcMood = mood(c, i).kind;
+    return df;
+  }
   // Your sweetheart saw you being sweet on someone else (a compliment, a hug, a dance): it hurts (hurtBy, kWhyJealous)
   void jealous(const VillageCtx &c, int other, int act) {
     if (sweet < 0 || sweet == other || size_t(sweet) >= mem.size()) return;
@@ -5044,6 +5083,7 @@ struct Village {
         m.jealousOf = -1;
       } else if (why == kWhyJealous) snprintf(w, sizeof w, "Oh. It's you. I know what I saw. ...I'd rather not talk just now.");
       else if (why == kWhyForgot) { snprintf(w, sizeof w, "Oh. It's you. Our anniversary came and went without a word from you. ...I'd rather not talk just now."); annivForgot = -1; }
+      else if (why == kWhyRude) snprintf(w, sizeof w, "Oh. It's you. After what you said to me... I'd rather not talk just now.");
       else snprintf(w, sizeof w, "Oh. It's you. I don't care for %s, you know. I'd rather not talk just now.", kHateWords[std::clamp(why, 0, kSocKinds - 1)][0] ? kHateWords[std::clamp(why, 0, kSocKinds - 1)] : "that");
     } else {
       static const char *kCold[10] = {"Oh... hello. I'm not really myself today.", "Hmph. Still here, are you?", "Oh... hello.", "Hello. I'm not in the mood for questions.",

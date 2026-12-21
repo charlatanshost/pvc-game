@@ -416,7 +416,13 @@ the game knows of them (their family, age, village, work, tastes, what you've do
 well they know you, the way to the nearest orb and an unseen place), and remembers the last two
 things you said in this conversation. It needs the language model (below); without it the line is grey.
 A reply that names a way or a distance they weren't given, a wrong age, or talks like a program is
-replaced by a short written one ("I couldn't tell you, honestly."). E goes back.
+replaced by a short written one that fits the tone ("I couldn't tell you, honestly."). E goes back.
+What you type matters. Kind words (thanks, a compliment) warm the friendship a little, up to the same
+daily limit as doing things together, and lift their mood ("ANTON LIKED THAT"). Rude ones lower it and hurt;
+a few of them and they're upset with you until you make amends, as with any falling out (SAY SORRY).
+Flirting pleases your sweetheart, flusters a friend and takes a stranger aback, and your sweetheart
+won't like hearing it said to someone else. Offering help ("need a hand?") asks what they need, as 1 does;
+"sorry" while they're upset is 7 SAY SORRY; a short "goodbye" is 5 GOODBYE.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their
@@ -970,6 +976,7 @@ PrismML's [Bonsai 8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf), a 1-bit m
 - The game still decides what each line is about and supplies the facts. The model only puts them in the villager's own words and personality. A reply that gets a direction or distance wrong is replaced by the written line.
 - Without the setup, or with `PVC_LLM=0`, villagers use their written lines.
 - Errand offers, reminders and thanks are always the written lines, since they tell you what to do; the model words memories and gossip.
+- Try typed conversations outside the game with `tests/chat_try.sh`: three villagers, eight lines each (kind, flirty, rude, questions), each reply with pass/fail.
 - Typed lines (9 ASK ABOUT, 6 SAY SOMETHING) are the one place the model answers freely. It gets the villager's facts and the last two exchanges; its reply is still checked (no ways, distances or ages it wasn't given, its own name only as "I'm ..."), and a failed one becomes a short written line.
 
 ## Tests

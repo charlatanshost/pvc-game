@@ -1166,7 +1166,7 @@ int main(int argc, char **argv) {
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
   bool askMode = false;                // talking: "Ask about..." chosen, 1-5 what to ask (errand.hpp kAsk), 6 say something
   // talking: typing your own words (6 under "Ask about..."; the language model answers, dialogue.hpp chatTask)
-  bool typing = false, chatSend = false; std::string typeBuf, chatLine;
+  bool typing = false, chatSend = false; std::string typeBuf, chatLine; int chatToneNow = kToneNone;
   std::vector<std::pair<std::string, std::string>> chatLog;  // this conversation's typed lines and their answers (the last two go with the next)
   int chatWho = -1;                    // who chatLog is with
   int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;  // your face and gesture from one (expr.hpp), for a while
@@ -4330,12 +4330,12 @@ int main(int argc, char **argv) {
         }
         static const char *autoSay = getenv("PVC_AUTOSAY");  // test: type this to them after the first line (| between lines: one each time they answer)
         static std::string autoSayLeft = [] { std::string s = autoSay ? autoSay : ""; for (char &c : s) if (c == ':') c = ' '; return s; }();  // (':' for a space, as in scripts)
-        static int autoSayAt = 0;  // (waits for the model to load)
+        static int autoSayAt = 0;  // the frame for the next line (waits for the model to load, and for each answer)
         if (autoTalk && !autoSayLeft.empty() && talkFrames >= 70 && talkNpc >= 0 && talkReq == 0 && !typing && !chatSend && llm && llm->ready()) {
-          if (int(chatLog.size()) == autoSayAt && (chatWho == talkNpc || chatLog.empty())) {  // (the last one answered)
+          if (talkFrames >= autoSayAt) {  // (the last one answered, and a moment to read it)
             const size_t bar = autoSayLeft.find('|');
             typeBuf = autoSayLeft.substr(0, bar); autoSayLeft = bar == std::string::npos ? "" : autoSayLeft.substr(bar + 1);
-            chatSend = true; ++autoSayAt;
+            chatSend = true; autoSayAt = talkFrames + 30;
           }
         }
         static const char *typeBox = getenv("PVC_TYPEBOX");  // test view: the typing line open with this typed (no model needed)
@@ -4344,7 +4344,16 @@ int main(int argc, char **argv) {
         if (typing) { talkT = std::max(talkT, kTalkHold); giveKey = -1; talkPressed = false; }
         if (chatSend) {
           chatSend = false;
-          if (talkNpc >= 0 && !talkReq && llm && llm->ready()) { chatLine = chatSaid(typeBuf); ask = 20; }
+          if (talkNpc >= 0 && !talkReq && llm && llm->ready()) {
+            chatLine = chatSaid(typeBuf);
+            chatToneNow = chatTone(chatLine);
+            if (talkLog) printf("typed to %s: \"%s\" (tone: %s)\n", crowd->name(talkNpc), chatLine.c_str(), kToneName[chatToneNow]);
+            // offering help, saying sorry, goodbye: what the talk menu's own choices do (1, 7, 5)
+            if (chatToneNow == kToneHelp) ask = 1;
+            else if (chatToneNow == kToneSorry && village.upset(talkNpc) && !crowd->atStall(talkNpc)) giveKey = 6;
+            else if (chatToneNow == kToneBye) giveKey = 4;
+            else ask = 20;
+          }
           typeBuf.clear();
         }
         if (socialMode && giveKey == 8) { socialPage ^= 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the other page
@@ -4669,8 +4678,26 @@ int main(int argc, char **argv) {
               if (chatWho != talkNpc) { chatLog.clear(); chatWho = talkNpc; }
               std::vector<std::pair<std::string, std::string>> recent(chatLog.end() - std::min<ptrdiff_t>(2, ptrdiff_t(chatLog.size())), chatLog.end());
               ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.said = chatLine;
-              ti.sp.task = chatTask(chatLine, recent);
-              ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())));
+              const bool wasUpset = village.upset(talkNpc);
+              ti.sp.earlier = recent;
+              ti.sp.task = chatTask(chatLine, chatToneTask(chatToneNow, village.sweet == talkNpc, village.level(talkNpc), wasUpset));
+              {  // how it came across: friendship, their face, a word on screen; your sweetheart may see you flirting
+                SocialResult tr;
+                village.chatTone(vc, talkNpc, chatToneNow, tr);
+                if (tr.npcExpr != kExprNeutral || tr.npcGest != kGestNone) crowd->react(talkNpc, tr.npcExpr, tr.npcGest, 3.f);
+                const std::string nm = crowd->name(talkNpc);
+                if (!wasUpset && village.upset(talkNpc)) say(caps(nm + " IS UPSET WITH YOU"), 3.5f);
+                else if (chatToneNow == kToneRude) say(caps(nm + " TOOK THAT BADLY"), 3.f);
+                else if (tr.friendDelta > 0) say(caps(nm + (chatToneNow == kToneFlirt ? " BLUSHES" : " LIKED THAT")), 2.5f);
+                if (chatToneNow == kToneFlirt && village.sweet >= 0 && village.sweet != talkNpc && village.sweet < crowd->count() && !crowd->body(village.sweet).hidden) {
+                  V3 sd = crowd->body(village.sweet).pos - me; sd.y = 0.f;
+                  const bool upset0 = village.upset(village.sweet);
+                  if (len(sd) < 30.f) village.jealous(vc, talkNpc, kSocCompliment);
+                  if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + " HEARD THAT - AND IS UPSET WITH YOU"), 4.f);
+                }
+                if (talkLog) printf("typed: %s, friendship %+d\n", kToneName[chatToneNow], tr.friendDelta);
+              }
+              ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())), chatToneNow);
               static std::string bondWords, likeWords;
               const int lv = village.level(talkNpc);
               bondWords = village.sweet == talkNpc ? (village.sweetStage == kMarried ? "your husband or wife" : village.sweetStage == kEngaged ? "your fiance" : "your sweetheart")
@@ -4695,7 +4722,7 @@ int main(int argc, char **argv) {
             if (!m.empty()) say(m, 4.f);
           }
           ti.mood = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : 0;
-          if (ti.sp.chat) ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())));  // (cross ones are short with you)
+          if (ti.sp.chat) ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())), chatToneNow);  // (cross ones are short with you)
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);  // (in winter, rain is snow: dialogue.hpp)
           ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
           ti.orbDist = -1.f;

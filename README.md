@@ -163,6 +163,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/121_typed_talk.png"><img src="screenshots/thumbs/121_typed_talk.jpg" alt="Talking to Anton on the village green: you typed What gift would you like? and he answers that he'd love a wool scarf but can't stand books"></a><br><sub><b>Typed dialogue:</b> say anything to a villager (9 ASK ABOUT, 6 SAY SOMETHING). The language model answers in their voice from what the game knows of them: family, tastes, shared memories, the way to the nearest orb.</sub></td>
+<td><a href="screenshots/life_sim/122_typed_rude.png"><img src="screenshots/thumbs/122_typed_rude.jpg" alt="You typed You're boring and stupid to Anton, who is now sad and answers I don't like that"></a><br><sub><b>Words matter:</b> kind words warm a friendship, rude ones hurt and can upset them, flirting pleases a sweetheart and takes a stranger aback. Offering help, saying sorry and goodbye work like the menu's choices.</sub></td>
 </tr>
 </table>
 
