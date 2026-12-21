@@ -82,13 +82,14 @@ Pick a window that fits your screen (the title bar needs some room too).
 **HUD:** your life goal's next step top left (in the open world; the orb count and timer elsewhere), controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
 
 **Character customizer (Tab):**
-Four tabs:
+Five tabs:
 - **BODY:** six quick body types at the top (SLIM, AVERAGE, FIT, CURVY, HEAVY, STOCKY: each sets build, weight, muscle, shoulders, chest, waist, belly, hips, thighs and neck, and you can fine-tune from there); then sex (male to female), age, height, build, weight (fuller all over: body, belly, limbs, neck, cheeks and a soft chin), muscle, shoulders, chest, waist, belly, hips, thighs, torso length, arms, legs, neck thickness and length, head size, hands, feet.
-- **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee). The camera zooms in on the face.
+- **FACE:** eye size, spacing and tilt, lids (hooded to wide), brow thickness and arch, forehead height, cheekbones, nose size, bridge (flat to aquiline), width and tip (down to upturned), ears, mouth width, lip fullness, smile (or frown), jaw, chin; eye color; facial hair (mustache, beard, goatee: on MakeHuman people, a moustache, a full beard and a faun's goatee from the packs). The camera zooms in on the face.
 - **LOOKS:** skin tone, freckles (none to a full spread over nose and cheeks), blush (pale to rosy cheeks), and a beauty mark (cheek, lip or chin); hair: 8 styles (none, short, long, bun, ponytail, afro, mohawk, buzz) and color; hats (beanie, cap, straw); glasses (round, shades); an accent color for hats, frames and hoodie strings.
-- **CLOTHES:** top (tee, button-up long sleeves, tank, hoodie, jacket over a shirt in the accent color), bottom (trousers, shorts, skirt, dress: a long skirt in the top's color), shoes (sneakers, boots, barefoot), each with its color.
+- **OUTFIT:** top (tee, button-up long sleeves, tank, hoodie, jacket over a shirt in the accent color), bottom (trousers, shorts, skirt, dress: a long skirt in the top's color), shoes (sneakers, boots, barefoot), each with its color.
+- **WEAR** (MakeHuman people): every item from MakeHuman's asset packs, about 650, a slot a row: hair, brows, lashes, beard, top, bottom, a whole outfit (over top and bottom), shoes, hat, glasses, mask, gloves, nails, body (horns, wings, tails), something carried, an extra (a bag, an apron), underwear and skin. `<` and `>` step through a slot; clicking the name goes back to BASIC (the choice on the other tabs) or NONE. A hat or shoes show when you have a hat or shoes on (they're how those look). COLORS: YOUR COLORS tints clothes to the shirt, trousers, shoe and hat colors; AS MADE keeps the items' own colors and prints. Items are saved by name. Villagers wear these too: everyday pieces fairly often, and about one in twenty something unusual (horns, wings, a tail, a costume, an odd skin); children sometimes take after a parent's. The heaviest items (over 20k triangles) are yours only, as are firearms, underwear and nude skins.
 
-In the open world, clothes are things you own (see "Your wardrobe" below): the CLOTHES tab lists them and the LOOKS tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
+In the open world, clothes are things you own (see "Your wardrobe" below): the OUTFIT tab lists them and the LOOKS tab has no hat row. You change at your wardrobe at home; opened with Tab anywhere else, the tab shows what you own but you can't change.
 
 The character blinks, and walks, jumps and swings its arms in the game. In the character screen it looks out at you.
 - **Preview:** drag outside the panel to turn the character.
@@ -245,6 +246,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CHARANIM` | off | `key:value,...`: hold your character in a pose (test views): `stride` 0-1 and `phase` (walking), `sit` 0-1 and `seat` (m), `gest` (a gesture, as `PVC_EXPR`'s) and `gestt`, `work` (a work pose) and `workt`, `lantern` 0-1, `time` |
 | `PVC_HUMAN` | on | MakeHuman people: you and the villagers (pt mode, when `tools/get_makehuman.sh` has been run; your sliders, colors and clothes carry over). `0`: the rounded SDF figures instead |
 | `PVC_HUMAN_NPCS` | 28 | how many of the nearest villagers drawn are MakeHuman people (0 to 28; the rest stay figures). At 28 every villager's body is built in the background at the start, nearest first (a few seconds; until theirs is ready a villager is a figure) |
+| `PVC_CATALOG` | `third_party/makehuman_assets/catalog.txt` | the wardrobe catalogue (`tools/makehuman_catalog.py`); a missing file: no WEAR items (test aid: A/B the items' cost) |
 | `PVC_HUMAN_SYNC` | off | `1`: build villagers' bodies at once, the frame waiting (test aid: repeatable images; the goldens and screenshots use it) |
 | `PVC_SPIN` | 0 | radians: the figure in the character screen turned that far (test views: its eyes stay on the camera) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
@@ -679,7 +681,7 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
   passers-by see it; the rest go on the shelf. Villagers mention the wreath now and then, and
   a friend who calls on you admires what's on your shelf.
 - your wardrobe, on the back wall between the bed and the stove: press E to open your clothes
-  (the customizer's CLOTHES tab). Click a piece to put it on (shoes: BARE; hat: NONE). Pick a
+  (the customizer's OUTFIT tab). Click a piece to put it on (shoes: BARE; hat: NONE). Pick a
   slot under DYE AND SEW FOR, then:
   - DYE: a swatch dyes what you wear in that slot, using one of what the dye is made from:
     berries (bilberry blue), wildflowers (buttercup yellow), herbs (nettle green), mushrooms

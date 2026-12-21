@@ -136,6 +136,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 116_makehuman.png | A MakeHuman person in the character screen (`PVC_HUMAN=1`, a prototype): skin, eyes, hair and a jacket from MakeHuman's CC0 assets, tinted to your colors, its face shaped by your sliders |
 | 117_makehuman_work.png | The MakeHuman person posed by the game's own animation: chopping with an axe (the SDF figure's tool in a fist), smiling (`PVC_CHARANIM=work:3,workt:0.3 PVC_EXPR=1,0,0`) |
 | 118_makehuman_villagers.png | The nearest villagers as MakeHuman people too, each with their own looks and clothes, while you talk with Anton (`PVC_HUMAN=1`) |
+| 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |

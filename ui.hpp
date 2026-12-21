@@ -31,7 +31,7 @@ static constexpr Glyph kFont[] = {
     {':', {0, 12, 12, 0, 12, 12, 0}},    {'.', {0, 0, 0, 0, 0, 12, 12}},     {'-', {0, 0, 0, 31, 0, 0, 0}},
     {'J', {7, 2, 2, 2, 2, 18, 12}},     {'Q', {14, 17, 17, 17, 21, 18, 13}}, {'X', {17, 17, 10, 4, 10, 17, 17}},
     {'Z', {31, 1, 2, 4, 8, 16, 31}},    {'!', {4, 4, 4, 4, 4, 0, 4}},        {'=', {0, 0, 31, 0, 31, 0, 0}},
-    {'[', {14, 8, 8, 8, 8, 8, 14}},     {']', {14, 2, 2, 2, 2, 2, 14}},      {'+', {0, 4, 4, 31, 4, 4, 0}}, {'>', {8, 4, 2, 1, 2, 4, 8}},
+    {'[', {14, 8, 8, 8, 8, 8, 14}},     {']', {14, 2, 2, 2, 2, 2, 14}},      {'+', {0, 4, 4, 31, 4, 4, 0}}, {'>', {8, 4, 2, 1, 2, 4, 8}}, {'<', {2, 4, 8, 16, 8, 4, 2}},
     {',', {0, 0, 0, 0, 12, 4, 8}},      {'?', {14, 17, 1, 2, 4, 0, 4}},      {'\'', {12, 4, 8, 0, 0, 0, 0}},
 };
 
@@ -49,7 +49,7 @@ static inline FontTable makeFontTable() {
 struct UiRect { int x, y, w, h; uint32_t rgb; int alpha; int _p0, _p1; };  // alpha 0..255
 struct UiText { int x, y, scale; uint32_t rgb; char s[80]; };
 struct UiList {
-  static constexpr int kMaxRects = 320, kMaxTexts = 64;
+  static constexpr int kMaxRects = 320, kMaxTexts = 128;
   int nRects = 0, nTexts = 0;
   int x0 = 1 << 30, y0 = 1 << 30, x1 = 0, y1 = 0;  // bounding box of everything
   UiRect rects[kMaxRects];

@@ -111,50 +111,93 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   L.shape = humanShapeOf(c);
   L.height = c.height;
   const bool female = c.sex > 0.5f;
+  const Wardrobe &W = wardrobe();
+  auto item = [&](int s) { return W.item(s, c.wear[s]); };  // the catalogue item worn in a slot (wardrobe.hpp), or null
   const char *age = c.age < 35.f ? "young" : c.age < 60.f ? "middleage" : "old";
   // skin: the texture nearest in tone (the dark ones average 0.06 in brightness, the others 0.43: split
-  // between), tinted to the chosen color (by the texture's own mean: human.hpp)
+  // between), tinted to the chosen color (by the texture's own mean: human.hpp); or a skin from the
+  // catalogue (an everyday one tinted the same way; an odd one, fur or a painted suit, as made)
   const V3 sk = c.colors[kPartSkin];
   const float lum = 0.3f * sk.x + 0.59f * sk.y + 0.11f * sk.z;
   const char *tone = lum > 0.4f ? "caucasian" : lum > 0.165f ? "asian" : "african";
   L.skin = std::string(age) + "_" + tone + "_" + (female ? "female" : "male");
   L.skinColor = sk;
+  if (const WearItem *it = item(kWSkin)) {
+    L.skin = it->path;
+    if (it->unusual || c.asMade) L.skinColor = {-1, -1, -1};
+  }
   if (getenv("PVC_HUMAN_RAW")) { L.skinTint = {1, 1, 1}; L.skinColor = {-1, -1, -1}; }
   // eyes: the nearest of MakeHuman's colors
   static const struct { const char *n; V3 c; } kEyes[] = {{"brown", {0.25f, 0.12f, 0.05f}}, {"brownlight", {0.4f, 0.25f, 0.1f}}, {"blue", {0.2f, 0.35f, 0.6f}},
                                                           {"lightblue", {0.4f, 0.55f, 0.75f}}, {"green", {0.25f, 0.4f, 0.2f}}, {"grey", {0.45f, 0.47f, 0.5f}}};
   float best = 1e9f;
   for (auto &k : kEyes) { const V3 d = c.colors[kPartEyes] - k.c; if (dot(d, d) < best) { best = dot(d, d); L.eyes = k.n; } }
-  // hair
+  // hair, brows, lashes
   static const char *kHairAsset[kNumHair] = {"", "short02", "long01", "../packs/hair02/hair/elvs_braid_bun/elvs_braid_bun", "ponytail01", "afro01", "short04", "short01"};  // (the bun: Hair 02, CC-BY, CREDITS.md)
   L.hair = kHairAsset[c.hairStyle];
   if (c.hat != kHatNone && c.hairStyle != kHairNone && c.hairStyle != kHairLong && c.hairStyle != kHairPony && c.hairStyle != kHairBun) L.hair = "short01";  // (under a hat)
   if (c.hairStyle == kHairLong && !female) L.hair = "bob01";
+  if (const WearItem *it = item(kWHair)) L.hair = it->path;
+  if (const WearItem *it = item(kWBrows)) L.brows = it->path;
+  if (const WearItem *it = item(kWLashes)) L.lashes = it->path;
   V3 pc[kNumParts]; partColors(c, pc);  // (hair greyed with age, the hat's color, a dress in the shirt's)
   L.hairColor = pc[kPartHair];
-  // clothes: a top and a bottom, each tinted to its color (the shirt's, the trousers'; a dress: the shirt's). Some
-  // are half of a system outfit (part 1: its top, 2: its bottom), some from the CC0 packs (flat: a printed pattern)
-  const bool tint = !getenv("PVC_HUMAN_RAW");
+  // clothes: a top and a bottom (or an outfit, both), each tinted to its color (the shirt's, the trousers'). Some
+  // are half of a system outfit (part 1: its top, 2: its bottom), some from the packs (flat: a printed pattern);
+  // from the catalogue: tinted by the texture's brightness, or as made (asMade, and the unusual things)
+  const bool tint = !getenv("PVC_HUMAN_RAW"), tintCat = tint && !c.asMade;
   const std::string P = "../packs/";
-  using W = HumanLook::Wear;
-  switch (c.bottom) {
-    case kBottomShorts: L.clothes.push_back(W{P + "pants01/clothes/cortu_jeans_shorts/cortu_jeans_shorts", pc[kPartPants], pc[kPartPants], tint}); break;
-    case kBottomSkirt: L.clothes.push_back(W{P + "skirts01/clothes/toigo_skirt_with_lace_ruffle/toigo_skirt_with_lace_ruffle", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
-    case kBottomDress: L.clothes.push_back(W{P + "skirts01/clothes/toigo_long_full_skirt/toigo_long_full_skirt", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
-    default: L.clothes.push_back(W{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartPants], pc[kPartPants], tint, 2}); break;
+  using W_ = HumanLook::Wear;
+  auto cat = [&](const WearItem *it, V3 top, V3 bottom, bool over = false) {
+    const bool t = tintCat && !it->unusual;
+    L.clothes.push_back(W_{it->path, top, bottom, t, 0, false, over});
+  };
+  if (const WearItem *it = item(kWUnder)) L.clothes.push_back(W_{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
+  if (const WearItem *it = item(kWOutfit)) cat(it, pc[kPartShirt], pc[kPartPants]);
+  else {
+    if (const WearItem *it = item(kWBottom)) cat(it, pc[kPartPants], pc[kPartPants]);
+    else switch (c.bottom) {
+      case kBottomShorts: L.clothes.push_back(W_{P + "pants01/clothes/cortu_jeans_shorts/cortu_jeans_shorts", pc[kPartPants], pc[kPartPants], tint}); break;
+      case kBottomSkirt: L.clothes.push_back(W_{P + "skirts01/clothes/toigo_skirt_with_lace_ruffle/toigo_skirt_with_lace_ruffle", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
+      case kBottomDress: L.clothes.push_back(W_{P + "skirts01/clothes/toigo_long_full_skirt/toigo_long_full_skirt", pc[kPartPants], pc[kPartPants], tint, 0, true}); break;
+      default: L.clothes.push_back(W_{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartPants], pc[kPartPants], tint, 2}); break;
+    }
+    if (const WearItem *it = item(kWTop)) cat(it, pc[kPartShirt], pc[kPartShirt], true);
+    else switch (c.top) {
+      case kTopTee: L.clothes.push_back(W_{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
+      case kTopLong: L.clothes.push_back(W_{"male_casualsuit02", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
+      case kTopTank: L.clothes.push_back(female ? W_{"female_sportsuit01", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}
+                                                : W_{P + "shirts01/clothes/toigo_camisole_top/toigo_camisole_top", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
+      case kTopHoodie: L.clothes.push_back(W_{P + "shirts01/clothes/toigo_fisherman_sweater/toigo_fisherman_sweater", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
+      default: L.clothes.push_back(W_{"male_casualsuit05", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;  // the jacket
+    }
   }
-  switch (c.top) {
-    case kTopTee: L.clothes.push_back(W{female ? "female_casualsuit01" : "male_casualsuit06", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
-    case kTopLong: L.clothes.push_back(W{"male_casualsuit02", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;
-    case kTopTank: L.clothes.push_back(female ? W{"female_sportsuit01", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}
-                                              : W{P + "shirts01/clothes/toigo_camisole_top/toigo_camisole_top", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
-    case kTopHoodie: L.clothes.push_back(W{P + "shirts01/clothes/toigo_fisherman_sweater/toigo_fisherman_sweater", pc[kPartShirt], pc[kPartShirt], tint, 0, true, true}); break;
-    default: L.clothes.push_back(W{"male_casualsuit05", pc[kPartShirt], pc[kPartShirt], tint, 1, false, true}); break;  // the jacket
+  if (c.shoes != kShoeBare) {
+    if (const WearItem *it = item(kWShoes)) cat(it, pc[kPartShoes], pc[kPartShoes]);
+    else L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, V3{1, 1, 1}, false});
   }
-  if (c.shoes != kShoeBare) L.clothes.push_back({c.shoes == kShoeBoot ? "shoes03" : "shoes06", V3{1, 1, 1}, V3{1, 1, 1}, false});
-  if (c.hat == kHatBeanie) L.clothes.push_back(W{P + "hats01/clothes/aethelraed_unraed_cloche_hat/aethelraed_unraed_cloche_hat", pc[kPartHat], pc[kPartHat], tint, 0, true});
-  else if (c.hat == kHatCap) L.clothes.push_back(W{P + "hats01/clothes/jujube_newsboy_cap/jujube_newsboy_cap", pc[kPartHat], pc[kPartHat], tint});
-  else if (c.hat != kHatNone) L.clothes.push_back(W{"fedora01", pc[kPartHat], pc[kPartHat], tint});
+  if (c.hat != kHatNone) {
+    if (const WearItem *it = item(kWHat)) cat(it, pc[kPartHat], pc[kPartHat]);
+    else if (c.hat == kHatBeanie) L.clothes.push_back(W_{P + "hats03/clothes/elvs_slouchy_beanie1/elvs_slouchy_beanie1", pc[kPartHat], pc[kPartHat], tint});
+    else if (c.hat == kHatCap) L.clothes.push_back(W_{P + "hats01/clothes/jujube_newsboy_cap/jujube_newsboy_cap", pc[kPartHat], pc[kPartHat], tint});
+    else L.clothes.push_back(W_{"fedora01", pc[kPartHat], pc[kPartHat], tint});
+  }
+  // the face's own: a beard in the hair's color (the basic choices: a moustache, a full beard, a goatee), glasses
+  {
+    auto find = [&](int s, const char *name) { return W.item(s, W.find(s, name)); };
+    const WearItem *b = item(kWBeard);
+    if (!b && c.facialHair == kFaceMustache) b = find(kWBeard, "grinsegold_moustache");
+    if (!b && c.facialHair == kFaceBeard) b = find(kWBeard, "grinsegold_full_beard");
+    if (!b && c.facialHair == kFaceGoatee) b = find(kWBeard, "culturalibre_faun_beard");
+    if (b) L.clothes.push_back(W_{b->path, L.hairColor, L.hairColor, tint});
+    const WearItem *g = item(kWGlasses);
+    if (!g && c.glasses == kGlassesRound) g = find(kWGlasses, "kwnet_at_optical_glasses");
+    if (!g && c.glasses == kGlassesShades) g = find(kWGlasses, "punkduck_sport-sunglasses");
+    if (g) L.clothes.push_back(W_{g->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
+  }
+  // the rest, as made: a mask, gloves, nails, horns or wings or a tail, something carried, an extra (a bag, an apron)
+  for (int s : {int(kWMask), int(kWGloves), int(kWNails), int(kWBody), int(kWCarry), int(kWExtra)})
+    if (const WearItem *it = item(s)) L.clothes.push_back(W_{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
   return L;
 }
 
@@ -225,7 +268,8 @@ struct HumanSys {
         const auto t0 = std::chrono::steady_clock::now();
         e.view = e.gpu->upload(b.prep, assets->mats.set, *shared);
         blobs[jobBlob].ev = q.ext_oneapi_submit_barrier(); blobs[jobBlob].hasEv = true;  // (free again once its copies are done)
-        if (getenv("PVC_PROFILE")) printf("  MakeHuman villager %d: uploaded in %.1f ms\n", jobNpc, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        if (getenv("PVC_PROFILE")) printf("  MakeHuman villager %d: %zu triangles, bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, uploaded in %.1f ms\n", jobNpc, b.prep.tp.size(),
+                                          e.view.lo.x, e.view.lo.y, e.view.lo.z, e.view.hi.x, e.view.hi.y, e.view.hi.z, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         e.body = std::move(b.body); e.params = jobParams; e.rig0 = standingRig(jobParams); e.ready = true; e.used = frame;
         refreshMaterials();
         jobNpc = -1; ++built;

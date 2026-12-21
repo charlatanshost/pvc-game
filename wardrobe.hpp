@@ -1,0 +1,65 @@
+// The wardrobe catalogue: every MakeHuman item a person can wear or have (third_party/makehuman_assets/
+// catalog.txt, written by tools/makehuman_catalog.py from the system assets and all the asset packs).
+// A character (CharacterParams::wear) holds one item per slot, as its index in the slot + 1 (0: the
+// basic choice, the character's own style, or nothing); saves hold the items' names.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+enum WearSlot { kWHair, kWBrows, kWLashes, kWBeard, kWTop, kWBottom, kWOutfit, kWShoes, kWHat, kWGlasses, kWMask, kWGloves,
+                kWNails, kWBody, kWCarry, kWExtra, kWUnder, kWSkin, kNumWear };
+static const char *kWearKey[kNumWear] = {"hair", "brows", "lashes", "beard", "top", "bottom", "outfit", "shoes", "hat",
+                                         "glasses", "mask", "gloves", "nails", "body", "carry", "extra", "under", "skin"};
+static const char *kWearName[kNumWear] = {"HAIR", "BROWS", "LASHES", "BEARD", "TOP", "BOTTOM", "OUTFIT", "SHOES", "HAT",
+                                          "GLASSES", "MASK", "GLOVES", "NAILS", "BODY", "CARRY", "EXTRA", "UNDER", "SKIN"};
+
+struct WearItem {
+  std::string name, label, path;  // path: under the system assets' root, no extension (.mhclo; a skin's .mhmat)
+  int sex = -1;                   // -1 anyone's, 0 men's, 1 women's
+  int unusual = 0;                // 0 everyday, 1 rare on villagers (horns, wings, costumes, odd skins), 2 the player's only
+  int tris = 0;                   // its mesh's triangles (a body is about 40k)
+};
+// Villagers wear only items lighter than this: a few are very dense (a pair of sandals at 90k triangles, more
+// than the body), and every drawn villager's triangles are traced (FINDINGS: 0.5 ms more at the market)
+constexpr int kVillagerMaxTris = 20000;
+
+struct Wardrobe {
+  std::vector<WearItem> slot[kNumWear];
+  bool loaded = false;
+  void load(const char *path) {
+    loaded = true;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[2048];
+    while (fgets(line, sizeof line, f)) {
+      if (line[0] == '#') continue;
+      std::vector<std::string> col;
+      for (char *p = line, *t; (t = strsep(&p, "\t\n"));) col.emplace_back(t);
+      if (col.size() < 6) continue;
+      int s = -1;
+      for (int k = 0; k < kNumWear; ++k) if (col[0] == kWearKey[k]) s = k;
+      if (s < 0) continue;
+      WearItem it; it.name = col[1]; it.label = col[2]; it.path = col[3];
+      it.sex = atoi(col[4].c_str()); it.unusual = atoi(col[5].c_str()); it.tris = col.size() > 8 ? atoi(col[8].c_str()) : 0;
+      slot[s].push_back(std::move(it));
+    }
+    fclose(f);
+  }
+  int count(int s) const { return int(slot[s].size()); }
+  const WearItem *item(int s, int v) const { return v >= 1 && v <= count(s) ? &slot[s][size_t(v - 1)] : nullptr; }
+  int find(int s, const std::string &name) const {  // as a wear value (0: none such)
+    for (int i = 0; i < count(s); ++i) if (slot[s][size_t(i)].name == name) return i + 1;
+    return 0;
+  }
+};
+
+// The catalogue, read on first use (empty without the MakeHuman assets: every slot then has only the basic choice)
+inline const Wardrobe &wardrobe() {
+  static Wardrobe w;
+  if (!w.loaded) w.load(getenv("PVC_CATALOG") ? getenv("PVC_CATALOG") : "third_party/makehuman_assets/catalog.txt");
+  return w;
+}

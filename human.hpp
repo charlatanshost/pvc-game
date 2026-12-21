@@ -1124,11 +1124,11 @@ struct HumanAssets {
       wear(rel, material(proxyTex(rel, false, true), L.hairColor * 2.f, 0.45f, proxyTex(rel, true, false), true), false);
     }
     if (!L.brows.empty()) {
-      const std::string rel = "eyebrows/" + L.brows + "/" + L.brows + ".mhclo";
+      const std::string rel = L.brows.find('/') != std::string::npos ? L.brows + ".mhclo" : "eyebrows/" + L.brows + "/" + L.brows + ".mhclo";
       wear(rel, material(proxyTex(rel, false, true), L.hairColor * 1.6f, 0.6f, -1, true), false);
     }
     if (!L.lashes.empty()) {
-      const std::string rel = "eyelashes/" + L.lashes + "/" + L.lashes + ".mhclo";
+      const std::string rel = L.lashes.find('/') != std::string::npos ? L.lashes + ".mhclo" : "eyelashes/" + L.lashes + "/" + L.lashes + ".mhclo";
       wear(rel, material(proxyTex(rel, false, false), V3{0.4f, 0.35f, 0.3f}, 0.6f, -1, true), false);
     }
     // (the eyes: the clear cornea shell is alpha 0 in the texture, so a cutout shows the iris)
@@ -1142,7 +1142,7 @@ struct HumanAssets {
     wear("tongue/tongue01/tongue01.mhclo", material(proxyTex("tongue/tongue01/tongue01.mhclo", false, false), V3{1, 1, 1}, 0.4f), false);
     // the body: its skin texture, without what the clothes hide
     {
-      const int skinTex = tex("skins/" + L.skin + "/" + skinDiffuse(L.skin), false);
+      const int skinTex = tex(skinTexture(L.skin), false);
       V3 tint = L.skinTint;
       if (L.skinColor.x >= 0.f && skinTex >= 0 && size_t(skinTex) < mats.texMean.size()) {
         // the brightness matched, the hue half way (skin textures are more saturated than the figures' colors:
@@ -1200,13 +1200,23 @@ struct HumanAssets {
     for (size_t i = 0; i < used.size(); ++i) if (used[i]) m.faceVerts.push_back(uint32_t(i));
     for (int u = 0; u < kHumanUnitN; ++u) for (uint32_t i : m.faceVerts) m.faceD.push_back(D[u][i]);
   }
-  std::string skinDiffuse(const std::string &skin) {  // the .mhmat's diffuseTexture
-    FILE *f = fopen((root + "skins/" + skin + "/" + skin + ".mhmat").c_str(), "r");
+  // A skin's texture, under the root: a system skin by name, or (with a '/') a pack's .mhmat by path; its
+  // diffuseTexture is beside it (or, failing that, under the root)
+  std::string skinTexture(const std::string &skin) {
+    const bool path = skin.find('/') != std::string::npos;
+    const std::string mhmat = path ? skin + ".mhmat" : "skins/" + skin + "/" + skin + ".mhmat";
+    FILE *f = fopen((root + mhmat).c_str(), "r");
     std::string out;
     if (!f) return out;
     char line[1024], k[64], v[512];
     while (fgets(line, sizeof line, f)) if (sscanf(line, "%63s %511s", k, v) == 2 && !strcmp(k, "diffuseTexture")) out = v;
     fclose(f);
+    if (out.empty()) return out;
+    const std::string beside = mhmat.substr(0, mhmat.find_last_of('/') + 1) + out;
+    if (FILE *t = fopen((root + beside).c_str(), "rb")) { fclose(t); return beside; }
+    const std::string base = beside.substr(beside.find_last_of('/') + 1);  // (a path from the author's machine: its file name, beside)
+    const std::string near = mhmat.substr(0, mhmat.find_last_of('/') + 1) + base;
+    if (FILE *t = fopen((root + near).c_str(), "rb")) { fclose(t); return near; }
     return out;
   }
 };

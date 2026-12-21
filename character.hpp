@@ -11,6 +11,7 @@
 #include "staging.hpp"
 #include "scene.hpp"
 #include "expr.hpp"
+#include "wardrobe.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -78,6 +79,10 @@ struct CharacterParams {
   int top = kTopTee, bottom = kBottomPants, shoes = kShoeSneaker;
   bool scarf = false;  // a knitted scarf round the neck, in the accent color (villagers in winter)
   bool ownHat = false; V3 hatColor{0.62f, 0.5f, 0.27f};  // a hat colored on its own (the player's wardrobe; else the accent, straw straw)
+  // MakeHuman items (wardrobe.hpp): per slot the item + 1 (0: the basic style above, or nothing). Clothes take
+  // their slot's color unless asMade (their own colors); a hat or shoes show only when worn (hat, shoes above)
+  int wear[kNumWear] = {};
+  int asMade = 0;
   // colors (customizable entries: skin, shirt, pants, shoes, hair, eyes, accent; the rest are derived)
   V3 colors[kNumParts] = {{0.80f, 0.56f, 0.42f},   // skin
                           {0.15f, 0.35f, 0.75f},   // shirt
@@ -226,6 +231,48 @@ inline CharacterParams winterClothes(CharacterParams p, uint32_t h, bool keepSty
   return p;
 }
 
+// MakeHuman items for a random person (wardrobe.hpp), from a hash of their seed of its own (so the rest of
+// their look is as before): everyday pieces now and then in each slot, fit for their sex; now and then
+// (about one in twenty) something unusual: horns, wings, a tail, a costume, an odd skin. Never the
+// player-only items (unusual 2).
+inline void randomWear(CharacterParams &c, uint32_t seed) {
+  const Wardrobe &W = wardrobe();
+  for (int &w : c.wear) w = 0;
+  uint32_t h = (seed ^ 0x6a09e667u) * 0x9E3779B1u | 1u;
+  auto rnd = [&]() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return float(h >> 8) * (1.f / 16777216.f); };
+  const int sex = c.sex > 0.5f ? 1 : 0;
+  auto pickIn = [&](int s, int kind, bool packsOnly = false) {
+    std::vector<int> ok;
+    for (int i = 0; i < W.count(s); ++i) {
+      const WearItem &it = W.slot[s][size_t(i)];
+      if (it.unusual == kind && (it.sex < 0 || it.sex == sex) && it.tris < kVillagerMaxTris && (!packsOnly || it.path.rfind("../packs/", 0) == 0)) ok.push_back(i + 1);
+    }
+    return ok.empty() ? 0 : ok[std::min(size_t(rnd() * float(ok.size())), ok.size() - 1)];
+  };
+  auto maybe = [&](int s, float p, bool packsOnly = false) { if (rnd() < p) c.wear[s] = pickIn(s, 0, packsOnly); };
+  if (c.hat == kHatNone && c.hairStyle != kHairNone) maybe(kWHair, 0.3f);
+  maybe(kWBrows, 0.4f);
+  maybe(kWLashes, 0.3f);
+  if (c.facialHair != kFaceNone) maybe(kWBeard, 0.5f);
+  maybe(kWTop, 0.35f);
+  maybe(kWBottom, 0.3f);
+  maybe(kWOutfit, 0.1f);
+  if (c.shoes != kShoeBare) maybe(kWShoes, 0.35f);
+  if (c.hat != kHatNone) maybe(kWHat, 0.6f);
+  if (c.glasses != kGlassesNone) maybe(kWGlasses, 0.5f);
+  maybe(kWGloves, 0.02f);
+  maybe(kWNails, sex ? 0.15f : 0.03f);
+  maybe(kWExtra, 0.05f);
+  maybe(kWSkin, 0.08f, true);
+  c.asMade = rnd() < 0.3f;
+  if (rnd() < 0.05f) {  // something unusual
+    static const int kOdd[] = {kWBody, kWBody, kWBody, kWHat, kWOutfit, kWMask, kWCarry, kWSkin, kWGlasses, kWExtra, kWTop, kWShoes};
+    int s = kOdd[std::min(int(rnd() * 12.f), 11)];
+    if ((s == kWHat && c.hat == kHatNone) || (s == kWShoes && c.shoes == kShoeBare)) s = kWBody;  // (the figure's own choices stay as they were)
+    if (const int v = pickIn(s, 1)) c.wear[s] = v;
+  }
+}
+
 // A believable random person: sex and age first, then body, coloring and clothes
 // that go with them (natural skin, hair and eye colors; everyday clothing colors).
 inline float f01(float x) { return std::fmin(std::fmax(x, 0.f), 1.f); }
@@ -325,6 +372,7 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   c.freckles = u(0.f, 1.f) < (hi == 6 ? 0.6f : t < 0.3f ? 0.22f : 0.03f) ? u(0.3f, 1.f) : 0.f;
   c.blush = clampf(gauss(0.3f, 0.15f), 0.f, 0.8f);
   c.mole = u(0.f, 1.f) < 0.15f ? 1 + pick(3) : kMoleNone;
+  randomWear(c, seed);
   return c;
 }
 
@@ -335,6 +383,11 @@ inline CharacterParams randomCharacter(uint32_t seed) {
 // young (big eyes, small nose and jaw), boys and girls alike till about 10.
 inline CharacterParams childLook(const CharacterParams &a, const CharacterParams &b, uint32_t seed, int woman = -1) {
   CharacterParams c = randomCharacter(seed);  // (hair style, clothes, a share of the shape)
+  for (int s : {int(kWBody), int(kWSkin)}) {  // (horns, a tail, an odd skin: half the time, from a parent who has them)
+    const CharacterParams &p = (seed >> 3) & 1u ? a : b, &q = (seed >> 3) & 1u ? b : a;
+    const int v = p.wear[s] ? p.wear[s] : q.wear[s];
+    if (v && ((seed >> (9 + s)) & 1u)) c.wear[s] = v;
+  }
   std::mt19937 rng(seed ^ 0x6C8E9CF5u);
   auto u = [&](float x, float y) { return std::uniform_real_distribution<float>(x, y)(rng); };
   const bool coin = u(0.f, 1.f) < 0.5f, female = woman < 0 ? coin : woman > 0;
@@ -1460,7 +1513,7 @@ static const CharKeyI kCharInts[] = {
     {"hair", &CharacterParams::hairStyle, kNumHair}, {"facialhair", &CharacterParams::facialHair, kNumFace},
     {"hat", &CharacterParams::hat, kNumHat}, {"glasses", &CharacterParams::glasses, kNumGlasses},
     {"top", &CharacterParams::top, kNumTop}, {"bottom", &CharacterParams::bottom, kNumBottom}, {"shoes", &CharacterParams::shoes, kNumShoe},
-    {"mole", &CharacterParams::mole, kNumMole}};
+    {"mole", &CharacterParams::mole, kNumMole}, {"asmade", &CharacterParams::asMade, 2}};
 struct CharKeyC { const char *k; int part; };
 static const CharKeyC kCharColors[] = {{"skin", kPartSkin}, {"shirt", kPartShirt}, {"pants", kPartPants}, {"shoecolor", kPartShoes},
                                        {"haircolor", kPartHair}, {"eyes", kPartEyes}, {"accent", kPartAccent}};
@@ -1477,10 +1530,20 @@ inline bool saveCharacter(const CharacterParams &c, const std::string &path) {
   for (auto &e : kCharFloats) fprintf(f, "%s %.3f\n", e.k, c.*e.p);
   for (auto &e : kCharInts) fprintf(f, "%s %d\n", e.k, c.*e.p);
   for (auto &e : kCharColors) fprintf(f, "%s %.4f %.4f %.4f\n", e.k, c.colors[e.part].x, c.colors[e.part].y, c.colors[e.part].z);
+  for (int s = 0; s < kNumWear; ++s)  // (by name: a save still loads if the catalogue changes)
+    if (const WearItem *it = wardrobe().item(s, c.wear[s])) fprintf(f, "wear_%s %s\n", kWearKey[s], it->name.c_str());
   fclose(f);
   return true;
 }
 
+// A "wear_<slot> <name>" line: the item of that name (an unknown name: the basic choice)
+inline bool setWearKey(CharacterParams &c, const char *key, const char *rest) {
+  if (strncmp(key, "wear_", 5)) return false;
+  char name[256];
+  if (sscanf(rest, "%255s", name) != 1) return false;
+  for (int s = 0; s < kNumWear; ++s) if (!strcmp(key + 5, kWearKey[s])) { c.wear[s] = wardrobe().find(s, name); return true; }
+  return false;
+}
 // One "key value" line of a character file (as loadCharacter reads it): false if the key is unknown
 inline bool setCharacterKey(CharacterParams &c, const std::string &line) {
   char key[32]; float v; int iv;
@@ -1488,7 +1551,7 @@ inline bool setCharacterKey(CharacterParams &c, const std::string &line) {
   const char *rest = line.c_str() + strlen(key);
   for (auto &e : kCharFloats) if (!strcmp(key, e.k) && sscanf(rest, "%f", &v) == 1) { c.*e.p = v; return true; }
   for (auto &e : kCharInts) if (!strcmp(key, e.k) && sscanf(rest, "%d", &iv) == 1) { c.*e.p = std::min(std::max(iv, 0), e.n - 1); return true; }
-  return false;
+  return setWearKey(c, key, rest);
 }
 inline bool loadCharacter(CharacterParams &c, const std::string &path) {
   FILE *f = fopen(path.c_str(), "r");
@@ -1501,6 +1564,7 @@ inline bool loadCharacter(CharacterParams &c, const std::string &path) {
     for (auto &e : kCharFloats) if (!strcmp(key, e.k) && sscanf(rest, "%f", &v) == 1) c.*e.p = v;
     for (auto &e : kCharInts) if (!strcmp(key, e.k) && sscanf(rest, "%d", &iv) == 1) c.*e.p = std::min(std::max(iv, 0), e.n - 1);
     for (auto &e : kCharColors) if (!strcmp(key, e.k) && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3) c.colors[e.part] = col;
+    setWearKey(c, key, rest);
     // files from before the clothing styles: "shoes" was the shoe color
     if (!strcmp(key, "shoes") && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3) { c.colors[kPartShoes] = col; c.shoes = kShoeSneaker; }
   }
