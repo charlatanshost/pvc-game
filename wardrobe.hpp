@@ -16,6 +16,11 @@ static const char *kWearKey[kNumWear] = {"hair", "brows", "lashes", "beard", "to
                                          "glasses", "mask", "gloves", "nails", "body", "carry", "extra", "under", "skin"};
 static const char *kWearName[kNumWear] = {"HAIR", "BROWS", "LASHES", "BEARD", "TOP", "BOTTOM", "OUTFIT", "SHOES", "HAT",
                                           "GLASSES", "MASK", "GLOVES", "NAILS", "BODY", "CARRY", "EXTRA", "UNDER", "SKIN"};
+// Shape targets from the packs (an animal's head or ears, a nose, cheeks, a whole animal body...): moves of the
+// body's own vertices, each at a strength (CharacterParams::shape, shapeAmt). In the catalogue as "shape_<key>"
+enum ShapeSlot { kSHead, kSEars, kSNose, kSMouth, kSCheeks, kSBody, kSArms, kSHands, kNumShape };
+static const char *kShapeKey[kNumShape] = {"head", "ears", "nose", "mouth", "cheeks", "body", "arms", "hands"};
+static const char *kShapeName[kNumShape] = {"HEAD", "EARS", "NOSE", "MOUTH", "CHEEKS", "BODY", "ARMS", "HANDS"};
 
 struct WearItem {
   std::string name, label, path;  // path: under the system assets' root, no extension (.mhclo; a skin's .mhmat)
@@ -28,7 +33,7 @@ struct WearItem {
 constexpr int kVillagerMaxTris = 20000;
 
 struct Wardrobe {
-  std::vector<WearItem> slot[kNumWear];
+  std::vector<WearItem> slot[kNumWear + kNumShape];  // (a shape slot s at kNumWear + s)
   bool loaded = false;
   void load(const char *path) {
     loaded = true;
@@ -42,6 +47,7 @@ struct Wardrobe {
       if (col.size() < 6) continue;
       int s = -1;
       for (int k = 0; k < kNumWear; ++k) if (col[0] == kWearKey[k]) s = k;
+      for (int k = 0; k < kNumShape; ++k) if (col[0] == std::string("shape_") + kShapeKey[k]) s = kNumWear + k;
       if (s < 0) continue;
       WearItem it; it.name = col[1]; it.label = col[2]; it.path = col[3];
       it.sex = atoi(col[4].c_str()); it.unusual = atoi(col[5].c_str()); it.tris = col.size() > 8 ? atoi(col[8].c_str()) : 0;

@@ -184,6 +184,32 @@ def main():
                 continue
             items.append((slot, name, os.path.relpath(os.path.splitext(f)[0], SYSTEM), "CC0" if lic == "CC0" else "CC-BY",
                           str(meta.get("author", "")).strip(), pack))
+    # shape targets (animal heads and ears, noses, cheeks...): moves of the body's own vertices, a strength each.
+    # Left out: the ones named for trademarked characters
+    TARGET_SLOT = {"animal04": "shape_body", "ears01": "shape_ears", "nose01": "shape_nose", "cheek01": "shape_cheeks",
+                   "arms01": "shape_arms", "hands01": "shape_hands"}
+    for pd in sorted(glob.glob(os.path.join(PACKS, "*"))):
+        pack = os.path.basename(pd)
+        index = {}
+        for j in glob.glob(os.path.join(pd, "packs", "*.json")):
+            try:
+                index.update(json.load(open(j, encoding="utf-8", errors="replace")))
+            except ValueError:
+                pass
+        for f in sorted(glob.glob(os.path.join(pd, "targets", "*", "*.target"))):
+            name = os.path.splitext(os.path.basename(f))[0]
+            meta = index.get(name)
+            if pack.startswith(("faceunits", "visemes")) or not isinstance(meta, dict) or re.search(r"pikachu|vulpix|care_bear", name):
+                continue
+            lic = str(meta.get("license", "")).upper().replace("-", "")
+            if lic not in ("CC0", "CCBY"):
+                continue
+            slot = TARGET_SLOT.get(pack)
+            if not slot:  # (the animal packs 01-03: by what the target moves)
+                slot = ("shape_ears" if "ears" in name else "shape_nose" if "nose" in name else
+                        "shape_mouth" if "mouth" in name else "shape_head")
+            items.append((slot, name, os.path.relpath(os.path.splitext(f)[0], SYSTEM), "CC0" if lic == "CC0" else "CC-BY",
+                          str(meta.get("author", "")).strip(), pack))
     # labels: the name without its author's prefix (a first word many items share), in the game's letters
     firsts = {}
     for _, name, _, _, _, pack in items:
@@ -200,12 +226,17 @@ def main():
             words = words[1:]
         label = re.sub(r"[^A-Z0-9 ]", "", " ".join(words).upper())
         label = re.sub(r"\s+", " ", label).strip() or name.upper()[:20]
+        if slot.startswith("shape_"):  # (version marks and Spanish doubles: "PERRO DOG HEAD V2" -> "DOG HEAD")
+            label = re.sub(r"\s*V\d+\b|\b(PERRO|VACA) ", "", label.replace("HEADV", "HEAD V")).strip()
         unusual = 1 if slot in ("body", "carry", "mask") or UNUSUAL.search(name) or (slot == "skin" and ODD_SKIN.search(name)) else 0
+        if slot.startswith("shape_"):
+            unusual = 2 if slot == "shape_body" else 1 if pack.startswith("animal") else 0  # (a four-legged body: the player's choice only)
         if slot == "under" or PLAYER_ONLY.search(name):
             unusual = 2
         rows.append((slot, name, label, path, sex_of(name), unusual, lic, author, tris_of(path)))
     order = ["hair", "brows", "lashes", "beard", "top", "bottom", "outfit", "shoes", "hat", "glasses", "mask",
-             "gloves", "nails", "body", "carry", "extra", "under", "skin"]
+             "gloves", "nails", "body", "carry", "extra", "under", "skin", "shape_head", "shape_ears", "shape_nose",
+             "shape_mouth", "shape_cheeks", "shape_body", "shape_arms", "shape_hands"]
     rows.sort(key=lambda r: (order.index(r[0]), r[2]))
     with open(OUT, "w", encoding="utf-8") as fh:
         fh.write("# slot\tname\tlabel\tpath\tsex\tunusual\tlicense\tauthor\ttriangles (tools/makehuman_catalog.py)\n")

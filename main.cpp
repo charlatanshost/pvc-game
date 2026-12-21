@@ -198,6 +198,9 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   // the rest, as made: a mask, gloves, nails, horns or wings or a tail, something carried, an extra (a bag, an apron)
   for (int s : {int(kWMask), int(kWGloves), int(kWNails), int(kWBody), int(kWCarry), int(kWExtra)})
     if (const WearItem *it = item(s)) L.clothes.push_back(W_{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
+  // shape targets: an animal's ears or head, a nose, cheeks... at their strength
+  for (int s = 0; s < kNumShape; ++s)
+    if (const WearItem *it = W.item(kNumWear + s, c.shape[s]); it && c.shapeAmt[s] > 0.f) L.targets.push_back({it->path, c.shapeAmt[s]});
   return L;
 }
 
@@ -1322,7 +1325,7 @@ int main(int argc, char **argv) {
   }
   if (const char *t = getenv("PVC_CUSTOMIZE_TAB")) {  // 0 body, 1 face, 2 hair, 3 clothes (test views)
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
-    custZoom = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
+    custZoom = (custTab == kTabFace || custTab == kTabHair || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
   }
   if (const char *sp = getenv("PVC_SPIN")) previewSpin = float(atof(sp));  // test views: the character screen's figure turned (radians)
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
@@ -3482,7 +3485,7 @@ int main(int argc, char **argv) {
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
         charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
-        float want = (custTab == kTabFace || custTab == kTabHair) ? 1.f : 0.f;
+        float want = (custTab == kTabFace || custTab == kTabHair || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
         custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
         if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
         float z = custZoom * custZoom * (3.f - 2.f * custZoom);

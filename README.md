@@ -159,6 +159,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/118_makehuman_villagers.png"><img src="screenshots/thumbs/118_makehuman_villagers.jpg" alt="A village green with villagers drawn as MakeHuman people: a woman with a braided bun in a pale blue sweater, men in yellow and green shirts"></a><br><sub><b>MakeHuman villagers:</b> every villager is a MakeHuman person too, each with their own looks and clothes (the default once the data is fetched).</sub></td>
 <td><a href="screenshots/life_sim/119_wardrobe_items.png"><img src="screenshots/thumbs/119_wardrobe_items.jpg" alt="The WEAR tab of the character screen, a slot a row, and a woman in a green peasant blouse and midi skirt with butterfly wings and a sling purse"></a><br><sub><b>Every MakeHuman item:</b> about 650 pieces from MakeHuman's asset packs in the WEAR tab, from hair and beards to horns and wings. Villagers wear them too, the odd ones rarely.</sub></td>
+<td><a href="screenshots/life_sim/120_features.png"><img src="screenshots/thumbs/120_features.jpg" alt="The FEATURES tab of the character screen and a close-up of a woman with cat's ears and high cheekbones"></a><br><sub><b>Features:</b> the packs' shape targets with a strength each: an animal's ears, head or muzzle, noses, cheeks, arm and hand detail. A villager now and then has something of an animal.</sub></td>
 </tr>
 </table>
 

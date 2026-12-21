@@ -83,6 +83,9 @@ struct CharacterParams {
   // their slot's color unless asMade (their own colors); a hat or shoes show only when worn (hat, shoes above)
   int wear[kNumWear] = {};
   int asMade = 0;
+  // shape targets (wardrobe.hpp ShapeSlot): per slot the target + 1 (0: none) and its strength (0..1)
+  int shape[kNumShape] = {};
+  float shapeAmt[kNumShape] = {};
   // colors (customizable entries: skin, shirt, pants, shoes, hair, eyes, accent; the rest are derived)
   V3 colors[kNumParts] = {{0.80f, 0.56f, 0.42f},   // skin
                           {0.15f, 0.35f, 0.75f},   // shirt
@@ -265,6 +268,14 @@ inline void randomWear(CharacterParams &c, uint32_t seed) {
   maybe(kWExtra, 0.05f);
   maybe(kWSkin, 0.08f, true);
   c.asMade = rnd() < 0.3f;
+  for (int s = 0; s < kNumShape; ++s) { c.shape[s] = 0; c.shapeAmt[s] = 0.f; }
+  for (int s : {int(kSEars), int(kSNose), int(kSCheeks), int(kSArms), int(kSHands)})  // (a person's own small differences)
+    if (rnd() < 0.12f) if (const int v = pickIn(kNumWear + s, 0)) { c.shape[s] = v; c.shapeAmt[s] = 0.3f + 0.6f * rnd(); }
+  if (rnd() < 0.025f) {  // a touch of an animal: ears most often (never a whole animal's body: four legs don't walk as two)
+    static const int kOddShape[] = {kSEars, kSEars, kSEars, kSEars, kSNose, kSNose, kSHead, kSHead, kSMouth, kSEars};
+    const int s = kOddShape[std::min(int(rnd() * 10.f), 9)];
+    if (const int v = pickIn(kNumWear + s, 1)) { c.shape[s] = v; c.shapeAmt[s] = 0.6f + 0.4f * rnd(); }
+  }
   if (rnd() < 0.05f) {  // something unusual
     static const int kOdd[] = {kWBody, kWBody, kWBody, kWHat, kWOutfit, kWMask, kWCarry, kWSkin, kWGlasses, kWExtra, kWTop, kWShoes};
     int s = kOdd[std::min(int(rnd() * 12.f), 11)];
@@ -387,6 +398,10 @@ inline CharacterParams childLook(const CharacterParams &a, const CharacterParams
     const CharacterParams &p = (seed >> 3) & 1u ? a : b, &q = (seed >> 3) & 1u ? b : a;
     const int v = p.wear[s] ? p.wear[s] : q.wear[s];
     if (v && ((seed >> (9 + s)) & 1u)) c.wear[s] = v;
+  }
+  for (int s = 0; s < kNumShape; ++s) {  // (their parents' shapes, an animal's ears or face too, half the time each)
+    const CharacterParams &p = (seed >> (5 + s)) & 1u ? a : b;
+    if (p.shape[s] && ((seed >> (20 + s)) & 1u)) { c.shape[s] = p.shape[s]; c.shapeAmt[s] = p.shapeAmt[s]; }
   }
   std::mt19937 rng(seed ^ 0x6C8E9CF5u);
   auto u = [&](float x, float y) { return std::uniform_real_distribution<float>(x, y)(rng); };
@@ -1532,14 +1547,22 @@ inline bool saveCharacter(const CharacterParams &c, const std::string &path) {
   for (auto &e : kCharColors) fprintf(f, "%s %.4f %.4f %.4f\n", e.k, c.colors[e.part].x, c.colors[e.part].y, c.colors[e.part].z);
   for (int s = 0; s < kNumWear; ++s)  // (by name: a save still loads if the catalogue changes)
     if (const WearItem *it = wardrobe().item(s, c.wear[s])) fprintf(f, "wear_%s %s\n", kWearKey[s], it->name.c_str());
+  for (int s = 0; s < kNumShape; ++s)
+    if (const WearItem *it = wardrobe().item(kNumWear + s, c.shape[s])) fprintf(f, "shape_%s %s %.3f\n", kShapeKey[s], it->name.c_str(), c.shapeAmt[s]);
   fclose(f);
   return true;
 }
 
 // A "wear_<slot> <name>" line: the item of that name (an unknown name: the basic choice)
 inline bool setWearKey(CharacterParams &c, const char *key, const char *rest) {
+  char name[256]; float amt = 1.f;
+  if (!strncmp(key, "shape_", 6)) {  // "shape_<slot> <name> <strength>"
+    if (sscanf(rest, "%255s %f", name, &amt) < 1) return false;
+    for (int s = 0; s < kNumShape; ++s)
+      if (!strcmp(key + 6, kShapeKey[s])) { c.shape[s] = wardrobe().find(kNumWear + s, name); c.shapeAmt[s] = std::fmin(std::fmax(amt, 0.f), 1.f); return true; }
+    return false;
+  }
   if (strncmp(key, "wear_", 5)) return false;
-  char name[256];
   if (sscanf(rest, "%255s", name) != 1) return false;
   for (int s = 0; s < kNumWear; ++s) if (!strcmp(key + 5, kWearKey[s])) { c.wear[s] = wardrobe().find(s, name); return true; }
   return false;

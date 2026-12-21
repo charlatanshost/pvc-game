@@ -41,7 +41,7 @@ static const V3 kEyeColors[] = {{0.04f, 0.04f, 0.05f}, {0.20f, 0.10f, 0.04f}, {0
 
 inline bool sameColor(V3 a, V3 b) { return std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z) < 0.01f; }
 
-enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kTabWear, kNumTabs };
+enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kTabWear, kTabShape, kNumTabs };
 
 // Lays out and runs the panel. `tab` is the open tab (kept by the caller).
 // Returns which buttons were clicked.
@@ -86,7 +86,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
   static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE", "JACKET"};
   static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT", "DRESS"};
   static const char *kShoeNames[kNumShoe] = {"SNEAKER", "BOOTS", "BARE"};
-  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "LOOKS", "OUTFIT", "WEAR"};
+  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "LOOKS", "CLOTHES", "WEAR", "FEATURES"};
   static const char *kBodyNames[kNumBodyTypes] = {"SLIM", "AVERAGE", "FIT", "CURVY", "HEAVY", "STOCKY"};
   static const char *kMoleNames[kNumMole] = {"NONE", "CHEEK", "LIP", "CHIN"};
 
@@ -94,10 +94,12 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     y = y0 + 3 * u;
     ui.label(x0 + 6 * u, y + 3 * u, "CHARACTER", 0x9fc4ff);
     y += row;
-    {  // tabs
-      int tw = (pw - 12 * u - (kNumTabs - 1) * 2 * u) / kNumTabs;
-      for (int k = 0; k < kNumTabs; ++k)
-        if (ui.button(400 + k, x0 + 6 * u + k * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], tab == k)) tab = k;
+    {  // tabs, two rows of three
+      const int per = 3, tw = (pw - 12 * u - (per - 1) * 2 * u) / per;
+      for (int k = 0; k < kNumTabs; ++k) {
+        if (k == per) y += 12 * u;
+        if (ui.button(400 + k, x0 + 6 * u + (k % per) * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], tab == k)) tab = k;
+      }
       y += row + u;
     }
     if (tab == kTabBody) {
@@ -187,6 +189,26 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       if ((c.hat == kHatNone && c.wear[kWHat]) || (c.shoes == kShoeBare && c.wear[kWShoes])) {  // (they're how a worn hat or shoes look)
         ui.label(x0 + 6 * u, y + 3 * u, c.hat == kHatNone && c.wear[kWHat] ? "SHOWN WHEN A HAT IS ON" : "SHOWN WHEN SHOES ARE ON", 0x8a8a8a);
         y += row;
+      }
+    } else if (tab == kTabShape) {  // the packs' shape targets (wardrobe.hpp ShapeSlot): < its name >, and how strong
+      const Wardrobe &W = wardrobe();
+      row = 12 * u;
+      if (!W.count(kNumWear + kSEars)) { ui.label(x0 + 6 * u, y + 3 * u, "NO CATALOGUE: RUN TOOLS/GET_MAKEHUMAN.SH", 0x8a8a8a); y += row; }
+      const int bw = 11 * u, gap = 2 * u, nw = ctrlW - 2 * (bw + gap);
+      for (int s = 0; s < kNumShape; ++s) {
+        const int n = W.count(kNumWear + s), id = 1000 + 4 * s;
+        int &v = c.shape[s];
+        const int was = v;
+        ui.label(x0 + 6 * u, y + 3 * u, kShapeName[s]);
+        if (ui.button(id, ctrlX, y + u, bw, 10 * u, "<") && n) v = (v + n) % (n + 1);
+        const WearItem *it = W.item(kNumWear + s, v);
+        std::string lb = it ? it->label : "NONE";
+        while (lb.size() > 1 && UiList::textWidth(lb.c_str(), u) > nw - 4 * u) lb.pop_back();
+        if (ui.button(id + 1, ctrlX + bw + gap, y + u, nw, 10 * u, lb.c_str(), v != 0)) v = 0;
+        if (ui.button(id + 2, ctrlX + bw + gap + nw + gap, y + u, bw, 10 * u, ">") && n) v = (v + 1) % (n + 1);
+        if (v && !was) c.shapeAmt[s] = 1.f;  // (a new pick: at full strength)
+        y += row;
+        if (v) sliderRow(id + 3, "  AMOUNT", c.shapeAmt[s], 0.f, 1.f);
       }
     } else if (wd && wd->on) {  // the clothes you own
       static const char *const *kSlotStyles[4] = {kTopNames, kBottomNames, kShoeNames, kHatNames};

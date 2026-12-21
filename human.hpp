@@ -895,6 +895,7 @@ struct HumanLook {
   // that would show through); part: 0 all of it, 1 only its top (a shirt from a whole outfit), 2 only its bottom
   struct Wear { std::string dir; V3 top, bottom; bool tint; int part = 0; bool flat = false; bool over = false; };  // over: worn over the others (a top)
   std::vector<Wear> clothes;
+  std::vector<std::pair<std::string, float>> targets;  // shape targets from the packs (<path>.target under the root) at a strength
 };
 
 // One body's own: its morphed rest shape (unscaled) and scale, its bones' heads, its standing pose
@@ -1009,7 +1010,9 @@ struct HumanAssets {
   HumanMesh build(const HumanLook &L, HumanBody &body) {
     std::vector<V3> &rest = body.rest; float &restScale = body.restScale; std::vector<V3> &restHeads = body.restHeads; HumanBones &stand = body.stand;
     if (mats.set.mats.empty()) mats.set.mats.resize(1);
-    const std::vector<V3> v = humanMorph(pack, L.shape);
+    std::vector<V3> v = humanMorph(pack, L.shape);
+    for (const auto &[path, w] : L.targets)  // (the packs' own targets: an animal's ears, a nose... in decimetres)
+      for (auto [i, d] : target(path)) if (i >= 0 && size_t(i) < v.size()) v[size_t(i)] = v[size_t(i)] + d * (0.1f * w);
     const HumanBones B = humanBones(pack, v, humanStandPose(pack, v));
     std::vector<V3> vp = humanSkin(pack, v, B);
     float top = 0.f;
@@ -1164,6 +1167,19 @@ struct HumanAssets {
       faceMorphs(m, bodyBase, v.size(), scale, [&](auto &&fn) { for (const Piece &pc : pieces) fn(pc.base, pc.px); });
     }
     return m;
+  }
+  // A pack's shape target (loaded once): vertex moves, MakeHuman's units
+  std::unordered_map<std::string, std::vector<std::pair<int, V3>>> targetCache;
+  const std::vector<std::pair<int, V3>> &target(const std::string &path) {
+    auto it = targetCache.find(path);
+    if (it != targetCache.end()) return it->second;
+    auto &t = targetCache[path];
+    FILE *f = fopen((root + path + ".target").c_str(), "r");
+    if (!f) { fprintf(stderr, "human: no target %s\n", path.c_str()); return t; }
+    char line[256]; int i; float x, y, z;
+    while (fgets(line, sizeof line, f)) if (line[0] != '#' && sscanf(line, "%d %f %f %f", &i, &x, &y, &z) == 4) t.push_back({i, V3{x, y, z}});
+    fclose(f);
+    return t;
   }
   // The face units (kHumanUnits) as moves of the mesh's vertices: the body's own, and each proxy vertex's
   // as the blend of its three body vertices' (MakeHuman's own units: decimetres)
