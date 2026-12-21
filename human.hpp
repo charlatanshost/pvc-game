@@ -1033,8 +1033,7 @@ struct HumanAssets {
     // mat2 >= 0: vertices weighted to the legs take mat2
     struct Piece { uint32_t base; const HumanProxy *px; };
     std::vector<Piece> pieces;  // (each proxy's first vertex: the face units move them with the body beneath)
-    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
-      const HumanProxy *px = proxy(rel);
+    auto wearPx = [&](const HumanProxy *px, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
       if (!px) return;
       std::vector<V3> pos; std::vector<HumanInfl> infl;
       px->fit(pack, v, pos, infl);
@@ -1093,6 +1092,9 @@ struct HumanAssets {
           hidden[d] = 1;
         }
     };
+    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
+      wearPx(proxy(rel), mat, hides, mat2, part, over);
+    };
     auto tex = [&](const std::string &rel, bool gray) { return rel.empty() ? -1 : mats.texture(root + rel, gray); };
     auto proxyTex = [&](const std::string &rel, bool normal, bool gray) {
       const HumanProxy *px = proxy(rel);
@@ -1141,8 +1143,15 @@ struct HumanAssets {
       wear("eyes/high-poly/high-poly.mhclo", material(uvTex, V3{1, 1, 1}, 0.5f, -1, true), false);
     } else
     wear("eyes/high-poly/high-poly.mhclo", material(mats.texture(root + "eyes/materials/" + L.eyes + "_eye.png", false, 2048, true), V3{1.15f, 1.15f, 1.15f}, 0.05f, -1, true), false);
-    wear("teeth/teeth_base/teeth_base.mhclo", material(proxyTex("teeth/teeth_base/teeth_base.mhclo", false, false), V3{1, 1, 1}, 0.3f), false);
-    wear("tongue/tongue01/tongue01.mhclo", material(proxyTex("tongue/tongue01/tongue01.mhclo", false, false), V3{1, 1, 1}, 0.4f), false);
+    const bool mdbg2 = getenv("PVC_MOUTHDBG") && atoi(getenv("PVC_MOUTHDBG")) == 2;  // (test: teeth red, tongue blue)
+    wear("teeth/teeth_base/teeth_base.mhclo", material(mdbg2 ? -1 : proxyTex("teeth/teeth_base/teeth_base.mhclo", false, false), mdbg2 ? V3{1, 0, 0} : V3{1, 1, 1}, 0.3f), false);
+    // the inside of the mouth: a dark cup behind the teeth, open at the front (the body has no mouth inside: light
+    // came through the head onto the teeth). Each of its vertices rides on the nearest tooth's (upper or lower: the
+    // jaw opens it), so it moves with the jaw, the face units and the bones as the teeth do
+    std::unique_ptr<HumanProxy> cup = mouthCup(v);
+    wearPx(cup.get(), material(-1, getenv("PVC_MOUTHDBG") ? V3{0.f, 1.f, 0.f} : V3{0.16f, 0.045f, 0.04f}, 0.75f), false);
+    std::unique_ptr<HumanProxy> tongue = onTeeth(proxy("tongue/tongue01/tongue01.mhclo"), v, true, 0.5f);  // (on the lower jaw, lying down)
+    wearPx(tongue.get(), material(mdbg2 ? -1 : proxyTex("tongue/tongue01/tongue01.mhclo", false, false), mdbg2 ? V3{0, 0, 1} : V3{1, 1, 1}, 0.4f), false);
     // the body: its skin texture, without what the clothes hide
     {
       const int skinTex = tex(skinTexture(L.skin), false);
@@ -1167,6 +1176,77 @@ struct HumanAssets {
       faceMorphs(m, bodyBase, v.size(), scale, [&](auto &&fn) { for (const Piece &pc : pieces) fn(pc.base, pc.px); });
     }
     return m;
+  }
+  // A copy of a piece riding on the teeth instead of the body: each vertex on its nearest tooth's (only the lower
+  // teeth: lowerOnly), the same place at rest. The tongue's own refs are the head's: as the jaw opened, it stayed
+  // up and filled the mouth, hiding the upper teeth
+  std::unique_ptr<HumanProxy> onTeeth(const HumanProxy *src, const std::vector<V3> &v, bool lowerOnly, float flatten = 1.f) {
+    const HumanProxy *teeth = proxy("teeth/teeth_base/teeth_base.mhclo");
+    if (!teeth || !src) return nullptr;
+    std::vector<V3> tp, sp; std::vector<HumanInfl> ti, si;
+    teeth->fit(pack, v, tp, ti); src->fit(pack, v, sp, si);
+    if (tp.empty() || sp.empty()) return nullptr;
+    float cy = 0.f; for (const V3 &p : tp) cy += p.y; cy /= float(tp.size());
+    if (flatten != 1.f) {  // (heights from its lowest point scaled: the tongue modelled up against the palate lies down)
+      float y0 = sp[0].y; for (const V3 &p : sp) y0 = std::fmin(y0, p.y);
+      for (V3 &p : sp) p.y = y0 + (p.y - y0) * flatten;
+    }
+    auto out = std::make_unique<HumanProxy>(*src);
+    out->sx[0] = out->sy[0] = out->sz[0] = -1;  // (offsets in MakeHuman's units, unscaled)
+    for (size_t i = 0; i < sp.size(); ++i) {
+      int best = -1; float bd = 1e30f;
+      for (size_t k = 0; k < tp.size(); ++k) {
+        if (lowerOnly && tp[k].y >= cy) continue;
+        const V3 d = tp[k] - sp[i]; const float dd = dot(d, d);
+        if (dd < bd) { bd = dd; best = int(k); }
+      }
+      if (best < 0) continue;
+      HumanProxy::Ref ref = teeth->refs[size_t(best)];
+      const V3 base = v[ref.r[0]] * ref.w[0] + v[ref.r[1]] * ref.w[1] + v[ref.r[2]] * ref.w[2];
+      ref.off = (sp[i] - base) * 10.f;
+      out->refs[i] = ref;
+    }
+    return out;
+  }
+  // The mouth's cup (see build): an ellipsoid round the teeth, its front cap left open (the lips' opening), from
+  // the teeth fitted to this body
+  std::unique_ptr<HumanProxy> mouthCup(const std::vector<V3> &v) {
+    const HumanProxy *teeth = proxy("teeth/teeth_base/teeth_base.mhclo");
+    if (!teeth) return nullptr;
+    std::vector<V3> tp; std::vector<HumanInfl> ti;
+    teeth->fit(pack, v, tp, ti);
+    if (tp.empty()) return nullptr;
+    V3 lo = tp[0], hi = tp[0];
+    for (const V3 &p : tp) { lo = vmin(lo, p); hi = vmax(hi, p); }
+    const V3 c = (lo + hi) * 0.5f, ext = hi - lo;
+    const V3 r{ext.x * 0.47f, ext.y * 0.4f, ext.z * 0.62f};
+    const V3 o{c.x, c.y, c.z - 0.004f};
+    auto cup = std::make_unique<HumanProxy>();
+    cup->name = "mouth"; cup->ok = true;
+    const int nu = 18, nv = 9;  // round the front-back axis; from the open rim (50 degrees off the front) to the back
+    const float a0 = 0.87f;
+    for (int j = 0; j <= nv; ++j)
+      for (int i = 0; i < nu; ++i) {
+        const float a = a0 + (3.14159265f - a0) * float(j) / float(nv), t = 6.2831853f * float(i) / float(nu);
+        const V3 p = o + V3{r.x * std::sin(a) * std::cos(t), r.y * std::sin(a) * std::sin(t), r.z * std::cos(a)};
+        int best = 0; float bd = 1e30f;  // (the nearest tooth on its own side: upper or lower)
+        for (size_t k = 0; k < tp.size(); ++k) {
+          if ((tp[k].y >= c.y) != (p.y >= c.y)) continue;
+          const V3 d = tp[k] - p; const float dd = dot(d, d);
+          if (dd < bd) { bd = dd; best = int(k); }
+        }
+        HumanProxy::Ref ref = teeth->refs[size_t(best)];
+        const V3 base = v[ref.r[0]] * ref.w[0] + v[ref.r[1]] * ref.w[1] + v[ref.r[2]] * ref.w[2];
+        ref.off = (p - base) * 10.f;  // (offsets in MakeHuman's units: no scale refs, decimetres)
+        cup->refs.push_back(ref);
+        cup->uv.push_back(0.f); cup->uv.push_back(0.f);
+      }
+    for (int j = 0; j < nv; ++j)
+      for (int i = 0; i < nu; ++i) {
+        const int a = j * nu + i, b = j * nu + (i + 1) % nu;
+        cup->faces.push_back({{a, b, b + nu, a + nu}, {0, 0, 0, 0}});
+      }
+    return cup;
   }
   // A pack's shape target (loaded once): vertex moves, MakeHuman's units
   std::unordered_map<std::string, std::vector<std::pair<int, V3>>> targetCache;

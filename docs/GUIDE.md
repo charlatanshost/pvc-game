@@ -248,6 +248,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_HUMAN` | on | MakeHuman people: you and the villagers (pt mode, when `tools/get_makehuman.sh` has been run; your sliders, colors and clothes carry over). `0`: the rounded SDF figures instead |
 | `PVC_HUMAN_NPCS` | 28 | how many of the nearest villagers drawn are MakeHuman people (0 to 28; the rest stay figures). At 28 every villager's body is built in the background at the start, nearest first (a few seconds; until theirs is ready a villager is a figure) |
 | `PVC_CATALOG` | `third_party/makehuman_assets/catalog.txt` | the wardrobe catalogue (`tools/makehuman_catalog.py`); a missing file: no WEAR items (test aid: A/B the items' cost) |
+| `PVC_MOUTHDBG` | off | MakeHuman mouths in test colors: `1` the mouth's cup green; `2` also the teeth red and the tongue blue |
 | `PVC_HUMAN_SYNC` | off | `1`: build villagers' bodies at once, the frame waiting (test aid: repeatable images; the goldens and screenshots use it) |
 | `PVC_SPIN` | 0 | radians: the figure in the character screen turned that far (test views: its eyes stay on the camera) |
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
