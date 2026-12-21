@@ -691,6 +691,18 @@ denoiser took 13 ms, against 1.3–3.5 ms at 1072 or 1088 rows. Explicit 8x32 ti
 | BitNet b1.58 2B4T (ternary, bitnet.cpp fork) | 1.19 GB | 399 tokens/s | 23 tokens/s (flat from 16 threads) | poor: echoes the prompt, copies examples, gets directions wrong |
 | Bonsai 8B (1-bit Q1_0, mainline llama.cpp) | 1.16 GB | 110 tokens/s | 34 tokens/s | good: 15–16 of 16 test lines pass the fact checks, in character |
 
+Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, three villagers, eight lines each, with the game's warm-up; 24 threads):
+
+| Model | File | Typed lines passing | Time a reply | Verdict |
+|---|---|---|---|---|
+| Bonsai 8B, 1-bit (in use) | 1.16 GB | 22 of 24 | 2.0–2.5 s | stays |
+| Ternary Bonsai 2, 9B (Q2_0) | 2.56 GB | 22 of 24 | 3.4 s | no better to read, a third slower |
+| Bonsai 27B, 1-bit | 3.8 GB | 21 of 24 | 8–10 s | the richest lines (it brought up Anton's late father unasked), far too slow for a conversation; in the game it hadn't answered by frame 1500 |
+| Ternary Bonsai 8B (Q2_0) | 2.18 GB | — | — | won't load ("failed to read tensor data"): a newer Q2_0 layout than our llama.cpp |
+
+- **The Qwen3.5-based ones need a snapshot, not a trimmed cache.** Ternary Bonsai 2 and Bonsai 27B have recurrent layers, and `llama_memory_seq_rm` can't cut their memory back to a shared start: it returned false, our code ignored that, and the next `llama_decode` failed, so some replies came back empty. `llm.hpp` now checks it; on such a model it saves the state after the fixed start (`llama_state_seq_get_data`, about 75–80 MB for the 9B) and restores it for each line. Bonsai 8B is a plain transformer and never takes that path.
+- **A line break no longer ends a reply, and a leading one no longer empties it.** The reader skipped a leading newline without feeding it back, so the model sampled the same newline until the token limit; and a mid-reply newline cut a line off ("The nearest one is"). A single break is now a space, a blank line ends the reply.
+
 - **Use the CPU, not the PVC.** Rendering keeps the PVC 85–93% busy, and Level Zero can't prioritize the frame over another job. On the CPU the model costs no frame time: 22.3 ms with conversations running vs 23.1 ms with the model off, which is noise.
 - **Generation stops scaling at about 16–32 threads.** Generation is bound by memory and synchronization, so 24 threads (`PVC_LLM_THREADS`) is about as fast as 56. Prompt reading keeps scaling.
 - **Cache the fixed prompt.** The instructions and examples are about 450 tokens, which takes about 4 s to read. Keeping them in the cache (`llama_memory_seq_rm` after the common prefix) leaves about 60 new tokens per line, so replies take 0.7–1.5 s. A warm-up prompt at load means the first conversation is fast too.

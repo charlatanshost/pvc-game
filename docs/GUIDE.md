@@ -153,6 +153,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LLM` | on if built | `0`: villagers use their written lines instead of the language model |
 | `PVC_LLM_MODEL` | `third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf` | dialogue model file (any llama.cpp GGUF in the same chat format) |
 | `PVC_LLM_THREADS` | `24` | CPU threads for the dialogue model |
+| `PVC_LLM_WAIT` | `5` | seconds to wait for the model's reply before the written line (a bigger model needs longer) |
+| `PVC_LLM_TOKLOG` | off | print prompt sizes, cache snapshots and every generated token to stderr (test aid) |
 | `PVC_NPCLOG` | off | `1`: print every villager's routine (phase, house, position, target, distance from their door, ill, visiting) every 2 s of game time |
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |

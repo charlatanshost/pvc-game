@@ -4759,6 +4759,7 @@ int main(int argc, char **argv) {
             if (talkLog) printf("talk %s (line %d, written): %s\n", crowd->name(talkNpc), talkLine, talkText.c_str());
           }
         }
+        static const float llmWait = getenv("PVC_LLM_WAIT") ? float(atof(getenv("PVC_LLM_WAIT"))) : 5.f;  // seconds before the written line instead (a bigger model needs longer)
         if (talkReq) {  // the model's answer: shown if it passes the checks, else the written line
           std::string reply;
           float waited = std::chrono::duration<float>(std::chrono::steady_clock::now() - talkAsked).count();
@@ -4770,7 +4771,7 @@ int main(int argc, char **argv) {
             if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
             if (talkLog && talkInfo.sp.chat) printf("talk %s (you said \"%s\"; model %.0f ms%s): %s\n", talkInfo.name, talkInfo.sp.said.c_str(), waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
             else if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
-          } else if (waited > 5.f) {
+          } else if (waited > llmWait) {
             talkText = talkFallback; talkReq = 0; talkT = kTalkHold;  // too slow: its answer is dropped
             if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
             if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());

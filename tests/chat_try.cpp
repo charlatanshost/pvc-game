@@ -9,7 +9,8 @@
 
 int main(int argc, char **argv) {
   const char *model = argc > 1 ? argv[1] : "third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf";
-  DialogueLLM llm(model, getenv("LLM_THREADS") ? atoi(getenv("LLM_THREADS")) : 24);
+  TalkInfo w{}; w.name = "Ann"; w.age = 40; w.trait = npcTrait(0); w.hour = 12.f;  // the game's warm-up prompt (main.cpp)
+  DialogueLLM llm(model, getenv("LLM_THREADS") ? atoi(getenv("LLM_THREADS")) : 24, npcPrompt(w));
   while (!llm.ready() && !llm.failed()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
   if (llm.failed()) { printf("no model\n"); return 1; }
   struct Who { const char *name; float age; int trait; const char *job, *home, *family, *likes, *bond; bool sweet; int level; };
