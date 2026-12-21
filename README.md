@@ -169,6 +169,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/124_villager_profile.png"><img src="screenshots/thumbs/124_villager_profile.jpg" alt="The villager book open at Hugo's profile: everyone you've met down the left with hearts for friendship, and on the right his age, nature, tastes and favorite color, his family, friends and what you've done together"></a><br><sub><b>Villager profiles:</b> the book lists everyone you've met with hearts for friendship and marks for who needs you; choose one for their profile, filled in as you get to know them</sub></td>
 <td><a href="screenshots/life_sim/125_refined_talk.png"><img src="screenshots/thumbs/125_refined_talk.jpg" alt="The talk box with Anton's name and an UPSET WITH YOU tag, his line in normal type, and the choices with keycaps"></a><br><sub><b>A refined UI:</b> Noto Sans type, keycaps for keys, rounded panels with soft shadows, and a talk box with the villager's name and mood</sub></td>
+<td><a href="screenshots/life_sim/126_portraits.png"><img src="screenshots/thumbs/126_portraits.jpg" alt="The villager book with a small portrait of each villager down the list and a larger one of Hugo, in a green felt hat, at the top of his profile"></a><br><sub><b>Portraits:</b> talk with a villager and the game takes their picture, path traced on the GPU, for the book's list and their profile</sub></td>
 </tr>
 </table>
 

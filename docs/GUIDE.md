@@ -202,6 +202,12 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
 | `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKSORT=n` lists the villagers in order n (0 by friendship, 1 who needs you, 2 not seen lately, 3 by name); `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
+| `PVC_PORTRAITS` | on | `0`: no villager portraits in the book (their initials instead) |
+| `PVC_PORTRAIT_ALL` | off | `1`: take a portrait of every villager not indoors, one after another as they stand (test view) |
+| `PVC_PORTRAIT_LOOP` | off | `1`: retake the portrait of the villager you're talking to nonstop (for timing with `PVC_PROFILE`) |
+| `PVC_PORTRAIT_TIME` | off | `1`: print each portrait frame's GPU time, the queue drained around it (test) |
+| `PVC_PORTRAIT_DUMP` | off | `file`: write each portrait taken as a 128x128 PPM (test) |
+| `PVC_BOOK_AT` | off | `n` with `PVC_AUTOTALK`: end the conversation and open the book on frame n (test view) |
 | `PVC_UI_NOBIN` | off | `1`: the UI pass without its tiles (every pixel visits every rect and text run): for checking the tiled pass draws the same |
 | `PVC_GOAL` | unset | `n`: pursue life goal n (0 Friend to all .. 5 Explorer, 6 Builder, 7 Homesteader, 8 Animal friend, 9 Matchmaker; test aid) |
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
@@ -585,12 +591,17 @@ waiting takes its place.
 and you stand still while it's open.
 
 The first page lists your errands (the one you're on first) and then everyone you've met down
-the left, each with a badge of their initial, three hearts for your friendship (filled up to
+the left, each with their portrait (or their initial), three hearts for your friendship (filled up to
 FRIENDLY, FRIEND, CLOSE FRIEND) and a mark when something's up: ! upset with you, a star
 wanting a hand, a heart your sweetheart, an arrow the one you're following. Q changes the
 order: by friendship, who needs you (upset first, then wanting a hand), not seen lately, or by
 name. Before the empty house is yours, the top of the list counts the friends it takes; the
 bridge's progress shows there too.
+
+**Portraits.** Talk with someone for a moment and the game takes their picture: a small
+head-and-shoulders portrait, path traced while they stand facing you, for their badge in the list
+and their profile. It's retaken if their looks change. Portraits aren't kept in the save, so after
+a restart a villager shows their initial until you talk again. `PVC_PORTRAITS=0` turns them off.
 
 Choose someone with W/S (or the arrows) and their profile fills the right:
 - At the top: their name and work, their village, their age (once they've told you about

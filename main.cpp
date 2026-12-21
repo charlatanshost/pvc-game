@@ -28,6 +28,7 @@ using namespace sycl;
 #include "scene.hpp"
 #include "gltf.hpp"
 #include "wavefront.hpp"
+#include "portrait.hpp"
 #include "game.hpp"
 #include "savegame.hpp"
 #include "character.hpp"
@@ -774,6 +775,17 @@ int main(int argc, char **argv) {
     }
   }
 #endif
+  // villagers' portraits for the book (portrait.hpp), taken while you talk; PVC_PORTRAITS=0: initials only
+  std::unique_ptr<PortraitStudio> studio;
+  if (openWorld && !(getenv("PVC_PORTRAITS") && atoi(getenv("PVC_PORTRAITS")) == 0)) {
+    studio = std::make_unique<PortraitStudio>(q);
+    studio->tracer().limits = marchLimits;
+#ifdef PVC_HAVE_EMBREE
+    if (embree) { studio->tracer().setEmbree(embree->view()); studio->tracer().useEmbree = wf->useEmbree; }
+#endif
+  }
+  const float *lastAutoExpo = nullptr;  // (the auto exposure factor on the GPU, from the post pass)
+  int portraitWait = 0, portraitWho = -1;
   fflush(stdout);
   XImage *img[NH];
   for (int i = 0; i < NH; ++i)
@@ -1200,6 +1212,7 @@ int main(int argc, char **argv) {
   std::string talkFallback;            // the hand-written line, if the model is late or its reply fails the checks
   // UI (HUD, customizer): drawn by a GPU kernel from a per-frame draw list
   UiRenderer uiRenderer(q);
+  if (studio) uiRenderer.setImages(studio->atlas(), PortraitStudio::kSize);
   // F3 (or PVC_GRAPH=1): frame-time graph, top right. Its own draw list, so the
   // UI kernel only loops over its bars inside the graph's small box.
   UiRenderer graphRenderer(q);
@@ -1249,6 +1262,14 @@ int main(int argc, char **argv) {
   CharacterBaker charBaker(q);
   // NPCs ("npc" lines; PVC_NPCS=0: none)
   std::unique_ptr<NpcCrowd> crowd;
+  // what a villager looks like, for their portrait (FNV-1a of their looks): a new look, or someone
+  // else in their place (a new village), and the old one isn't theirs
+  auto portraitKey = [&](int i) {
+    const CharacterParams &pp = crowd->params(i);
+    uint32_t key = 2166136261u;
+    for (size_t k = 0; k < sizeof(pp); ++k) key = (key ^ reinterpret_cast<const uint8_t *>(&pp)[k]) * 16777619u;
+    return key;
+  };
   HumanSys hsys;  // MakeHuman bodies (PVC_HUMAN=1); after crowd: freed first
   Families families;  // who's related (built with the crowd)
   std::vector<int> npcHouse0;  // each villager's house at the start (a parting: back home from yours)
@@ -3743,6 +3764,8 @@ int main(int argc, char **argv) {
         if (autoTalk && autoAsk > 0 && talkFrames == 70) giveKey = autoAsk - 1;
         static const int autoSwap = getenv("PVC_AUTOSWAP") ? atoi(getenv("PVC_AUTOSWAP")) : 0;  // test: then swap bag slot n (1-9)
         if (autoTalk && autoSwap > 0 && talkFrames == 100) giveKey = autoSwap - 1;
+        static const int bookAt = getenv("PVC_BOOK_AT") ? atoi(getenv("PVC_BOOK_AT")) : 0;  // test: open the book on this frame (talk ended)
+        if (autoTalk && bookAt > 0 && talkFrames == bookAt) { bookOpen = true; talkNpc = -1; talkT = 0.f; }
         bookPage = std::min(std::max(bookPage + bookTurn, 0), 1); bookTurn = 0;
         if (bookOpen && bookPage == 1) {  // the goals page: W/S choose a goal, E pursues it
           goalSel = std::min(std::max(goalSel + bookMove, 0), kGoalKinds - 1);
@@ -5778,6 +5801,47 @@ int main(int argc, char **argv) {
         if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
         denoiseReset = true;
       }
+      // the villager you're talking to sits for their portrait (they face you): a few samples a
+      // frame for PortraitStudio::kFrames frames, once settled in, when there's none or it's stale
+      if (studio && crowd) {
+        const bool sitting = talkNpc >= 0 && talkNpc < crowd->count() && !crowd->body(talkNpc).hidden;
+        portraitWait = sitting && talkNpc == portraitWho ? portraitWait + 1 : 0;
+        portraitWho = sitting ? talkNpc : -1;
+        static const bool pall = getenv("PVC_PORTRAIT_ALL") != nullptr;  // (test: everyone not indoors, one after another, as they stand)
+        if (studio->busy() && !pall && studio->capturing() != portraitWho) studio->cancel();  // (they walked off mid-portrait)
+        if (portraitWho >= 0) {
+          auto it = hsys.npcs.find(portraitWho);
+          const bool human = hsys.on() && it != hsys.npcs.end() && it->second.ready;
+          uint32_t key = portraitKey(portraitWho);
+          static const bool ploop = getenv("PVC_PORTRAIT_LOOP") != nullptr;  // (test: retaken nonstop, for timing)
+          if (ploop) key ^= frameCounter;
+          // (a MakeHuman body still being built: wait for it)
+          const bool settled = portraitWait >= 20 && (human || !hsys.on() || hsys.maxNpcs == 0 || portraitWait >= 240);
+          static const bool plog = getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK") || getenv("PVC_PROFILE");
+          if (plog && portraitWait % 30 == 1) printf("portrait %s: wait %d human %d busy %d wants %d\n", crowd->name(portraitWho), portraitWait, human, studio->busy(), studio->wants(portraitWho, key));
+          if (settled && !studio->busy() && studio->wants(portraitWho, key)) studio->begin(portraitWho, key);
+        }
+        if (pall && !studio->busy() && portraitWho < 0 && frameCounter > 20)
+          for (int i = 0; i < crowd->count(); ++i)
+            if (!crowd->body(i).hidden && studio->wants(i, portraitKey(i))) { studio->begin(i, portraitKey(i)); break; }
+        if (studio->busy()) {
+          const int who = studio->capturing();
+          const NpcBody &bd = crowd->body(who);
+          WavefrontPT &pt = studio->tracer();
+          pt.npcs = wf->npcs; pt.player = wf->player; pt.item = false; pt.limits = wf->limits; pt.useEmbree = wf->useEmbree;
+          const Camera pcam = PortraitStudio::framing(bd.pos + V3{0.f, 0.925f * crowd->params(who).height, 0.f}, bd.yaw);
+          static const bool ptime = getenv("PVC_PORTRAIT_TIME") != nullptr;  // (test: each capture frame's GPU time, the queue drained around it)
+          auto t0 = std::chrono::steady_clock::now();
+          if (ptime) { q.wait(); t0 = std::chrono::steady_clock::now(); }
+          const bool took = studio->frame(pcam, tAnim, meshView, fp.frameSeed, fp.exposure, lastAutoExpo);
+          if (ptime) { q.wait(); printf("portrait frame %.3f ms\n", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count()); }
+          if (took && (getenv("PVC_TALKLOG") || getenv("PVC_AUTOTALK") || getenv("PVC_PROFILE")))
+          {
+            printf("portrait %s: taken\n", crowd->name(who));
+            if (const char *pd = getenv("PVC_PORTRAIT_DUMP")) { q.wait(); studio->writePPM(studio->slotOf(who, portraitKey(who)), pd); }  // (test)
+          }
+        }
+      }
       if (static const int furnaceN = getenv("PVC_FURNACE") && atoi(getenv("PVC_FURNACE")) ? (getenv("PVC_FURNACE_FRAMES") ? atoi(getenv("PVC_FURNACE_FRAMES")) : 256) : 0; furnaceN > 0 && !upscaler) {
         // White furnace: average the raw radiance (no denoiser) over furnaceN frames; every pixel should be 1
         static std::vector<double> acc(size_t(W) * H * 3, 0.0);
@@ -5823,6 +5887,7 @@ int main(int argc, char **argv) {
       }
       const V3 *hdr = dnOut ? dnOut : acc;
       PostView pv = post->run(hdr, fp.exposure, fp.night, std::min(dt, 0.1f), postOn, postOn && autoExpo);
+      lastAutoExpo = pv.autoExpo;
       renderEv[0] = q.parallel_for(range<1>(size_t(W) * H), [=](sycl::id<1> id) {
         size_t idx = id[0];
         int px = int(idx % fp.w), py = int(idx / fp.w);
@@ -6172,6 +6237,12 @@ int main(int argc, char **argv) {
             const uint32_t c = village.passed(i) ? 0x5a6070 : known ? favRgb(i) : 0x4a5670;
             auto lift = [](uint32_t v, int k) { uint32_t o = 0; for (int s = 0; s < 24; s += 8) o |= uint32_t(std::min(255, int((v >> s) & 255) + k)) << s; return o; };
             L.round(x, y, d, d, d / 2, lift(c, 40), c, 255, std::max(1, u / 2), 0x000000, 110);
+            if (const int slot = studio ? studio->slotOf(i, portraitKey(i)) : -1; slot >= 0) {  // their portrait, inside a ring of the color
+              studio->touch(slot);
+              const int b = std::max(1, d / 12);
+              L.image(x + b, y + b, d - 2 * b, d - 2 * b, (d - 2 * b) / 2, slot, village.passed(i) ? 150 : 255);
+              return;
+            }
             const char in[2] = {crowd->name(i)[0], 0};
             const int s2 = std::clamp(d / 9, 1, 6);  // (the letter's size for the badge's)
             const UiFace &fc = uiFont().f(1, s2);

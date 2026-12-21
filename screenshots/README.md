@@ -142,6 +142,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 123_told_book.png | Villagers remember what you say: the book shows the last thing that stuck (here YOU FLIRTED: YOU HAVE LOVELY EYES); a day or more later they bring it up themselves |
 | 124_villager_profile.png | The villager book as profiles: everyone you've met down the left (hearts for friendship, marks for who needs you), the chosen one in full on the right: about them as far as you've learned, their family with your hearts for each, friends, what you've done together, where they are now |
 | 125_refined_talk.png | The refined UI: Noto Sans text, keycaps for keys, rounded panels with soft shadows; the talk box with the villager's name and a mood tag (here UPSET WITH YOU), the choices in sentence case |
+| 126_portraits.png | Villager portraits: each villager's face, path traced while you talk, in the book's list and at the top of their profile, in a ring of their favorite color |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |

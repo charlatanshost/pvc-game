@@ -121,6 +121,7 @@ SHOTS=(
   "123_told_book|SAVE=screenshots/fixtures/told_save.txt PVC_BOOK=1 PVC_BOOKSEL=0"
   "124_villager_profile|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3"
   "125_refined_talk|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
+  "126_portraits|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3 PVC_PORTRAIT_ALL=1 PVC_DUMP_FRAMES=400"
 )
 
 for v in "${SHOTS[@]}"; do

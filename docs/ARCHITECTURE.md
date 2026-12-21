@@ -57,6 +57,7 @@ Three in-order SYCL queues on the PVC:
 | `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
 | `staging.hpp` | Pinned (USM host) staging ring for per-frame uploads: `stage(&x, n)` so a `q.memcpy` doesn't block the CPU |
 | `ui.hpp` | GPU UI: Noto Sans glyph atlas (assets/ui_font.bin), per-frame draw list (rounded rects, panels, keycaps, text) binned into tiles and drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
+| `portrait.hpp` | Villagers' portraits for the book: `PortraitStudio`, a second wavefront path tracer that takes a head-and-shoulders picture of the villager you're talking to into a GPU atlas the UI draws from |
 | `uitext.hpp` | UI text helpers needing no GPU: `uiSentence` (a line in capitals in sentence case, names kept) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `human.hpp` | MakeHuman bodies (prototype): the pack, shape blends, skeleton and skinning, fitted clothes and hair, upload |
@@ -296,6 +297,8 @@ Results:
 - Queued early (main.cpp `submitTick`): frame k+1's step goes on the queue in the middle of frame k, after its path tracing and before its denoise, upscale, post and HUD, and reads back into `gameNext`. The CPU gets it while those passes run and readies frame k+1 meanwhile. It uses the keys and view of frame k's start (a millisecond or two older than before, not a frame); the host re-places the orbit camera for the current view at the step's distance. Loading and restarting drop a pending step (`dropTick`). `PVC_TICK_EARLY=0`: the old order, for A/B.
 - One work-item per orb tests pickup (atomic bit clear), followed by a group reduction for the score.
 
+**Villager portraits** (portrait.hpp): when you've talked with a villager for about 20 frames (their MakeHuman body built, they stand facing you), `PortraitStudio` takes their picture for the book. A second `WavefrontPT` with the main one's settings (limits, Embree, the drawn villagers) traces 512x512 pixels from a camera a third of a metre in front of their face, one sample a frame for 8 frames, summed on the GPU. The last frame averages each 4x4 block, tone-maps it with the main view's exposure (and its auto exposure, read on the GPU), and writes a 128x128 slot of a 128-slot atlas (128 samples a pixel). It shares the frame's world state (sky, the sun's shadow map), so it needs no setup of its own. A slot is keyed by a hash of the villager's looks: a new look, or a new village with someone else at that index, and the old picture isn't shown and is retaken at the next talk. The book's badge shows the portrait inside a ring of their favorite color, or their initial until there is one. Portraits aren't saved: they're retaken after a restart.
+
 **HUD and UI** (ui.hpp):
 - Every frame the host builds a `UiList` of rectangles and text runs. Widgets (`UiBuilder::slider`, `button`, `swatch`) hit-test the mouse as they are added (immediate mode).
 - **Rectangles** (`UiRect`): flat and sharp by default (bars, ticks). Optionally rounded, with a vertical gradient, a border band and a soft edge, from a rounded-box distance per pixel. `UiList::panel` is the standard box: a soft shadow under a dark gradient with a fine light edge. `keycap` and `hint` draw keys; `pill` a tag.
@@ -304,6 +307,7 @@ Results:
 - **Tiles:** before upload, `UiRenderer::bin` sorts the items into 32x32 pixel tiles (`binStart`, `binItem`, in order); each pixel visits only its tile's items. Only the used parts of the list are copied. Over `kMaxBin` entries, or `PVC_UI_NOBIN`, every pixel visits everything instead.
 - `UiRenderer` uploads the list (from a ring of host copies) and one kernel draws it over the finished frame, covering only the UI's bounding box with 8x32 work-groups.
 - **Words:** most of the game's lines are written in capitals. The HUD, the talk box's choices, messages and the book show them in sentence case (`uiSentence`), with villagers', families', villages' and places' names kept capitalized (main.cpp `properNames`). Villagers' own words were always in normal case.
+- **Pictures:** a rect with `img` set (`UiList::image`) shows a square picture from the image atlas (`UiRenderer::setImages`), sampled bilinearly and masked by the rect's rounded edge: the book's villager portraits.
 - The HUD (orb count, timer, help line, crosshair) and the customizer both use it.
 - The frame-time graph (F3) uses a second `UiRenderer`, so its bars don't stretch the HUD's box across the screen.
 - A click inside the previous frame's UI box goes to the UI, not to camera dragging.

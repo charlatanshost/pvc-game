@@ -116,7 +116,8 @@ constexpr uint32_t kPanelTop = 0x202838, kPanelBot = 0x121620, kPanelEdge = 0x4a
 // ---- draw list -----------------------------------------------------------------
 // rgb2: the bottom's color (a gradient); radius: rounded corners; soft: a soft edge that wide
 // (shadows); border: an edge that wide in brgb at balpha
-struct UiRect { int x, y, w, h; uint32_t rgb, rgb2; int alpha, radius, soft, border; uint32_t brgb; int balpha; };
+struct UiRect { int x, y, w, h; uint32_t rgb, rgb2; int alpha, radius, soft, border; uint32_t brgb; int balpha;
+                int img; };  // img: a picture (UiRenderer::setImages slot + 1) in place of the color, 0 none
 struct UiText {
   static constexpr int kMaxChars = 96;
   int x, y, scale, style, n, w;  // style 0 regular, 1 bold; n chars; w the run's width
@@ -149,6 +150,12 @@ struct UiList {
   void round(int x, int y, int w, int h, int radius, uint32_t top, uint32_t bot, int alpha = 255, int border = 0, uint32_t brgb = 0, int balpha = 0) {
     if (nRects >= kMaxRects || w <= 0 || h <= 0) return;
     rects[nRects++] = {x, y, w, h, top, bot, alpha, std::min(radius, std::min(w, h) / 2), 0, border, brgb, balpha};
+    grow(x, y, w, h);
+  }
+  // a picture from the image atlas (UiRenderer::setImages), rounded (radius w/2: a disc)
+  void image(int x, int y, int w, int h, int radius, int slot, int alpha = 255) {
+    if (nRects >= kMaxRects || w <= 0 || h <= 0 || slot < 0) return;
+    rects[nRects++] = {x, y, w, h, 0, 0, alpha, std::min(radius, std::min(w, h) / 2), 0, 0, 0, 0, slot + 1};
     grow(x, y, w, h);
   }
   // a soft shadow under a box
@@ -230,7 +237,7 @@ static inline uint32_t packRGB(V3 c) {  // linear color -> display RGB8 (same ga
 
 // Draws `list` (already in device memory) over the image.
 static inline sycl::event drawUi(sycl::queue &q, uint32_t *img, int w, int h, const UiList *list, const UiList &hostCopy,
-                                 const UiFace *faces, const uint8_t *atlas, int atlasW) {
+                                 const UiFace *faces, const uint8_t *atlas, int atlasW, const uint32_t *images = nullptr, int imgN = 0) {
   int x0 = std::max(hostCopy.x0, 0), y0 = std::max(hostCopy.y0, 0);
   int x1 = std::min(hostCopy.x1, w), y1 = std::min(hostCopy.y1, h);
   if (x1 <= x0 || y1 <= y0) return q.ext_oneapi_submit_barrier();
@@ -250,7 +257,7 @@ static inline sycl::event drawUi(sycl::queue &q, uint32_t *img, int w, int h, co
       if (px < R.x - s || py < R.y - s || px >= R.x + R.w + s || py >= R.y + R.h + s) return;
       float a = R.alpha * (1.f / 255.f);
       uint32_t c = R.rgb;
-      if (R.radius == 0 && s == 0 && R.border == 0 && R.rgb == R.rgb2) {  // flat and sharp: the common case
+      if (R.radius == 0 && s == 0 && R.border == 0 && R.rgb == R.rgb2 && R.img == 0) {  // flat and sharp: the common case
         r += (float((c >> 16) & 255) - r) * a; g += (float((c >> 8) & 255) - g) * a; b += (float(c & 255) - b) * a;
         touched = true;
         return;
@@ -269,6 +276,15 @@ static inline sycl::event drawUi(sycl::queue &q, uint32_t *img, int w, int h, co
       if (R.rgb2 != R.rgb) {
         const uint32_t c2 = R.rgb2;
         cr += (float((c2 >> 16) & 255) - cr) * t; cg += (float((c2 >> 8) & 255) - cg) * t; cb += (float(c2 & 255) - cb) * t;
+      }
+      if (R.img > 0 && images) {  // the picture, bilinear (square images, imgN on a side)
+        const uint32_t *im = images + size_t(R.img - 1) * size_t(imgN) * size_t(imgN);
+        const float u = sycl::clamp((fx - R.x) / float(R.w) * imgN - 0.5f, 0.f, imgN - 1.001f);
+        const float v = sycl::clamp((fy - R.y) / float(R.h) * imgN - 0.5f, 0.f, imgN - 1.001f);
+        const int iu = int(u), iv = int(v); const float tu = u - iu, tv = v - iv;
+        auto ch = [&](int k, int sh) { return float((im[size_t(iv + k / 2) * imgN + iu + k % 2] >> sh) & 255); };
+        auto bil = [&](int sh) { return (ch(0, sh) * (1 - tu) + ch(1, sh) * tu) * (1 - tv) + (ch(2, sh) * (1 - tu) + ch(3, sh) * tu) * tv; };
+        cr = bil(16); cg = bil(8); cb = bil(0);
       }
       if (R.border > 0) {  // the edge band
         const float e = sycl::clamp(d + float(R.border) + 0.5f, 0.f, 1.f);
@@ -364,7 +380,7 @@ class UiRenderer {
       q_.memcpy(D->binStart, L.binStart, sizeof(int) * size_t(L.tilesX * L.tilesY + 1));
       q_.memcpy(D->binItem, L.binItem, sizeof(int) * size_t(L.nBin));
     }
-    return drawUi(q_, img, w, h, D, L, faces_, atlas_, atlasW_);
+    return drawUi(q_, img, w, h, D, L, faces_, atlas_, atlasW_, images_, imgN_);
   }
   // Sorts what's in the list into tiles (in the order added). Too many entries, or too large a
   // screen: nBin stays 0 and every pixel visits everything.
@@ -420,6 +436,11 @@ class UiRenderer {
   UiFace *faces_;
   uint8_t *atlas_;
   int atlasW_ = 1;
+  const uint32_t *images_ = nullptr; int imgN_ = 0;
+ public:
+  // Pictures UiList::image draws: square RGB8 images, n on a side, one after another (device memory)
+  void setImages(const uint32_t *images, int n) { images_ = images; imgN_ = n; }
+ private:
   int slot_ = 0;
 };
 
