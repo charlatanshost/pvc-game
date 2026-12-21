@@ -28,7 +28,8 @@ struct TalkSpecial {
   int number = -1;                // the one number the reply may say (-1: none)
   bool writtenOnly = false;       // always the written line: what the player must do or did (errand.hpp)
   bool chat = false;              // a reply to what the player typed (chatTask): looser checks (npcCheck)
-  std::string said;               // (chat) what they typed
+  std::string said;               // (chat) what they typed (or, recalled the day after, what they said then)
+  bool typed = false;             // (chat) a reply to a line typed just now (main.cpp shows it, and keeps it for the talk's turns)
   std::vector<std::pair<std::string, std::string>> earlier;  // (chat) this talk's last exchanges (typed, answered): turns before this one
 };
 
@@ -58,6 +59,7 @@ struct TalkInfo {
   const char *bond = nullptr;                      // (chat) what the traveller is to them ("a close friend", "your sweetheart")
   const char *likes = nullptr;                     // (chat) their favourite gift and the one they can't stand ("honey; never a mushroom")
   const char *home = nullptr;                      // (chat) their own village's name
+  const char *told = nullptr;                      // what the traveller has said to them before (Village::toldSummary)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -255,6 +257,7 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     who += std::string("It is market day in ") + t.market + ": stalls are out on the green this morning.\n";
   if (t.family) who += std::string("Your family: ") + t.family + ".\n";
   if (t.shared) who += std::string("Things you and the traveller have done together: ") + t.shared + ".\n";
+  if (t.told) who += std::string("Things the traveller has said to you before: ") + t.told + ".\n";
   if (t.boated) who += "You rowed out on the lake in your boat this morning to fish, and came back with a good catch.\n";
   else if (t.boatOut) who += std::string(t.boatOut) + ", the fisher, is out on the lake in their rowing boat right now.\n";
   else if (t.village && t.from)
@@ -563,7 +566,7 @@ static inline int chatTone(const std::string &said) {
            "something i can do", "any errands", "an errand", "a favor", "a favour", "what do you need", "do you need anything", "lend a hand"}))
     return kToneHelp;
   if (words <= 6 && any({"goodbye", "bye", "see you", "farewell", "good night", "goodnight", "take care", "see ya", "see you later"})) return kToneBye;
-  if (any({"love you", "i love you", "beautiful", "handsome", "gorgeous", "cute", "you're pretty", "you are pretty", "so pretty", "kiss",
+  if (any({"love you", "i love you", "beautiful", "lovely eyes", "pretty eyes", "nice eyes", "lovely smile", "pretty smile", "handsome", "gorgeous", "cute", "you're pretty", "you are pretty", "so pretty", "kiss",
            "a date", "date with", "go out with", "marry me", "darling", "my love", "adore you", "crush on", "attractive", "sexy",
            "your eyes", "your smile", "sweetheart", "be mine", "fancy you", "i like you a lot"}))
     return kToneFlirt;

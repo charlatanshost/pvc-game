@@ -3696,7 +3696,7 @@ int main(int argc, char **argv) {
         static const bool talkLog = autoTalk || getenv("PVC_TALKLOG");    // print conversations (and model timing) to the terminal
         static int talkFrames = 0;
         static const int autoTalkN = getenv("PVC_AUTOTALK_N") ? atoi(getenv("PVC_AUTOTALK_N")) : 1 << 30;  // (only this many presses)
-        if (autoTalk && ++talkFrames % 45 == 0 && talkFrames / 45 <= autoTalkN) talkPressed = true;
+        if (autoTalk && !(llm && !llm->ready() && !llm->failed()) && ++talkFrames % 45 == 0 && talkFrames / 45 <= autoTalkN) talkPressed = true;  // (waits for the model, if there is one)
         static const int autoGive = getenv("PVC_AUTOGIVE") ? atoi(getenv("PVC_AUTOGIVE")) : 0;  // test: give bag slot n (1-9) after the first line
         if (autoTalk && autoGive > 0 && talkFrames == 70) { giftMode = true; giveKey = autoGive - 1; }
         static const int autoAsk = getenv("PVC_AUTOASK") ? atoi(getenv("PVC_AUTOASK")) : 0;  // test: choose n (1-5) after the first line
@@ -4629,6 +4629,7 @@ int main(int argc, char **argv) {
         if (ask >= 0) {
           const int who = ask == 0 ? nearNpc : talkNpc;
           const bool fresh = talkT <= 0.f || who != talkNpc;  // a new conversation starts with hello
+          if (fresh) { chatLog.clear(); chatWho = who; }      // (and its typed turns start over)
           talkNpc = who;
           talkLine = fresh ? 0 : ask == 0 || ask == 2 ? talkLine + 1 : talkLine;  // (counts hello and news)
           const NpcBody &ns = crowd->body(talkNpc);
@@ -4665,6 +4666,14 @@ int main(int argc, char **argv) {
           static std::string memWords;
           memWords = village.memorySummary(villageCtx(), talkNpc);
           if (!memWords.empty()) ti.shared = memWords.c_str();
+          static std::string toldWords;  // what you've said to them before (not what's in this talk already)
+          {
+            std::vector<std::string> skip;
+            if (chatWho == talkNpc) for (auto &e : chatLog) skip.push_back(e.first);
+            if (ask == 20) skip.push_back(chatLine);
+            toldWords = village.toldSummary(villageCtx(), talkNpc, skip);
+            ti.told = toldWords.empty() ? nullptr : toldWords.c_str();
+          }
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -4677,7 +4686,7 @@ int main(int argc, char **argv) {
             else if (ask == 20) {  // your own words: the model answers (dialogue.hpp chatTask)
               if (chatWho != talkNpc) { chatLog.clear(); chatWho = talkNpc; }
               std::vector<std::pair<std::string, std::string>> recent(chatLog.end() - std::min<ptrdiff_t>(2, ptrdiff_t(chatLog.size())), chatLog.end());
-              ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.said = chatLine;
+              ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.typed = true; ti.sp.said = chatLine;
               const bool wasUpset = village.upset(talkNpc);
               ti.sp.earlier = recent;
               ti.sp.task = chatTask(chatLine, chatToneTask(chatToneNow, village.sweet == talkNpc, village.level(talkNpc), wasUpset));
@@ -4707,10 +4716,12 @@ int main(int argc, char **argv) {
               likeWords = std::string(kErrandItems[Village::likes(vc, talkNpc)][0]) + "; you can't stand being given a " + kErrandItems[Village::dislikes(vc, talkNpc)][0];
               ti.likes = likeWords.c_str();
               if (!villageNames[size_t(own)].empty()) ti.home = villageNames[size_t(own)].c_str();
+              village.noteSaid(vc, talkNpc, chatToneNow, chatLine);  // (they'll remember it)
             }
             else if (ask >= 10) { village.askAbout(vc, talkNpc, ask - 10, ti.sp); ti.special = true; }
             else if (talkLine > 0 && village.kidLine(vc, talkNpc, ti.sp, talkLine)) ti.special = true;  // (a child chatters on in their own way)
-            else ti.special = talkLine == 0 ? village.greeting(vc, talkNpc, ti.sp) : talkLine == 1 && village.secondLine(vc, talkNpc, ti.sp, false);
+            else ti.special = talkLine == 0 ? (village.greeting(vc, talkNpc, ti.sp) || village.toldLine(vc, talkNpc, ti.sp))  // (or what you said the other day)
+                                            : talkLine == 1 && (village.toldLine(vc, talkNpc, ti.sp, false) || village.secondLine(vc, talkNpc, ti.sp, false));
           }
           ti.line = ask == 1 || ask == 3 || ask >= 10 ? 1 : talkLine == 0 ? 0 : ti.special ? 1 : ++talkNormal;
           {
@@ -4768,12 +4779,12 @@ int main(int argc, char **argv) {
             bool ok = npcCheck(talkInfo, c);
             talkText = ok ? c : talkFallback;
             talkReq = 0; talkT = kTalkHold;
-            if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
-            if (talkLog && talkInfo.sp.chat) printf("talk %s (you said \"%s\"; model %.0f ms%s): %s\n", talkInfo.name, talkInfo.sp.said.c_str(), waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
+            if (talkInfo.sp.typed) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
+            if (talkLog && talkInfo.sp.typed) printf("talk %s (you said \"%s\"; model %.0f ms%s): %s\n", talkInfo.name, talkInfo.sp.said.c_str(), waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
             else if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
           } else if (waited > llmWait) {
             talkText = talkFallback; talkReq = 0; talkT = kTalkHold;  // too slow: its answer is dropped
-            if (talkInfo.sp.chat) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
+            if (talkInfo.sp.typed) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
             if (talkLog) printf("talk %s (line %d, model too slow: written): %s\n", talkInfo.name, talkLine, talkText.c_str());
           } else talkT = std::max(talkT, kTalkHold);
         }
@@ -6155,6 +6166,13 @@ int main(int argc, char **argv) {
               }
               if (!t.empty()) ls.push_back({"TOGETHER: " + t, 0xc8e0ff});
             }
+            if (!m.told.empty()) {  // the last thing you said to them that stuck (Village::noteSaid)
+              const ChatNote &n = m.told.back();
+              std::string t = up(n.text);
+              if (t.size() > 44) { t.resize(41); t += "..."; }
+              static const char *kHow[kTones] = {"YOU TOLD THEM", "YOU WERE KIND", "YOU WERE RUDE", "YOU FLIRTED", "", "", ""};
+              ls.push_back({std::string(kHow[n.tone][0] ? kHow[n.tone] : "YOU SAID") + ": " + t, n.tone == kToneRude ? 0xffb080u : 0xc8e0ffu});
+            }
             {  // their family (family.hpp): those you've met by name, absent ones once they've told you; and their sweetheart
               const std::vector<Village::KinFact> ff = village.familyFacts(vc, i);
               std::string t; int unmet = 0, shown = 0;
@@ -6394,7 +6412,7 @@ int main(int argc, char **argv) {
               if (!cur.empty()) lines.push_back(cur);
             };
             size_t nameAt = 0;  // (the name's line: your typed words can come first)
-            if (talkInfo.sp.chat && talkInfo.name == crowd->name(talkNpc) && !typing) {  // what you said, above their answer
+            if (talkInfo.sp.typed && talkInfo.name == crowd->name(talkNpc) && !typing) {  // what you said, above their answer
               std::string y = "YOU: " + caps(talkInfo.sp.said);
               wrapIn(y, 0);
               cols.resize(lines.size(), 0x9ab8ff);

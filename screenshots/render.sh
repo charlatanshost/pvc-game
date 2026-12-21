@@ -118,6 +118,7 @@ SHOTS=(
   "120_features|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=5 PVC_CHAR_SEED=3 PVC_CHARSET=shape_ears:jaldmic_feline_ears_v2:1,shape_cheeks:elvs_high_chubby_cheekbones_1:0.8,shape_nose:jujube_greek_statue_nose:0.6,shape_hands:0"
   "121_typed_talk|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=What:gift:would:you:like? PVC_DUMP_FRAMES=500"
   "122_typed_rude|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=You're:boring:and:stupid PVC_DUMP_FRAMES=320"
+  "123_told_book|SAVE=screenshots/fixtures/told_save.txt PVC_BOOK=1 PVC_BOOKSEL=0"
 )
 
 for v in "${SHOTS[@]}"; do

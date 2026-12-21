@@ -259,7 +259,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CARRY` | off | `1`: every worker starts at their work spot carrying their load home (test views); `11`-`14`: everyone with a job carries that load (logs, vegetables, fish, bread) |
 | `PVC_MARKET` | off | `1`: market today (any mode), every stall-keeper at their stall already (test views; the host by `PVC_DAY`: 12 Oakhollow, 5 Willowmere, 19 Heronwick, 33 Brackenford, 47 Ashcombe) |
 | `PVC_GUEST` | off | `1`: a friend who's called today and said hello is already sitting on one of your chairs (test views; also with `PVC_PAUSE`) |
-| `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times |
+| `PVC_AUTOTALK_N` | all | with `PVC_AUTOTALK`: press E only this many times (with the language model on, the presses wait for it to load) |
 | `PVC_SIT` | off | `1`: with a guest (`PVC_GUEST=1`), you're sitting on the free chair nearest theirs (test views) |
 | `PVC_MEAL` | off | `1`-`5`: with `PVC_SIT=1`, that dish (soup, pie, fish, tea, stew) is on the table between you, if your chair is at one |
 | `PVC_MEAL_EATEN` | 0 | with `PVC_MEAL`: how much of it is eaten already (0-1) |
@@ -425,6 +425,11 @@ a few of them and they're upset with you until you make amends, as with any fall
 Flirting pleases your sweetheart, flusters a friend and takes a stranger aback, and your sweetheart
 won't like hearing it said to someone else. Offering help ("need a hand?") asks what they need, as 1 does;
 "sorry" while they're upset is 7 SAY SORRY; a short "goodbye" is 5 GOODBYE.
+They remember what you say: kind, rude and flirty lines, and anything you tell them about yourself
+(three words or more, not a question), the last three for each villager, kept in the save. The model
+hears them whenever that villager speaks, and a day or more later (most days, once each) they bring
+it up themselves, at the hello or just after ("You said my bread was awful. I still remember."). The
+villager book shows the last one: YOU WERE KIND, YOU WERE RUDE, YOU FLIRTED or YOU TOLD THEM.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

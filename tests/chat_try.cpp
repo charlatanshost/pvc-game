@@ -45,5 +45,24 @@ int main(int argc, char **argv) {
       log.push_back({said, ok ? clean : t.sp.written});
     }
   }
+  // the day after: bringing up what the traveller said (Village::toldLine)
+  printf("== the day after\n");
+  struct Note { const char *name; int tone; const char *text; bool sweet; };
+  const Note notes[] = {{"Anton", kToneNone, "I love fishing at dawn with my dog", false}, {"Anton", kToneKind, "You have lovely eyes", false},
+                        {"Mara", kToneRude, "Your bread is awful", false}, {"Ivo", kToneFlirt, "You're beautiful", true}};
+  for (const Note &nt : notes) {
+    VillageCtx c; c.names = {nt.name}; c.day = 0; c.seed = 7;
+    Village v; v.resize(1); v.mem[0].talks = 3; v.mem[0].friendship = 40; if (nt.sweet) v.sweet = 0;
+    v.noteSaid(c, 0, nt.tone, nt.text);
+    TalkSpecial s;
+    for (int d = 1; d < 30 && !v.toldLine(c, 0, s, false); ++d) c.day = d;
+    if (s.task.empty()) continue;
+    TalkInfo t{}; t.name = nt.name; t.age = 35; t.trait = npcTrait(3); t.line = 1; t.met = 1; t.hour = 10.f; t.weather = 1; t.orbDist = -1.f;
+    t.special = true; t.sp = s;
+    std::string clean = npcClean(llm.askWait(npcPrompt(t), 60, 3), nt.name);
+    const bool ok = npcCheck(t, clean);
+    pass += ok; ++total;
+    printf("  (%s: \"%s\")\n    %s %s\n", kToneName[nt.tone], nt.text, ok ? "ok  " : "FAIL", clean.c_str());
+  }
   printf("%d of %d passed, %.0f ms a reply\n", pass, total, ms / float(total));
 }

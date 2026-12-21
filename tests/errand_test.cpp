@@ -1987,6 +1987,32 @@ int main() {
         for (int k = 0; k < 8 && !u.upset(a); ++k) CHECK(u.chatTone(fc, a, kToneRude, r) == -2);
         CHECK(u.upset(a) && u.mem[size_t(a)].upsetWhy == kWhyRude);
         TalkSpecial s; CHECK(u.greeting(fc, a, s) && say(kNm[a], s) && s.written.find("what you said") != std::string::npos);
+        {  // what they remember of it (noteSaid): kind, rude, flirting, or something about you; not questions or a word or two
+          Village t = o; t.mem[size_t(a)].told.clear();
+          t.noteSaid(fc, a, kToneNone, "Where is the lake?"); t.noteSaid(fc, a, kToneNone, "ok sure"); t.noteSaid(fc, a, kToneBye, "Goodbye then friend");
+          CHECK(t.mem[size_t(a)].told.empty());
+          t.noteSaid(fc, a, kToneNone, "I love fishing at dawn");
+          t.noteSaid(fc, a, kToneKind, "Thank you so much");
+          t.noteSaid(fc, a, kToneRude, "You're boring");
+          t.noteSaid(fc, a, kToneFlirt, "You're beautiful");
+          CHECK(t.mem[size_t(a)].told.size() == size_t(Village::kToldKeep) && t.mem[size_t(a)].told.front().text == "Thank you so much");
+          const std::string sum = t.toldSummary(fc, a, {"You're boring"});
+          CHECK(sum.find("Thank you so much") != std::string::npos && sum.find("boring") == std::string::npos && sum.find("flirting") != std::string::npos);
+          TalkSpecial s;  // the same day: nothing to bring up yet; later (most days): once, then not again
+          CHECK(!t.toldLine(fc, a, s));
+          int recalled = 0;
+          for (int d = 1; d <= 6 && !recalled; ++d) {
+            VillageCtx nd = fc; nd.day = fc.day + d;
+            if (t.toldLine(nd, a, s)) {
+              ++recalled;
+              CHECK(s.chat && !s.typed && s.written.find("beautiful") == std::string::npos && s.task.find("You're beautiful") != std::string::npos);
+              TalkInfo ti{}; ti.name = kNm[a]; ti.age = 40; ti.trait = "kind"; ti.orbDist = -1.f; ti.special = true; ti.sp = s;
+              CHECK(npcCheck(ti, s.written));
+              printf("  %-6s %s\n", kNm[a], s.written.c_str());
+            }
+          }
+          CHECK(recalled == 1);
+        }
         Village f = o; f.sweet = -1;  // flirting: a stranger is taken aback (no friendship), your sweetheart pleased
         f.mem[size_t(a)].friendship = 0;
         CHECK(f.chatTone(fc, a, kToneFlirt, r) == 0 && r.npcExpr == kExprSurprised);

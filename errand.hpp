@@ -87,6 +87,9 @@ enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCh
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
                                                   "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
+// Something you typed to them that they remember (Village::noteSaid): your words, the day, how it came
+// across (dialogue.hpp chatTone), and whether they've brought it up since (toldLine)
+struct ChatNote { int day = -1, tone = 0, recalled = 0; std::string text; };
 struct NpcMemory {
   int talks = 0;        // lines heard from them (0 = never met)
   int orbTold = -1;     // the orb they last pointed you to
@@ -151,6 +154,7 @@ struct NpcMemory {
   int elderDay = -1;           // an elder's memory of the old days: the day of the last one
   std::vector<SharedMem> shared; // things you did together (kMem; one each)
   int recallDay = -1;          // the last day they brought one up
+  std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -3346,6 +3350,63 @@ struct Village {
     m.friendship = std::clamp(m.friendship + df, 0, 100);
     r.friendDelta = df; r.npcMood = mood(c, i).kind;
     return df;
+  }
+  // What you typed that they'll remember: a kind, rude or flirting line, or something you told them about
+  // yourself (no question, three words or more). The latest kToldKeep; the same words again just move the day.
+  static constexpr int kToldKeep = 3;
+  void noteSaid(const VillageCtx &c, int i, int tone, const std::string &said) {
+    if (size_t(i) >= mem.size() || said.empty()) return;
+    int words = 0;
+    for (size_t k = 0; k < said.size(); ++k) if (said[k] != ' ' && (k == 0 || said[k - 1] == ' ')) ++words;
+    const bool worth = tone == kToneKind || tone == kToneRude || tone == kToneFlirt || (tone == kToneNone && words >= 3 && said.find('?') == std::string::npos);
+    if (!worth) return;
+    std::vector<ChatNote> &v = mem[size_t(i)].told;
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (strcasecmp(it->text.c_str(), said.c_str()) == 0) { v.erase(it); break; }
+    v.push_back({c.day, tone, 0, said.substr(0, 120)});
+    if (v.size() > size_t(kToldKeep)) v.erase(v.begin());
+  }
+  static const char *toldWhen(int days) { return days <= 0 ? "earlier today" : days == 1 ? "yesterday" : days < 7 ? "the other day" : "a while ago"; }
+  // For the model: what you've told them before (skip: words already in this conversation)
+  std::string toldSummary(const VillageCtx &c, int i, const std::vector<std::string> &skip) const {
+    if (size_t(i) >= mem.size()) return "";
+    std::string o;
+    for (const ChatNote &n : mem[size_t(i)].told) {
+      if (std::any_of(skip.begin(), skip.end(), [&](const std::string &s) { return strcasecmp(s.c_str(), n.text.c_str()) == 0; })) continue;
+      static const char *kHow[kTones] = {"", "kindly", "rudely", "flirting", "", "", ""};
+      o += (o.empty() ? "" : "; ") + std::string(toldWhen(c.day - n.day)) + (kHow[n.tone][0] ? std::string(", ") + kHow[n.tone] : std::string()) + ": \"" + n.text + "\"";
+    }
+    return o;
+  }
+  // The day after (or later): they bring up what you said, once, at the hello or (hello: false) just after
+  // it (not while upset: coldLine)
+  bool toldLine(const VillageCtx &c, int i, TalkSpecial &s, bool hello = true) {
+    if (size_t(i) >= mem.size() || upset(i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    ChatNote *n = nullptr;
+    for (ChatNote &e : m.told) if (e.day < c.day && !e.recalled && c.day - e.day <= 10) n = &e;  // (the latest)
+    if (!n || (talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 2654435761u + uint32_t(i) * 7919u) & 0xffu) >= 160u) return false;
+    n->recalled = 1;
+    const int tr = c.traitOf(i) % 10;
+    const char *when = toldWhen(c.day - n->day);
+    char w[220];
+    std::string how;
+    switch (n->tone) {
+      case kToneKind: snprintf(w, sizeof w, "%sI keep thinking of what you said %s. That was kind of you.", hello ? "Hello again! " : "", when); how = "It pleased you."; break;
+      case kToneRude: snprintf(w, sizeof w, tr == kTraitGrumpy ? "%sI haven't forgotten what you said %s." : "%sWhat you said %s... it stung, you know.", hello ? "Hello. " : "", when);
+        how = "It hurt you, and you haven't forgotten it."; break;
+      case kToneFlirt:
+        if (i == sweet) { snprintf(w, sizeof w, "%sI've been smiling all day about what you said %s.", hello ? "There you are. " : "", when); how = "It made you happy: you are sweet on each other."; }
+        else { snprintf(w, sizeof w, "%sAbout what you said %s... I didn't quite know what to say.", hello ? "Oh - hello. " : "", when); how = "It flustered you."; }
+        break;
+      default: snprintf(w, sizeof w, "%sI was thinking about what you told me %s.", hello ? "Hello again! " : "", when); how = "Bring it up the way a friend would: ask about it, or say what you thought.";
+    }
+    s = TalkSpecial{};
+    s.written = w;
+    s.task = std::string(hello ? "greet the traveller again, and remind" : "remind") + " them of what they said to you " + when + ": \"" + n->text +
+             "\" Speak to them directly, as you. " + how;
+    s.chat = true; s.said = n->text;  // (a reply about their words: the typed lines' checks)
+    return true;
   }
   // Your sweetheart saw you being sweet on someone else (a compliment, a hug, a dance): it hurts (hurtBy, kWhyJealous)
   void jealous(const VillageCtx &c, int other, int act) {
