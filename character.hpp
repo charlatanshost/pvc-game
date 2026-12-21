@@ -127,9 +127,15 @@ enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4
 // shoulder, a basket of vegetables in both hands, a string of fish in the right hand, a basket of bread.
 enum { kCarryNone = 0, kCarryLogs = 1, kCarryVeg = 2, kCarryFish = 3, kCarryBread = 4, kCarryBaby = 5 };
 
+// The gait (people's own numbers): steps a second at a speed (m/s), walking about 1.8 at 1.3 m/s, a run
+// about 3 at 5 m/s, a sprint a little more; a step's length is speed over this
+inline float gaitCadence(float v) { return std::fmin(1.2f + 0.5f * v, 2.6f + 0.08f * v); }
+inline float gaitRun(float v) { const float t = std::fmin(std::fmax((v - 2.2f) / 1.4f, 0.f), 1.f); return t * t * (3.f - 2.f * t); }
+
 struct CharacterAnim {
   float phase = 0.f;    // walk cycle (radians)
   float amount = 0.f;   // 0 standing .. 1 full stride (smoothed)
+  float vel = 0.f;      // speed, m/s (smoothed): the gait's step rate and length (0: from amount, as amount x 5)
   float yaw = 0.f;      // facing (radians, same convention as the camera)
   float time = 0.f;     // for idle breathing
   float air = 0.f;      // 0 grounded .. 1 airborne (smoothed)
@@ -210,7 +216,8 @@ struct CharacterAnim {
     float target = std::fmin(speed / 5.f, 1.f);
     amount += (target - amount) * std::fmin(1.f, dt * 10.f);
     air += ((grounded ? 0.f : 1.f) - air) * std::fmin(1.f, dt * 8.f);
-    phase += dt * speed * 2.1f;  // ~ one stride per 1.5 m
+    vel += (speed - vel) * std::fmin(1.f, dt * 10.f);
+    phase += dt * 3.14159265f * gaitCadence(speed);  // (a step each half turn)
     if (speed > 0.3f) {          // turn smoothly towards the direction of travel
       float want = std::atan2(moveDir.x, moveDir.z), d = want - yaw;
       while (d > 3.14159265f) d -= 6.2831853f;
@@ -567,9 +574,15 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
 
   // ---- animation
   const float amt = an.amount * (1.f - an.air);
-  const float sw = std::sin(an.phase) * 0.55f * amt;              // leg swing
+  // the gait: the legs swing as far as a step at this speed needs (a run's feet spread less: it flies between),
+  // the knee bending as each leg swings through
+  const float gv = an.vel > 0.01f ? an.vel : an.amount * 5.f, run = gaitRun(gv);
+  const float stepLen = gv / gaitCadence(gv), legLen = (0.43f + 0.41f) * L * s;
+  const float swAmp = std::asin(std::fmin(stepLen * (1.f - 0.4f * run) / (2.f * legLen), 0.8f)) * (1.f - an.air);
+  const float kneeAmp = std::fmin(gv / 1.2f, 1.f) * (0.95f + 0.65f * run) * (1.f - an.air);
+  const float sw = std::sin(an.phase) * swAmp;                     // leg swing
   const float breathe = 0.004f * std::sin(an.time * 2.2f);
-  const float bob = 0.035f * amt * std::fabs(std::cos(an.phase)) * s;
+  const float bob = 0.035f * amt * std::fabs(std::cos(an.phase)) * s;  // (in the air)
   const float tuck = 0.9f * an.air;                                // knees up in the air
   const float blink = an.blinkT < 0.16f ? std::sin(an.blinkT / 0.16f * 3.14159265f) : 0.f;  // 0.16 s long
   const float *fc = an.face;                                       // the expression (kFace)
@@ -588,7 +601,17 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
   float swSit = 1.5707963f, saSit = 0.f;  // thigh pitch from straight down; shin pitch (forward +)
   if (drop >= shin) swSit = std::acos(std::fmin((drop - shin) / thigh, 0.95f));
   else saSit = std::acos(std::fmax(drop / shin, 0.f));
-  const float hipY = mixf(thigh + shin + ankleH - 0.02f * s + bob, hipSit, st);
+  // each leg's swing and knee; on the ground the hips as low as the longer leg reaches (a foot planted)
+  float legSwing[2], legKnee[2], legReach = 0.f;
+  for (int k = 0; k < 2; ++k) {
+    const float ph = an.phase + (k ? 0.f : 3.14159265f);  // (the legs half a turn apart; [1]: side +1)
+    legSwing[k] = (k ? 1.f : -1.f) * sw + 0.35f * an.air;  // hip pitch (forward +)
+    legKnee[k] = 0.1f + tuck + kneeAmp * std::fmax(0.f, std::sin(ph + 1.3f)) + 0.12f * run * amt * std::fmax(0.f, -std::sin(ph + 1.3f));
+    legReach = std::fmax(legReach, thigh * std::cos(legSwing[k]) + shin * std::cos(legSwing[k] - legKnee[k]));
+  }
+  const float legReach0 = thigh + shin * std::cos(0.1f);  // (standing: as before, its knees' slight bend and all)
+  const float hipStand = mixf(thigh + shin + ankleH - 0.02f * s + (legReach - legReach0), thigh + shin + ankleH - 0.02f * s + bob, an.air);
+  const float hipY = mixf(hipStand, hipSit, st);
   const float hp = cp.hips * (1.f + 0.1f * f);
   const bool skirted = cp.bottom == kBottomSkirt || cp.bottom == kBottomDress;
   const int thighPart = cp.bottom == kBottomPants ? kPartPants : skirted ? kPartSkin : kPartPants | (kPartSkin << kPartSplit);
@@ -598,8 +621,7 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
   float kneeY = 0.f;
   V3 lap[2] = {};  // sitting: where each hand rests, on the thigh
   for (int side = -1; side <= 1; side += 2) {
-    float swing = side * sw + 0.35f * an.air;                       // hip pitch (forward +)
-    float knee = 0.1f + tuck + 0.9f * amt * std::fmax(0.f, std::sin(an.phase * side + 1.3f) * side * side);
+    float swing = legSwing[side > 0], knee = legKnee[side > 0];
     swing = mixf(swing, swSit + 0.04f * side, st); knee = mixf(knee, swSit + 0.04f * side - saSit, st);  // (a little apart)
     V3 hip{side * (0.088f + 0.012f * f) * w * hp * s, hipY, 0};
     V3 kn = hip + V3{0, -std::cos(swing), std::sin(swing)} * thigh;
@@ -869,6 +891,7 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
   V3 gG[2] = {}, gPole[2] = {V3{-0.7f, -1.f, -0.3f}, V3{0.7f, -1.f, -0.3f}};
   float gW[2] = {0.f, 0.f}, gCurl[2] = {0.3f, 0.3f};
   float bow = 0.12f * fc[kFaceSlump], nod = 0.35f * fc[kFaceHead];
+  bow += 0.14f * run * amt;  // (running: leaning into it)
   if (gw > 0.f) {
     const float T = an.gestT;
     auto P = [&](float x, float y, float z) { return V3{x * s, shoulderY + y * s, z * s}; };
@@ -1010,7 +1033,7 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     V3 sh{side * shX, shoulderY - 0.02f * s, 0};
     V3 dir1 = norm(V3{side * spread, -std::cos(swing), std::sin(swing)});
     V3 el = sh + dir1 * upper;
-    float bend = 0.22f + 0.35f * amt;
+    float bend = 0.22f + 0.35f * amt + 1.1f * run * amt;  // (running: elbows bent)
     V3 dir2 = norm(V3{side * spread * 0.5f, -std::cos(swing + bend), std::sin(swing + bend)});
     V3 wr = el + dir2 * fore;
     const float hw = hb[side > 0];
