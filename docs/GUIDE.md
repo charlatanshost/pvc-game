@@ -481,9 +481,9 @@ dreamers and the wise love magic, the practical, grumps and worriers are wary of
 pretty. `PVC_CHARMS=1` opens the charms menu, `PVC_AUTOCHARM=k` uses charm k on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (test aids).
 
 **Spells.** Your first brew wakes the magic in you (M MAGIC joins the key bar), and more brews teach
-more spells: light after 1, growth after 2, call the weather after 4; the forest spirit teaches speak
-with animals. M
-opens your spells, 1-4 casts one, M closes. Casting spends power (3 a day, back overnight): light 1,
+more spells: light after 1, growth after 2; the lake spirit teaches call the weather and the forest
+spirit speak with animals. M
+opens your spells, 1-4 casts one, M closes. Casting spends power (3 a day, more with the hearth spirit; back overnight): light 1,
 growth 1, the weather 2, animals 1. Light sends a ball of light 4 m ahead, above head height, that
 hangs there for two and a half minutes. Growth makes everything picked within 30 m grow back now, if
 it's in season. Call the weather brings rain on a clear or fair day and the sun on a grey one. Speak
@@ -503,6 +503,22 @@ berries from your bag, once a night: each gift wins a little more trust, and it 
 teaches speak with animals, the third leaves you a bloom tonic and a friendship brew, the fourth makes you
 a friend of the wood: animals no longer run from you while you walk. Villagers who told you the story
 marvel when you're its friend. `PVC_AUTOSPIRIT=1` presses E at the spirit on frame 40 (test aid).
+Running means holding Shift (or the test's run): walk, and it stays.
+
+**The lake spirit.** Once a villager has told you of the forest spirit, they tell of an older one: a
+shimmer that rises from the water on still nights, which way from the village, fond of fish and wildflowers.
+It's out at the same hours, a little way off a gentle shore near the first village (the nearest water
+deep enough, 40-220 m off), a moon-blue light low over the water, within reach of E from the shore (5 m).
+It's shy like the forest spirit. Its second gift teaches call the weather, the third leaves two angler's
+charms, the fourth makes you a friend of the lake: fish bite sooner, and with the angler's charm every
+one is a big one.
+
+**The hearth spirit.** Once you have a house (and a villager has told you of the forest spirit), they
+tell you every hearth has a spirit. Late at night (the same hours), an ember glow wakes at your stove's
+door. It isn't shy of you. Until you've visited it tonight, E at the stove is LOOK INTO THE FIRE (later
+SPEAK WITH THE HEARTH SPIRIT) instead of cooking: it takes firewood, else any dish you've cooked. Its
+second gift gives you one more power, the third two glow charms and a friendship brew, the fourth one
+more power again (5 a day in all).
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

@@ -22,6 +22,8 @@ static inline std::string uiSentence(std::string t, const std::vector<std::strin
           for (size_t k = a; k < a + p.size(); ++k) if (k == a || lo[k - 1] == ' ' || lo[k - 1] == '-') t[k] = char(std::toupper((unsigned char)t[k]));
     for (size_t k = 0; k < t.size(); ++k)  // "i", "i'm", "i'd": I
       if (t[k] == 'i' && wordAt(k, 1) && (k + 1 >= t.size() || t[k + 1] == ' ' || t[k + 1] == '\'')) t[k] = 'I';
+    for (size_t k = 2; k < t.size(); ++k)  // a new sentence: "... TOO FAST. TRY AGAIN" -> "... too fast. Try again"
+      if (t[k - 1] == ' ' && (t[k - 2] == '.' || t[k - 2] == '!' || t[k - 2] == '?')) t[k] = char(std::toupper((unsigned char)t[k]));
   }
   for (char &ch : t) if (std::isalpha((unsigned char)ch)) { ch = char(std::toupper((unsigned char)ch)); break; }
   return t;

@@ -24,6 +24,7 @@ int main() {
     CHECK(uiSentence("FOLLOWING ANTON ON THE COMPASS", proper) == "Following Anton on the compass");
     CHECK(uiSentence("TAKE THE FISH TO ANTON AT MIRROR LAKE", proper) == "Take the fish to Anton at Mirror Lake");
     CHECK(uiSentence("I'M SURE I SAW ANTONIA", proper) == "I'm sure I saw antonia");  // (a name only as a whole word)
+    CHECK(uiSentence("TOO FAST. TRY AGAIN! YES? NO", proper) == "Too fast. Try again! Yes? No");
     CHECK(uiSentence("Already in sentence case, Anton", proper) == "Already in sentence case, Anton");
     CHECK(uiSentence("make friends here", proper, true) == "Make friends here");
     CHECK(uiSentence("10:30  FAIR", proper) == "10:30  Fair" && uiSentence("", proper).empty());
@@ -2275,7 +2276,8 @@ int main() {
       o.brewed = 0; o.power = kPowerMax; o.powerDay = -1; o.casts = 0;
       CHECK(!o.magicAwake() && o.canCast(kSpellLight, 10) == 1);
       o.brewed = 1; CHECK(o.magicAwake() && o.spellKnown(kSpellLight) && !o.spellKnown(kSpellGrow) && o.canCast(kSpellLight, 10) == 0);
-      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k) == (k != kSpellBeasts));  // (animals: the forest spirit teaches)
+      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k) == (k == kSpellLight || k == kSpellGrow));  // (the weather and animals: spirits teach)
+      o.spiritTrust[kSpiritLake] = 2; CHECK(o.spellKnown(kSpellSky));
       CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
       CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
       CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
@@ -2309,8 +2311,59 @@ int main() {
       CHECK(q.spiritLine(pc2, 1, ts) && ts.written.find("north-east") != std::string::npos && !q.spiritLine(pc2, 1, ts));
       printf("  %s\n", ts.written.c_str());
       CHECK(!q.spiritLine(pc2, 2, ts));  // (wary of magic: no stories)
-      q.spiritTrust[0] = kSpiritMax; CHECK(q.spiritLine(pc2, 1, ts) && q.mem[1].spiritTold == 2);
+      CHECK(!q.spiritLine(pc2, 1, ts));  // (no lake found, no home: no more stories)
+      q.spiritTrust[0] = kSpiritMax; CHECK(q.spiritLine(pc2, 1, ts) && q.mem[1].spiritTold == (1 | 8));
       { Village r = v; r.brewed = 0; r.spiritWhere = "x"; for (auto &m : r.mem) { m = NpcMemory{}; m.friendship = 30; } CHECK(!r.spiritLine(pc2, 1, ts)); }
+    }
+    printf("the lake and hearth spirits:\n");
+    {
+      Village o = v; VillageCtx pc2 = pc;
+      o.bag.assign(size_t(kItemKinds), 0);
+      o.brewed = 1; o.power = kPowerMax; o.powerDay = -1;
+      std::string l;
+      CHECK(o.visitSpirit(kSpiritLake, 10, l) == 1);
+      o.bag[size_t(kItemFish)] = 1; o.bag[size_t(kItemFlowers)] = 4;
+      for (int n = 1; n <= kSpiritMax; ++n) {
+        CHECK(o.visitSpirit(kSpiritLake, 10 + n, l) == 2 && o.spiritTrust[kSpiritLake] == n);
+        printf("  lake %d: %s\n", n, l.c_str());
+        if (n == 1) CHECK(!o.spellKnown(kSpellSky));
+        if (n == 2) CHECK(o.spellKnown(kSpellSky) && !o.lakeFriend());
+        if (n == 3) CHECK(o.have(kItemPotion + kPotAngler) == 2);
+      }
+      CHECK(o.lakeFriend() && o.have(kItemFish) == 0 && o.have(kItemFlowers) == 1);  // (fish first)
+      // the hearth: firewood, else any dish; power up at 2 and 4
+      CHECK(o.visitSpirit(kSpiritHearth, 10, l) == 1 && l.find("flames") != std::string::npos);
+      o.bag[size_t(kItemDish + 1)] = 1; o.bag[size_t(kItemFirewood)] = 1;
+      CHECK(o.powerMax() == kPowerMax);
+      for (int n = 1; n <= kSpiritMax; ++n) {
+        if (n == 3) o.bag[size_t(kItemDish + 3)] = 1;
+        CHECK(o.visitSpirit(kSpiritHearth, 10 + n, l) == (n <= 3 ? 2 : 1));
+        printf("  hearth %d: %s\n", n, l.c_str());
+        if (n == 1) CHECK(o.have(kItemFirewood) == 0 && o.have(kItemDish + 1) == 1);  // (firewood first)
+        if (n == 2) CHECK(o.powerMax() == kPowerMax + 1 && o.power == kPowerMax + 1);
+        if (n == 3) CHECK(o.have(kItemPotion + kPotGlow) == 2 && o.have(kItemPotion + kPotFriend) == 1);
+      }
+      CHECK(o.spiritTrust[kSpiritHearth] == 3);  // (night 14: nothing left it likes)
+      o.bag[size_t(kItemFirewood)] = 1;
+      CHECK(o.visitSpirit(kSpiritHearth, 15, l) == 2 && o.powerMax() == kPowerMax + 2);
+      CHECK(o.canCast(kSpellLight, 30) == 0 && o.power == kPowerMax + 2);  // (a new day: back to the bigger power)
+      // the stories, one at a time: forest, then the lake (where it is), then the hearth once you've a home
+      Village q = v; q.brewed = 1; q.spiritWhere = "in the woods north of the village"; q.lakeWhere = "south-east of the village"; q.homeDay = -1;
+      pc2.traits.assign(pc2.names.size(), kTraitCurious);
+      for (auto &m : q.mem) { m = NpcMemory{}; m.friendship = 30; }
+      TalkSpecial ts;
+      CHECK(q.spiritLine(pc2, 1, ts) && ts.written.find("woods north") != std::string::npos);
+      CHECK(q.spiritLine(pc2, 1, ts) && ts.written.find("south-east") != std::string::npos);
+      printf("  %s\n", ts.written.c_str());
+      CHECK(!q.spiritLine(pc2, 1, ts));  // (no home yet)
+      q.homeDay = 5;
+      CHECK(q.spiritLine(pc2, 1, ts) && ts.written.find("stove") != std::string::npos && q.mem[1].spiritTold == 7);
+      printf("  %s\n", ts.written.c_str());
+      q.spiritTrust[kSpiritHearth] = kSpiritMax;
+      CHECK(q.spiritLine(pc2, 1, ts) && q.mem[1].spiritTold == (7 | 32) && !q.spiritLine(pc2, 1, ts));
+      printf("  %s\n", ts.written.c_str());
+      { Village r = q; r.spiritTrust[kSpiritLake] = 1; r.spiritTrust[kSpiritHearth] = 0; for (auto &m : r.mem) { m = NpcMemory{}; m.friendship = 30; m.spiritTold = 1; }
+        CHECK(r.spiritLine(pc2, 2, ts) && ts.written.find("stove") != std::string::npos); }  // (met the lake spirit already: no story of it)
     }
     printf("your party:\n");
     {

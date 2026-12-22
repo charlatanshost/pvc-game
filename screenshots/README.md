@@ -151,6 +151,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 132_magic.png | Hedge magic: a glow charm's wisp floating at your shoulder at night, and the charms menu (C) with what each brew and charm does. |
 | 133_spells.png | Spells: a ball of light (the light spell) hanging ahead at night, and the spells menu (M) with power 2 of 3. |
 | 134_forest_spirit.png | The forest spirit in its glade at night, lighting the grass green, teaching speak with animals on your second gift. |
+| 135_lake_spirit.png | The lake spirit over the water by the shore west of the village at night, teaching call the weather on your second gift. |
+| 136_hearth_spirit.png | The hearth spirit glowing at your stove's door at night, giving you one more power on your second gift. |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |

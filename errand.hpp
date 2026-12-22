@@ -167,7 +167,7 @@ struct NpcMemory {
   int recallDay = -1;          // the last day they brought one up
   std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
   int interestSaid = 0;        // the interests of yours (kInterest bits) they've acted on: asked you to lend a hand (saved)
-  int spiritTold = 0;          // the forest spirit: 1 they've told you the old story, 2 marvelled that you're its friend (saved)
+  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend (saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -369,23 +369,37 @@ enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpells };
 [[maybe_unused]] static const char *kSpellWhat[kSpells] = {"an orb of light ahead of you, for a few minutes", "what's been picked near you grows back",
                                           "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk"};
 constexpr int kSpellCost[kSpells] = {1, 1, 2, 1};
-constexpr int kSpellLearn[kSpells] = {1, 2, 4, -1};  // brews made (-1: taught by a spirit)
+constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1};  // brews made (-1: taught by a spirit)
 constexpr int kPowerMax = 3;
 constexpr float kLightSecs = 150.f, kCalmSecs = 180.f;  // how long the light orb and calm animals last (seconds)
 // Magic, stage 3: the spirits. Each is out at night in its own place (main.cpp finds it and
 // draws it: a glowing light); shy at first, it warms to you a night at a time when you bring
-// what it likes (Village::visitSpirit), and teaches you as it does. Forest: a grove in the
-// woods; it teaches speak with animals, and at full trust animals don't flee you at a walk.
-enum { kSpiritForest = 0, kSpirits = 1 };
+// what it likes (Village::visitSpirit), and teaches you as it does.
+//   Forest: a glade in the woods; teaches speak with animals; its friend: animals don't flee you at a walk.
+//   Lake: over the water by a shore; teaches call the weather; its friend: fish bite sooner, and
+//     with the angler's charm every one is a big one.
+//   Hearth: in your own stove, once you have a home; it isn't shy of you (it's yours), and it
+//     gives you power: one more at trust 2, another at 4.
+enum { kSpiritForest = 0, kSpiritLake, kSpiritHearth, kSpirits };
 constexpr int kSpiritMax = 4;  // trust: one a night, with a gift
-[[maybe_unused]] static const char *kSpiritName[kSpirits] = {"the forest spirit"};
-static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}};
+[[maybe_unused]] static const char *kSpiritName[kSpirits] = {"the forest spirit", "the lake spirit", "the hearth spirit"};
+static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}, {kItemFish, kItemFlowers}, {kItemFirewood, -1}};  // (-1: any dish you've cooked)
 static const char *kSpiritSays[kSpirits][kSpiritMax + 1] = {
     {"The light shrinks back among the trees, watching you. Perhaps it would like something from the woods.",
      "The light trembles, then a voice like leaves: 'You came gently. Come again.'",
      "'The deer and the foxes are my children. Speak softly, and they will listen.' You learned speak with animals!",
      "'Take these. They grew in my shade.' It leaves a bloom tonic and a friendship brew at your feet.",
-     "'You are a friend of the wood now. Walk softly, and nothing here will run from you.'"}};
+     "'You are a friend of the wood now. Walk softly, and nothing here will run from you.'"},
+    {"The shimmer sinks low over the water, wary. Perhaps it would like something from the lake, or the meadow.",
+     "Ripples ring out from it, and a voice like rain: 'You waited at the water's edge. I like that.'",
+     "'The clouds drink from me, and come when I call. Now they'll come for you.' You learned call the weather!",
+     "'For your line.' Two angler's charms wash up at your feet, dripping.",
+     "'Friend of the lake. My fish will come to you sooner now, and the big ones won't hide.'"},
+    {"A face flickers in the flames and is gone. Perhaps it would like something for the fire, or a good meal.",
+     "The embers glow brighter, and a crackling voice: 'Oh, you fed me. Nobody's fed me in years.'",
+     "'Warm hands, warm heart. Take a little of my fire.' Your magic grows: one more power!",
+     "'For dark nights.' Two glow charms and a friendship brew sit warm on the hearthstone.",
+     "'This is a happy home. I'll keep it so.' Your magic grows again: one more power!"}};
 static inline int nightOf(int day, float hour) { return hour < 12.f ? day - 1 : day; }  // the night a moment belongs to
 static inline bool spiritHour(float hour) { return hour >= 20.5f || hour < 4.5f; }
 constexpr int kFriendBrew = 15;  // a friendship brew given: more than a dish (once a day, like any gift)
@@ -1050,8 +1064,8 @@ struct Village {
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
-  int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
-  std::string spiritWhere;  // where villagers say the forest spirit is ("in the woods north-east of the village"; main.cpp, not saved)
+  int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
+  std::string spiritWhere, lakeWhere;  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
@@ -1293,19 +1307,30 @@ struct Village {
   bool magicAwake() const { return brewed >= kSpellLearn[0]; }
   bool spellKnown(int k) const {
     if (k == kSpellBeasts) return spiritTrust[kSpiritForest] >= 2;
+    if (k == kSpellSky) return spiritTrust[kSpiritLake] >= 2;
     return k >= 0 && k < kSpells && kSpellLearn[k] >= 0 && brewed >= kSpellLearn[k];
   }
   bool forestFriend() const { return spiritTrust[kSpiritForest] >= kSpiritMax; }
+  bool lakeFriend() const { return spiritTrust[kSpiritLake] >= kSpiritMax; }
+  int powerMax() const { return kPowerMax + (spiritTrust[kSpiritHearth] >= 2) + (spiritTrust[kSpiritHearth] >= kSpiritMax); }
+  // What spirit k would take from the bag (the first it likes; -1 in its list: any dish), else -1.
+  int spiritGift(int k) const {
+    for (int it : kSpiritLikes[k]) {
+      if (it >= 0 && size_t(it) < bag.size() && bag[size_t(it)] > 0) return it;
+      if (it < 0) for (int d = kItemDish; d < kItemDish + kDishCount; ++d) if (size_t(d) < bag.size() && bag[size_t(d)] > 0) return d;
+    }
+    return -1;
+  }
   // A visit to spirit k on `night` (nightOf): 0 you've been tonight already, 1 nothing it likes in
   // the bag (still shy at trust 0), 2 a gift given: trust up, and what it says or gives. line: what it says.
   int visitSpirit(int k, int night, std::string &line) {
     if (k < 0 || k >= kSpirits) return 0;
     if (spiritNight[k] == night) { line = spiritTrust[k] > 0 ? "It hums softly, glad of you. Come again tomorrow night." : kSpiritSays[k][0]; return 0; }
     bag.resize(size_t(kItemKinds));
-    int gift = -1;
-    for (int it : kSpiritLikes[k]) if (gift < 0 && bag[size_t(it)] > 0) gift = it;
+    const int gift = spiritGift(k);
     if (gift < 0) {
-      line = spiritTrust[k] == 0 ? kSpiritSays[k][0] : std::string("It drifts close, then away. It would like ") + kErrandItems[kSpiritLikes[k][0]][1] + " or " + kErrandItems[kSpiritLikes[k][1]][1] + ".";
+      line = spiritTrust[k] == 0 ? kSpiritSays[k][0] : std::string(k == kSpiritHearth ? "The fire crackles, hopeful. It would like " : "It drifts close, then away. It would like ") + kErrandItems[kSpiritLikes[k][0]][1] + " or " +
+                                                         (kSpiritLikes[k][1] >= 0 ? kErrandItems[kSpiritLikes[k][1]][1] : "something you've cooked") + ".";
       return 1;
     }
     --bag[size_t(gift)];
@@ -1313,11 +1338,14 @@ struct Village {
     if (spiritTrust[k] >= kSpiritMax) { line = std::string("You leave the ") + kErrandItems[gift][1] + ". The light brightens, warm as an old friend."; return 2; }
     const int t = ++spiritTrust[k];
     line = kSpiritSays[k][t];
-    if (k == kSpiritForest && t == 3)
-      for (int p : {kItemPotion + kPotBloom, kItemPotion + kPotFriend}) bag[size_t(p)] = std::min(kBagMax, bag[size_t(p)] + 1);
+    auto give = [&](int pot, int n) { bag[size_t(kItemPotion + pot)] = std::min(kBagMax, bag[size_t(kItemPotion + pot)] + n); };
+    if (t == 3 && k == kSpiritForest) { give(kPotBloom, 1); give(kPotFriend, 1); }
+    if (t == 3 && k == kSpiritLake) give(kPotAngler, 2);
+    if (t == 3 && k == kSpiritHearth) { give(kPotGlow, 2); give(kPotFriend, 1); }
+    if (k == kSpiritHearth && (t == 2 || t == kSpiritMax)) ++power;  // (the new power, tonight)
     return 2;
   }
-  void refill(int day) { if (powerDay != day) { powerDay = day; power = kPowerMax; } }
+  void refill(int day) { if (powerDay != day) { powerDay = day; power = powerMax(); } }
   // 0 can cast, 1 not known, 2 not enough power (refills first).
   int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < kSpellCost[k] ? 2 : 0; }
   void spend(int k) { power = std::max(0, power - kSpellCost[k]); ++casts; }
@@ -4786,22 +4814,40 @@ struct Village {
     return true;
   }
   bool partyFedAny(int i) const { return size_t(i) < partyFed.size() && partyFed[size_t(i)]; }
-  // The forest spirit: villagers who like magic, friendly with you, tell you the old story once
-  // your magic wakes (where to look, what it likes); once you're its friend, they marvel.
+  // The spirits: villagers who like magic, friendly with you, tell you the old stories once your
+  // magic wakes, one at a time (the forest first; the lake once they've told you of the forest;
+  // the hearth once you've a home of your own); once you're a spirit's friend, they marvel.
   bool spiritLine(const VillageCtx &c, int i, TalkSpecial &s) {
-    if (size_t(i) >= mem.size() || !magicAwake() || spiritWhere.empty() || magicTaste(c.traitOf(i)) < 0 || level(i) < 1) return false;
+    if (size_t(i) >= mem.size() || !magicAwake() || magicTaste(c.traitOf(i)) < 0 || level(i) < 1) return false;
     NpcMemory &m = mem[size_t(i)];
-    char w[300];
-    const int t = spiritTrust[kSpiritForest];
-    if (m.spiritTold == 0 && t == 0) {
-      snprintf(w, sizeof w, "You've the magic about you, haven't you? Then you should know: they say a light walks %s by night, after half past eight. "
-               "Shy as a fawn. Go softly - don't run - and bring it mushrooms or berries.", spiritWhere.c_str());
-      m.spiritTold = 1;
-    } else if (m.spiritTold < 2 && t >= kSpiritMax) {
-      snprintf(w, sizeof w, "%s", magicTaste(c.traitOf(i)) > 0 ? "The forest spirit calls you friend? I've waited my whole life to hear of someone it trusted. Oh, tell me everything."
-                                                               : "They say the deer walk right up to you now. The forest spirit's friend! Well I never.");
-      m.spiritTold = 2;
-    } else return false;
+    const bool fond = magicTaste(c.traitOf(i)) > 0;
+    char w[320];
+    w[0] = 0;
+    for (int k = 0; k < kSpirits && !w[0]; ++k) {
+      const int t = spiritTrust[k], told = 1 << k, marv = 8 << k;
+      if (t >= kSpiritMax && !(m.spiritTold & marv)) {
+        static const char *kFond[kSpirits] = {"The forest spirit calls you friend? I've waited my whole life to hear of someone it trusted. Oh, tell me everything.",
+                                              "The lake spirit sends you the big fish? My grandfather would have given his boots for that. Tell me how!",
+                                              "Your hearth has a spirit, and it's happy? Then yours is the luckiest house in the village. I'll come and warm my hands."};
+        static const char *kPlain[kSpirits] = {"They say the deer walk right up to you now. The forest spirit's friend! Well I never.",
+                                               "Folk say the lake gives you its best fish. The lake spirit's friend! Well I never.",
+                                               "They say your stove never quite goes cold now. A hearth spirit, in this day and age!"};
+        snprintf(w, sizeof w, "%s", fond ? kFond[k] : kPlain[k]);
+        m.spiritTold |= marv | told;
+      } else if (t == 0 && !(m.spiritTold & told)) {
+        if (k == kSpiritForest && !spiritWhere.empty())
+          snprintf(w, sizeof w, "You've the magic about you, haven't you? Then you should know: they say a light walks %s by night, after half past eight. "
+                   "Shy as a fawn. Go softly - don't run - and bring it mushrooms or berries.", spiritWhere.c_str());
+        else if (k == kSpiritLake && !lakeWhere.empty() && (m.spiritTold & 1))
+          snprintf(w, sizeof w, "There's another, you know - older than the forest one. On still nights something rises from the water %s, like a shimmer of moonlight. "
+                   "It's fond of fish, and wildflowers. Wait at the edge; don't splash about.", lakeWhere.c_str());
+        else if (k == kSpiritHearth && homeOwned() && (m.spiritTold & 1))
+          snprintf(w, sizeof w, "Every hearth has its spirit, my gran always said. Late at night, go to your stove and look into the fire. "
+                   "Bring it firewood, or something good you've cooked. A fed hearth is a happy home.");
+        if (w[0]) m.spiritTold |= told;
+      }
+    }
+    if (!w[0]) return false;
     s = {w, "", {}, -1};
     s.writtenOnly = true;
     return true;

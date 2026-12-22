@@ -321,6 +321,13 @@ struct FrameParams {
   float night;  // 0..1: for grading
 };
 
+// The compass word for a direction on the map (dx, dz: -z is north): "north", "south-east", ...
+static const char *compassWord(float dx, float dz) {
+  static const char *kDir[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+  const float a = std::atan2(dx, -dz);  // (0: north; clockwise)
+  return kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8];
+}
+
 int main(int argc, char **argv) {
   int W = argc > 2 ? atoi(argv[1]) : 1280;
   int H = argc > 2 ? atoi(argv[2]) : 720;
@@ -851,9 +858,10 @@ int main(int argc, char **argv) {
   bool charmOpen = false;  // C: the charms in your bag, to use
   bool spellOpen = false;  // M: your spells
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
-  // the forest spirit (errand.hpp kSpiritForest): its grove, where it is now, out tonight, gone for
-  // the night (you ran at it), within reach of E
-  bool spiritOk = false, spiritOut = false, nearSpirit = false; V3 spiritHome{}, spiritPos{}; int spiritGone = -99;
+  // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
+  // gone for the night (you ran at it); the one out by you now (spiritK), where it is, within reach of E
+  bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99};
+  bool spiritOut = false, nearSpirit = false; int spiritK = -1; V3 spiritPos{};
   std::vector<V3> fires;
   for (const SceneEntry &e : entries)
     if (e.fire && terrain) fires.push_back({e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z});
@@ -2393,6 +2401,27 @@ int main(int argc, char **argv) {
            forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries), forage.count(kItemFirewood),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
   }
+  if (crowd && terrain && crowd->groups() > 0) {  // the lake spirit's water: a little way off a gentle shore (land within 3 m), 40-220 m from the first village, the nearest such
+    const V3 hm = crowd->group(0).home;
+    const float water = terrain->waterLevel();
+    float best = 1e9f; V3 at{};
+    for (float z = hm.z - 220.f; z <= hm.z + 220.f; z += 2.f)
+      for (float x = hm.x - 220.f; x <= hm.x + 220.f; x += 2.f) {
+        const float d = std::hypot(x - hm.x, z - hm.z);
+        if (d < 40.f || d > 220.f || d >= best || terrain->heightAt(x, z) > water - 0.6f) continue;
+        bool shore = false;
+        for (int a = 0; a < 8 && !shore; ++a) {
+          const float sx = x + 3.f * std::cos(a * 0.785398f), sz = z + 3.f * std::sin(a * 0.785398f), h = terrain->heightAt(sx, sz);
+          shore = h > water + 0.1f && h < water + 1.5f;
+        }
+        if (shore) { best = d; at = V3{x, water, z}; }
+      }
+    if (best < 1e8f) {
+      spiritHome[kSpiritLake] = at; spiritOk[kSpiritLake] = true;
+      village.lakeWhere = std::string(compassWord(at.x - hm.x, at.z - hm.z)) + " of the village";
+      printf("Lake spirit: water at %.0f %.0f, %.0f m from the green, %s\n", at.x, at.z, best, village.lakeWhere.c_str());
+    }
+  }
   if (crowd && terrain && !forage.spots.empty() && crowd->groups() > 0) {  // the forest spirit's glade: open, gentle ground (flowers or herbs) 70-170 m from the first village, ringed by trees (5-20 m off, none closer)
     const V3 hm = crowd->group(0).home;
     std::vector<V3> trees;  // (the trees round about: pines, oaks, birches)
@@ -2415,10 +2444,8 @@ int main(int argc, char **argv) {
     }
     if (best >= 0) {
       const ForageSpot &sp = forage.spots[size_t(best)];
-      spiritHome = V3{sp.x, terrain->heightAt(sp.x, sp.z), sp.z}; spiritOk = true;
-      static const char *kDir[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
-      const float a = std::atan2(sp.x - hm.x, -(sp.z - hm.z));  // (0: north, -z; clockwise)
-      village.spiritWhere = std::string("in the woods ") + kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8] + " of the village";
+      spiritHome[kSpiritForest] = V3{sp.x, terrain->heightAt(sp.x, sp.z), sp.z}; spiritOk[kSpiritForest] = true;
+      village.spiritWhere = std::string("in the woods ") + compassWord(sp.x - hm.x, sp.z - hm.z) + " of the village";
       printf("Forest spirit: glade at %.0f %.0f (%d trees round it, %.0f m from the green), %s\n", sp.x, sp.z, bestN,
              std::hypot(sp.x - hm.x, sp.z - hm.z), village.spiritWhere.c_str());
     }
@@ -3768,27 +3795,44 @@ int main(int argc, char **argv) {
       if (game && village.forestFriend() && sp <= 7.f) creatures.calm = std::max(creatures.calm, 0.2f);  // (the forest's friend, walking: nothing runs)
       creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
     }
-    if (spiritOk && game) {  // the forest spirit: out at night in its grove, drifting; it leaves for the night if you run at it while it's shy
+    if (game) {  // the spirits: out at night in their places, drifting; the forest's and the lake's leave for the night if you run at them while they're shy
       const V3 me = gameHost->pos;
+      static int frames = 0; ++frames;
       static V3 last = me;
-      float sp = dt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / dt : 0.f;
-      if (sp > 30.f) sp = 0.f;  // (a jump: loaded, or set down)
+      float sp = dt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / dt : 0.f;  // (how fast you're going: not while settling after a load, nor a jump of a load or a set-down)
+      if (sp > 30.f || frames <= 30) sp = 0.f;
       last = me;
       const int night = nightOf(day, hour);
-      const float d = std::hypot(me.x - spiritHome.x, me.z - spiritHome.z);
-      spiritOut = village.magicAwake() && spiritHour(hour) && spiritGone != night && d < 45.f;  // (only those with the magic see it, and close: it keeps to its glade)
-      const float t = tAnim * 0.35f;
-      spiritPos = spiritHome + V3{1.6f * std::sin(t), 1.25f + 0.18f * std::sin(tAnim * 1.1f), 1.6f * std::sin(t * 1.7f + 1.f)};
-      {  // (shy: it keeps a couple of metres from you)
-        const float ex = spiritPos.x - me.x, ez = spiritPos.z - me.z, el = std::hypot(ex, ez);
-        if (el < 2.2f) { const float f = el > 1e-3f ? 2.2f / el : 1.f; spiritPos.x = me.x + (el > 1e-3f ? ex * f : 2.2f); spiritPos.z = me.z + (el > 1e-3f ? ez * f : 0.f); }
-        if (terrain) spiritPos.y = terrain->heightAt(spiritPos.x, spiritPos.z) + 1.25f + 0.18f * std::sin(tAnim * 1.1f);  // (over the ground where it is: groves are on slopes)
+      spiritHome[kSpiritHearth] = homeIdx >= 0 ? furn[kFurnStove].p + homeOut * 0.34f + V3{0.f, 0.42f, 0.f} : V3{};  // (at the stove's door)
+      spiritOk[kSpiritHearth] = homeIdx >= 0 && village.homeOwned();
+      if (frames == 2 && spiritOk[kSpiritHearth] && getenv("PVC_TALKLOG")) printf("hearth spirit: in the stove at %.2f %.2f %.2f\n", spiritHome[kSpiritHearth].x, spiritHome[kSpiritHearth].y, spiritHome[kSpiritHearth].z);
+      spiritOut = nearSpirit = false; spiritK = -1;
+      float bestD = 1e9f;
+      for (int k = 0; k < kSpirits; ++k) {  // (the nearest one out: only one can be close at a time)
+        if (!spiritOk[k] || !village.magicAwake() || !spiritHour(hour) || spiritGone[k] == night) continue;
+        const float d = std::hypot(me.x - spiritHome[k].x, me.z - spiritHome[k].z);
+        if (d < (k == kSpiritHearth ? 6.f : 45.f) && d < bestD) { bestD = d; spiritK = k; }  // (only those with the magic see them, and close: they keep to their places)
       }
-      if (spiritOut && village.spiritTrust[kSpiritForest] < 2 && sp > 7.f && d < 15.f) {
-        spiritGone = night; spiritOut = false;
-        say("THE LIGHT WINKS OUT - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY", 4.f);
+      if (spiritK >= 0) {
+        const int k = spiritK;
+        const V3 h = spiritHome[k];
+        const float t = tAnim * 0.35f;
+        if (k == kSpiritHearth) spiritPos = h + V3{0.f, 0.03f * std::sin(tAnim * 3.1f), 0.f};  // (in the stove: a flicker)
+        else {
+          const float r = k == kSpiritLake ? 1.2f : 1.6f, up = k == kSpiritLake ? 0.9f : 1.25f;
+          spiritPos = h + V3{r * std::sin(t), up, r * std::sin(t * 1.7f + 1.f)};
+          const float ex = spiritPos.x - me.x, ez = spiritPos.z - me.z, el = std::hypot(ex, ez);  // (shy: it keeps a couple of metres from you)
+          if (el < 2.2f) { const float f = el > 1e-3f ? 2.2f / el : 1.f; spiritPos.x = me.x + (el > 1e-3f ? ex * f : 2.2f); spiritPos.z = me.z + (el > 1e-3f ? ez * f : 0.f); }
+          if (terrain) spiritPos.y = std::max(terrain->heightAt(spiritPos.x, spiritPos.z), k == kSpiritLake ? terrain->waterLevel() : -1e9f) + up + 0.18f * std::sin(tAnim * 1.1f);  // (over the ground or the water where it is)
+        }
+        spiritOut = true;
+        if (k != kSpiritHearth && village.spiritTrust[k] < 2 && (shiftDown || autoRun) && sp > 4.f && bestD < 15.f) {  // (running: Shift, and going)
+          spiritGone[k] = night; spiritOut = false; spiritK = -1; if (getenv("PVC_TALKLOG")) printf("spirit %d fled: speed %.1f at %.1f m, frame %d, you %.1f %.1f %.1f\n", k, sp, bestD, frames, me.x, me.y, me.z);
+          say(k == kSpiritLake ? "THE SHIMMER SINKS INTO THE WATER - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY"
+                               : "THE LIGHT WINKS OUT - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY", 4.f);
+        } else
+          nearSpirit = std::hypot(me.x - spiritPos.x, me.z - spiritPos.z) < (k == kSpiritLake ? 5.f : k == kSpiritHearth ? 2.4f : 3.2f);
       }
-      nearSpirit = spiritOut && std::hypot(me.x - spiritPos.x, me.z - spiritPos.z) < 3.2f;
     }
     if (petsOn && game) {  // your pets: your footsteps, a new day's mood, a step each; what happened, said
       const V3 me = gameHost->pos;
@@ -4129,6 +4173,15 @@ int main(int argc, char **argv) {
         if (nearFurn != kFurnChest) chestOpen = false;
         if (nearFurn != kFurnBench) craftOpen = false;
         if (nearFurn != kFurnShelf) shelfOpen = false;
+        { static int sf = 0; if (++sf == 40 && getenv("PVC_AUTOSPIRIT") && nearSpirit) talkPressed = true; }  // test: E at the spirit on frame 40
+        // a visit to a spirit (before fishing: the lake's is by the water; at the stove, the hearth's comes before cooking until you've been tonight)
+        if (talkPressed && nearSpirit && nearNpc < 0 && talkNpc < 0 && !cookOpen && (spiritK == kSpiritHearth ? village.spiritNight[kSpiritHearth] != nightOf(day, hour) : !nearFire)) {
+          talkPressed = false;
+          std::string line;
+          const int r = village.visitSpirit(spiritK, nightOf(day, hour), line);
+          say(line, r == 2 ? 7.f : 5.f);
+          if (talkLog) printf("spirit %d: %d trust %d at %.1f %.1f %.1f (you %.1f %.1f %.1f) %s\n", spiritK, r, village.spiritTrust[spiritK], spiritPos.x, spiritPos.y, spiritPos.z, gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, line.c_str());
+        }
         if (talkPressed && nearNpc < 0 && talkNpc < 0 && nearFurn == kFurnWardrobe) {  // the wardrobe: your clothes, in the customizer
           talkPressed = false;
           customizing = wardrobeOpen = true; custTab = kTabClothes; custCamYaw = cam.yaw; previewSpin = 0.f;
@@ -4271,7 +4324,7 @@ int main(int argc, char **argv) {
           } else if (fishState == kFishCast) {
             if ((fishT += dtF) >= kCastTime) {
               fishState = kFishWait; fishT = 0.f;
-              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.anglerOn(day) ? 0.4f : 1.f);
+              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.anglerOn(day) ? 0.4f : 1.f) * (village.lakeFriend() ? 0.7f : 1.f);  // (the lake spirit's friend: sooner)
             }
           } else if (fishState == kFishWait) {
             fishT += dtF;
@@ -4284,7 +4337,7 @@ int main(int argc, char **argv) {
             fishT += dtF;
             if (press) {
               talkPressed = false;
-              const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(village.anglerOn(day) ? kAnglerOdds : fishJetty ? kBigFishOddsJetty : kBigFishOdds) == 0u;
+              const bool big = talkHash(uint32_t(day) * 31u + uint32_t(fishCasts) * 7717u) % uint32_t(village.anglerOn(day) ? (village.lakeFriend() ? 1 : kAnglerOdds) : fishJetty ? kBigFishOddsJetty : kBigFishOdds) == 0u;
               const int n = village.landFish(big);
               if (n > 0) village.life.fishSeasons |= 1 << seasonOf(day);
               const std::string m = n == 0 ? "NO ROOM IN THE BAG FOR MORE FISH - YOU LET IT GO"
@@ -4356,16 +4409,6 @@ int main(int argc, char **argv) {
             if (talkLog) printf("craft %d: %s\n", r, m.c_str());
           }
           giveKey = -1;
-        }
-        { static int sf = 0; if (++sf == 40 && getenv("PVC_AUTOSPIRIT") && nearSpirit) talkPressed = true; }  // test: E at the spirit on frame 40
-        if (talkPressed && nearSpirit && noTalk && !nearFire) {  // a visit to the forest spirit
-          talkPressed = false;
-          std::string line;
-          const bool knew = village.spellKnown(kSpellBeasts);
-          const int r = village.visitSpirit(kSpiritForest, nightOf(day, hour), line);
-          say(line, r == 2 ? 7.f : 5.f);
-          if (talkLog) printf("spirit: %d trust %d at %.1f %.1f %.1f (you %.1f %.1f %.1f) %s\n", r, village.spiritTrust[kSpiritForest], spiritPos.x, spiritPos.y, spiritPos.z, gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, line.c_str());
-          (void)knew;
         }
         if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; talkPressed = false; }
         if (cookOpen && zeroKey) { brewPage = !brewPage; zeroKey = false; }
@@ -5892,11 +5935,12 @@ int main(int argc, char **argv) {
           L.pos = lightAt + V3{0.f, 0.12f * std::sin(tAnim * 1.3f), 0.f}; L.postY = L.pos.y; L.radius = 0.12f;
           L.emit = V3{1.f, 0.93f, 0.8f} * (160.f * std::min(1.f, lightT / 10.f));
         }
-        if (spiritOut && kNpcLanterns >= 3) {  // the forest spirit: a soft green-gold light, brighter as it trusts you, breathing
+        if (spiritOut && kNpcLanterns >= 3) {  // a spirit: a soft light, brighter as it trusts you, breathing (forest green-gold, lake moon-blue, hearth ember)
           PointLight &L = now[kNpcLanterns - 3];
-          const float tr = float(village.spiritTrust[kSpiritForest]) / float(kSpiritMax);
-          L.pos = spiritPos; L.postY = L.pos.y; L.radius = 0.2f;
-          L.emit = V3{0.65f, 1.f, 0.45f} * ((45.f + 55.f * tr) * (0.85f + 0.15f * std::sin(tAnim * 2.2f)));
+          const float tr = float(village.spiritTrust[spiritK]) / float(kSpiritMax);
+          static const V3 kCol[kSpirits] = {V3{0.65f, 1.f, 0.45f}, V3{0.3f, 0.6f, 1.f}, V3{1.f, 0.5f, 0.18f}};
+          L.pos = spiritPos; L.postY = L.pos.y; L.radius = spiritK == kSpiritHearth ? 0.08f : 0.2f;
+          L.emit = kCol[spiritK] * ((45.f + 55.f * tr) * (spiritK == kSpiritHearth ? 0.4f + 0.12f * std::sin(tAnim * 7.3f) * std::sin(tAnim * 3.1f) : 0.85f + 0.15f * std::sin(tAnim * 2.2f)));
         }
         if (std::memcmp(now, &world.state.lights[npcLight0], sizeof now) != 0) {
           std::memcpy(&world.state.lights[npcLight0], now, sizeof now);
@@ -7017,11 +7061,15 @@ int main(int argc, char **argv) {
               cols.push_back(village.canBrew(r) ? 0xe0c8ff : 0x8a8a8a);
             }
             lines.push_back("0  BACK TO COOKING"); cols.push_back(0xd8d8d8);
-          } else if (talkNpc < 0 && nearSpirit && !charmOpen && !spellOpen) {  // the forest spirit, within reach
-            lines.push_back(village.spiritTrust[kSpiritForest] == 0 ? "E  APPROACH THE LIGHT" : "E  SPEAK WITH THE FOREST SPIRIT"); cols.push_back(0xc8ffb0);
+          } else if (talkNpc < 0 && nearSpirit && !charmOpen && !spellOpen && !cookOpen &&
+                     (spiritK != kSpiritHearth || village.spiritNight[kSpiritHearth] != nightOf(day, hour))) {  // a spirit, within reach (the hearth's: until you've been tonight, then the stove cooks)
+            static const char *kNew[kSpirits] = {"E  APPROACH THE LIGHT", "E  APPROACH THE SHIMMER", "E  LOOK INTO THE FIRE"};
+            static const char *kKnown[kSpirits] = {"E  SPEAK WITH THE FOREST SPIRIT", "E  SPEAK WITH THE LAKE SPIRIT", "E  SPEAK WITH THE HEARTH SPIRIT"};
+            static const unsigned kCol[kSpirits] = {0xc8ffb0, 0xb0d8ff, 0xffc890};
+            lines.push_back(village.spiritTrust[spiritK] == 0 ? kNew[spiritK] : kKnown[spiritK]); cols.push_back(kCol[spiritK]);
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
-            lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(kPowerMax)); cols.push_back(0xd0a0ff);
+            lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax())); cols.push_back(0xd0a0ff);
             for (int k = 0; k < kSpells; ++k) {
               const bool known = village.spellKnown(k);
               lines.push_back(std::to_string(k + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +
