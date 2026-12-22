@@ -1,0 +1,42 @@
+# saved game (F5 saves, F9 loads; delete to start over)
+# screenshot fixture (screenshots/render.sh 133_spells, golden spells): your house at night, six brews made (every
+# spell learned); with PVC_AUTOCAST=1 a ball of light hangs ahead, then the spells menu (PVC_SPELLS=1)
+pos -5.5 3.0 27.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+weather 2
+fly 0
+thirdperson 1
+view -1.1 -0.12
+discovered 0
+day 5
+home 0
+villager 0 5 -1 -1 0 0 0 -1
+friend 0 50 5 1 2 -1 -1 -1
+villager 1 5 -1 -1 0 0 0 -1
+friend 1 50 5 1 2 -1 -1 -1
+villager 2 5 -1 -1 0 0 0 -1
+friend 2 50 5 1 2 -1 -1 -1
+villager 3 5 -1 -1 0 0 0 -1
+friend 3 50 5 1 2 -1 -1 -1
+villager 4 5 -1 -1 0 0 0 -1
+friend 4 50 5 1 2 -1 -1 -1
+villager 5 5 -1 -1 0 0 0 -1
+friend 5 50 5 1 2 -1 -1 -1
+villager 6 5 -1 -1 0 0 0 -1
+friend 6 50 5 1 2 -1 -1 -1
+villager 7 5 -1 -1 0 0 0 -1
+friend 7 50 5 1 2 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1
+friend 8 50 5 1 2 -1 -1 -1
+villager 9 5 -1 -1 0 0 0 -1
+friend 9 50 5 1 2 -1 -1 -1
+villager 10 5 -1 -1 0 0 0 -1
+friend 10 50 5 1 2 -1 -1 -1
+villager 11 5 -1 -1 0 0 0 -1
+friend 11 50 5 1 2 -1 -1 -1
+hour 21.6
+bag 0 0 0 0 0 0 0 0 3 2 2 2 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 2 1 2 0 1
+magic 6 1 1 -1

@@ -2269,6 +2269,17 @@ int main() {
       }
       CHECK(lover >= 0 && wary >= 0);
     }
+    printf("spells:\n");
+    {
+      Village o = v;
+      o.brewed = 0; o.power = kPowerMax; o.powerDay = -1; o.casts = 0;
+      CHECK(!o.magicAwake() && o.canCast(kSpellLight, 10) == 1);
+      o.brewed = 1; CHECK(o.magicAwake() && o.spellKnown(kSpellLight) && !o.spellKnown(kSpellGrow) && o.canCast(kSpellLight, 10) == 0);
+      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k));
+      CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
+      CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
+      CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
+    }
     printf("your party:\n");
     {
       Village o = v; VillageCtx pc2 = pc;

@@ -64,6 +64,7 @@ struct Creature {
 class Creatures {
  public:
   std::vector<Creature> all;
+  float calm = 0.f;  // seconds left of the speak-with-animals spell (main.cpp): nobody flees
 
   static uint32_t hash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
@@ -145,6 +146,7 @@ class Creatures {
 
   // px, pz: you (or the camera); running: you're running. hour: the clock (who's out).
   void update(float dt, float px, float pz, bool running, float hour, const CreatureWorld &w) {
+    calm = std::max(0.f, calm - dt);
     if (dt <= 0.f) return;
     dt = std::min(dt, 0.1f);
     for (size_t i = 0; i < all.size(); ++i) {
@@ -161,7 +163,9 @@ class Creatures {
         }
       }
       if (!c.out || d > 260.f) continue;  // (far away: as it was)
-      const float mul = running ? kCreatureRunMul : 1.f, alertR = s.alert * mul, fleeR = s.flee * mul;
+      const bool calmNow = calm > 0.f;  // (speak with animals: they watch you, close, and don't run)
+      const float mul = running ? kCreatureRunMul : 1.f, alertR = s.alert * mul * (calmNow ? 0.4f : 1.f), fleeR = calmNow ? 0.f : s.flee * mul;
+      if (calmNow && c.state == kCrFlee) { c.state = kCrAlert; c.timer = 1.f; }
       bool herdFlees = false;
       if (c.herd >= 0)
         for (const Creature &o : all)

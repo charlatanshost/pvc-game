@@ -480,6 +480,17 @@ warms anyone (more than a dish, and lifts their mood); any other charm goes by t
 dreamers and the wise love magic, the practical, grumps and worriers are wary of it, and the rest find it
 pretty. `PVC_CHARMS=1` opens the charms menu, `PVC_AUTOCHARM=k` uses charm k on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (test aids).
 
+**Spells.** Your first brew wakes the magic in you (M MAGIC joins the key bar), and more brews teach
+more spells: light after 1, growth after 2, call the weather after 4, speak with animals after 6. M
+opens your spells, 1-4 casts one, M closes. Casting spends power (3 a day, back overnight): light 1,
+growth 1, the weather 2, animals 1. Light sends a ball of light 4 m ahead, above head height, that
+hangs there for two and a half minutes. Growth makes everything picked within 30 m grow back now, if
+it's in season. Call the weather brings rain on a clear or fair day and the sun on a grey one. Speak
+with animals keeps deer, foxes and rabbits calm by you for three minutes (they watch you but don't
+run), and the nearest pet within 15 m says what it's thinking. The nearest villager within 14 m
+reacts by nature: those who love magic clap, the wary look uneasy, the rest stare. `PVC_SPELLS=1` opens
+the spells menu on frame 30 and `PVC_AUTOCAST=k` casts spell k on frame 20 (test aids).
+
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their
 own) who still lives with a parent moves into an empty house there; they tell you about it, and so

@@ -132,6 +132,14 @@ class Forage {
     return best;
   }
   int count(int kind) const { int c = 0; for (const ForageSpot &s : spots) c += s.kind == kind; return c; }
+  // The growth spell: what's been picked within radius grows back now, if in season (how many).
+  int regrowNear(float px, float pz, float radius, int day) {
+    int n = 0;
+    visit(px, pz, radius, [&](int k, float) {
+      if (picked[size_t(k)] >= 0 && !available(k, day) && inSeason(spots[size_t(k)].kind, day)) { picked[size_t(k)] = -1; ++n; }
+    });
+    return n;
+  }
 
  private:
   static constexpr float kGrid = 32.f;

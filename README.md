@@ -181,6 +181,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/131_party.png"><img src="screenshots/thumbs/131_party.jpg" alt="Night in the village: neighbours with lanterns gathering before your house for your party; a message reads Felix arrives at your party"></a><br><sub><b>Throw a party:</b> ask neighbours over (key 0 while talking); they come at six, eat what you've cooked, dance with you, and talk about it for days. Leave a friend out and they'll mention it.</sub></td>
 <td><a href="screenshots/life_sim/132_magic.png"><img src="screenshots/thumbs/132_magic.jpg" alt="Night in the village: a soft blue-green wisp floats at the player's shoulder; the charms menu lists a bloom tonic, a fair-weather charm, a friendship brew, a glow charm and an angler's charm"></a><br><sub><b>Hedge magic:</b> brew tonics and charms at the fire from what grows wild (0 on the cook menu), and use them with C: ripen the garden, clear the sky, glow until dawn, lure big fish. A friendship brew is a gift; the curious love magic, the practical are wary.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/133_spells.png"><img src="screenshots/thumbs/133_spells.jpg" alt="Night in the village: a ball of light hangs in the air ahead of the player, lighting the grass; the spells menu shows power 2 of 3 and four spells: light, growth, call the sun, speak with animals"></a><br><sub><b>Spells:</b> the magic wakes with your first brew; M casts light, growth, rain or sun, and speak with animals (pets talk, deer stay calm). Power comes back overnight; villagers who see it clap or look uneasy, by their nature.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

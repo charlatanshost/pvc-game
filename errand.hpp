@@ -360,6 +360,17 @@ static const Recipe kBrews[kPotionCount] = {
     {{kItemFish, kItemHerbs, kItemMushrooms}, {1, 1, 1}, "a fish, herbs and a mushroom"}};
 static const char *kCharmWhat[kPotionCount] = {"ripens what grows in your garden", "clears the sky", "a gift: warms a heart",
                                                "a soft light about you until dawn", "the fish bite sooner and bigger, today"};
+// Hedge magic, stage 2: spells cast with M (main.cpp does what each does). The magic wakes with
+// your first brew; each spell is learned after so many brews (kSpellLearn); casting spends power
+// (kSpellCost), which comes back overnight (Village::refill).
+enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpells };
+static const char *kSpellName[kSpells] = {"light", "growth", "call the weather", "speak with animals"};
+static const char *kSpellWhat[kSpells] = {"an orb of light ahead of you, for a few minutes", "what's been picked near you grows back",
+                                          "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk"};
+constexpr int kSpellCost[kSpells] = {1, 1, 2, 1};
+constexpr int kSpellLearn[kSpells] = {1, 2, 4, 6};  // brews made
+constexpr int kPowerMax = 3;
+constexpr float kLightSecs = 150.f, kCalmSecs = 180.f;  // how long the light orb and calm animals last (seconds)
 constexpr int kFriendBrew = 15;  // a friendship brew given: more than a dish (once a day, like any gift)
 constexpr int kAnglerOdds = 2;   // with the angler's charm, one fish in this many is a big one
 // Who takes to magic (by nature, kTrait): curious, dreamy and wise villagers love it; the
@@ -1021,6 +1032,7 @@ struct Village {
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
+  int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
@@ -1258,6 +1270,13 @@ struct Village {
     ++charmsUsed;
     return 0;
   }
+  // Spells: known (after kSpellLearn brews); power back to full on a new day (overnight).
+  bool magicAwake() const { return brewed >= kSpellLearn[0]; }
+  bool spellKnown(int k) const { return k >= 0 && k < kSpells && brewed >= kSpellLearn[k]; }
+  void refill(int day) { if (powerDay != day) { powerDay = day; power = kPowerMax; } }
+  // 0 can cast, 1 not known, 2 not enough power (refills first).
+  int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < kSpellCost[k] ? 2 : 0; }
+  void spend(int k) { power = std::max(0, power - kSpellCost[k]); ++casts; }
   // Glowing now: from the evening you used it until dawn the next day (hour: 0-24).
   bool glowing(int day, float hour) const { return glowDay >= 0 && (day == glowDay || (day == glowDay + 1 && hour < 6.f)); }
   bool anglerOn(int day) const { return anglerDay == day; }

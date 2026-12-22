@@ -128,6 +128,7 @@ SHOTS=(
   "130_interest|SAVE=screenshots/fixtures/interest_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=110"
   "131_party|SAVE=screenshots/fixtures/party_save.txt NOPAUSE=1 PVC_DAY_MINUTES=2 PVC_DUMP_FRAMES=380"
   "132_magic|SAVE=screenshots/fixtures/magic_save.txt PVC_CHARMS=1 PVC_DUMP_FRAMES=100"
+  "133_spells|SAVE=screenshots/fixtures/spells_save.txt PVC_AUTOCAST=1 PVC_SPELLS=1 PVC_DUMP_FRAMES=100"
 )
 
 for v in "${SHOTS[@]}"; do

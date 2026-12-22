@@ -526,3 +526,17 @@ class PetPack {
     (void)py;
   }
 };
+
+// What a pet says under the speak-with-animals spell (main.cpp): by kind, whether it's yours, and
+// how happy it is; h picks among them.
+static inline const char *petSpeaks(const Pet &p, uint32_t h) {
+  static const char *kDog[] = {"Is that a stick? It's a stick! Throw it. Please throw it.",
+                               "You're back! You were gone for AGES.", "I smelled a fox today. I didn't chase it. I wanted to.",
+                               "Best day. Every day is the best day.", "I love you. Also, is there supper?"};
+  static const char *kCat[] = {"I suppose you may stay. For now.", "The last fish was adequate. Adequate.",
+                               "I was not asleep. I was thinking.", "You may scratch my ears. Not there. There.",
+                               "I caught a moth. You're welcome."};
+  if (!p.yours()) return p.kind == kPetDog ? "You smell of supper. Are you friendly? You seem friendly." : "I am watching you. Bring fish.";
+  if (p.happy < 35.f) return p.kind == kPetDog ? "You haven't played with me in a while..." : "My bowl has been empty an unreasonable time.";
+  return p.kind == kPetDog ? kDog[h % 5u] : kCat[h % 5u];
+}
