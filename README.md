@@ -174,6 +174,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/127_talk_portrait.png"><img src="screenshots/thumbs/127_talk_portrait.jpg" alt="The talk box with a round portrait of Anton at its top left, beside his name and an UPSET WITH YOU tag"></a><br><sub><b>A face in the talk box:</b> once you've talked with someone, their portrait sits by their name whenever you speak, and it's kept with your save</sub></td>
 <td><a href="screenshots/life_sim/128_company.png"><img src="screenshots/thumbs/128_company.jpg" alt="Hugo's profile in the villager book: In love, Steady in love; Company, Likes some room"></a><br><sub><b>Their own way with people:</b> some love seeing you every day, some like some room; the bold flirt back, others would rather stay friends. The book shows it once you know them.</sub></td>
+<td><a href="screenshots/life_sim/129_gift_worn.png"><img src="screenshots/thumbs/129_gift_worn.jpg" alt="Anton says: There's the bilberry blue jacket I made you! You wear it well, you know."></a><br><sub><b>They notice what they made you:</b> wear a villager's gift and they bring it up by name now and then; your sweetheart feels a pang at someone else's work.</sub></td>
 </tr>
 </table>
 

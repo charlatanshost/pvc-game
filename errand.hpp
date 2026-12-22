@@ -125,6 +125,8 @@ struct NpcMemory {
   int petSeen = 0;             // your pets they've met (bits by pet.hpp PetKind)
   int goalHeard = 0;           // the life goals you'd finished when they last remarked on them (bits; Village::goalsDone)
   int outfitDay = -1;          // the last day your clothes pleased them (not saved)
+  int giftSaidDay = -1, favSaidDay = -1;  // the last day they spoke of you wearing what they made you, their favorite color (not saved)
+  int giftWornDay = -1, giftMissDay = -1; // the last day they saw you in what they made you; spoke of not seeing it (not saved)
   int sewnFor = 0;             // they've made you something to wear (once, at FRIEND)
   int kinTold = 0;             // how many things about their family they've told you (Village::familyFacts)
   int matchTold = 0;           // they've thanked you for the evening by the fire (or told you how it went)
@@ -5014,8 +5016,10 @@ struct Village {
   // Villager i's favorite color (a dye)
   int favDye(const VillageCtx &c, int i) const { return int(talkHash(c.seed * 977u + uint32_t(i) * 7919u + 5u) % uint32_t(kDyeCount)); }
   // Their line about what you wear (greetingLine): a friend at FRIEND level makes you something
-  // in their favorite color, once; and they notice when your clothes have changed since they last
-  // saw you (pleased, once a day, by their favorite color, or by what they made you).
+  // in their favorite color, once; they notice when your clothes have changed since they last saw
+  // you (your sweetheart seeing someone else's work: a jealous pang, kin aside); with nothing new,
+  // now and then what of theirs you wear (by name, every few days), their color, or (a FRIEND, after
+  // ten days) not seeing what they made you. Pleased once a day by what they made you or their color.
   bool outfitLine(const VillageCtx &c, int i, TalkSpecial &s) {
     if (size_t(i) >= mem.size()) return false;
     NpcMemory &m = mem[size_t(i)];
@@ -5039,35 +5043,103 @@ struct Village {
     const uint32_t now = outfitHash();
     const uint32_t seen = m.outfitSeen;
     m.outfitSeen = now;
-    if (!seen || seen == now || !m.talks) return false;
+    if (!m.talks) return false;
+    const int fd = favDye(c, i), lv = level(i);
+    const bool mine = i == sweet;
+    const uint32_t h = talkHash(uint32_t(c.day) * 0x9E37u + uint32_t(i) * 131u + 17u);
+    // what you wear of theirs (the first found), and whether anything is in their favorite color
+    int theirsK = -1; bool fav = false, owns = false;
+    for (int sl = 0; sl < kWearSlots; ++sl)
+      if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) {
+        fav = fav || dyeOf(clothes[size_t(worn[sl])].rgb) == fd;
+        if (theirsK < 0 && clothes[size_t(worn[sl])].from == i) theirsK = worn[sl];
+      }
+    for (const Garment &g : clothes) owns = owns || g.from == i;
+    const bool theirs = theirsK >= 0;
+    if (theirs || m.giftWornDay < 0) m.giftWornDay = c.day;  // (unknown, after a load: from today)
+    // pleased, once a day, by what they made you or their color, new or not
+    if (seen && (fav || theirs) && m.outfitDay != c.day) {
+      m.outfitDay = c.day;
+      m.friendship = std::min(100, m.friendship + kFriendOutfit);
+      addLift(i, float(c.day) * 24.f + c.hour, mine && theirs ? 12 : 8, kMoodHappy);
+    }
+    // the thing of theirs you wear, by name ("moss green scarf"; re-dyed: whatever color it is now)
+    std::string giftName;
+    if (theirs) {
+      const Garment &g = clothes[size_t(theirsK)];
+      const char *gw = kStyleWord[g.slot][g.style];
+      if (!strncmp(gw, "pair of ", 8)) gw += 8;
+      const int gd = dyeOf(g.rgb);
+      giftName = std::string(gd >= 0 ? kDyes[gd].name : "") + (gd >= 0 ? " " : "") + gw;
+    }
+    if (!seen || seen == now) {  // nothing new: now and then, what of theirs you wear; their color; or missing it
+      if (theirs && lv >= 1 && c.day - m.giftSaidDay >= 3 && (h & 1u)) {
+        m.giftSaidDay = c.day;
+        if (mine) snprintf(w, sizeof w, sweetStage == kMarried ? "There's the %s I made you. You do wear it well, love." : "You're wearing the %s I made you again. I like that more than I can say.", giftName.c_str());
+        else {
+          static const char *kWorn[4] = {"Still wearing the %s I made you! I can't tell you how glad that makes me.", "There's the %s I made you! You wear it well, you know.",
+                                         "You're in the %s I made you again - it's really yours now, isn't it?", "That %s I made you looks better every time I see it on you."};
+          snprintf(w, sizeof w, kWorn[(h >> 1) % 4u], giftName.c_str());
+        }
+        snprintf(t, sizeof t, "the traveller is wearing the %s you made for them, as they often do. Say how glad it makes you.", giftName.c_str());
+        s = {w, t, {"made"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+      if (fav && !theirs && c.day - m.favSaidDay >= 4 && h % 3u == 0u) {  // (in what they made you: that's said above)
+        m.favSaidDay = c.day; m.tasteKnown |= 16;
+        const char *col = strrchr(kDyes[fd].name, ' ') ? strrchr(kDyes[fd].name, ' ') + 1 : kDyes[fd].name;
+        snprintf(w, sizeof w, "%s again! You know just how to cheer me up.", kDyes[fd].name);
+        w[0] = char(std::toupper((unsigned char)w[0]));
+        snprintf(t, sizeof t, "the traveller is in %s again, your favorite color. Say it cheers you up.", kDyes[fd].name);
+        s = {w, t, {col}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+      if (owns && !theirs && lv >= 2 && c.day - m.giftWornDay >= 10 && c.day - m.giftMissDay >= 14) {
+        m.giftMissDay = c.day;
+        snprintf(w, sizeof w, "I've not seen you in what I made you for a while. No matter - I only hope it still fits!");
+        s = {w, "you made the traveller some clothes, and haven't seen them worn in a while. Mention it lightly, no hard feelings.", {"made"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+      return false;
+    }
     // what's new: the last thing changed, if it's worn (else the top, the bottom, the hat or the shoes)
     int slot = worn[newest] >= 0 && size_t(worn[newest]) < clothes.size() ? newest : -1;
     for (int sl : {kWearTop, kWearBottom, kWearHat, kWearShoes})
       if (slot < 0 && worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) slot = sl;
     if (slot < 0) return false;
     const Garment &g = clothes[size_t(worn[slot])];
-    const int d = dyeOf(g.rgb), fd = favDye(c, i);
+    const int d = dyeOf(g.rgb);
     const char *what = kStyleWord[slot][g.style];
     if (!strncmp(what, "pair of ", 8)) what += 8;
     const int other = g.from >= 0 && g.from != i && size_t(g.from) < c.names.size() && !passed(g.from) ? g.from : -1;  // (someone else's work)
-    bool fav = false, theirs = false;
-    for (int sl = 0; sl < kWearSlots; ++sl)
-      if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size()) {
-        fav = fav || dyeOf(clothes[size_t(worn[sl])].rgb) == fd;
-        theirs = theirs || clothes[size_t(worn[sl])].from == i;
-      }
-    if ((fav || theirs) && m.outfitDay != c.day) {
-      m.outfitDay = c.day;
-      m.friendship = std::min(100, m.friendship + kFriendOutfit);
-      addLift(i, float(c.day) * 24.f + c.hour, 8, kMoodHappy);
-    }
+    bool written = false;
     if (theirs) {
-      snprintf(w, sizeof w, "You're wearing what I made you! It looks even better on you than I'd hoped.");
-      snprintf(t, sizeof t, "the traveller is wearing clothes you made for them. Say how pleased you are, warmly.");
+      m.giftSaidDay = c.day;
+      if (mine) snprintf(w, sizeof w, "You're wearing the %s I made you! Every time I see you in it, I smile.", giftName.c_str());
+      else snprintf(w, sizeof w, "You're wearing the %s I made you! It looks even better on you than I'd hoped.", giftName.c_str());
+      snprintf(t, sizeof t, "the traveller is wearing the %s you made for them. Say how pleased you are, warmly.", giftName.c_str());
     } else if (fav) {
+      m.favSaidDay = c.day;
       snprintf(w, sizeof w, "Oh, %s! That's my favorite color, you know. It suits you.", kDyes[fd].name);
       m.tasteKnown |= 16;
       snprintf(t, sizeof t, "the traveller is wearing %s, your favorite color. Say so, delighted, and that it suits them.", kDyes[fd].name);
+    } else if (other >= 0 && mine && !(c.fam && i < c.fam->n && other < c.fam->n && c.fam->kin(i, other) != kKinNone)) {
+      // your sweetheart, seeing what someone else made you: a pang, as jealous as they are
+      const char *by = c.names[size_t(other)];
+      const int pct = jealousyOf(c, i);
+      if (pct > 0) {
+        snprintf(w, sizeof w, "That %s - %s made it for you? Hm. It's... very nice.", what, by);
+        hurtBy(c, i, 8 * pct / 100, kWhyJealous);
+        snprintf(t, sizeof t, "the traveller, your sweetheart, is wearing a %s that %s made for them. Say it's nice, a little jealous.", what, by);
+      } else {
+        m.tasteKnown |= 64;
+        snprintf(w, sizeof w, "Is that %s's work? Lovely - they've a good eye. You look wonderful.", by);
+        snprintf(t, sizeof t, "the traveller, your sweetheart, is wearing a %s that %s made for them. You're not the jealous sort: admire it.", what, by);
+      }
+      written = true;
     } else if (other >= 0) {  // what someone else made you
       const char *by = c.names[size_t(other)];
       if (partnerOf(c, i) == other) snprintf(w, sizeof w, "That %s - %s made that, didn't they? I'd know that stitching anywhere. I live with it!", what, by);
@@ -5081,10 +5153,10 @@ struct Village {
       snprintf(t, sizeof t, "the traveller is wearing something new since you last saw them: a %s%s%s. Compliment it, briefly.", cn, *cn ? " " : "", what);
     }
     const char *word = strrchr(what, ' ') ? strrchr(what, ' ') + 1 : what;  // (the word a reply must hold: "shirt", "hat"...)
-    const char *col = strrchr(kDyes[fd].name, ' ') + 1;                    // ("blue", "yellow"...)
+    const char *col = strrchr(kDyes[fd].name, ' ') ? strrchr(kDyes[fd].name, ' ') + 1 : kDyes[fd].name;  // ("blue", "yellow"...)
     s = {w, t, {theirs ? std::string("made") : fav ? std::string(col) : std::string(word)}, -1};
     if (other >= 0 && !theirs && !fav) s.must = {c.names[size_t(other)]};
-    if (other >= 0 && !theirs && !fav && partnerOf(c, i) == other) s.writtenOnly = true;  // (the stitching: written)
+    if (written || (other >= 0 && !theirs && !fav && partnerOf(c, i) == other)) s.writtenOnly = true;  // (the stitching, a sweetheart's pang: written)
     return true;
   }
   // ---- close bonds: missing you, coming to find you, saying goodbye ----

@@ -1163,8 +1163,43 @@ int main() {
     CHECK(!w.outfitLine(cw, i, s) || w.clothes.size() == n0 + 1);  // (not twice)
     w.wear(gift.slot, int(n0)); cw.day = 4;
     const int f0 = w.mem[size_t(i)].friendship;
-    CHECK(w.outfitLine(cw, i, s) && s.written.find("what I made you") != std::string::npos && w.mem[size_t(i)].friendship == f0 + kFriendOutfit);
+    CHECK(w.outfitLine(cw, i, s) && s.written.find("I made you") != std::string::npos && w.mem[size_t(i)].friendship == f0 + kFriendOutfit);
+    { const char *gw = kStyleWord[gift.slot][gift.style]; if (!strncmp(gw, "pair of ", 8)) gw += 8;
+      CHECK(s.written.find(gw) != std::string::npos && s.written.find(kDyes[fd].name) != std::string::npos); }  // (by name: "the moss green scarf")
     printf("  theirs: %s\n", s.written.c_str());
+    {  // nothing new: still pleased once a day; every few days a word about what they made you, by name
+      Village q = w; int said = 0, lastSaid = -100, pleased = 0;
+      for (int d = 5; d < 40; ++d) {
+        VillageCtx dc = cw; dc.day = d; TalkSpecial t;
+        const int f1 = q.mem[size_t(i)].friendship;
+        if (q.outfitLine(dc, i, t)) {  // (what they made you, by name, or their color: it's in it)
+          CHECK(t.written.find(strrchr(kDyes[fd].name, ' ') + 1) != std::string::npos && say("Tomas", t));
+          if (t.written.find("again!") == std::string::npos) { CHECK(d - lastSaid >= 3); lastSaid = d; }
+          if (said < 4) printf("  day %d: %s\n", d, t.written.c_str());
+          ++said;
+        }
+        pleased += q.mem[size_t(i)].friendship > f1;
+        q.mem[size_t(i)].friendship = std::min(q.mem[size_t(i)].friendship, 90);
+      }
+      CHECK(said >= 3 && said <= 12 && pleased >= 30);
+      // not worn for ten days and more (a FRIEND): a light word, then not again for two weeks
+      Village u = w; u.wear(gift.slot, gift.slot == kWearHat ? -1 : 0); u.mem[size_t(i)].friendship = 60;
+      VillageCtx dc = cw; dc.day = 5; TalkSpecial t; u.outfitLine(dc, i, t);
+      u.mem[size_t(i)].giftWornDay = 5;
+      int miss = 0;
+      for (int d = 6; d < 28; ++d) { dc.day = d; if (u.outfitLine(dc, i, t) && t.written.find("not seen you in what I made") != std::string::npos) { ++miss; CHECK(d >= 15 && say("Tomas", t)); } }
+      CHECK(miss == 1);
+      // your sweetheart seeing what someone else made you: a pang (as jealous as they are), not for kin's work
+      Village j = w; j.sweet = 2; j.sweetStage = kCourting; j.mem[2].talks = 5; j.mem[2].friendship = 90;
+      VillageCtx jc = cw; jc.day = 6; TalkSpecial jt; j.outfitLine(jc, 2, jt);  // (first sight: remembered)
+      j.wear(kWearTop, 0); j.outfitLine(jc, 2, jt);
+      const bool kin = cw.fam && cw.fam->kin(2, i) != kKinNone;
+      j.wear(gift.slot, int(n0)); const int h0 = j.mem[2].hurt;
+      CHECK(j.outfitLine(jc, 2, jt) && say("Elin", jt));
+      printf("  sweetheart: %s\n", jt.written.c_str());
+      if (!kin && Village::jealousyOf(cw, 2) > 0) CHECK(j.mem[2].hurt > h0 && jt.written.find("Hm.") != std::string::npos);
+      if (!kin && Village::jealousyOf(cw, 2) == 0) CHECK(j.mem[2].hurt == h0 && (j.mem[2].tasteKnown & 64));
+    }
     // the others haven't seen any of it: their first sight is only remembered
     CHECK(!w.outfitLine(cw, 2, s));
     // through a greeting: a change since they last saw you is what they open with

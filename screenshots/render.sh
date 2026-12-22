@@ -124,6 +124,7 @@ SHOTS=(
   "126_portraits|SAVE=screenshots/fixtures/profile_save.txt PVC_BOOK=1 PVC_BOOKSEL=3 PVC_PORTRAIT_ALL=1 PVC_DUMP_FRAMES=400"
   "127_talk_portrait|SAVE=tests/golden/upset_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=100"
   "128_company|SAVE=screenshots/fixtures/company_save.txt PVC_BOOK=1 PVC_BOOKSEL=3 PVC_PORTRAIT_ALL=1 PVC_DUMP_FRAMES=400"
+  "129_gift_worn|SAVE=screenshots/fixtures/gift_worn_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=110"
 )
 
 for v in "${SHOTS[@]}"; do

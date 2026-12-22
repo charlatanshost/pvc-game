@@ -773,8 +773,13 @@ one you talk to hands you the key. Inside, its lantern is lit day and night:
     beanie or cap 2 herbs, a straw hat 3 wildflowers. Shoes can't be sewn.
   You start with what you had on. Up to 24 pieces. Villagers notice: someone you've talked to
   remarks on what you changed last when they next see you, and is pleased (friendship, once a
-  day) if you wear their favorite color or something they made you. A villager at FRIEND
-  level makes you a piece in their favorite color, once.
+  day, changed or not) if you wear their favorite color or something they made you. A villager
+  at FRIEND level makes you a piece in their favorite color, once. Keep wearing it and they bring
+  it up by name every few days ("Still wearing the bilberry blue jacket I made you!"); in their
+  color, now and then, they say it cheers them; and a FRIEND who hasn't seen you in their piece
+  for ten days mentions it lightly, once a fortnight. Your sweetheart seeing you in what someone
+  else made you (not their family) feels a pang, as jealous as they are ("That scarf - Ida made it
+  for you? Hm. It's... very nice."); in what they made you, they're happiest of all.
 - furniture: the workbench also makes a chair (2 firewood), a table (4 firewood) and a
   woven rug (3 wildflowers, 2 herbs, berries), keys 5-7. A piece goes straight into your
   arms and is carried in front of you, turned to face you (square to the walls or diagonal:

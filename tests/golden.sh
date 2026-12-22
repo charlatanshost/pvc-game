@@ -111,6 +111,7 @@ VIEWS=(
   "follow|GOLDEN_SAVE=tests/golden/book_save.txt PVC_TRACK=4"
   "goals|GOLDEN_SAVE=tests/golden/goals_save.txt PVC_BOOK=1 PVC_BOOKPAGE=1"
   "told_book|GOLDEN_SAVE=screenshots/fixtures/told_save.txt PVC_BOOK=1 PVC_BOOKSEL=0"
+  "gift_worn|GOLDEN_SAVE=screenshots/fixtures/gift_worn_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "deadwood|GOLDEN_SAVE=tests/golden/chop_save.txt NOPAUSE=1 PVC_AXE=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=100"
   "bridge_done|PVC_GAME=0 PVC_PROJECT=3 PVC_CAM=276,2.2,140,-20,-15 PVC_TIME=10"
   "bridge_site|GOLDEN_SAVE=tests/golden/bridge_save.txt NOPAUSE=1 PVC_AUTOSITE=1 PVC_DUMP_FRAMES=240"
