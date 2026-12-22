@@ -315,17 +315,22 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"bowl of mushroom soup", "soup"}, {"berry pie", "pie"}, {"grilled fish", "fish"}, {"cup of herb tea", "tea"},
     {"pot of vegetable stew", "stew"},
     {"flower wreath", "wreath"}, {"herb sachet", "sachet"}, {"carved wooden bird", "bird"}, {"wooden spoon", "spoon"},
-    {"bunch of carrots", "carrots"}, {"basket of tomatoes", "tomatoes"}, {"pumpkin", "pumpkin"}};
+    {"bunch of carrots", "carrots"}, {"basket of tomatoes", "tomatoes"}, {"pumpkin", "pumpkin"},
+    {"bloom tonic", "tonic"}, {"fair-weather charm", "charm"}, {"friendship brew", "brew"}, {"glow charm", "glow"},
+    {"angler's charm", "angler"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
 constexpr int kItemDish = 15, kDishCount = 5;                            // 15-19 cooked at the fire
 constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
-constexpr int kItemKinds = 27;
+constexpr int kItemPotion = 27, kPotionCount = 5;                         // 27-31 brewed at the fire (hedge magic)
+enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler };
+constexpr int kItemKinds = 32;
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
 static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
+static inline bool isPotion(int item) { return item >= kItemPotion && item < kItemPotion + kPotionCount; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
 struct Recipe { int in[3], n[3]; const char *words; };  // words: the ingredients, as said ("mushrooms and vegetables")
 static const Recipe kRecipes[kDishCount] = {
@@ -344,6 +349,24 @@ static const Recipe kCrafts[kCraftCount] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
 constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
+// Hedge magic, stage 1: brews and charms (kItemPotion + k), brewed at a fire or your stove (the
+// cook menu's 0 page) from what grows wild. Used from the bag with C (Village::useCharm) except
+// the friendship brew, which is a gift (giveOne). What each does: kCharmWhat.
+static const Recipe kBrews[kPotionCount] = {
+    {{kItemHerbs, kItemFlowers, -1}, {2, 1, 0}, "herbs and a wildflower"},
+    {{kItemFlowers, kItemBerries, kItemHerbs}, {1, 1, 1}, "a flower, berries and herbs"},
+    {{kItemBerries, kItemFlowers, -1}, {2, 1, 0}, "berries and a wildflower"},
+    {{kItemMushrooms, kItemFirewood, -1}, {2, 1, 0}, "mushrooms and firewood"},
+    {{kItemFish, kItemHerbs, kItemMushrooms}, {1, 1, 1}, "a fish, herbs and a mushroom"}};
+static const char *kCharmWhat[kPotionCount] = {"ripens what grows in your garden", "clears the sky", "a gift: warms a heart",
+                                               "a soft light about you until dawn", "the fish bite sooner and bigger, today"};
+constexpr int kFriendBrew = 15;  // a friendship brew given: more than a dish (once a day, like any gift)
+constexpr int kAnglerOdds = 2;   // with the angler's charm, one fish in this many is a big one
+// Who takes to magic (by nature, kTrait): curious, dreamy and wise villagers love it; the
+// practical, the grumpy and worriers are wary of it; the rest just find it pretty.
+static inline int magicTaste(int trait) {
+  switch (trait % 10) { case kTraitCurious: case kTraitDreamy: case kTraitWise: return 1; case kTraitPractical: case kTraitGrumpy: case kTraitWorrier: return -1; default: return 0; }
+}
 // Clothes you own (Village::clothes). What you wear is chosen from them at the wardrobe at home
 // (main.cpp: the customizer's CLOTHES tab). Slots and styles are the character's
 // (character.hpp TopStyle, BottomStyle, ShoeStyle, HatStyle). Clothes are sewn at the wardrobe
@@ -997,6 +1020,8 @@ struct Village {
   int meetA = -1, meetB = -1, meetDay = -1;  // a friend (A) visiting a villager (B) that day
   std::vector<int> bag = std::vector<int>(kItemKinds, 0);  // what the player carries: a count per item kind
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
+  int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
+  int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
@@ -1206,6 +1231,36 @@ struct Village {
     if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
     return res;
   }
+  bool canBrew(int r) const { return r >= 0 && r < kPotionCount && canMake(kBrews[r]); }
+  int brew(int r) {
+    const int res = r >= 0 && r < kPotionCount ? make(kBrews[r], kItemPotion + r) : 1;
+    if (res == 0) ++brewed;
+    return res;
+  }
+  static std::string brewText(int r) { return makeText(kBrews[r]); }
+  // Using a charm from the bag (k: kPot...; not the friendship brew, a gift). 0 used, 1 none in
+  // the bag, 2 it's a gift, 3 nothing for it to do (bloom: nothing planted; glow, angler: one is
+  // already working). The caller does the weather (fair: weather 0). day: today.
+  int useCharm(int k, int day) {
+    bag.resize(size_t(kItemKinds));
+    if (k < 0 || k >= kPotionCount || bag[size_t(kItemPotion + k)] <= 0) return 1;
+    if (k == kPotFriend) return 2;
+    if (k == kPotBloom) {
+      bool any = false;
+      for (GardenBed &g : garden) if (g.crop >= 0 && !g.ripe()) { g.grown = kGardenGrow; any = true; }
+      if (!any) return 3;
+    }
+    if (k == kPotGlow && glowDay == day) return 3;
+    if (k == kPotAngler && anglerDay == day) return 3;
+    if (k == kPotGlow) glowDay = day;
+    if (k == kPotAngler) anglerDay = day;
+    --bag[size_t(kItemPotion + k)];
+    ++charmsUsed;
+    return 0;
+  }
+  // Glowing now: from the evening you used it until dawn the next day (hour: 0-24).
+  bool glowing(int day, float hour) const { return glowDay >= 0 && (day == glowDay || (day == glowDay + 1 && hour < 6.f)); }
+  bool anglerOn(int day) const { return anglerDay == day; }
   bool canCraft(int r) const { return r >= 0 && r < kCraftCount && canMake(kCrafts[r]); }
   int craft(int r) { return r >= 0 && r < kCraftCount ? make(kCrafts[r], kItemCraft + r) : 1; }
   // What a recipe takes, for the menu ("2 VEGETABLES, FIREWOOD").
@@ -2146,7 +2201,7 @@ struct Village {
       return true;
     }
     if (m.upsetDay >= 0) {  // upset with you: a gift they'd like is a start (they forgive sooner: sorry)
-      const bool nice = isDish(item) || isCraft(item) || isGrown(item) || item == likes(c, i);
+      const bool nice = isDish(item) || isCraft(item) || isGrown(item) || item == likes(c, i) || item == kItemPotion + kPotFriend;
       if (item == dislikes(c, i)) { snprintf(w, sizeof w, "A %s? Is that meant to make it better?", what); hurtBy(c, i, 10, kWhyGift); }
       else if (nice) { snprintf(w, sizeof w, "A %s... Well. That's a start, I suppose. Thank you.", what); m.amends = 1; }
       else snprintf(w, sizeof w, "A %s. Thank you. I'm still a bit hurt, though.", what);
@@ -2169,6 +2224,22 @@ struct Village {
       df = kFriendGrown;
       snprintf(w, sizeof w, "From your own garden? Look at that %s! Thank you, I'll cook something good with it.", word);
       snprintf(t, sizeof t, "the traveller gives you a %s they grew in their own garden. Be pleased and thank them.", what);
+    } else if (item == kItemPotion + kPotFriend) {  // a friendship brew: warms anyone (the wary drink it too, warily)
+      const int mt = magicTaste(c.traitOf(i));
+      df = kFriendBrew; addLift(i, float(c.day) * 24.f + c.hour, 12, kMoodHappy);
+      snprintf(w, sizeof w, "%s", mt > 0 ? "A friendship brew? You made this? It's like drinking a summer evening. Oh, I do like you."
+                                 : mt < 0 ? "A brew? I don't hold with that sort of thing... oh. Oh, that's lovely, actually. Thank you."
+                                          : "It tastes of berries and something I can't name. I feel all warm. Thank you, friend.");
+      snprintf(t, sizeof t, "the traveller gives you a friendship brew they made, a little hedge magic; %s Thank them warmly.",
+               mt > 0 ? "you love magic and are enchanted." : mt < 0 ? "you are wary of magic but it warms you anyway." : "you feel warm and fond of them.");
+    } else if (isPotion(item)) {  // a charm given away: by their nature
+      const int mt = magicTaste(c.traitOf(i));
+      df = mt > 0 ? kFriendLiked : mt < 0 ? 0 : kFriendGift;
+      snprintf(w, sizeof w, mt > 0 ? "A %s? Real hedge magic! I've always wanted one. Thank you!"
+                            : mt < 0 ? "A %s. Hm. I'm not one for charms and such, but... thank you, I suppose."
+                                     : "A %s? How pretty. I'll keep it somewhere safe. Thank you.", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s, a little hedge magic they made; %s", what,
+               mt > 0 ? "you love magic: be thrilled." : mt < 0 ? "you are wary of magic: thank them stiffly." : "thank them, charmed.");
     } else if (isCraft(item)) {  // made by hand: everyone likes that too
       df = kFriendCraft;
       snprintf(w, sizeof w, "A %s? Did you make this yourself? I'll treasure it. Thank you!", what);
@@ -2188,7 +2259,7 @@ struct Village {
     }
     s = {w, t, {word}, -1};
     s.writtenOnly = true;
-    if (m.giftDay != c.day && (isDish(item) || isCraft(item) || item == likes(c, i))) remember(i, kMemGift, c.day, item);  // (one to treasure)
+    if (m.giftDay != c.day && (isDish(item) || isCraft(item) || isPotion(item) || item == likes(c, i))) remember(i, kMemGift, c.day, item);  // (one to treasure)
     m.friendship = std::min(100, std::max(0, m.friendship + df));
     m.giftDay = c.day;
     return true;

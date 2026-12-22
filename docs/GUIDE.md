@@ -469,6 +469,17 @@ I've had in ages", or "I could have eaten a horse" if you didn't feed them. A go
 you didn't ask will tell you their invitation must have got lost (those who love company take it a
 little harder); one who said no won't. `PVC_AUTOINVITE=1` asks whoever you talk to (test aid).
 
+**Hedge magic.** At a fire or your stove, the cook menu's 0 turns to BREW: five brews and charms made
+from what grows wild. A bloom tonic (2 herbs, a wildflower) ripens everything you've planted; a
+fair-weather charm (a flower, berries, herbs) clears the sky; a friendship brew (2 berries, a wildflower)
+is a gift; a glow charm (2 mushrooms, firewood) puts a soft blue-green wisp at your shoulder that lights
+your way until dawn; an angler's charm (a fish, herbs, a mushroom) makes fish bite sooner and one in two
+a big one, for the rest of the day. C opens your charms (what each does, how many you have) and 1-5 use
+one; C again closes. The key bar shows C CHARMS while you carry any. Given as a gift, a friendship brew
+warms anyone (more than a dish, and lifts their mood); any other charm goes by their nature: the curious,
+dreamers and the wise love magic, the practical, grumps and worriers are wary of it, and the rest find it
+pretty. `PVC_CHARMS=1` opens the charms menu, `PVC_AUTOCHARM=k` uses charm k on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (test aids).
+
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their
 own) who still lives with a parent moves into an empty house there; they tell you about it, and so

@@ -86,7 +86,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
       fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
-  if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);                     // the axe's yours: bundles split
+  if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
+  if (v.brewed || v.charmsUsed || v.glowDay >= 0 || v.anglerDay >= 0)
+    fprintf(f, "magic %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
   {  // what you've done of each interest (villagers see it)
     bool any = false;
     for (int k = 0; k < kInterests; ++k) any = any || v.did[k];
@@ -448,6 +450,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       const char *q = v;
       for (int k = 0, n = 0; k < kInterests && sscanf(q, "%d%n", &d.village.did[k], &n) == 1; ++k) { d.village.did[k] = std::max(d.village.did[k], 0); q += n; }
     }
+    else if (!strcmp(key, "magic")) sscanf(v, "%d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay);
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {

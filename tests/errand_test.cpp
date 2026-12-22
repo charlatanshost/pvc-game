@@ -2226,6 +2226,49 @@ int main() {
         CHECK(fish == 0); }
     }
 
+    printf("hedge magic:\n");
+    {
+      Village o = v; VillageCtx pc2 = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      pc2.day = 50; pc2.hour = 12.f;
+      pc2.traits.assign(pc2.names.size(), kTraitCheerful); pc2.traits[1] = kTraitCurious; pc2.traits[2] = kTraitPractical;
+      o.bag.assign(size_t(kItemKinds), 0);
+      CHECK(!o.canBrew(kPotBloom) && o.brew(kPotBloom) == 1);
+      o.bag[size_t(kItemHerbs)] = 5; o.bag[size_t(kItemFlowers)] = 3; o.bag[size_t(kItemBerries)] = 4; o.bag[size_t(kItemMushrooms)] = 3;
+      o.bag[size_t(kItemFirewood)] = 1; o.bag[size_t(kItemFish)] = 1;
+      for (int r = 0; r < kPotionCount; ++r) CHECK(o.brew(r) == 0 && o.have(kItemPotion + r) == 1);
+      CHECK(o.brewed == kPotionCount && o.have(kItemHerbs) == 1 && o.have(kItemFlowers) == 0 && o.have(kItemBerries) == 1);
+      CHECK(Village::brewText(kPotGlow) == "2 MUSHROOMS, FIREWOOD");
+      // charms: bloom ripens what's planted (nothing planted: nothing to do)
+      for (GardenBed &g : o.garden) g = GardenBed{};
+      CHECK(o.useCharm(kPotBloom, pc2.day) == 3 && o.have(kItemPotion + kPotBloom) == 1);
+      o.garden[0].crop = kItemCarrots; o.garden[0].grown = 1; o.garden[1].crop = kItemCarrots; o.garden[1].grown = kGardenGrow;
+      CHECK(o.useCharm(kPotBloom, pc2.day) == 0 && o.garden[0].ripe() && !o.garden[2].ripe() && o.have(kItemPotion + kPotBloom) == 0);
+      CHECK(o.useCharm(kPotBloom, pc2.day) == 1);
+      CHECK(o.useCharm(kPotFriend, pc2.day) == 2 && o.have(kItemPotion + kPotFriend) == 1);  // (a gift)
+      CHECK(o.useCharm(kPotFair, pc2.day) == 0);
+      // glow: until dawn; angler: today only; one at a time
+      CHECK(!o.glowing(pc2.day, 20.f) && o.useCharm(kPotGlow, pc2.day) == 0);
+      CHECK(o.glowing(pc2.day, 23.f) && o.glowing(pc2.day + 1, 4.f) && !o.glowing(pc2.day + 1, 8.f) && !o.glowing(pc2.day + 2, 1.f));
+      o.bag[size_t(kItemPotion + kPotGlow)] = 1; CHECK(o.useCharm(kPotGlow, pc2.day) == 3);
+      CHECK(o.useCharm(kPotAngler, pc2.day) == 0 && o.anglerOn(pc2.day) && !o.anglerOn(pc2.day + 1) && o.charmsUsed == 4);
+      // given: a friendship brew warms anyone; a charm, by their nature
+      CHECK(magicTaste(kTraitCurious) == 1 && magicTaste(kTraitPractical) == -1 && magicTaste(kTraitCheerful) == 0);
+      int lover = -1, wary = -1;
+      for (int i = 0; i < int(pc2.names.size()); ++i) { if (magicTaste(pc2.traitOf(i)) > 0 && lover < 0) lover = i; if (magicTaste(pc2.traitOf(i)) < 0 && wary < 0) wary = i; }
+      for (int who : {lover, wary}) {
+        if (who < 0) continue;
+        NpcMemory &m = o.mem[size_t(who)]; m.upsetDay = -1; m.giftDay = -1; m.friendship = 30;
+        o.bag[size_t(kItemPotion + kPotFriend)] = 1;
+        TalkSpecial ts; CHECK(o.giveOne(pc2, who, kItemPotion + kPotFriend, ts) && m.friendship == 30 + kFriendBrew && say(kNm[who], ts));
+        printf("  %-6s %s\n", kNm[who], ts.written.c_str());
+        m.giftDay = -1; m.friendship = 30; o.bag[size_t(kItemPotion + kPotFair)] = 1;
+        CHECK(o.giveOne(pc2, who, kItemPotion + kPotFair, ts) && m.friendship == (who == lover ? 30 + kFriendLiked : 30) && say(kNm[who], ts));
+        printf("  %-6s %s\n", kNm[who], ts.written.c_str());
+      }
+      CHECK(lover >= 0 && wary >= 0);
+    }
     printf("your party:\n");
     {
       Village o = v; VillageCtx pc2 = pc;
