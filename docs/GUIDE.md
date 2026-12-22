@@ -446,6 +446,11 @@ present is, half the time, something for it (a fresh fish, bread, wildflowers, a
 carved bird). When they come over, half the time they ask you to the act you love if it's on (sing,
 dance, a game of catch, a picnic at midday). Word spreads: a friend or relative in the same village
 knows it too, and says who told them ("Erik tells me you love fishing!").
+They notice what you do, too: fish, cook, pick flowers, sing, dance, play catch or split wood often
+enough (8 times, the one you've done most) and anyone who knows you takes it as something you love
+("I've seen you out fishing so often - you must love it!"). What you've told them comes first. And
+they remember what you can't abide ("I hate fishing", "I don't like dancing", "I can't stand
+singing"): they won't invite you to it, give you a present of it, or take your fishing for love of it.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

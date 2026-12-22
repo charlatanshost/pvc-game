@@ -3518,6 +3518,7 @@ int main(int argc, char **argv) {
             fullSpot = sp;
           } else {
             forage.picked[size_t(sp)] = day; ++village.bag[size_t(f.kind)]; village.life.gathered |= 1 << f.kind;
+            if (f.kind == kItemFlowers) village.doneInterest(kIntFlowers);
             m = std::string("PICKED A ") + kErrandItems[f.kind][0];
           }
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
@@ -4115,7 +4116,7 @@ int main(int argc, char **argv) {
             } else if ((chopT += dt) >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
               ++village.bag[size_t(kItemFirewood)];
-              ++village.woodChopped; village.life.gathered |= 1 << kItemFirewood;
+              ++village.woodChopped; village.life.gathered |= 1 << kItemFirewood; village.doneInterest(kIntWood);
               say("SPLIT A BUNDLE OF FIREWOOD", 3.f);
               if (talkLog) printf("chop: spot %d done, firewood %d, chopped %d\n", chopSpot, village.bag[size_t(kItemFirewood)], village.woodChopped);
               chopSpot = -1;

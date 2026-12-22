@@ -86,6 +86,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);                     // the axe's yours: bundles split
+  {  // what you've done of each interest (villagers see it)
+    bool any = false;
+    for (int k = 0; k < kInterests; ++k) any = any || v.did[k];
+    if (any) { fprintf(f, "did"); for (int k = 0; k < kInterests; ++k) fprintf(f, " %d", v.did[k]); fprintf(f, "\n"); }
+  }
   for (const Garment &g : v.clothes)  // clothes you own: slot, style, color, who made them (-1: you)
     fprintf(f, "garment %d %d %.3f %.3f %.3f %d\n", g.slot, g.style, g.rgb[0], g.rgb[1], g.rgb[2], g.from);
   if (!v.clothes.empty()) fprintf(f, "worn %d %d %d %d\n", v.worn[0], v.worn[1], v.worn[2], v.worn[3]);  // which of them, per slot
@@ -427,6 +432,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
       }
     }
     else if (!strcmp(key, "fishing")) d.village.rod = sscanf(v, "%d %d", &d.village.fishCaught, &d.village.bigFish) == 2;
+    else if (!strcmp(key, "did")) {
+      const char *q = v;
+      for (int k = 0, n = 0; k < kInterests && sscanf(q, "%d%n", &d.village.did[k], &n) == 1; ++k) { d.village.did[k] = std::max(d.village.did[k], 0); q += n; }
+    }
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {

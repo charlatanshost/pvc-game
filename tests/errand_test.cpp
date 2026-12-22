@@ -2178,6 +2178,47 @@ int main() {
           }
         }
         CHECK(sang > 0 && sang < tries); }
+      // what you said you can't abide
+      CHECK(Village::dislikeOf("I hate fishing") == kIntFishing && Village::dislikeOf("I don't like dancing at all") == kIntDancing);
+      CHECK(Village::dislikeOf("I can't stand singing") == kIntMusic && Village::dislikeOf("I love fishing") < 0);
+      CHECK(Village::dislikeOf("I hate your bread") < 0 && Village::dislikeOf("I hate mornings") < 0);
+      { // seen at it often (no words needed): everyone who knows you knows; not those who don't; not if you said you hate it
+        Village q = o; int from = 0;
+        for (int k = 0; k < kInterestSeen - 1; ++k) q.doneInterest(kIntFishing);
+        CHECK(q.interestKnown(ic, fi, from) < 0);
+        q.landFish(false);  // (counts)
+        CHECK(q.did[kIntFishing] == kInterestSeen && q.interestKnown(ic, fi, from) == kIntFishing && from == -2);
+        TalkSpecial s;
+        CHECK(q.interestLine(ic, fi, s) && say(kNm[fi], s) && s.written.find("seen you out fishing") != std::string::npos);
+        Village u = q; u.mem[size_t(fi)].talks = 0; CHECK(u.interestKnown(ic, fi, from) < 0);
+        Village h = q; h.noteSaid(ic, fi, kToneNone, "Honestly I hate fishing, my parent made me");
+        CHECK(h.interestKnown(ic, fi, from) < 0 && h.dislikeKnown(ic, fi) == kIntFishing);
+        // what you told them beats what they've seen
+        Village t = q; t.noteSaid(ic, fi, kToneNone, "I really enjoy singing in the evening");
+        CHECK(t.interestKnown(ic, fi, from) == kIntMusic && from == fi); }
+      { // never invited to what you said you hate; never given it
+        int sang = 0;
+        for (int i = 0; i < n; ++i) {
+          if (o.passed(i) || o.young(ic, i)) continue;
+          for (int d = 0; d < 6; ++d) {
+            Village q = o; VillageCtx dc = ic; dc.day = ic.day + d;
+            fresh(q, i, 40); q.noteSaid(dc, i, kToneNone, "I can't stand singing, sorry");
+            std::string line;
+            sang += q.propose(dc, i, true, true, line) == kSocSing;
+          }
+        }
+        CHECK(sang == 0);
+        int fish = 0;
+        for (int d = 0; d < 40; ++d) {
+          Village q = o; VillageCtx dc = ic; dc.day = ic.day + 10 + d;
+          fresh(q, fi, 90); q.mem[size_t(fi)].presentDay = -100; q.mem[size_t(fi)].lastTalkDay = dc.day - 1;
+          q.noteSaid(dc, fi, kToneNone, "I hate fishing more than anything");
+          const int before = q.bag[size_t(kItemFish)];
+          TalkSpecial s;
+          for (int k = 0; k < 12 && q.mem[size_t(fi)].presentDay != dc.day; ++k) if (!q.greeting(dc, fi, s)) break;
+          fish += q.bag[size_t(kItemFish)] > before;
+        }
+        CHECK(fish == 0); }
     }
 
     printf("falling out:\n");

@@ -252,7 +252,12 @@ static const char *const kInterestWords[kInterests][8] = {
     {"walk", "walks", "walking", "hike", "hiking", "mountains", "exploring", "forest"},
     {"wood", "woodwork", "carving", "carve", "whittling", nullptr}};
 static const int kInterestGift[kInterests] = {12, 3, 10, -1, -1, -1, 7, 11, 22};  // fish, bread, wildflowers, -, -, -, a book, berries, a carved bird
-static const int kInterestJob[kInterests] = {1, -1, 2, -1, -1, -1, -1, -1, 3};    // fisher, farmer (flowers, growing), woodcutter  // free: this many days in a row and it's a bit much (no friendship for that day's talk)
+static const int kInterestJob[kInterests] = {1, -1, 2, -1, -1, -1, -1, -1, 3};    // fisher, farmer (flowers, growing), woodcutter
+static_assert(kInterests == 9, "Village::did");
+constexpr int kInterestSeen = 8;  // done this often (and most of all): the village has seen you love it
+// ...and seen at it, the words: "I've seen you %s so often - you must love %s!"
+[[maybe_unused]] static const char *kInterestSeenAt[kInterests] = {"out fishing", "at the cooking fire", "picking flowers", "singing", "dancing",
+                                                                   "playing catch", "with a book", "out walking", "splitting wood"};  // free: this many days in a row and it's a bit much (no friendship for that day's talk)
 // What each nature loves to do with you and can't abide (kSoc; a villager's own pick of each, Village::loveAct, hateAct)
 static const int kTraitLoves[10][3] = {{kSocDance, kSocHighFive, kSocCatch}, {kSocAsk, kSocPicnic, kSocChat}, {kSocCompliment, kSocPicnic, kSocAsk},
                                        {kSocChat, kSocCatch, kSocAsk}, {kSocSing, kSocPicnic, kSocChat}, {kSocAsk, kSocPicnic, kSocCompliment},
@@ -992,6 +997,7 @@ struct Village {
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
   bool axe = false;                 // the woodcutter's old axe, given to a friend (deadwood: forage.hpp, main.cpp)
   int woodChopped = 0;              // bundles you've split with it
+  int did[9] = {};                  // how often you've done each kInterest (Village::doneInterest: villagers see it; saved)
   LifeStats life;                   // what the life goals count
   int lifeGoal = -1;                // your chosen life goal (-1: none yet)
   int goalSteps[kGoalKinds] = {};   // milestones done, per goal (in order: 0-5)
@@ -1049,6 +1055,7 @@ struct Village {
   int landFish(bool big) {
     int &b = bag[size_t(kItemFish)];
     const int n = std::min(big ? 2 : 1, kBagMax - b);
+    doneInterest(kIntFishing);
     if (n <= 0) return 0;
     b += n; ++fishCaught; bigFish += big;
     return n;
@@ -1186,7 +1193,7 @@ struct Village {
   bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
   int cook(int r) {
     const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1;
-    if (res == 0) { ++life.cooked; life.dishes |= 1 << r; }
+    if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
     return res;
   }
   bool canCraft(int r) const { return r >= 0 && r < kCraftCount && canMake(kCrafts[r]); }
@@ -2006,11 +2013,14 @@ struct Village {
       int from = -1;
       const int ik = interestKnown(c, i, from), ig = ik >= 0 ? kInterestGift[ik] : -1;
       const bool forIt = ig >= 0 && (talkHash(uint32_t(c.day) * 71u + uint32_t(i)) & 1u);  // (half the time: something for what you love)
-      const int it = forIt ? ig : kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
+      const int dk = dislikeKnown(c, i), dg = dk >= 0 ? kInterestGift[dk] : -1;  // (never what you said you can't abide)
+      int it = forIt ? ig : kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
+      for (int q = 1; it == dg && q < kGiftCount; ++q) it = kGiftItems[(talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) + uint32_t(q)) % uint32_t(kGiftCount)];
       m.presentDay = c.day;
       addToBag(it, i);
       giftItem = -1;  // (the line says it)
-      if (forIt && from == i) snprintf(w, sizeof w, "You said you love %s, so I saved this %s for you. Don't argue!", kInterestWord[ik], kErrandItems[it][0]);
+      if (forIt && from == -2) snprintf(w, sizeof w, "You're always %s, so I saved this %s for you. Don't argue!", kInterestSeenAt[ik], kErrandItems[it][0]);
+      else if (forIt && from == i) snprintf(w, sizeof w, "You said you love %s, so I saved this %s for you. Don't argue!", kInterestWord[ik], kErrandItems[it][0]);
       else if (forIt) snprintf(w, sizeof w, "%s says you love %s - so I saved this %s for you. Don't argue!", c.names[size_t(from)], kInterestWord[ik], kErrandItems[it][0]);
       else snprintf(w, sizeof w, "I saved this %s for you. Don't argue, that's what friends are for!", kErrandItems[it][0]);
       snprintf(t, sizeof t, "you are close friends with the traveller; give them a %s you saved for them, warmly.", kErrandItems[it][0]);
@@ -2819,6 +2829,7 @@ struct Village {
   // invited: they asked you (propose): it nearly always goes well, and a picnic is their food.
   int social(const VillageCtx &c, int i, int act, SocialResult &r, bool invited = false) {
     r = SocialResult{};
+    if (act == kSocSing || act == kSocDance || act == kSocCatch) doneInterest(act == kSocSing ? kIntMusic : act == kSocDance ? kIntDancing : kIntGames);
     if (size_t(i) >= mem.size()) mem.resize(size_t(i) + 1);
     NpcMemory &m = mem[size_t(i)];
     if (m.socialDay != c.day) { m.socialDay = c.day; m.socialN = 0; m.socialGain = 0; for (int &t : m.socialTimes) t = 0; }
@@ -4922,23 +4933,75 @@ struct Village {
         for (const char *t : kInterestWords[k]) if (t && x == t) return k;
     return -1;
   }
-  // An interest of yours villager i knows of, the latest: from what you told them (from = i), or else what
-  // you told a friend or kin of theirs in their village (from = them). -1: none.
-  int interestKnown(const VillageCtx &c, int i, int &from) const {
-    auto own = [&](int j) {
-      if (size_t(j) >= mem.size()) return -1;
-      const auto &t = mem[size_t(j)].told;
-      for (auto it = t.rbegin(); it != t.rend(); ++it) if (it->tone == 0 || it->tone == 1) { const int k = interestOf(it->text); if (k >= 0) return k; }
-      return -1;
-    };
-    from = i;
-    if (const int k = own(i); k >= 0) return k;
+  // What you said you can't abide (kInterest; -1: none): "hate", "dislike", "can't stand", or "don't/not/never"
+  // with a liking ("I don't like dancing"), and a word of the interest
+  static int dislikeOf(const std::string &said) {
+    std::vector<std::string> w;
+    std::string cur;
+    for (char ch : said + " ") {
+      const char l = char(std::tolower((unsigned char)ch));
+      if (std::isalpha((unsigned char)l) || l == '\'') cur += l;
+      else if (!cur.empty()) { w.push_back(cur); cur.clear(); }
+    }
+    bool hate = false, neg = false, liking = false;
+    for (size_t q = 0; q < w.size(); ++q) {
+      const std::string &x = w[q];
+      hate = hate || x == "hate" || x == "hates" || x == "dislike" || x == "loathe" || x == "detest" || ((x == "can't" || x == "cant") && q + 1 < w.size() && w[q + 1] == "stand");
+      neg = neg || x == "don't" || x == "dont" || x == "not" || x == "never";
+      liking = liking || x == "love" || x == "like" || x == "enjoy" || x == "fond" || x == "into";
+    }
+    if (!hate && !(neg && liking)) return -1;
+    for (const std::string &x : w) if (x == "you" || x == "your" || x == "you're") return -1;  // ("I hate your bread": about them, not you)
+    for (const std::string &x : w)
+      for (int k = 0; k < kInterests; ++k)
+        for (const char *t : kInterestWords[k]) if (t && x == t) return k;
+    return -1;
+  }
+  // You did something you love (fishing, cooking, flowers, singing, dancing, catch, woodwork): counted, for villagers to see
+  void doneInterest(int k) { if (k >= 0 && k < kInterests && did[k] < 1000000) ++did[k]; }
+  // What the village has seen you do most, done often enough (kInterestSeen); -1: nothing yet
+  int interestSeen() const {
+    int best = -1;
+    for (int k = 0; k < kInterests; ++k) if (did[k] >= kInterestSeen && (best < 0 || did[k] > did[best])) best = k;
+    return best;
+  }
+  // What villager j has from you about an interest, the latest said: k for a love, -(k + 2) for a dislike, -1 nothing
+  int toldInterest(int j) const {
+    if (size_t(j) >= mem.size()) return -1;
+    const auto &t = mem[size_t(j)].told;
+    for (auto it = t.rbegin(); it != t.rend(); ++it) {
+      if (it->tone != 0 && it->tone != 1) continue;  // (kToneNone, kToneKind: about you, not them)
+      if (const int k = interestOf(it->text); k >= 0) return k;
+      if (const int k = dislikeOf(it->text); k >= 0) return -(k + 2);
+    }
+    return -1;
+  }
+  // Villagers who'd pass on what you said to villager i: i, then their friends and kin in their village
+  template <class F> int toldAround(const VillageCtx &c, int i, F &&f) const {
+    if (const int r = f(i); r != -1) return r;
     for (const int j : friendsOf(c, i))
-      if (!passed(j) && c.groupOf(j) == c.groupOf(i)) if (const int k = own(j); k >= 0) { from = j; return k; }
+      if (!passed(j) && c.groupOf(j) == c.groupOf(i)) if (const int r = f(j); r != -1) return r;
     if (c.fam && i < c.fam->n)
       for (int j = 0; j < c.fam->n && j < int(c.names.size()); ++j)
-        if (j != i && !passed(j) && c.fam->kin(i, j) != kKinNone && c.groupOf(j) == c.groupOf(i)) if (const int k = own(j); k >= 0) { from = j; return k; }
+        if (j != i && !passed(j) && c.fam->kin(i, j) != kKinNone && c.groupOf(j) == c.groupOf(i)) if (const int r = f(j); r != -1) return r;
     return -1;
+  }
+  // An interest of yours villager i knows of: what you told them (from = i), what you told a friend or kin of
+  // theirs in their village (from = them), or else what everyone's seen you do (from = -2), unless you said you
+  // can't abide it. -1: none.
+  int interestKnown(const VillageCtx &c, int i, int &from) const {
+    from = -1;
+    const int k = toldAround(c, i, [&](int j) { const int t = toldInterest(j); if (t >= 0) from = j; return t >= 0 ? t : -1; });
+    if (k >= 0) return k;
+    const int sk = interestSeen();
+    if (sk < 0 || size_t(i) >= mem.size() || mem[size_t(i)].talks < 1 || dislikeKnown(c, i) == sk) return -1;
+    from = -2;
+    return sk;
+  }
+  // Something of yours villager i knows you can't abide (said to them, or to a friend or kin in their village), -1: none
+  int dislikeKnown(const VillageCtx &c, int i) const {
+    const int r = toldAround(c, i, [&](int j) { const int t = toldInterest(j); return t <= -2 ? -t - 2 : -1; });
+    return r;
   }
   // A worker whose work is what you love asks you to lend a hand at it, once (interestSaid): greetingLine
   bool interestLine(const VillageCtx &c, int i, TalkSpecial &s) {
@@ -4950,7 +5013,8 @@ struct Village {
     m.interestSaid |= 1 << k;
     static const char *kWhere[kJobKinds] = {"", "at the lake", "in the fields", "in the woods", ""};
     char w[240];
-    if (from == i) snprintf(w, sizeof w, "You said you love %s! Come and lend me a hand %s some time - just ask while I'm at work.", kInterestWord[k], kWhere[job(i)]);
+    if (from == -2) snprintf(w, sizeof w, "I've seen you %s so often - you must love it! Come and lend me a hand %s some time - just ask while I'm at work.", kInterestSeenAt[k], kWhere[job(i)]);
+    else if (from == i) snprintf(w, sizeof w, "You said you love %s! Come and lend me a hand %s some time - just ask while I'm at work.", kInterestWord[k], kWhere[job(i)]);
     else snprintf(w, sizeof w, "%s tells me you love %s! Come and lend me a hand %s some time - just ask while I'm at work.", c.names[size_t(from)], kInterestWord[k], kWhere[job(i)]);
     s = {w, "", {kInterestWord[k]}, -1};
     s.writtenOnly = true;
@@ -4986,6 +5050,12 @@ struct Village {
     if ((md.kind == kMoodHappy || md.kind == kMoodElated) && lv >= 1) opt[no++] = kSocHighFive;
     if (tr == kTraitJoker || (h & 3u) == 0u) opt[no++] = kSocJoke;
     opt[no++] = kSocChat;
+    if (const int dk = dislikeKnown(c, i); dk >= 0) {  // never what you said you can't abide
+      const int bad = dk == kIntMusic ? kSocSing : dk == kIntDancing ? kSocDance : dk == kIntGames ? kSocCatch : dk == kIntCooking ? kSocPicnic : -1;
+      int nn = 0;
+      for (int k = 0; k < no; ++k) if (opt[k] != bad) opt[nn++] = opt[k];
+      no = nn;
+    }
     {  // something you said you love, if it's on today (half the time)
       int from = -1;
       const int k = interestKnown(c, i, from);
@@ -4997,8 +5067,12 @@ struct Village {
                                                "You said you love dancing - come on, dance with me!", "You said you love games - fancy a game of catch?", "", "", ""};
         static const char *kHeard[kInterests] = {"", "%s says you love good food - so I've packed a picnic. Share it with me?", "", "%s says you love singing! Sing with me?",
                                                  "%s says you love dancing - come on, show me!", "%s tells me you love games - fancy a game of catch?", "", "", ""};
+        static const char *kSeen[kInterests] = {"", "You're always at the cooking fire - so I've packed you a picnic. Share it with me?", "",
+                                                "I hear you singing all over the island! Sing with me?", "You're always first to dance - come on, dance with me!",
+                                                "You're always up for a game - fancy a round of catch?", "", "", ""};
         char w[200];
-        if (from == i) snprintf(w, sizeof w, "%s", kAsk[k]); else snprintf(w, sizeof w, kHeard[k], c.names[size_t(from)]);
+        if (from == -2) snprintf(w, sizeof w, "%s", kSeen[k]);
+        else if (from == i) snprintf(w, sizeof w, "%s", kAsk[k]); else snprintf(w, sizeof w, kHeard[k], c.names[size_t(from)]);
         line = w;
         return want;
       }
