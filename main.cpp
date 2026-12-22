@@ -1176,6 +1176,8 @@ int main(int argc, char **argv) {
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
+  bool zeroKey = false;                // 0 pressed (talking: ask them to your party)
+  bool partyNow = false; V3 partyAt{};  // your party: on now (18:00-22:00 that evening), and where (your yard, before the door)
   bool askMode = false;                // talking: "Ask about..." chosen, 1-5 what to ask (errand.hpp kAsk), 6 say something
   // talking: typing your own words (6 under "Ask about..."; the language model answers, dialogue.hpp chatTask)
   bool typing = false, chatSend = false; std::string typeBuf, chatLine; int chatToneNow = kToneNone;
@@ -3277,6 +3279,7 @@ int main(int argc, char **argv) {
         } else if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_0 && craftOpen) craftYard = !craftYard;
+        if (down && ks == XK_0 && !craftOpen) zeroKey = true;  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -4489,6 +4492,7 @@ int main(int argc, char **argv) {
             playerExpr = kEmFace[giveKey]; playerGest = gk; playerReactT = gk == kGestDance ? 6.f : gk == kGestThink ? 3.f : 2.2f; socialWho = -1;
             const int n = crowd->playerEmote(gk, me, festive);
             if (n > 0 && (gk == kGestDance || gk == kGestCheer)) say(n == 1 ? "SOMEONE JOINS IN" : std::to_string(n) + " VILLAGERS JOIN IN", 2.f);
+            if (gk == kGestDance && partyNow && std::hypot(me.x - partyAt.x, me.z - partyAt.z) < 10.f) ++village.partyDanced;  // (dancing at your party)
             else if (n > 0 && (gk == kGestWave || gk == kGestBow)) say(n == 1 ? "SOMEONE ANSWERS YOU" : std::to_string(n) + " VILLAGERS ANSWER YOU", 2.f);
             if (talkLog) printf("emote %d: %d villagers react\n", giveKey + 1, n);
             emoteMode = false;
@@ -4622,6 +4626,20 @@ int main(int argc, char **argv) {
         }
         if (talkBye && (talkNpc < 0 || talkPressed)) { if (talkPressed) { talkNpc = -1; talkT = 0.f; talkPressed = false; } talkBye = false; }  // (E: off you go)
         if (talkPressed && nearNpc >= 0 && !talkReq) ask = 0;
+        static const bool autoInvite = getenv("PVC_AUTOINVITE") != nullptr;  // test: ask whoever you talk to, on frame 70 of the talk
+        if (autoInvite && talkNpc >= 0 && talkFrames == 70) zeroKey = true;
+        if (zeroKey && talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && !askMode && !talkBye && !typing) {
+          const int w = talkNpc;
+          std::string line;
+          const int r = village.invite(villageCtx(), w, line);
+          if (r >= 0) {
+            talkText = line; talkT = kTalkHold;
+            crowd->react(w, r == 1 ? kExprHappy : kExprNeutral, r == 1 ? kGestNod : kGestShrug, 1.8f);
+            if (r == 1) say(caps(std::string(crowd->name(w)) + " IS COMING TO YOUR PARTY - " + (village.partyDay == day ? "TONIGHT AT SIX" : "TOMORROW AT SIX")), 3.f);
+            if (talkLog) printf("party: invited %s for day %d: %s - %s\n", crowd->name(w), village.partyEvening(villageCtx()), r == 1 ? "yes" : "no", line.c_str());
+          }
+        }
+        zeroKey = false;
         if (talkNpc >= 0 && talkT > 0.f && !talkReq && !giftMode && swapK < 0 && !socialMode && !askMode && !talkBye && giveKey >= 0) {
           const int ch = giveKey + 1;
           giveKey = -1;
@@ -5472,6 +5490,39 @@ int main(int argc, char **argv) {
           crowd->setGather(true, rc, kRememberTo);
         } else if (((wph == 3 && wk >= 0) || wph3Sweet) && !gatherAll) crowd->setGather(true, wedC, kWedTo);
         else crowd->setGather(gatherAll, groupFire, fp == 3 ? kFeastTo : mwPhase == 3 ? kMidwinterTo : kFestivalTo);  // (each village at its own fire)
+        {  // your party: the guests gather before your door from six; each one fed from your bag as they come; over at ten
+          const bool can = homeIdx >= 0 && village.homeOwned() && terrain;
+          if (can) { partyAt = homeDoor + homeOut * 5.f; partyAt.y = terrain->heightAt(partyAt.x, partyAt.z); }
+          const bool on = can && village.partyDay == day && hour >= Village::kPartyFrom && hour < Village::kPartyTo;
+          static bool was = false;
+          static int saidDay = -1;
+          if (on != was) {
+            crowd->setParty(on, partyAt, on ? village.partyGuests(day) : std::vector<int>{}, Village::kPartyTo);
+            if (on && saidDay != day) { saidDay = day; say(caps("YOUR PARTY - " + std::to_string(village.partyGuests(day).size()) + " GUESTS ARE ON THEIR WAY"), 4.f); }
+            if (on && getenv("PVC_TALKLOG")) printf("party: on at %.1f %.1f %.1f, %zu guests\n", partyAt.x, partyAt.y, partyAt.z, village.partyGuests(day).size());
+          }
+          if (on)
+            for (int i : village.partyGuests(day)) {
+              if (i >= crowd->count() || crowd->body(i).hidden) continue;
+              const V3 p = crowd->body(i).pos;
+              if (std::hypot(p.x - partyAt.x, p.z - partyAt.z) > 7.5f) continue;
+              const int dish = village.partyArrive(i);
+              if (dish == -2) continue;  // (here already)
+              const std::string nm = crowd->name(i);
+              if (dish >= 0) { crowd->react(i, kExprLaugh, kGestCheer, 2.5f); say(caps(nm + " ARRIVES AND TUCKS INTO YOUR " + kErrandItems[dish][0]), 3.f); }
+              else { crowd->react(i, kExprHappy, kGestWave, 2.f); say(caps(nm + " ARRIVES AT YOUR PARTY"), 2.5f); }
+              if (getenv("PVC_TALKLOG")) printf("party: %s arrived, %s\n", nm.c_str(), dish >= 0 ? kErrandItems[dish][0] : "nothing to eat");
+            }
+          if (village.partyDay >= 0 && (day > village.partyDay || (day == village.partyDay && hour >= Village::kPartyTo))) {  // over (or slept through)
+            std::string res;
+            const int came = village.partyEnd(villageCtx(), res);
+            if (on || was) crowd->setParty(false, partyAt, {}, 0.f);
+            say(caps("YOUR PARTY IS OVER: " + res), 5.f);
+            if (getenv("PVC_TALKLOG")) printf("party: over, %d came: %s\n", came, res.c_str());
+          }
+          was = on && village.partyDay == day;
+          partyNow = was;
+        }
         village.weddingsDone(lc);
         for (const Village::Couple &e : village.couples) {  // the newlyweds: the younger moves in with the other (and after a load)
           if (e.stage != kMarried) continue;
@@ -6903,6 +6954,11 @@ int main(int argc, char **argv) {
               }
               if (village.upset(talkNpc) && !crowd->atStall(talkNpc)) { lines.push_back("7  SAY SORRY"); cols.push_back(0xffb080); }
               lines.push_back("8  DO SOMETHING...    9  ASK ABOUT..."); cols.push_back(0xc8ffe0);
+              if (village.canInvite(villageCtx(), talkNpc)) {  // your party: tonight (or tomorrow, asked late)
+                const bool asked = village.mem[size_t(talkNpc)].partyFor == village.partyEvening(villageCtx());
+                lines.push_back(asked ? "0  YOUR PARTY - THEY'RE COMING" : village.partyEvening(villageCtx()) == day ? "0  COME TO MY PARTY TONIGHT?" : "0  COME TO MY PARTY TOMORROW?");
+                cols.push_back(asked ? 0x8a8a8a : 0xc8ffe0);
+              }
             }
           } else if (talkNpc < 0 && nearNpc < 0 && nearPet >= 0) {  // a pet in front of you
             const Pet &p = pets.pets[nearPet];

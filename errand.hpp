@@ -82,10 +82,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 // Something you typed to them that they remember (Village::noteSaid): your words, the day, how it came
 // across (dialogue.hpp chatTone), and whether they've brought it up since (toldLine)
@@ -102,6 +102,11 @@ struct NpcMemory {
   int lastTalkDay = -1; // the last day you talked (friendship: once a day; fades when you stay away)
   int likeKnown = 0;    // someone has told the player what they like
   int presentDay = -1;  // the last day they gave you a present (close friends)
+  int partyFor = -1;    // the evening of your party they said yes to (-1: none)
+  int partyHow = -1;    // how your last party went for them (Village::partyEnd: 0 dull .. 3 a great night; -1 not there)
+  int partyWhen = -1;   // the day of that party
+  int partySaid = -1;   // the day they last spoke of a party (theirs to you, or one they weren't asked to)
+  int partyAsked = -1;  // the evening of the last party you asked them to (yes or no)
   int giftDay = -1;     // the last day you gave them something
   int workGiftDay = -1; // the last day they gave you some of their work (fish, vegetables, firewood)
   int lentDay = -1;     // the last day you lent them a hand at their work
@@ -1101,6 +1106,11 @@ struct Village {
   std::vector<int> jobs;       // per villager (assignJobs; not saved: the same every run)
   // a place of your own: given when you're friendly with kHomeFriends villagers
   int homeDay = -1;            // the day it became yours (-1: not yet)
+  // Your party (an evening at your house, 18:00-22:00, Village::invite): who said yes, and how it's going
+  int partyDay = -1;           // the evening planned (-1: none)
+  int partyEnded = -1;         // the day the last one ended
+  int partyDanced = 0;         // tonight: you danced with them (main.cpp)
+  std::vector<char> partyCame, partyFed;  // tonight, per villager: arrived; ate something you cooked
   std::vector<int> chest = std::vector<int>(kItemKinds, 0);  // what's stored in it: a count per item kind
   int visitor = -1, visitDay = -1, visitDone = 0;  // a friend calling on you that afternoon; done: they've said hello
   int onShow[kCraftCount] = {};  // things you made, on show at home: the wreath on the door, the rest on the shelf
@@ -2009,6 +2019,7 @@ struct Village {
     if (missedLine(c, i, s)) return true;  // a friend you've not seen in days (before their present: that keeps)
     if (companyLine(c, i, s)) return true;  // how they like your company: every day, or with some room
     if (interestLine(c, i, s)) return true;  // what you said you love is their work: lend a hand
+    if (partyLine(c, i, s)) return true;  // your party: how it went, sorry I missed it, or where was my invitation
     if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
       int from = -1;
       const int ik = interestKnown(c, i, from), ig = ik >= 0 ? kInterestGift[ik] : -1;
@@ -4530,6 +4541,116 @@ struct Village {
     s = {w, "", {}, -1};
     s.writtenOnly = true;
   }
+  // ---- your party ----
+  static constexpr float kPartyFrom = 18.f, kPartyTo = 22.f;
+  // The evening an invitation now is for: tonight if it's not too late to ask, else tomorrow
+  int partyEvening(const VillageCtx &c) const { return partyDay >= c.day ? partyDay : c.hour < 17.f ? c.day : c.day + 1; }
+  std::vector<int> partyGuests(int day) const {
+    std::vector<int> v;
+    for (size_t i = 0; i < mem.size(); ++i) if (mem[i].partyFor == day && !passed(int(i))) v.push_back(int(i));
+    return v;
+  }
+  // Can villager i be asked (the talk menu's 0)? A neighbour of your house's village, grown, met, not on a trip
+  bool canInvite(const VillageCtx &c, int i) const {
+    return c.home && homeOwned() && size_t(i) < mem.size() && mem[size_t(i)].talks > 0 && !young(c, i) && !passed(i) && c.groupOf(i) == c.homeGroup;
+  }
+  // You ask villager i to your party: 1 yes, 0 no thank you, -1 can't be asked. Their answer goes by how well you
+  // know them, how they like company, their mood and nature; your sweetheart and close friends always come.
+  int invite(const VillageCtx &c, int i, std::string &line) {
+    if (!canInvite(c, i)) return -1;
+    NpcMemory &m = mem[size_t(i)];
+    const int day = partyEvening(c), lv = level(i), tr = c.traitOf(i) % 10;
+    const char *when = day == c.day ? "tonight" : "tomorrow evening";
+    char w[220];
+    if (m.partyFor == day) { snprintf(w, sizeof w, "I'll be there %s, don't you worry! Six o'clock, your place.", when); line = w; return 1; }
+    const uint32_t h = talkHash(c.seed * 0x51ED27u + uint32_t(day) * 7919u + uint32_t(i) * 131u);
+    const Mood md = mood(c, i);
+    m.partyAsked = day;
+    auto no = [&](const char *t) { line = t; return 0; };
+    if (upset(i)) return no("A party? After the way you've been? ...I don't think so.");
+    if (md.kind == kMoodUnwell) return no("Oh, I'd love to, but I'm not well at all. Next time, I promise.");
+    const int comp = companyOf(c, i);
+    const bool sure = i == sweet || lv >= 3 || comp == kCompanyClose;
+    if (!sure) {
+      if (lv < 1 && tr != kTraitCheerful && tr != kTraitJoker) return no("A party? Oh - that's kind, but we hardly know each other yet.");
+      if (comp == kCompanyFree && (h & 3u) == 0u) return no("That's kind of you. But parties aren't really for me - I'd sooner a quiet evening in.");
+      if (md.kind == kMoodTired && (h & 1u)) return no("I'm worn out, to be honest. I'd be asleep in my soup. Another time?");
+    }
+    m.partyFor = day;
+    partyDay = day;
+    if (i == sweet) snprintf(w, sizeof w, "Your party? Of course I'll come - I'll be first through the gate %s!", when);
+    else if (comp == kCompanyClose) snprintf(w, sizeof w, "A party! Oh, I love a party. %s at your place? I'll be there with bells on!", day == c.day ? "Tonight" : "Tomorrow evening");
+    else if (tr == kTraitGrumpy) snprintf(w, sizeof w, "Hmph. A party. ...Fine. I'll come %s. Don't expect me to dance.", when);
+    else if (tr == kTraitJoker) snprintf(w, sizeof w, "Is there food? There'd better be food. Ha! Yes, I'll come %s.", when);
+    else snprintf(w, sizeof w, "How lovely - yes, I'll come %s. Six o'clock at your house?", when);
+    line = w;
+    return 1;
+  }
+  // A guest arrives at your party (main.cpp): a dish from your bag for them if there's one (returns it, -1: none)
+  int partyArrive(int i) {
+    if (partyCame.size() < mem.size()) { partyCame.resize(mem.size(), 0); partyFed.resize(mem.size(), 0); }
+    if (size_t(i) >= partyCame.size() || partyCame[size_t(i)]) return -2;
+    partyCame[size_t(i)] = 1;
+    for (int d = 0; d < kDishCount; ++d)
+      if (bag[size_t(kItemDish + d)] > 0) { --bag[size_t(kItemDish + d)]; partyFed[size_t(i)] = 1; return kItemDish + d; }
+    return -1;
+  }
+  // The party's over: how it went for each guest (came, fed, you danced, enough company), friendship and a shared memory.
+  // Returns how many came; `say` gets the night in a few words.
+  int partyEnd(const VillageCtx &c, std::string &say) {
+    const int day = partyDay;
+    const std::vector<int> g = partyGuests(day);
+    int came = 0, fed = 0;
+    for (int i : g) if (size_t(i) < partyCame.size() && partyCame[size_t(i)]) { ++came; fed += partyFed[size_t(i)]; }
+    for (int i : g) {
+      NpcMemory &m = mem[size_t(i)];
+      m.partyWhen = day; m.partyFor = -1;
+      if (size_t(i) >= partyCame.size() || !partyCame[size_t(i)]) { m.partyHow = -1; continue; }
+      const int how = std::min(3, int(partyFed[size_t(i)]) + (partyDanced > 0) + (came >= 3));
+      m.partyHow = how;
+      if (m.upsetDay < 0) m.friendship = std::min(100, m.friendship + 3 + 2 * how);
+      remember(i, kMemParty, day, how);
+    }
+    if (came == 0) say = g.empty() ? "NOBODY WAS ASKED - A QUIET EVENING IN" : "NOBODY CAME TO YOUR PARTY. MORE FOOD FOR YOU, AT LEAST";
+    else {
+      say = std::to_string(came) + (came == 1 ? " GUEST CAME" : " GUESTS CAME");
+      if (fed) say += ", " + std::to_string(fed) + " ATE YOUR COOKING";
+      if (partyDanced) say += ", YOU DANCED";
+      say += came >= 3 && fed >= came / 2 && partyDanced ? " - WHAT A NIGHT!" : came >= 2 ? " - A NICE EVENING" : " - A QUIET ONE";
+    }
+    partyEnded = day; partyDay = -1; partyDanced = 0;
+    partyCame.assign(mem.size(), 0); partyFed.assign(mem.size(), 0);
+    (void)c;
+    return came;
+  }
+  // The next days: a guest talks about your party (once), one who said yes but didn't come says sorry, and a good friend
+  // in the village who wasn't asked lets you know (gently; the ones who love company take it a bit harder)
+  bool partyLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || partyEnded < 0 || c.day - partyEnded > 3) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.partySaid >= partyEnded) return false;
+    const bool wasNight = c.day == partyEnded;
+    const char *when = wasNight ? "tonight" : c.day - partyEnded == 1 ? "last night" : "the other night";
+    char w[240];
+    if (m.partyWhen == partyEnded && m.partyHow >= 0) {
+      static const char *kHow[4] = {"Thanks for having me %s. It was... a quiet one, wasn't it? Still, it was kind of you.",
+                                    "Your party %s was nice. Thank you for asking me.",
+                                    "What a lovely party %s! I had such a good time.",
+                                    "That party %s! Food, dancing, everyone there - the best night I've had in ages!"};
+      snprintf(w, sizeof w, kHow[std::clamp(m.partyHow, 0, 3)], when);
+      if (m.partyHow == 1 && !partyFedAny(i)) snprintf(w, sizeof w, "Your party %s was nice. Mind, I could have eaten a horse - next time, a bite to eat?", when);
+    } else if (m.partyWhen == partyEnded) {
+      snprintf(w, sizeof w, "I'm so sorry I missed your party %s. I hope it went well without me.", when);
+    } else if (!wasNight && level(i) >= 2 && canInvite(c, i) && m.partyAsked != partyEnded) {  // (asked and said no: nothing to say)
+      snprintf(w, sizeof w, "%s", "I hear you had a party! My invitation must have got lost on the way... Never mind. Next time?");
+      if (companyOf(c, i) == kCompanyClose) m.friendship = std::max(0, m.friendship - 2);  // (the ones who love company: a little put out)
+    } else return false;
+    m.partySaid = c.day;
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  bool partyFedAny(int i) const { return size_t(i) < partyFed.size() && partyFed[size_t(i)]; }
   // ---- shared memories (kMem) ----
   // You and villager i did something together worth remembering (the latest of each kind, counted)
   void remember(int i, int kind, int day, int a = -1, int b = -1) {
@@ -4679,6 +4800,11 @@ struct Village {
         snprintf(w, sizeof w, "We fell out %s, you and I. I'm glad we put it behind us. Friends again!", wn);
         snprintf(t, sizeof t, "you and the traveller fell out %s and made up. Say you're glad of it.", wn);
         must = {"behind"};
+        break;
+      case kMemParty:
+        snprintf(w, sizeof w, e.a >= 3 ? "Your party %s - I still think about it. When's the next one?" : "I enjoyed your party %s. You should have another!", wn);
+        snprintf(t, sizeof t, "you went to the traveller's party %s and enjoyed it. Ask when the next one is.", wn);
+        must = {"party"};
         break;
       case kMemAnniv:
         snprintf(w, sizeof w, "Our anniversary %s - you remembered. That meant more to me than I can say.", wn);

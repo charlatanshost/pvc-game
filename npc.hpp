@@ -1166,6 +1166,14 @@ class NpcCrowd {
     for (size_t g = 0; g < walk_.size() && g < c.size(); ++g) gatherC_[g] = c[g];
   }
   bool gathering() const { return gatherOn_; }
+  // Your party (errand.hpp Village::invite): the guests gather in a ring at c (your yard) until `until`
+  void setParty(bool on, V3 c, const std::vector<int> &guests, float until) {
+    partyOn_ = on; partyC_ = c; partyUntil_ = until;
+    partyGuest_.assign(size_t(n_), 0);
+    for (int i : guests) if (i >= 0 && i < n_) partyGuest_[size_t(i)] = 1;
+    if (!on) for (int i = 0; i < n_; ++i) if (brains_[size_t(i)].gatherSpot && !gathers(brains_[size_t(i)])) brains_[size_t(i)].wait = std::fmin(brains_[size_t(i)].wait, 1.f);
+  }
+  bool partyGuest(int i) const { return partyOn_ && size_t(i) < partyGuest_.size() && partyGuest_[size_t(i)]; }
   // The spells of work finished since the last call: who, and at which spot.
   void takeWorkDone(std::vector<std::pair<int, V3>> &out) { out.swap(workDone_); workDone_.clear(); }
   // Can one walk from a to b (the walk grid; outside it, or without one: yes)?
@@ -1336,7 +1344,7 @@ class NpcCrowd {
     }
     if (gathers(b) && b.phase == kNpcOut && !b.ailing) {  // a gathering: a spot in the ring round it
       V3 c;
-      const V3 gc = gatherC_[size_t(b.group)];
+      const V3 gc = gatherCenter(b);
       for (int t = 0; t < 8; ++t) {
         const float a = 6.2831853f * npcRand(b.rng), r = 3.5f + 2.5f * npcRand(b.rng);
         c = gc + V3{std::cos(a) * r, 0, std::sin(a) * r};
@@ -1692,7 +1700,7 @@ class NpcCrowd {
     NpcCmd &c = cmdHost_[i];
     if (b.gone) { c.mode = kNpcHidden; b.phase = kNpcIndoors; b.talking = false; return; }
     if (b.dateUntil >= 0.f && hour >= b.dateUntil) b.dateUntil = -1.f;  // (over)
-    const float bed = std::fmax(gathers(b) ? std::fmax(b.bed, gatherUntil_) : b.bed, b.dateUntil);  // (a gathering, a date: up late)
+    const float bed = std::fmax(gathers(b) ? std::fmax(b.bed, atParty(b) ? partyUntil_ : gatherUntil_) : b.bed, b.dateUntil);  // (a gathering, a date: up late)
     const bool night = hour >= bed || hour < b.wake;
     const bool evening = !night && hour >= bed - 2.5f;
     const bool checked = s.serial == b.serial;  // the GPU has looked at the current target
@@ -1841,7 +1849,7 @@ class NpcCrowd {
     if (!c.faceOn && chat >= 0 && b.wait > 0.f) { c.face = host_[chat].pos; c.faceOn = 1; }
     if (b.atWork && b.wait > 0.f && !b.workNow) b.wait = std::fmin(b.wait, 1.f);  // work's over: put the tool away
     if (!c.faceOn && b.atWork && b.wait > 0.f) { c.face = b.workFace[b.workK]; c.faceOn = 1; }  // facing the work
-    if (!c.faceOn && gathers(b) && b.gatherSpot && b.wait > 0.f) { c.face = gatherC_[size_t(b.group)]; c.faceOn = 1; }  // in the ring, facing in
+    if (!c.faceOn && gathers(b) && b.gatherSpot && b.wait > 0.f) { c.face = gatherCenter(b); c.faceOn = 1; }  // in the ring, facing in
     if (b.toDate && b.wait > 0.f) { c.face = b.dateFace; c.faceOn = 1; }  // (facing their sweetheart, over the reaction's look)
     if (!c.faceOn && b.atStall && b.wait > 0.f) { c.face = b.stallFace; c.faceOn = 1; }  // behind the stall, facing out
     if (!c.faceOn && b.browse && b.wait > 0.f) { c.face = b.browseAt; c.faceOn = 1; }  // looking over a stall
@@ -1983,7 +1991,13 @@ class NpcCrowd {
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
   bool dating(const NpcBrain &b) const { return b.dateUntil >= 0.f && !b.trip && !b.ailing; }
-  bool gathers(const NpcBrain &b) const { return gatherOn_ && !b.gone && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f; }
+  bool gathers(const NpcBrain &b) const {
+    if (atParty(b)) return true;
+    return gatherOn_ && !b.gone && !b.trip && size_t(b.group) < gatherC_.size() && gatherC_[size_t(b.group)].y > -1e8f;
+  }
+  bool atParty(const NpcBrain &b) const { const long i = &b - brains_.data(); return partyOn_ && !b.gone && !b.trip && size_t(i) < partyGuest_.size() && partyGuest_[size_t(i)]; }
+  V3 gatherCenter(const NpcBrain &b) const { return atParty(b) ? partyC_ : gatherC_[size_t(b.group)]; }  // (your party's guests: your yard)
+  bool partyOn_ = false; V3 partyC_{}; float partyUntil_ = 0.f; std::vector<char> partyGuest_;
   V3 playerFwd_{0, 0, 1}; bool playerMoving_ = false, playerAshore_ = true; float playerSpeed_ = 0.f, clock_ = 0.f;  // (companions: the player's heading; a clock for glances)
   bool lanternsOut_ = false; std::vector<V3> lanterns_;
   std::vector<std::pair<int, V3>> workDone_;

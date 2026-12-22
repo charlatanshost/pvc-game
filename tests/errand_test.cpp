@@ -2226,6 +2226,62 @@ int main() {
         CHECK(fish == 0); }
     }
 
+    printf("your party:\n");
+    {
+      Village o = v; VillageCtx pc2 = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      pc2.day = 50; pc2.hour = 12.f; pc2.rain = false; pc2.home = true; pc2.homeGroup = 0;
+      { std::string l; CHECK(o.invite(pc2, 0, l) == -1); }  // (a house there, but not yours yet: no party)
+      o.homeDay = 40;
+      const int n = int(pc2.names.size());
+      auto fresh = [&](int i, int f) { NpcMemory &m = o.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = pc2.day - 1;
+                                       m.storyDay = pc2.day; m.story = 2 * kStoryChapters; m.outfitSeen = o.outfitHash(); m.sewnFor = 1; m.likeKnown = 1;
+                                       m.presentDay = pc2.day; m.tasteKnown = 32; };
+      std::vector<int> nb;  // grown neighbours in your house's village
+      for (int i = 0; i < n; ++i) if (!o.passed(i) && !o.young(pc2, i) && pc2.groupOf(i) == 0) nb.push_back(i);
+      CHECK(nb.size() >= 5);
+      for (int i = 0; i < n; ++i) fresh(i, 30);
+      { VillageCtx nh = pc2; nh.home = false; std::string l; CHECK(o.invite(nh, nb[0], l) == -1); }  // (no house: no party)
+      { std::string l; int far = -1; for (int i = 0; i < n && far < 0; ++i) if (!o.young(pc2, i) && pc2.groupOf(i) != 0 && !o.passed(i)) far = i;
+        if (far >= 0) CHECK(o.invite(pc2, far, l) == -1); }  // (another village: too far to ask)
+      // asked before five: tonight; later: tomorrow
+      int yes = 0, no = 0;
+      for (int i : nb) { std::string l; const int r = o.invite(pc2, i, l); CHECK(r >= 0 && say(kNm[i], TalkSpecial{l, "", {}, -1})); yes += r == 1; no += r == 0; if (yes == 1 && r == 1) printf("  %-6s %s\n", kNm[i], l.c_str()); }
+      CHECK(yes > 0 && o.partyDay == pc2.day && int(o.partyGuests(pc2.day).size()) == yes);
+      { VillageCtx late = pc2; late.hour = 17.5f; Village q = v; q.homeDay = 40; for (int i = 0; i < n; ++i) q.mem[size_t(i)] = o.mem[size_t(i)]; q.partyDay = -1; for (auto &m : q.mem) m.partyFor = -1;
+        std::string l; int k = -1; for (int i : nb) if (q.invite(late, i, l) == 1) { k = i; break; }
+        CHECK(k >= 0 && q.partyDay == pc2.day + 1 && l.find("omorrow") != std::string::npos); }
+      // close friends and your sweetheart always come; an upset one doesn't
+      { Village q = o; const int a = nb[0]; q.mem[size_t(a)].partyFor = -1; q.mem[size_t(a)].friendship = 90; std::string l; CHECK(q.invite(pc2, a, l) == 1); }
+      { Village q = o; const int a = nb[1]; q.mem[size_t(a)].partyFor = -1; q.mem[size_t(a)].upsetDay = pc2.day - 1; std::string l; CHECK(q.invite(pc2, a, l) == 0); }
+      // the evening: guests arrive (the first fed from the bag), you dance; then it's over
+      Village q = o;
+      const std::vector<int> g = q.partyGuests(pc2.day);
+      q.bag[size_t(kItemDish)] = 2;
+      int fed = 0;
+      for (int i : g) fed += q.partyArrive(i) >= 0;
+      CHECK(fed == std::min(2, int(g.size())) && q.partyArrive(g[0]) == -2 && q.bag[size_t(kItemDish)] == 0);
+      q.partyDanced = 1;
+      std::vector<int> f0; for (int i : g) f0.push_back(q.mem[size_t(i)].friendship);
+      std::string res; VillageCtx eve = pc2; eve.hour = 22.f;
+      CHECK(q.partyEnd(eve, res) == int(g.size()) && res.find("CAME") != std::string::npos);
+      printf("  party: %s\n", res.c_str());
+      for (size_t k = 0; k < g.size(); ++k) { CHECK(q.mem[size_t(g[k])].friendship > f0[k] && q.memoryOf(g[k], kMemParty)); CHECK(q.mem[size_t(g[k])].partyFor == -1); }
+      CHECK(q.partyDay == -1 && q.partyEnded == pc2.day);
+      // the next day: a guest talks of it once; a friend in the village who wasn't asked says so
+      VillageCtx nd = pc2; nd.day += 1;
+      TalkSpecial s;
+      CHECK(q.partyLine(nd, g[0], s) && say(kNm[g[0]], s) && s.written.find("party") != std::string::npos); printf("  %-6s %s\n", kNm[g[0]], s.written.c_str());
+      CHECK(!q.partyLine(nd, g[0], s));
+      int left = -1; for (int i : nb) if (std::find(g.begin(), g.end(), i) == g.end()) { left = i; break; }
+      for (int i : nb) if (std::find(g.begin(), g.end(), i) == g.end()) { q.mem[size_t(i)].friendship = 70; CHECK(!q.partyLine(nd, i, s)); }  // (asked, said no: nothing to say)
+      for (int i : nb) if (std::find(g.begin(), g.end(), i) == g.end()) q.mem[size_t(i)].partyAsked = -1;  // (as if never asked)
+      if (left >= 0) { q.mem[size_t(left)].friendship = 70; CHECK(q.partyLine(nd, left, s) && s.written.find("invitation") != std::string::npos); printf("  %-6s %s\n", kNm[left], s.written.c_str()); }
+      { // nobody came
+        Village e = o; std::string r2; CHECK(e.partyEnd(eve, r2) == 0 && r2.find("NOBODY") != std::string::npos); }
+    }
+
     printf("falling out:\n");
     {
       Village o = v; VillageCtx fc = pc;

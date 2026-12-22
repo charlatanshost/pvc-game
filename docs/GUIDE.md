@@ -456,6 +456,19 @@ singing"): they won't invite you to it, give you a present of it, or take your f
 With the language model on, ask what to do ("what should we do together?", "any plans?", "what do I
 like?") and they suggest what they know you love, never what you can't abide.
 
+**Your party.** Once you have a house, talking to a neighbour from your village shows 0 COME TO MY
+PARTY TONIGHT? (TOMORROW? after five in the afternoon). Your sweetheart, close friends and those who love
+company always say yes; others go by how well you know them, their mood and nature (some who like a
+quiet life would rather not, strangers mostly decline, and nobody comes while upset with you). From six
+the guests walk over and gather before your door, lanterns in hand after dark; each one as they arrive
+eats a dish from your bag if you have one ("ANTON ARRIVES AND TUCKS INTO YOUR BERRY PIE"). Dance (the
+emote) to get them going. At ten it's over: how many came, how many you fed, whether you danced ("8
+GUESTS CAME, 4 ATE YOUR COOKING - A NICE EVENING"). Every guest is a little closer for it, remembers it
+(YOUR PARTY in the book), and talks about it the next day or two, from "a quiet one" to "the best night
+I've had in ages", or "I could have eaten a horse" if you didn't feed them. A good friend in the village
+you didn't ask will tell you their invitation must have got lost (those who love company take it a
+little harder); one who said no won't. `PVC_AUTOINVITE=1` asks whoever you talk to (test aid).
+
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their
 own) who still lives with a parent moves into an empty house there; they tell you about it, and so

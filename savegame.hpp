@@ -73,6 +73,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (int b = a + 1; b < v.relN; ++b)
       if (const int d = v.relD[size_t(a * v.relN + b)]) fprintf(f, "rel %d %d %d\n", a, b, d);
   for (const Village::Quarrel &q : v.quarrels) fprintf(f, "quarrel %d %d %d\n", q.a, q.b, q.day);  // at odds since that day
+  if (v.partyDay >= 0 || v.partyEnded >= 0) fprintf(f, "party %d %d\n", v.partyDay, v.partyEnded);  // your party: the evening planned, the last held
   if (v.homeOwned()) {  // your house: since when; what's in the chest (a count per item kind); a friend calling today
     fprintf(f, "home %d\nchest", v.homeDay);
     for (int k = 0; k < kItemKinds; ++k) fprintf(f, " %d", size_t(k) < v.chest.size() ? v.chest[size_t(k)] : 0);
@@ -148,6 +149,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (size_t i = 0; i < v.mem.size(); ++i) {
     for (const SharedMem &e : v.mem[i].shared) fprintf(f, "shared %zu %d %d %d %d %d %d\n", i, e.kind, e.day, e.a, e.b, e.n, e.told);
     if (v.mem[i].recallDay >= 0) fprintf(f, "recall %zu %d\n", i, v.mem[i].recallDay);
+    { const NpcMemory &m = v.mem[i];  // your party: said yes to; how the last went for them; when they last spoke of one
+      if (m.partyFor >= 0 || m.partyWhen >= 0 || m.partySaid >= 0 || m.partyAsked >= 0) fprintf(f, "partyguest %zu %d %d %d %d %d\n", i, m.partyFor, m.partyHow, m.partyWhen, m.partySaid, m.partyAsked); }
     for (const ChatNote &n : v.mem[i].told) fprintf(f, "told %zu %d %d %d %s\n", i, n.day, n.tone, n.recalled, n.text.c_str());  // what you said to them (the words last)
     if (v.mem[i].interestSaid) fprintf(f, "interest %zu %d\n", i, v.mem[i].interestSaid);  // what you love they've acted on
     {  // falling out with you, and their tastes you know
@@ -359,6 +362,15 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         std::vector<SharedMem> &sv = d.village.mem[size_t(i)].shared;
         if (std::none_of(sv.begin(), sv.end(), [&](const SharedMem &o) { return o.kind == e.kind; })) sv.push_back(e);
+      }
+    }
+    else if (!strcmp(key, "party")) sscanf(v, "%d %d", &d.village.partyDay, &d.village.partyEnded);
+    else if (!strcmp(key, "partyguest")) {
+      int i = -1, a = -1, b = -1, w = -1, sd = -1, ak = -1;
+      if (sscanf(v, "%d %d %d %d %d %d", &i, &a, &b, &w, &sd, &ak) >= 5 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.partyFor = a; m.partyHow = std::clamp(b, -1, 3); m.partyWhen = w; m.partySaid = sd; m.partyAsked = ak;
       }
     }
     else if (!strcmp(key, "interest")) {

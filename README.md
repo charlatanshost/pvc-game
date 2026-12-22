@@ -178,6 +178,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/130_interest.png"><img src="screenshots/thumbs/130_interest.jpg" alt="Anton says: You said you love fishing! Come and lend me a hand at the lake some time - just ask while I'm at work."></a><br><sub><b>They remember what you love:</b> tell a villager you love fishing, singing or baking and it shapes what they invite you to, the presents they save you, and who asks you to lend a hand. Word spreads to their friends.</sub></td>
+<td><a href="screenshots/life_sim/131_party.png"><img src="screenshots/thumbs/131_party.jpg" alt="Night in the village: neighbours with lanterns gathering before your house for your party; a message reads Felix arrives at your party"></a><br><sub><b>Throw a party:</b> ask neighbours over (key 0 while talking); they come at six, eat what you've cooked, dance with you, and talk about it for days. Leave a friend out and they'll mention it.</sub></td>
 </tr>
 </table>
 
