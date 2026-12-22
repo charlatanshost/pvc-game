@@ -62,6 +62,7 @@ struct TalkInfo {
   const char *heart = nullptr;                     // (chat) how they are in love and with company (main.cpp, from errand.hpp heartOf, companyOf)
   int heartKind = -1;                              // (chat) errand.hpp kHeart: 0 steady, 1 slow to warm, 2 bold, 3 would rather stay friends (-1: not said)
   const char *told = nullptr;                      // what the traveller has said to them before (Village::toldSummary)
+  const char *tastes = nullptr;                    // what they know the traveller loves and can't abide (Village::interestSummary)
 };
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
@@ -260,6 +261,9 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   if (t.family) who += std::string("Your family: ") + t.family + ".\n";
   if (t.shared) who += std::string("Things you and the traveller have done together: ") + t.shared + ".\n";
   if (t.told) who += std::string("Things the traveller has said to you before: ") + t.told + ".\n";
+  if (t.tastes)
+    who += std::string("What you know of the traveller's tastes: ") + t.tastes +
+           ". When it fits, suggest or mention what they love; never suggest what they can't abide.\n";
   if (t.boated) who += "You rowed out on the lake in your boat this morning to fish, and came back with a good catch.\n";
   else if (t.boatOut) who += std::string(t.boatOut) + ", the fisher, is out on the lake in their rowing boat right now.\n";
   else if (t.village && t.from)
@@ -509,9 +513,23 @@ static inline std::string chatSaid(const std::string &in) {
   return s;
 }
 // The model's task for a typed line; earlier: this talk's last exchanges (what you said, what they said), oldest first.
-static inline std::string chatTask(const std::string &said, const char *how = nullptr) {
+// Whether a typed line asks what to do, or about the traveller themselves ("what should we do together?",
+// "what do I like?"): then chatTask hears what they love and can't abide (not otherwise: it leaks into every reply)
+static inline bool chatAsksPlans(const std::string &said) {
+  std::string l = " ";
+  for (char ch : said) l += std::isalnum((unsigned char)ch) || ch == '\'' ? char(std::tolower((unsigned char)ch)) : ' ';
+  l += " ";
+  for (const char *k : {" together ", " should we ", " shall we ", " could we ", " can we ", " let's ", " lets ", " fun ", " suggest ", " plans ",
+                        " about me ", " do i like ", " i like ", " i love ", " i enjoy ", " me to do ", " we do ", " we could "})
+    if (l.find(k) != std::string::npos) return true;
+  return false;
+}
+// love, hate: what you know the traveller loves and can't abide (kInterestWord), for suggesting things to do
+static inline std::string chatTask(const std::string &said, const char *how = nullptr, const char *love = nullptr, const char *hate = nullptr) {
   std::string t = "the traveller says to you: \"" + said + "\"";
   if (how) t += std::string(" (") + how + ")";
+  if (love) t += std::string(" You know they love ") + love + ": if you suggest something to do, suggest " + love + ".";
+  if (hate) t += std::string(" They can't abide ") + hate + ": never suggest it.";
   t += " Reply to what they said, in your own voice, from what you know, with something new: don't repeat yourself. "
        "If you don't know, say so: never make up places, people, ways or distances.";
   return t;

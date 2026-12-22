@@ -451,6 +451,8 @@ enough (8 times, the one you've done most) and anyone who knows you takes it as 
 ("I've seen you out fishing so often - you must love it!"). What you've told them comes first. And
 they remember what you can't abide ("I hate fishing", "I don't like dancing", "I can't stand
 singing"): they won't invite you to it, give you a present of it, or take your fishing for love of it.
+With the language model on, ask what to do ("what should we do together?", "any plans?", "what do I
+like?") and they suggest what they know you love, never what you can't abide.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

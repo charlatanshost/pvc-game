@@ -4759,6 +4759,9 @@ int main(int argc, char **argv) {
             toldWords = village.toldSummary(villageCtx(), talkNpc, skip);
             ti.told = toldWords.empty() ? nullptr : toldWords.c_str();
           }
+          static std::string tasteWords;  // what they know you love and can't abide
+          tasteWords = village.interestSummary(villageCtx(), talkNpc);
+          ti.tastes = tasteWords.empty() ? nullptr : tasteWords.c_str();
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
@@ -4774,8 +4777,11 @@ int main(int argc, char **argv) {
               ti.sp = TalkSpecial{}; ti.special = true; ti.sp.chat = true; ti.sp.typed = true; ti.sp.said = chatLine;
               const bool wasUpset = village.upset(talkNpc);
               ti.sp.earlier = recent;
+              int lFrom = -1;  // what they know you love and can't abide, if you're asking what to do
+              const int lk = chatAsksPlans(chatLine) ? village.interestKnown(vc, talkNpc, lFrom) : -1, hk = chatAsksPlans(chatLine) ? village.dislikeKnown(vc, talkNpc) : -1;
               ti.sp.task = chatTask(chatLine, chatToneTask(chatToneNow, village.sweet == talkNpc, village.level(talkNpc), wasUpset,
-                                                           village.young(vc, talkNpc) ? -1 : Village::heartOf(vc, talkNpc)));
+                                                           village.young(vc, talkNpc) ? -1 : Village::heartOf(vc, talkNpc)),
+                                    lk >= 0 ? kInterestWord[lk] : nullptr, hk >= 0 ? kInterestWord[hk] : nullptr);
               {  // how it came across: friendship, their face, a word on screen; your sweetheart may see you flirting
                 SocialResult tr;
                 village.chatTone(vc, talkNpc, chatToneNow, tr);

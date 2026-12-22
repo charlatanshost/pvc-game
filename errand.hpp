@@ -4965,14 +4965,18 @@ struct Village {
     for (int k = 0; k < kInterests; ++k) if (did[k] >= kInterestSeen && (best < 0 || did[k] > did[best])) best = k;
     return best;
   }
-  // What villager j has from you about an interest, the latest said: k for a love, -(k + 2) for a dislike, -1 nothing
-  int toldInterest(int j) const {
+  // What villager j has from you: the latest interest you said you love (hate = false) or can't abide (hate = true),
+  // -1 none; a later word the other way about the same one wins ("I love fishing", then "I hate fishing")
+  int toldInterest(int j, bool hate = false) const {
     if (size_t(j) >= mem.size()) return -1;
     const auto &t = mem[size_t(j)].told;
+    int other = 0;  // (interests said the other way since: bits)
     for (auto it = t.rbegin(); it != t.rend(); ++it) {
       if (it->tone != 0 && it->tone != 1) continue;  // (kToneNone, kToneKind: about you, not them)
-      if (const int k = interestOf(it->text); k >= 0) return k;
-      if (const int k = dislikeOf(it->text); k >= 0) return -(k + 2);
+      const int lk = interestOf(it->text), dk = dislikeOf(it->text);
+      const int want = hate ? dk : lk, not_ = hate ? lk : dk;
+      if (want >= 0 && !(other >> want & 1)) return want;
+      if (not_ >= 0) other |= 1 << not_;
     }
     return -1;
   }
@@ -4991,16 +4995,28 @@ struct Village {
   // can't abide it. -1: none.
   int interestKnown(const VillageCtx &c, int i, int &from) const {
     from = -1;
-    const int k = toldAround(c, i, [&](int j) { const int t = toldInterest(j); if (t >= 0) from = j; return t >= 0 ? t : -1; });
+    const int k = toldAround(c, i, [&](int j) { const int t = toldInterest(j); if (t >= 0) from = j; return t; });
     if (k >= 0) return k;
     const int sk = interestSeen();
     if (sk < 0 || size_t(i) >= mem.size() || mem[size_t(i)].talks < 1 || dislikeKnown(c, i) == sk) return -1;
     from = -2;
     return sk;
   }
+  // What villager i knows of your tastes, in words for the language model ("" none): "they love fishing (Erik told you)"
+  std::string interestSummary(const VillageCtx &c, int i) const {
+    std::string r;
+    int from = -1;
+    if (const int k = interestKnown(c, i, from); k >= 0) {
+      r = std::string("they love ") + kInterestWord[k];
+      if (from == -2) r += std::string(" (you've often seen them ") + kInterestSeenAt[k] + ")";
+      else if (from != i && from >= 0 && size_t(from) < c.names.size()) r += std::string(" (") + c.names[size_t(from)] + " told you)";
+    }
+    if (const int d = dislikeKnown(c, i); d >= 0) r += std::string(r.empty() ? "" : "; ") + "they can't abide " + kInterestWord[d];
+    return r;
+  }
   // Something of yours villager i knows you can't abide (said to them, or to a friend or kin in their village), -1: none
   int dislikeKnown(const VillageCtx &c, int i) const {
-    const int r = toldAround(c, i, [&](int j) { const int t = toldInterest(j); return t <= -2 ? -t - 2 : -1; });
+    const int r = toldAround(c, i, [&](int j) { return toldInterest(j, true); });
     return r;
   }
   // A worker whose work is what you love asks you to lend a hand at it, once (interestSaid): greetingLine

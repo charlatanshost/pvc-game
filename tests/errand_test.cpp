@@ -2178,6 +2178,11 @@ int main() {
           }
         }
         CHECK(sang > 0 && sang < tries); }
+      // typed lines that ask what to do (the model hears your tastes then), and ones that don't
+      CHECK(chatAsksPlans("What should we do together sometime?") && chatAsksPlans("Got any plans?") && chatAsksPlans("What do I like, do you think?"));
+      CHECK(!chatAsksPlans("What do you do all day?") && !chatAsksPlans("You're beautiful") && !chatAsksPlans("Tell me about your village"));
+      { Village q = o; q.noteSaid(ic, fi, kToneNone, "I love fishing at dawn"); q.noteSaid(ic, fi, kToneNone, "But I really hate dancing");
+        CHECK(q.interestSummary(ic, fi) == "they love fishing; they can't abide dancing"); }
       // what you said you can't abide
       CHECK(Village::dislikeOf("I hate fishing") == kIntFishing && Village::dislikeOf("I don't like dancing at all") == kIntDancing);
       CHECK(Village::dislikeOf("I can't stand singing") == kIntMusic && Village::dislikeOf("I love fishing") < 0);
