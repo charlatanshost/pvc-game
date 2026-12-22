@@ -191,6 +191,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/137_spirit_night.png"><img src="screenshots/thumbs/137_spirit_night.jpg" alt="Moonlit lake at night: the player sits on the shore beside Marin, the lake spirit, a pale long-haired man standing at the water's edge, who says the lapping is the shore telling the stones about the rain"></a><br><sub><b>A night with a spirit:</b> each spirit has its own thing to do together, once a night: watch the stars with Sylva, listen to the lake with Marin, trade fire stories with Ember.</sub></td>
 <td><a href="screenshots/life_sim/138_spirit_love.png"><img src="screenshots/thumbs/138_spirit_love.jpg" alt="The village green by day: Anton, in the talk panel, says 'You and Sylva! It's like something out of the old songs. Do you think it'll teach you to hear the trees?'"></a><br><sub><b>The village talks:</b> court a spirit and everyone has their say once, by nature: the dreamy and wise are delighted (and like you better), worriers fret, the grumpy call it unnatural (and cool a little). Again when you wed.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/139_spirit_brews.png"><img src="screenshots/thumbs/139_spirit_brews.jpg" alt="Beside the village fire with its cooking pot, the brew menu lists the five hedge brews, then the wildwood draught (mushrooms, berries, herbs) and a greyed ??? that Marin may teach one day"></a><br><sub><b>The spirits' brews:</b> each spirit teaches its own the night it calls you friend: Sylva's wildwood draught (forage in twos), Marin's moonwater (power brimming), Ember's laughing charm (every joke lands).</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

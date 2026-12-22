@@ -3642,9 +3642,10 @@ int main(int argc, char **argv) {
             if (fullSpot != sp) m = std::string("NO ROOM FOR MORE ") + kErrandItems[f.kind][1];
             fullSpot = sp;
           } else {
-            forage.picked[size_t(sp)] = day; ++village.bag[size_t(f.kind)]; village.life.gathered |= 1 << f.kind;
+            const bool two = village.wildDay == day && village.bag[size_t(f.kind)] + 2 <= kBagMax;  // (the wildwood draught)
+            forage.picked[size_t(sp)] = day; village.bag[size_t(f.kind)] += two ? 2 : 1; village.life.gathered |= 1 << f.kind;
             if (f.kind == kItemFlowers) village.doneInterest(kIntFlowers);
-            m = std::string("PICKED A ") + kErrandItems[f.kind][0];
+            m = std::string(two ? "PICKED TWO - " : "PICKED A ") + (two ? kErrandItems[f.kind][1] : kErrandItems[f.kind][0]);
           }
           for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
           if (!m.empty()) say(m, 2.5f);
@@ -4501,7 +4502,9 @@ int main(int argc, char **argv) {
             std::string m = learned == 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - THE MAGIC WAKES IN YOU: M FOR SPELLS"
                           : learned > 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - YOU'VE LEARNED A SPELL: " + kSpellName[learned]
                           : res == 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - C TO USE YOUR CHARMS"
-                          : res == 1 ? "YOU NEED " + Village::brewText(r) : std::string("NO ROOM FOR ANOTHER ") + kErrandItems[kItemPotion + r][1];
+                          : res == 1 ? "YOU NEED " + Village::brewText(r)
+                          : res == 3 ? std::string("ONLY ") + kSpiritPerson[kBrewTeacher[r]] + " KNOWS HOW TO BREW THAT - BECOME " + (kBrewTeacher[r] == kSpiritLake ? "HIS" : "HER") + " FRIEND"
+                                     : std::string("NO ROOM FOR ANOTHER ") + kErrandItems[kItemPotion + r][1];
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
             if (talkLog) printf("brew %d: %s\n", r, m.c_str());
@@ -4510,7 +4513,7 @@ int main(int argc, char **argv) {
         }
         if (charmOpen && (talkNpc >= 0 || cookOpen || chestOpen || craftOpen || emoteMode || petOpen >= 0)) charmOpen = false;
         if (spellOpen && (talkNpc >= 0 || cookOpen || chestOpen || craftOpen || emoteMode || petOpen >= 0)) spellOpen = false;
-        {  // tests: PVC_CHARMS=1 opens the charms menu at the start; PVC_AUTOCHARM=k uses charm k (1-5) on frame 20;
+        {  // tests: PVC_CHARMS=1 opens the charms menu at the start; PVC_AUTOCHARM=k uses charm k (1-8) on frame 20;
           static int charmFrame = 0; ++charmFrame;
           static const int autoCharm = getenv("PVC_AUTOCHARM") ? atoi(getenv("PVC_AUTOCHARM")) : 0;
           if (charmFrame == 2 && getenv("PVC_CHARMS")) charmOpen = true;
@@ -4532,11 +4535,14 @@ int main(int argc, char **argv) {
               if (k == kPotBloom) m = "THE GARDEN STIRS - EVERYTHING YOU PLANTED IS RIPE";
               else if (k == kPotFair) { m = weather == 0 ? "THE SKY WAS CLEAR ALREADY - IT STAYS THAT WAY" : "YOU BREAK THE CHARM - THE CLOUDS BEGIN TO PART"; weather = 0; resetAccum = true; }
               else if (k == kPotGlow) m = "A SOFT LIGHT GATHERS ABOUT YOU - IT WILL LAST UNTIL DAWN";
+              else if (k == kPotWild) m = "THE WOOD SMELLS GREENER - TODAY ALL YOU PICK COMES IN TWOS";
+              else if (k == kPotMoon) m = "COOL AS A SPRING - YOUR POWER IS FULL, AND ONE MORE (" + std::to_string(village.power) + ")";
+              else if (k == kPotLaugh) m = "YOU CAN'T STOP SMILING - TODAY EVERY JOKE AND TEASE WILL LAND";
               else m = "YOU TIE THE ANGLER'S CHARM TO YOUR LINE - THE FISH WILL BITE TODAY";
               charmOpen = false;
             } else m = res == 1 ? std::string("YOU HAVE NO ") + kErrandItems[kItemPotion + k][0]
                      : res == 2 ? "A FRIENDSHIP BREW IS A GIFT - GIVE IT TO SOMEONE"
-                     : k == kPotBloom ? "NOTHING IN YOUR GARDEN FOR IT TO RIPEN" : "ONE IS ALREADY WORKING";
+                     : k == kPotBloom ? "NOTHING IN YOUR GARDEN FOR IT TO RIPEN" : k == kPotMoon ? "YOUR POWER IS ALREADY BRIMMING" : "ONE IS ALREADY WORKING";
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
             if (talkLog) printf("charm %d: %d %s\n", k, res, m.c_str());
@@ -7154,6 +7160,14 @@ int main(int argc, char **argv) {
           } else if (talkNpc < 0 && cookOpen && brewPage) {  // brews and charms: the ones the bag can make in green
             lines.push_back("BREW - PRESS A NUMBER"); cols.push_back(0xd0a0ff);
             for (int r = 0; r < kPotionCount; ++r) {
+              if (!village.brewKnown(r)) {  // (a spirit's own: its name only, once you've met it in its shape)
+                const int t = kBrewTeacher[r];
+                if (village.spiritTrust[t] < 1) continue;
+                lines.push_back(std::to_string(r + 1) + "  ???  - " + kSpiritPerson[t] + " MAY TEACH YOU ONE DAY");
+                for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+                cols.push_back(0x8a8a8a);
+                continue;
+              }
               lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemPotion + r][0] + "  - " + Village::brewText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canBrew(r) ? 0xe0c8ff : 0x8a8a8a);
@@ -7184,12 +7198,15 @@ int main(int argc, char **argv) {
             lines.push_back("CHARMS - PRESS A NUMBER"); cols.push_back(0xd0a0ff);
             for (int k = 0; k < kPotionCount; ++k) {
               const int n = village.have(kItemPotion + k);
+              if (!village.brewKnown(k) && n == 0) continue;  // (a spirit's brew you don't know and haven't been given)
               lines.push_back(std::to_string(k + 1) + "  " + std::to_string(n) + " " + kErrandItems[kItemPotion + k][0] + "  - " + kCharmWhat[k]);
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(n > 0 && k != kPotFriend ? 0xe0c8ff : 0x8a8a8a);
             }
             if (village.glowing(day, hour)) { lines.push_back("YOU ARE GLOWING"); cols.push_back(0xa0e0ff); }
             if (village.anglerOn(day)) { lines.push_back("THE ANGLER'S CHARM IS ON YOUR LINE"); cols.push_back(0xa0e0ff); }
+            if (village.wildDay == day) { lines.push_back("THE WILDWOOD DRAUGHT: ALL YOU PICK COMES IN TWOS"); cols.push_back(0xa0e0ff); }
+            if (village.laughDay == day) { lines.push_back("THE LAUGHING CHARM: YOUR JOKES WILL LAND TODAY"); cols.push_back(0xa0e0ff); }
             lines.push_back("C  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
             lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);

@@ -2238,8 +2238,8 @@ int main() {
       CHECK(!o.canBrew(kPotBloom) && o.brew(kPotBloom) == 1);
       o.bag[size_t(kItemHerbs)] = 5; o.bag[size_t(kItemFlowers)] = 3; o.bag[size_t(kItemBerries)] = 4; o.bag[size_t(kItemMushrooms)] = 3;
       o.bag[size_t(kItemFirewood)] = 1; o.bag[size_t(kItemFish)] = 1;
-      for (int r = 0; r < kPotionCount; ++r) CHECK(o.brew(r) == 0 && o.have(kItemPotion + r) == 1);
-      CHECK(o.brewed == kPotionCount && o.have(kItemHerbs) == 1 && o.have(kItemFlowers) == 0 && o.have(kItemBerries) == 1);
+      for (int r = 0; r < kPotWild; ++r) CHECK(o.brew(r) == 0 && o.have(kItemPotion + r) == 1);  // (the five known from the start)
+      CHECK(o.brewed == kPotWild && o.have(kItemHerbs) == 1 && o.have(kItemFlowers) == 0 && o.have(kItemBerries) == 1);
       CHECK(Village::brewText(kPotGlow) == "2 MUSHROOMS, FIREWOOD");
       // charms: bloom ripens what's planted (nothing planted: nothing to do)
       for (GardenBed &g : o.garden) g = GardenBed{};
@@ -2293,14 +2293,33 @@ int main() {
       CHECK(o.visitSpirit(kSpiritForest, 10, l) == 1 && o.spiritTrust[0] == 0);  // (nothing it likes: shy)
       printf("  %s\n", l.c_str());
       o.bag[size_t(kItemMushrooms)] = 2; o.bag[size_t(kItemBerries)] = 3;
+      CHECK(!o.brewKnown(kPotWild) && o.brewKnown(kPotAngler));
+      { Village b = o; b.bag[size_t(kItemHerbs)] = 1; CHECK(!b.canBrew(kPotWild) && b.brew(kPotWild) == 3 && b.have(kItemMushrooms) == 2); }  // (not taught: nothing used)
       for (int n = 1; n <= kSpiritMax; ++n) {
         CHECK(o.visitSpirit(kSpiritForest, 10 + n, l) == 2 && o.spiritTrust[0] == n);
         printf("  %d: %s\n", n, l.c_str());
+        CHECK((l.find("wildwood draught") != std::string::npos) == (n == kSpiritMax));  // (taught at full trust)
         CHECK(o.visitSpirit(kSpiritForest, 10 + n, l) == 0 && o.spiritTrust[0] == n);  // (once a night)
         if (n == 1) CHECK(!o.spellKnown(kSpellBeasts));
         if (n == 2) CHECK(o.spellKnown(kSpellBeasts) && !o.forestFriend());
-        if (n == 3) CHECK(o.have(kItemPotion + kPotBloom) == 1 && o.have(kItemPotion + kPotFriend) == 1);
+        if (n == 3) CHECK(o.have(kItemPotion + kPotBloom) == 1 && o.have(kItemPotion + kPotFriend) == 1 && !o.brewKnown(kPotWild));
+        if (n == kSpiritMax) CHECK(o.brewKnown(kPotWild));
       }
+      // the spirits' brews: wildwood (a day of twos), moonwater (power full and one more), laughing (jokes land)
+      { Village b = o; b.bag.assign(size_t(kItemKinds), 0);
+        b.bag[size_t(kItemMushrooms)] = 1; b.bag[size_t(kItemBerries)] = 1; b.bag[size_t(kItemHerbs)] = 1;
+        CHECK(b.brew(kPotWild) == 0 && b.have(kItemPotion + kPotWild) == 1 && b.have(kItemHerbs) == 0);
+        CHECK(b.useCharm(kPotWild, 30) == 0 && b.wildDay == 30 && b.useCharm(kPotWild, 30) == 1);
+        b.bag[size_t(kItemPotion + kPotMoon)] = 2;
+        CHECK(b.useCharm(kPotMoon, 30) == 0 && b.power == b.powerMax() + 1 && b.useCharm(kPotMoon, 30) == 3);
+        b.refill(31); CHECK(b.power == b.powerMax());  // (a new day: back to the usual)
+        b.bag[size_t(kItemPotion + kPotLaugh)] = 1;
+        CHECK(b.useCharm(kPotLaugh, 31) == 0 && b.laughDay == 31);
+        VillageCtx lc = pc2; lc.day = 31; lc.hour = 12.f; lc.traits.assign(lc.names.size(), kTraitWorrier);  // (worriers: teasing hardly ever lands)
+        for (auto &m : b.mem) { m = NpcMemory{}; m.talks = 3; m.friendship = 40; }
+        SocialResult sr; int landed = 0;
+        for (int i = 0; i < 6; ++i) landed += b.social(lc, i, kSocTease, sr) == 0;
+        CHECK(landed == 6); }
       CHECK(o.forestFriend() && o.have(kItemMushrooms) == 0 && o.have(kItemBerries) == 1);  // (mushrooms first)
       CHECK(o.visitSpirit(kSpiritForest, 20, l) == 2 && o.spiritTrust[0] == kSpiritMax && o.have(kItemBerries) == 0);
       // the villagers' story: once the magic's awake, to those who like magic or don't mind it, friendly with you

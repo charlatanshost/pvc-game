@@ -480,6 +480,13 @@ warms anyone (more than a dish, and lifts their mood); any other charm goes by t
 dreamers and the wise love magic, the practical, grumps and worriers are wary of it, and the rest find it
 pretty. `PVC_CHARMS=1` opens the charms menu, `PVC_AUTOCHARM=k` uses charm k on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (test aids).
 
+**The spirits' brews.** Each spirit teaches its own brew the night it calls you friend (its fourth gift).
+Until then, once you've met it, the brew page lists it as ??? with who may teach it. Sylva's wildwood
+draught (a mushroom, berries, herbs): all you forage today comes in twos. Marin's moonwater (a fish, two
+wildflowers): your power full and one more, until you spend it or the day turns. Ember's laughing charm
+(firewood, berries, herbs): today every joke and tease lands, even with the shy and the worriers. They're
+charms like the others (C, 6-8).
+
 **Spells.** Your first brew wakes the magic in you (M MAGIC joins the key bar), and more brews teach
 more spells: light after 1, growth after 2; the lake spirit teaches call the weather and the forest
 spirit speak with animals. M

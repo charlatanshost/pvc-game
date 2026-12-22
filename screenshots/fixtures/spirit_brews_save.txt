@@ -1,0 +1,20 @@
+# screenshot fixture (screenshots/render.sh 139_spirit_brews, golden spirit_brews): beside the village fire, the brew page
+# open (PVC_AUTOTALK=1 PVC_BREWPAGE=1): Sylva has taught you the wildwood draught (forest trust 4), Marin knows you
+# (trust 1: his brew a ???), the hearth spirit not yet met (its brew not shown); a wildwood draught in use
+pos -22.4 3.0 21.75
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view -2.55 -0.5
+discovered 0
+day 5
+bag 0 0 0 0 0 0 0 0 3 2 2 3 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0
+magic 6 1 -1 -1 5 -1
+spiritjoin 5
+spirit 0 4 4
+spirit 1 1 4

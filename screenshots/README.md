@@ -154,6 +154,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 135_lake_spirit.png | Marin, the lake spirit, standing on the water by the shore west of the village at night, teaching call the weather for a fish. |
 | 136_hearth_spirit.png | Ember, the hearth spirit (a short woman with faun horns), beside your stove at night (seen through your eyes), giving you one more power for firewood. |
 | 138_spirit_love.png | Anton, who loves the old stories, on hearing you're courting Sylva the forest spirit: "It's like something out of the old songs." |
+| 139_spirit_brews.png | The brew page by the village fire: Sylva's wildwood draught learned, Marin's brew still a ??? he may teach you one day. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

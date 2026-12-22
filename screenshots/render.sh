@@ -133,6 +133,7 @@ SHOTS=(
   "135_lake_spirit|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=3 PVC_DUMP_FRAMES=150"
   "136_hearth_spirit|SAVE=screenshots/fixtures/hearth_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=5 PVC_DUMP_FRAMES=150"
   "138_spirit_love|SAVE=screenshots/fixtures/spirit_love_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=100"
+  "139_spirit_brews|SAVE=screenshots/fixtures/spirit_brews_save.txt PVC_AUTOTALK=1 PVC_BREWPAGE=1 PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 
