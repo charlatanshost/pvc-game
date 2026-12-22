@@ -247,6 +247,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_ATHOME` | off | `1`: every villager with a house starts seated at their table, their lantern lit (test views of an evening at home) |
 | `PVC_DECKDUMP` | off | `1`: print the walk grid round each jetty's deck when it's added (`.` reachable from the deck) |
 | `PVC_PATHDBG` | off | `1`: print each villager path search (length, time, cells expanded, waypoints) |
+| `PVC_NO_ALT` | off | `1`: paths without the landmark guide (A* with the plain straight-line guess, for comparison) |
+| `PVC_NPC_LOD` | `1` | `0`: pose every drawn villager every frame (by default those past 20 m every 2nd frame, past 40 m every 4th) |
 | `PVC_ATWORK` | off | `1`: every villager with a job starts at their work spot, already working (test views of the work poses; also with `PVC_PAUSE`); a fisher with a jetty, out on its end |
 | `PVC_WORKFULL` | off | `1`: the woodpile and the fish racks start full (test views of the work to see) |
 | `PVC_STORYALL` | off | `1`: shows what every villager's story leaves (boat, scarecrow, bench, flower bed, signpost) as if all were done, for test views; `2`: their second stories' too (jetty, beehive, well, bird table, carved bear) |

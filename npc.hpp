@@ -433,6 +433,7 @@ class NpcCrowd {
   }
   void bake(float dt, V3 cam) {
     if (!n_) return;
+    const auto tb0 = std::chrono::steady_clock::now();
     const uint32_t slot = slot_++ % kRing;
     Upload &up = upHost_[slot];
     WorldPart &wp = worldHost_[slot];
@@ -475,12 +476,21 @@ class NpcCrowd {
       if (d < kDrawDist && (!s.hidden || boat)) order.push_back({d, i});
     }
     std::sort(order.begin(), order.end());
+    const auto tb1 = std::chrono::steady_clock::now();
     const int m = std::min(int(order.size()), kMaxNpcs);  // (the nearest: room for kMaxNpcs grids)
+    // far ones posed less often (their place and turn still every frame): every 2nd frame past kLodNear,
+    // every 4th past kLodFar, staggered by who they are; never-posed ones and paused test views always
+    posedNow_.assign(size_t(n_), 0);
+    for (int k = 0; k < m; ++k) {
+      auto [d, i] = order[size_t(k)];
+      const uint32_t every = !lod_ || d < kLodNear ? 1u : d < kLodFar ? 2u : 4u;
+      posedNow_[size_t(i)] = every == 1u || npcs_[size_t(i)].pose.count == 0 || (slot_ + uint32_t(i)) % every == 0u;
+    }
     // posing and grid planning are CPU work (~0.1 ms each, mostly placing the face): all cores
     tbb::parallel_for(0, m, [&](int k) {
       auto [d, i] = order[k];
       Npc &npc = npcs_[i];
-      buildCharacter(npc.params, npc.anim, npc.pose);
+      if (posedNow_[size_t(i)]) buildCharacter(npc.params, npc.anim, npc.pose);
       const bool human = size_t(i) < humanOf_.size() && humanOf_[size_t(i)];  // a MakeHuman body (main.cpp): the figure keeps only what's in hand
       int props = -1;
       CharPose &bp = human ? propPose_[size_t(k)] : npc.pose;
@@ -521,6 +531,7 @@ class NpcCrowd {
       if (n.lastBake == slot_ - 1 && len(n.lastPos - c.pos) < 2.f) { c.prevPos = n.lastPos; c.prevCosY = n.lastCos; c.prevSinY = n.lastSin; }
       n.lastBake = slot_; n.lastPos = c.pos; n.lastCos = c.cosY; n.lastSin = c.sinY;
     });
+    const auto tb2 = std::chrono::steady_clock::now();
     lanterns_.clear();  // the lit lanterns in hand, nearest first: their flames in the world
     for (int k = 0; k < m; ++k) {
       const CharPose &cp = npcs_[size_t(order[k].second)].pose; const CharacterSDF &c = wp.chars[k];
@@ -568,6 +579,13 @@ class NpcCrowd {
     // npcBound and npcs[] are adjacent in WorldState: one copy
     q_.memcpy(gWorld, &wp, sizeof(NpcBound) + sizeof(CharacterSDF) * m, offsetof(WorldState, npcBound));
     lastVoxels_ = total; drawn_ = m;
+    {
+      const auto tb3 = std::chrono::steady_clock::now();
+      static double a = 0, b = 0, c = 0; static int nf = 0;
+      a += std::chrono::duration<double, std::milli>(tb1 - tb0).count(); b += std::chrono::duration<double, std::milli>(tb2 - tb1).count();
+      c += std::chrono::duration<double, std::milli>(tb3 - tb2).count();
+      if (getenv("PVC_PROFILE") && ++nf % 120 == 0) { printf("  crowd bake: anim %.2f | pose+plan %.2f | upload+launch %.2f ms; %d of %d drawn posed this frame (LOD)\n", a / 120, b / 120, c / 120, int(std::count(posedNow_.begin(), posedNow_.end(), 1)), m); a = b = c = 0; }
+    }
     drawnIdx_.resize(size_t(m));
     for (int k = 0; k < m; ++k) drawnIdx_[size_t(k)] = order[size_t(k)].second;
   }
@@ -627,6 +645,8 @@ class NpcCrowd {
   void setHuman(int i, bool on) { if (humanOf_.size() < npcs_.size()) humanOf_.resize(npcs_.size(), 0); humanOf_[size_t(i)] = on; propPose_.resize(size_t(kMaxNpcs)); }
   void clearHuman() { std::fill(humanOf_.begin(), humanOf_.end(), char(0)); }
   bool human(int i) const { return size_t(i) < humanOf_.size() && humanOf_[size_t(i)]; }
+  bool posedNow(int i) const { return size_t(i) < posedNow_.size() && posedNow_[size_t(i)]; }  // posed this bake (far ones: not every frame)
+  void setLod(bool on) { lod_ = on; }
   int drawnIndex(int k) const { return drawnIdx_[size_t(k)]; }  // the villager in drawn slot k (last bake)
   const CharPose &pose(int i) const { return npcs_[size_t(i)].pose; }
   const CharacterParams &params(int i) const { return npcs_[size_t(i)].params; }
@@ -1925,6 +1945,9 @@ class NpcCrowd {
   }
 
   static constexpr float kDrawDist = 120.f;
+  static constexpr float kLodNear = 20.f, kLodFar = 40.f;  // past these, posed every 2nd / 4th frame
+  bool lod_ = true;
+  std::vector<char> posedNow_;
   static constexpr size_t kGridVoxels = size_t(4) << 20;  // per NPC (8 MB of fp16)
   static constexpr int kRing = 8;                          // host copies stay alive until their async uploads have run
   struct Job { V3 lo; float voxel; int nx, ny, nz, count; long start; };

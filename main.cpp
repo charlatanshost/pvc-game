@@ -212,7 +212,7 @@ struct HumanSys {
   struct Built { HumanGPU::Prepared prep; HumanBody body; };
   struct Npc {
     std::unique_ptr<HumanGPU> gpu; HumanBody body; CharRig rig0{}; CharacterParams params{};
-    HumanView view{}; long used = 0; bool ready = false;
+    HumanView view{}; long used = 0; bool ready = false, skinned = false;  // (skinned: posed on the GPU at least once since built)
   };
   std::unique_ptr<HumanAssets> assets; std::unique_ptr<HumanShared> shared; std::unique_ptr<HumanPoser> poser;
   std::unique_ptr<HumanGPU> player; HumanBody playerBody; CharRig playerRig0{}; HumanView playerView{};
@@ -274,7 +274,7 @@ struct HumanSys {
         blobs[jobBlob].ev = q.ext_oneapi_submit_barrier(); blobs[jobBlob].hasEv = true;  // (free again once its copies are done)
         if (getenv("PVC_PROFILE")) printf("  MakeHuman villager %d: %zu triangles, bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, uploaded in %.1f ms\n", jobNpc, b.prep.tp.size(),
                                           e.view.lo.x, e.view.lo.y, e.view.lo.z, e.view.hi.x, e.view.hi.y, e.view.hi.z, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-        e.body = std::move(b.body); e.params = jobParams; e.rig0 = standingRig(jobParams); e.ready = true; e.used = frame;
+        e.body = std::move(b.body); e.params = jobParams; e.rig0 = standingRig(jobParams); e.ready = true; e.skinned = false; e.used = frame;
         refreshMaterials();
         jobNpc = -1; ++built;
       }
@@ -5571,6 +5571,7 @@ int main(int argc, char **argv) {
           if (e.ready && memcmp(&e.params, &crowd->params(i), sizeof(CharacterParams))) e.ready = false;  // (a new look: rebuilt)
           crowd->setHuman(i, e.ready && std::find(humanWanted.begin(), humanWanted.end(), i) != humanWanted.end());
         }
+      { static const bool lod = !getenv("PVC_NPC_LOD") || atoi(getenv("PVC_NPC_LOD")); crowd->setLod(lod); }  // (PVC_NPC_LOD=0: every one posed every frame)
       crowd->bake(ndt, cam.pos);
       if (hsys.on()) {  // their bodies posed as their figures are; the next one wanted built on the worker
         const auto t0 = std::chrono::steady_clock::now();
@@ -5609,13 +5610,17 @@ int main(int argc, char **argv) {
         }
         if (!getenv("PVC_HUMAN_STILL")) {  // the bones on all cores (a third of a ms a body), then each body skinned on the GPU
           static std::vector<HBoneM> M[kHumanSlots]; static std::vector<float> W[kHumanSlots];
-          tbb::parallel_for(0, hsys.n, [&](int s) {
+          int sk[kHumanSlots], ns = 0;  // (far ones only on the frames their figure is posed: crowd LOD)
+          for (int s = 0; s < hsys.n; ++s) if (crowd->posedNow(posedI[s]) || !posed[s]->skinned) sk[ns++] = s;
+          auto bones = [&](int j) {
+            const int s = sk[j];
             const CharRig &rig = crowd->pose(posedI[s]).rig;
-            M[s] = hsys.assets->poseMats(posed[s]->body, rig, posed[s]->rig0); W[s] = humanUnitWeights(rig);
-          });
+            M[j] = hsys.assets->poseMats(posed[s]->body, rig, posed[s]->rig0); W[j] = humanUnitWeights(rig);
+          };
+          tbb::parallel_for(0, ns, bones);
           HumanGPU *g[kHumanSlots];
-          for (int s = 0; s < hsys.n; ++s) g[s] = posed[s]->gpu.get();
-          hsys.poser->pose(g, M, W, hsys.n);
+          for (int j = 0; j < ns; ++j) { g[j] = posed[sk[j]]->gpu.get(); posed[sk[j]]->skinned = true; }
+          if (ns) hsys.poser->pose(g, M, W, ns);
         }
         if (prof) {
           static double hs = 0; static int hn = 0;

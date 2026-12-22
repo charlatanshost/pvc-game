@@ -16,7 +16,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <queue>
+#include <tbb/parallel_for.h>
 #include <vector>
 
 // Ground height under p: march down through the collision world from about knee height.
@@ -71,6 +73,44 @@ class WalkGrid {
     q.memcpy(clr.data(), hd + N, sizeof(float) * N).wait();
     sycl::free(hd, q);
     label();
+    landmarks();
+    g_.assign(N, 0.f); from_.assign(N, -1); seen_.assign(N, 0u);  // (A*'s scratch, ahead: not on the first search's frame)
+  }
+  // Landmarks for A* (ALT): the walking distance from each of kLandmarks cells at the edge of the walkable
+  // ground to every cell, found once (all cores). d(L, goal) - d(L, cell) never overestimates the way left,
+  // and around a lake or a dead-end bay it's far closer than the straight line: A* expands a fraction of
+  // the cells. Later small changes (decks, your yard, the fire) leave the tables a little out: the search
+  // still runs on the grid as it is, so paths stay right; only the guess is a touch off.
+  static constexpr int kLandmarks = 8;
+  void landmarks() {
+    lm_.reset();
+    if (!ok() || getenv("PVC_NO_ALT")) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<int> big(size_t(std::max(*std::max_element(region.begin(), region.end()) + 1, 1)), 0);  // the largest region
+    for (int r : region) if (r >= 0) ++big[size_t(r)];
+    const int reg = int(std::max_element(big.begin(), big.end()) - big.begin());
+    int L[kLandmarks];  // its farthest cells out along 8 directions from the middle
+    for (int d = 0; d < kLandmarks; ++d) {
+      const float a = 6.2831853f * d / kLandmarks, ux = std::cos(a), uz = std::sin(a);
+      float best = -1e30f; L[d] = -1;
+      for (int k = 0; k < n * n; ++k)
+        if (region[size_t(k)] == reg) { const float p = (k % n - n * 0.5f) * ux + (k / n - n * 0.5f) * uz; if (p > best) { best = p; L[d] = k; } }
+    }
+    auto t = std::make_shared<std::vector<float>>(size_t(kLandmarks) * h.size(), 1e30f);
+    tbb::parallel_for(0, kLandmarks, [&](int d) {  // Dijkstra from each, over the same steps and costs as A*
+      if (L[d] < 0) return;
+      float *dist = t->data() + size_t(d) * h.size();
+      using Q = std::pair<float, int>;
+      std::priority_queue<Q, std::vector<Q>, std::greater<Q>> open;
+      dist[L[d]] = 0.f; open.push({0.f, L[d]});
+      while (!open.empty()) {
+        const auto [g, k] = open.top(); open.pop();
+        if (g > dist[k]) continue;
+        neighbors(k, [&](int m, float len) { const float gm = g + cost(m, len); if (gm < dist[m]) { dist[m] = gm; open.push({gm, m}); } });
+      }
+    });
+    lm_ = t;
+    if (getenv("PVC_PATHDBG")) printf("walk grid: %d landmarks in %.0f ms\n", kLandmarks, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
   // Nobody walks within r of p (the cooking fire).
   void block(V3 p, float r) {
@@ -233,6 +273,7 @@ class WalkGrid {
   }
  private:
   long expanded_ = 0;
+  std::shared_ptr<const std::vector<float>> lm_;  // kLandmarks distance tables (shared by copies of the grid)
   std::vector<float> g_; std::vector<int> from_; std::vector<uint32_t> seen_; uint32_t stamp_ = 0;
 
   bool step(int a, int b, float dmax) const {
@@ -276,9 +317,17 @@ class WalkGrid {
     expanded_ = 0;
     if (++stamp_ == 0) { std::fill(seen_.begin(), seen_.end(), 0u); stamp_ = 1; }
     const int bi = kb % n, bj = kb / n;
-    auto heur = [&](int k) {  // octile distance in cells, weighted: at most 1.5 times the shortest way, found much faster
+    const float *lm = lm_ ? lm_->data() : nullptr;
+    float lmB[kLandmarks];  // each landmark's distance to the goal
+    for (int d = 0; lm && d < kLandmarks; ++d) lmB[d] = lm[size_t(d) * N + size_t(kb)];
+    auto heur = [&](int k) {  // octile distance in cells, or the landmarks' bound if more, weighted: at most 1.5 times the shortest way, found much faster
       const float dx = std::fabs(float(k % n - bi)), dz = std::fabs(float(k / n - bj));
-      return 1.5f * (std::max(dx, dz) + 0.41421f * std::min(dx, dz));
+      float e = std::max(dx, dz) + 0.41421f * std::min(dx, dz);
+      for (int d = 0; lm && d < kLandmarks; ++d) {
+        const float a = lm[size_t(d) * N + size_t(k)];
+        if (a < 1e29f && lmB[d] < 1e29f) e = std::max(e, std::fabs(lmB[d] - a));
+      }
+      return 1.5f * e;
     };
     using Q = std::pair<float, int>;
     std::priority_queue<Q, std::vector<Q>, std::greater<Q>> open;
