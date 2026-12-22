@@ -87,6 +87,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
+  for (int k = 0; k < kSpirits; ++k)
+    if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);  // spells: power left, the day it came back, cast
   if (v.brewed || v.charmsUsed || v.glowDay >= 0 || v.anglerDay >= 0)
     fprintf(f, "magic %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
@@ -156,6 +158,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
       if (m.partyFor >= 0 || m.partyWhen >= 0 || m.partySaid >= 0 || m.partyAsked >= 0) fprintf(f, "partyguest %zu %d %d %d %d %d\n", i, m.partyFor, m.partyHow, m.partyWhen, m.partySaid, m.partyAsked); }
     for (const ChatNote &n : v.mem[i].told) fprintf(f, "told %zu %d %d %d %s\n", i, n.day, n.tone, n.recalled, n.text.c_str());  // what you said to them (the words last)
     if (v.mem[i].interestSaid) fprintf(f, "interest %zu %d\n", i, v.mem[i].interestSaid);  // what you love they've acted on
+    if (v.mem[i].spiritTold) fprintf(f, "spirittold %zu %d\n", i, v.mem[i].spiritTold);  // the forest spirit's story told
     {  // falling out with you, and their tastes you know
       const NpcMemory &m = v.mem[i];
       if (m.hurt || m.upsetDay >= 0 || m.tasteKnown || m.jealousOf >= 0) fprintf(f, "hurt %zu %d %d %d %d %d %d %d\n", i, m.hurt, m.upsetDay, m.upsetWhy, m.amends, m.tasteKnown, m.jealousOf, m.jealousBy);
@@ -376,6 +379,13 @@ inline bool readSave(SaveData &d, const std::string &path) {
         m.partyFor = a; m.partyHow = std::clamp(b, -1, 3); m.partyWhen = w; m.partySaid = sd; m.partyAsked = ak;
       }
     }
+    else if (!strcmp(key, "spirittold")) {
+      int i = -1, b = 0;
+      if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].spiritTold = std::clamp(b, 0, 2);
+      }
+    }
     else if (!strcmp(key, "interest")) {
       int i = -1, b = 0;
       if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
@@ -450,6 +460,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "did")) {
       const char *q = v;
       for (int k = 0, n = 0; k < kInterests && sscanf(q, "%d%n", &d.village.did[k], &n) == 1; ++k) { d.village.did[k] = std::max(d.village.did[k], 0); q += n; }
+    }
+    else if (!strcmp(key, "spirit")) {
+      int k = -1, t = 0, n = -9;
+      if (sscanf(v, "%d %d %d", &k, &t, &n) >= 2 && k >= 0 && k < kSpirits) { d.village.spiritTrust[k] = std::clamp(t, 0, kSpiritMax); d.village.spiritNight[k] = n; }
     }
     else if (!strcmp(key, "spells")) sscanf(v, "%d %d %d", &d.village.power, &d.village.powerDay, &d.village.casts);
     else if (!strcmp(key, "magic")) sscanf(v, "%d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay);

@@ -851,6 +851,9 @@ int main(int argc, char **argv) {
   bool charmOpen = false;  // C: the charms in your bag, to use
   bool spellOpen = false;  // M: your spells
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
+  // the forest spirit (errand.hpp kSpiritForest): its grove, where it is now, out tonight, gone for
+  // the night (you ran at it), within reach of E
+  bool spiritOk = false, spiritOut = false, nearSpirit = false; V3 spiritHome{}, spiritPos{}; int spiritGone = -99;
   std::vector<V3> fires;
   for (const SceneEntry &e : entries)
     if (e.fire && terrain) fires.push_back({e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z});
@@ -2390,6 +2393,36 @@ int main(int argc, char **argv) {
            forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries), forage.count(kItemFirewood),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
   }
+  if (crowd && terrain && !forage.spots.empty() && crowd->groups() > 0) {  // the forest spirit's glade: open, gentle ground (flowers or herbs) 70-170 m from the first village, ringed by trees (5-20 m off, none closer)
+    const V3 hm = crowd->group(0).home;
+    std::vector<V3> trees;  // (the trees round about: pines, oaks, birches)
+    for (const TerrainCell &c : terrain->hostCells)
+      if ((c.type == kObjPine || c.type == kObjOak || c.type == kObjBirch) && std::hypot(c.x - hm.x, c.z - hm.z) < 200.f) trees.push_back(V3{c.x, 0.f, c.z});
+    int best = -1, bestN = 0;
+    for (size_t a = 0; a < forage.spots.size(); ++a) {
+      const ForageSpot &sa = forage.spots[a];
+      if (sa.kind != kItemFlowers && sa.kind != kItemHerbs) continue;
+      const float d = std::hypot(sa.x - hm.x, sa.z - hm.z);
+      if (d < 70.f || d > 170.f) continue;
+      const float sl = std::fabs(terrain->heightAt(sa.x + 2.f, sa.z) - terrain->heightAt(sa.x - 2.f, sa.z)) + std::fabs(terrain->heightAt(sa.x, sa.z + 2.f) - terrain->heightAt(sa.x, sa.z - 2.f));
+      if (sl > 1.2f) continue;
+      int n = 0, close = 0;
+      for (const V3 &tr : trees) {
+        const float e = std::hypot(tr.x - sa.x, tr.z - sa.z);
+        n += e >= 5.f && e < 20.f; close += e < 5.f;
+      }
+      if (!close && n > bestN) { bestN = n; best = int(a); }
+    }
+    if (best >= 0) {
+      const ForageSpot &sp = forage.spots[size_t(best)];
+      spiritHome = V3{sp.x, terrain->heightAt(sp.x, sp.z), sp.z}; spiritOk = true;
+      static const char *kDir[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+      const float a = std::atan2(sp.x - hm.x, -(sp.z - hm.z));  // (0: north, -z; clockwise)
+      village.spiritWhere = std::string("in the woods ") + kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8] + " of the village";
+      printf("Forest spirit: glade at %.0f %.0f (%d trees round it, %.0f m from the green), %s\n", sp.x, sp.z, bestN,
+             std::hypot(sp.x - hm.x, sp.z - hm.z), village.spiritWhere.c_str());
+    }
+  }
   // the animals (creatures.hpp): homes from the land, the same on every run
   if (terrain && !(getenv("PVC_CREATURES") && !atoi(getenv("PVC_CREATURES")))) {  // PVC_CREATURES=0: none
     auto tc = std::chrono::steady_clock::now();
@@ -3732,7 +3765,30 @@ int main(int argc, char **argv) {
       const float mdt = animPaused ? 0.f : dt;
       const float sp = mdt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / mdt : 0.f;
       last = me;
+      if (game && village.forestFriend() && sp <= 7.f) creatures.calm = std::max(creatures.calm, 0.2f);  // (the forest's friend, walking: nothing runs)
       creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
+    }
+    if (spiritOk && game) {  // the forest spirit: out at night in its grove, drifting; it leaves for the night if you run at it while it's shy
+      const V3 me = gameHost->pos;
+      static V3 last = me;
+      float sp = dt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / dt : 0.f;
+      if (sp > 30.f) sp = 0.f;  // (a jump: loaded, or set down)
+      last = me;
+      const int night = nightOf(day, hour);
+      const float d = std::hypot(me.x - spiritHome.x, me.z - spiritHome.z);
+      spiritOut = village.magicAwake() && spiritHour(hour) && spiritGone != night && d < 45.f;  // (only those with the magic see it, and close: it keeps to its glade)
+      const float t = tAnim * 0.35f;
+      spiritPos = spiritHome + V3{1.6f * std::sin(t), 1.25f + 0.18f * std::sin(tAnim * 1.1f), 1.6f * std::sin(t * 1.7f + 1.f)};
+      {  // (shy: it keeps a couple of metres from you)
+        const float ex = spiritPos.x - me.x, ez = spiritPos.z - me.z, el = std::hypot(ex, ez);
+        if (el < 2.2f) { const float f = el > 1e-3f ? 2.2f / el : 1.f; spiritPos.x = me.x + (el > 1e-3f ? ex * f : 2.2f); spiritPos.z = me.z + (el > 1e-3f ? ez * f : 0.f); }
+        if (terrain) spiritPos.y = terrain->heightAt(spiritPos.x, spiritPos.z) + 1.25f + 0.18f * std::sin(tAnim * 1.1f);  // (over the ground where it is: groves are on slopes)
+      }
+      if (spiritOut && village.spiritTrust[kSpiritForest] < 2 && sp > 7.f && d < 15.f) {
+        spiritGone = night; spiritOut = false;
+        say("THE LIGHT WINKS OUT - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY", 4.f);
+      }
+      nearSpirit = spiritOut && std::hypot(me.x - spiritPos.x, me.z - spiritPos.z) < 3.2f;
     }
     if (petsOn && game) {  // your pets: your footsteps, a new day's mood, a step each; what happened, said
       const V3 me = gameHost->pos;
@@ -4301,6 +4357,16 @@ int main(int argc, char **argv) {
           }
           giveKey = -1;
         }
+        { static int sf = 0; if (++sf == 40 && getenv("PVC_AUTOSPIRIT") && nearSpirit) talkPressed = true; }  // test: E at the spirit on frame 40
+        if (talkPressed && nearSpirit && noTalk && !nearFire) {  // a visit to the forest spirit
+          talkPressed = false;
+          std::string line;
+          const bool knew = village.spellKnown(kSpellBeasts);
+          const int r = village.visitSpirit(kSpiritForest, nightOf(day, hour), line);
+          say(line, r == 2 ? 7.f : 5.f);
+          if (talkLog) printf("spirit: %d trust %d at %.1f %.1f %.1f (you %.1f %.1f %.1f) %s\n", r, village.spiritTrust[kSpiritForest], spiritPos.x, spiritPos.y, spiritPos.z, gameHost->pos.x, gameHost->pos.y, gameHost->pos.z, line.c_str());
+          (void)knew;
+        }
         if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; talkPressed = false; }
         if (cookOpen && zeroKey) { brewPage = !brewPage; zeroKey = false; }
         if (cookOpen && brewPage && giveKey >= 0) {  // brewing: hedge magic
@@ -4387,8 +4453,8 @@ int main(int argc, char **argv) {
                   }
                   if (best >= 0) {
                     const Pet &pt = pets.pets[size_t(best)];
-                    const std::string who = pt.yours() && !pt.name.empty() ? pt.name : pt.kind == kPetDog ? "THE DOG" : "THE CAT";
-                    m = who + " SAYS: " + petSpeaks(pt, uint32_t(day) * 2654435761u + uint32_t(village.casts));
+                    const std::string who = pt.yours() && !pt.name.empty() ? pt.name : pt.kind == kPetDog ? "The dog" : "The cat";
+                    m = who + " says: \"" + petSpeaks(pt, uint32_t(day) * 2654435761u + uint32_t(village.casts)) + "\"";  // (as said: not in capitals)
                   }
                 }
               }
@@ -4402,14 +4468,14 @@ int main(int argc, char **argv) {
                 if (w >= 0) {
                   const int mt = magicTaste(villageCtx().traitOf(w));
                   crowd->react(w, mt > 0 ? kExprHappy : mt < 0 ? kExprCross : kExprSurprised, mt > 0 ? kGestClap : mt < 0 ? kGestShrug : kGestNone, 2.5f);
-                  if (k != kSpellBeasts || m.rfind("THE ANIMALS", 0) == 0)
+                  if (k != kSpellBeasts || m.rfind("THE ANIMALS", 0) == 0)  // (a pet's words stand alone)
                     m += std::string(" - ") + crowd->name(w) + (mt > 0 ? " CLAPS, DELIGHTED" : mt < 0 ? " LOOKS UNEASY" : " STARES");
                 }
               }
               spellOpen = false;
             } else m = res == 1 ? std::string("YOU HAVEN'T LEARNED THAT SPELL YET")
                      : res == 2 ? "NOT ENOUGH POWER - IT COMES BACK OVERNIGHT" : "NOTHING PICKED NEAR HERE TO GROW BACK";
-            for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+            if (m.find(" says: \"") == std::string::npos) for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.5f);
             if (talkLog) printf("spell %d: %d power %d %s\n", k, res, village.power, m.c_str());
           }
@@ -5826,11 +5892,17 @@ int main(int argc, char **argv) {
           L.pos = lightAt + V3{0.f, 0.12f * std::sin(tAnim * 1.3f), 0.f}; L.postY = L.pos.y; L.radius = 0.12f;
           L.emit = V3{1.f, 0.93f, 0.8f} * (160.f * std::min(1.f, lightT / 10.f));
         }
+        if (spiritOut && kNpcLanterns >= 3) {  // the forest spirit: a soft green-gold light, brighter as it trusts you, breathing
+          PointLight &L = now[kNpcLanterns - 3];
+          const float tr = float(village.spiritTrust[kSpiritForest]) / float(kSpiritMax);
+          L.pos = spiritPos; L.postY = L.pos.y; L.radius = 0.2f;
+          L.emit = V3{0.65f, 1.f, 0.45f} * ((45.f + 55.f * tr) * (0.85f + 0.15f * std::sin(tAnim * 2.2f)));
+        }
         if (std::memcmp(now, &world.state.lights[npcLight0], sizeof now) != 0) {
           std::memcpy(&world.state.lights[npcLight0], now, sizeof now);
           q.memcpy(gWorld, stage(now, sizeof now), sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(npcLight0));
         }
-        npcLit = !ls.empty() || (openWorld && village.glowing(day, hour)) || lightT > 0.f;
+        npcLit = !ls.empty() || (openWorld && village.glowing(day, hour)) || lightT > 0.f || spiritOut;
         setLamp0();
       }
       if (prof && crowd->drawn()) {  // the batched bake, timed from 4 frames back
@@ -6867,7 +6939,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen)) {
+        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
@@ -6945,6 +7017,8 @@ int main(int argc, char **argv) {
               cols.push_back(village.canBrew(r) ? 0xe0c8ff : 0x8a8a8a);
             }
             lines.push_back("0  BACK TO COOKING"); cols.push_back(0xd8d8d8);
+          } else if (talkNpc < 0 && nearSpirit && !charmOpen && !spellOpen) {  // the forest spirit, within reach
+            lines.push_back(village.spiritTrust[kSpiritForest] == 0 ? "E  APPROACH THE LIGHT" : "E  SPEAK WITH THE FOREST SPIRIT"); cols.push_back(0xc8ffb0);
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
             lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(kPowerMax)); cols.push_back(0xd0a0ff);
@@ -6952,6 +7026,7 @@ int main(int argc, char **argv) {
               const bool known = village.spellKnown(k);
               lines.push_back(std::to_string(k + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +
                                                                     "  (" + std::to_string(kSpellCost[k]) + ")"
+                                                              : kSpellLearn[k] < 0 ? std::string("not yet learned - a spirit may teach it")
                                                               : std::string("not yet learned - after ") + std::to_string(kSpellLearn[k]) + " brews"));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(known && village.power >= kSpellCost[k] ? 0xe0c8ff : 0x8a8a8a);
@@ -7258,8 +7333,15 @@ int main(int argc, char **argv) {
           L.round(bx + 6 * u, by + 13 * u, std::max(4 * u, int(float(tw) * fr)), 4 * u, 2 * u, 0xa8f088, 0x6cc050);
         }
         if (toastT > 0.f && !toast.empty()) {
-          const std::string ts = sent(toast);
-          const int tw2 = UiList::textWidth(ts.c_str(), u, 1), cx = toastX, th = 14 * u;
+          std::string ts = sent(toast), ts2;
+          if (UiList::textWidth(ts.c_str(), u, 1) > W * 4 / 5 || ts.size() > size_t(UiText::kMaxChars - 4)) {  // too wide or long: two lines, split at the space nearest the middle
+            size_t best = std::string::npos;
+            for (size_t k = 0; k < ts.size(); ++k)
+              if (ts[k] == ' ' && (best == std::string::npos || std::abs(int(k) - int(ts.size() / 2)) < std::abs(int(best) - int(ts.size() / 2)))) best = k;
+            if (best != std::string::npos) { ts2 = ts.substr(best + 1); ts.resize(best); }
+          }
+          const int tw2 = std::max(UiList::textWidth(ts.c_str(), u, 1), ts2.empty() ? 0 : UiList::textWidth(ts2.c_str(), u, 1)), cx = toastX,
+                    th = (ts2.empty() ? 14 : 24) * u;
           // under the compass if that's clear of open boxes, else just above or below the first box it would cover
           auto clear = [&](int y) {
             if (y < 0 || y + th > H) return false;
@@ -7272,9 +7354,10 @@ int main(int argc, char **argv) {
               if (clear(b[1] - th)) { ly = b[1] - th; break; }
               if (clear(b[3])) { ly = b[3]; break; }
             }
-          L.panel(cx - tw2 / 2 - 6 * u, ly + u, tw2 + 12 * u, 12 * u, 225, 0x2c3a52, 0x1a2234);
-          L.rect(cx - tw2 / 2 - 6 * u + 2 * u, ly + u + 2 * u, std::max(2, u), 8 * u, uicol::kGold);  // (an accent at its left)
+          L.panel(cx - tw2 / 2 - 6 * u, ly + u, tw2 + 12 * u, th - 2 * u, 225, 0x2c3a52, 0x1a2234);
+          L.rect(cx - tw2 / 2 - 6 * u + 2 * u, ly + u + 2 * u, std::max(2, u), th - 6 * u, uicol::kGold);  // (an accent at its left)
           L.bold(cx - tw2 / 2, ly + 3 * u, u, ts.c_str(), 0xffffff);
+          if (!ts2.empty()) L.bold(cx - tw2 / 2, ly + 13 * u, u, ts2.c_str(), 0xffffff);
         }
         if (!thirdPerson) {  // crosshair
           int cx = W / 2, cy = H / 2;

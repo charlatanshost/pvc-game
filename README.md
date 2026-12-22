@@ -183,6 +183,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/133_spells.png"><img src="screenshots/thumbs/133_spells.jpg" alt="Night in the village: a ball of light hangs in the air ahead of the player, lighting the grass; the spells menu shows power 2 of 3 and four spells: light, growth, call the sun, speak with animals"></a><br><sub><b>Spells:</b> the magic wakes with your first brew; M casts light, growth, rain or sun, and speak with animals (pets talk, deer stay calm). Power comes back overnight; villagers who see it clap or look uneasy, by their nature.</sub></td>
+<td><a href="screenshots/life_sim/134_forest_spirit.png"><img src="screenshots/thumbs/134_forest_spirit.jpg" alt="Night in a glade north of the village: the forest spirit, a bright drifting light, bathes the grass and the player in green; it says the deer and the foxes are its children, and the player learns speak with animals"></a><br><sub><b>The forest spirit:</b> a shy light in a glade by night. Walk up softly (run and it's gone till tomorrow) and bring mushrooms or berries; a night at a time it trusts you, teaches speak with animals, leaves you brews, and at last calls you a friend of the wood.</sub></td>
 </tr>
 </table>
 

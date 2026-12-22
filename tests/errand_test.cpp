@@ -2275,10 +2275,42 @@ int main() {
       o.brewed = 0; o.power = kPowerMax; o.powerDay = -1; o.casts = 0;
       CHECK(!o.magicAwake() && o.canCast(kSpellLight, 10) == 1);
       o.brewed = 1; CHECK(o.magicAwake() && o.spellKnown(kSpellLight) && !o.spellKnown(kSpellGrow) && o.canCast(kSpellLight, 10) == 0);
-      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k));
+      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k) == (k != kSpellBeasts));  // (animals: the forest spirit teaches)
       CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
       CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
       CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
+    }
+    printf("the forest spirit:\n");
+    {
+      Village o = v; VillageCtx pc2 = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      o.bag.assign(size_t(kItemKinds), 0);
+      CHECK(nightOf(10, 23.f) == 10 && nightOf(11, 2.f) == 10 && spiritHour(21.f) && spiritHour(3.f) && !spiritHour(12.f));
+      std::string l;
+      CHECK(o.visitSpirit(kSpiritForest, 10, l) == 1 && o.spiritTrust[0] == 0);  // (nothing it likes: shy)
+      printf("  %s\n", l.c_str());
+      o.bag[size_t(kItemMushrooms)] = 2; o.bag[size_t(kItemBerries)] = 3;
+      for (int n = 1; n <= kSpiritMax; ++n) {
+        CHECK(o.visitSpirit(kSpiritForest, 10 + n, l) == 2 && o.spiritTrust[0] == n);
+        printf("  %d: %s\n", n, l.c_str());
+        CHECK(o.visitSpirit(kSpiritForest, 10 + n, l) == 0 && o.spiritTrust[0] == n);  // (once a night)
+        if (n == 1) CHECK(!o.spellKnown(kSpellBeasts));
+        if (n == 2) CHECK(o.spellKnown(kSpellBeasts) && !o.forestFriend());
+        if (n == 3) CHECK(o.have(kItemPotion + kPotBloom) == 1 && o.have(kItemPotion + kPotFriend) == 1);
+      }
+      CHECK(o.forestFriend() && o.have(kItemMushrooms) == 0 && o.have(kItemBerries) == 1);  // (mushrooms first)
+      CHECK(o.visitSpirit(kSpiritForest, 20, l) == 2 && o.spiritTrust[0] == kSpiritMax && o.have(kItemBerries) == 0);
+      // the villagers' story: once the magic's awake, to those who like magic or don't mind it, friendly with you
+      Village q = v; q.brewed = 1; q.spiritWhere = "in the woods north-east of the village";
+      pc2.traits.assign(pc2.names.size(), kTraitCheerful); pc2.traits[2] = kTraitPractical;
+      for (auto &m : q.mem) { m = NpcMemory{}; m.friendship = 30; }
+      TalkSpecial ts;
+      CHECK(q.spiritLine(pc2, 1, ts) && ts.written.find("north-east") != std::string::npos && !q.spiritLine(pc2, 1, ts));
+      printf("  %s\n", ts.written.c_str());
+      CHECK(!q.spiritLine(pc2, 2, ts));  // (wary of magic: no stories)
+      q.spiritTrust[0] = kSpiritMax; CHECK(q.spiritLine(pc2, 1, ts) && q.mem[1].spiritTold == 2);
+      { Village r = v; r.brewed = 0; r.spiritWhere = "x"; for (auto &m : r.mem) { m = NpcMemory{}; m.friendship = 30; } CHECK(!r.spiritLine(pc2, 1, ts)); }
     }
     printf("your party:\n");
     {
