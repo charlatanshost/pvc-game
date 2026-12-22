@@ -1,6 +1,7 @@
 # saved game (F5 saves, F9 loads; delete to start over)
 # screenshot fixture (screenshots/render.sh 135_lake_spirit, golden lake_spirit): night on the shore west of the
-# village, the lake spirit's trust at 1, fish in the bag; PVC_AUTOSPIRIT=1 visits it (it teaches call the weather)
+# village, the lake spirit's trust at 1 (Marin, standing on the water), fish in the bag; PVC_AUTOTALK=1 PVC_AUTOGIVE=3
+# gives him one (he teaches call the weather)
 vel 0 0 0
 orbs 0 33554431
 won 0

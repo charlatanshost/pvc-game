@@ -44,6 +44,7 @@ struct TalkInfo {
   const char *poiName; float poiBearing, poiDist;  // nearest undiscovered point of interest (nullptr: none)
   bool special = false; TalkSpecial sp;            // this line is sp (instead of the topic of `line`)
   const char *job = nullptr;                       // their work ("fisher"; nullptr: retired)
+  const char *spirit = nullptr;                    // a spirit, not a villager: who it is (then no age, work or village)
   const char *atWork = nullptr;                    // working right now ("fishing at the lake")
   const char *village = nullptr;                   // their village, when it isn't the traveller's (nullptr: the home village)
   const char *from = nullptr;                      // and the traveller's (the home village's name)
@@ -240,11 +241,14 @@ static inline std::string npcPrompt(const TalkInfo &t) {
   p += answer("Forty years I've lived here. Quiet, good fish, nobody bothers me. Mostly.");
   // this request
   static const char *kSky[4] = {"clear", "fair", "cloudy", "overcast"};
-  char head[256];
+  char head[400];
   static const char *kSeasonWord[4] = {"spring", "summer", "autumn", "winter"};
   snprintf(head, sizeof head, "Villager: %s, %d, %s. %s in %s, %s%s.%s\n", t.name, int(t.age), t.trait, timeOfDay(t.hour), kSeasonWord[t.season & 3],
            t.rain ? ((t.season & 3) == 3 ? "snowing" : "rain") : kSky[std::min(std::max(t.weather, 0), 3)],
            t.goingHome ? "; walking home to bed" : "", t.met && t.line == 0 ? " You have met the traveller before." : "");
+  if (t.spirit)
+    snprintf(head, sizeof head, "You are %s, named %s; not a villager. %s in %s.%s\n", t.spirit, t.name, timeOfDay(t.hour), kSeasonWord[t.season & 3],
+             t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string who = head;
   static const char *kMoodSay[7] = {"", "happy", "in high spirits", "a little low", "cross and short-tempered", "tired", "unwell"};
   if (t.mood > 0 && t.mood < 7) { who.pop_back(); who += std::string(" Right now you feel ") + kMoodSay[t.mood] + ": let it show.\n"; }

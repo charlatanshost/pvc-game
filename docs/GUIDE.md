@@ -505,6 +505,19 @@ a friend of the wood: animals no longer run from you while you walk. Villagers w
 marvel when you're its friend. `PVC_AUTOSPIRIT=1` presses E at the spirit on frame 40 (test aid).
 Running means holding Shift (or the test's run): walk, and it stays.
 
+**The spirits as people.** Once a spirit trusts you (its first gift), it shows you its shape: a MakeHuman
+person at its place, its light over its head. Sylva, the forest's, is a tall antlered woman with moth
+wings in a long green dress; Marin, the lake's, a pale man in a robe who stands on the water; Ember, the
+hearth's, a short woman with faun horns in a tunic who sits on the hearthstone a step aside from the stove (at the stove
+itself E still cooks). From then on E talks to them like anyone: their own hellos, and things only they
+know instead of the village's news; gifts (what each loves, once a night) are how their trust grows and
+what they teach; Ask about... gets their own answers. Friendship grows as with villagers, and they're in
+the villager book with portraits. Any of the three can become your sweetheart (Sylva is slow to warm, Ember bold); a
+spirit who says yes to marrying you weds you there and then, by night, since it can't come to the green.
+Spirits don't walk with you, come to parties, start families, take
+work, court villagers or tire at night; villagers don't count them as friends. They join the villager list
+the day your magic wakes (after anyone who joined that day), so saves keep everyone's place.
+
 **The lake spirit.** Once a villager has told you of the forest spirit, they tell of an older one: a
 shimmer that rises from the water on still nights, which way from the village, fond of fish and wildflowers.
 It's out at the same hours, a little way off a gentle shore near the first village (the nearest water

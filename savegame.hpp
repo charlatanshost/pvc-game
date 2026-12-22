@@ -87,6 +87,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
+  if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);  // the day the spirits joined the villagers
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);  // spells: power left, the day it came back, cast
@@ -383,7 +384,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       int i = -1, b = 0;
       if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
-        d.village.mem[size_t(i)].spiritTold = b == 2 ? 1 | 8 : std::clamp(b, 0, 63);  // (bits; an old save's 2: the forest's told and marvelled - a 2 alone can't happen now)
+        d.village.mem[size_t(i)].spiritTold = b == 2 ? 1 | 8 : std::clamp(b, 0, 511);  // (bits; an old save's 2: the forest's told and marvelled - a 2 alone can't happen now)
       }
     }
     else if (!strcmp(key, "interest")) {
@@ -461,6 +462,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       const char *q = v;
       for (int k = 0, n = 0; k < kInterests && sscanf(q, "%d%n", &d.village.did[k], &n) == 1; ++k) { d.village.did[k] = std::max(d.village.did[k], 0); q += n; }
     }
+    else if (!strcmp(key, "spiritjoin")) sscanf(v, "%d", &d.village.spiritJoin);
     else if (!strcmp(key, "spirit")) {
       int k = -1, t = 0, n = -9;
       if (sscanf(v, "%d %d %d", &k, &t, &n) >= 2 && k >= 0 && k < kSpirits) { d.village.spiritTrust[k] = std::clamp(t, 0, kSpiritMax); d.village.spiritNight[k] = n; }

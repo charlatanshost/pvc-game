@@ -202,6 +202,9 @@ struct NpcBrain {
   bool gone = false;          // passed on (setGone): hidden, with no day of their own
   int follow = -1;            // a little one keeping near this villager, a parent (setFollow): no chatting, just close by
   bool approach = false;               // coming over to the player (setApproach): stops beside them
+  // a spirit (setSpirit): no day of its own; out only when shown, standing at spiritAt (drawn there exactly:
+  // over the water, by the stove), turned to the player
+  bool spirit = false, spiritShow = false; V3 spiritAt{}; float spiritReach = 0.f;  // (reach: more, or less, than anyone's)
   float faceT = 0.f;                   // turned to the player a moment (a wave from afar, your emote)
   float waveAt = -1e9f;                // (clock_) the last wave from afar
   int cueExpr = 0, cueGest = 0; float cueT = -1.f, cueSecs = 0.f;  // a reaction on its way, in cueT s (playerEmote)
@@ -366,6 +369,18 @@ class NpcCrowd {
     if (on) { cmdHost_[i].mode = kNpcHidden; b.boatK = 0; b.hasBoat = b.toBoat = false; b.nWork = 0; b.workNow = b.atWork = b.toWork = false; }
   }
   bool gone(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].gone; }
+  // Villager i is a spirit (errand.hpp kSpirits): shown at `at` (drawn exactly there), else hidden
+  void setSpirit(int i, bool show, V3 at, float reach = 0.f) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    b.spiritReach = reach;
+    b.spirit = true; b.nWork = 0; b.workNow = b.atWork = b.toWork = false; b.hasBoat = b.toBoat = false; b.boatK = 0;
+    const bool moved = len(V3{at.x - b.spiritAt.x, 0.f, at.z - b.spiritAt.z}) > 1.5f;
+    b.spiritAt = at;
+    if (show && (!b.spiritShow || moved)) { setTarget(b, at, false); NpcCmd &c = cmdHost_[i]; c.target = b.target; c.serial = b.serial; c.mode = kNpcAppear; }
+    b.spiritShow = show;
+  }
+  bool spirit(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].spirit; }
   void setDay(int i, float wake, float bed, float walkSpeed) {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[size_t(i)]; b.wake = wake; b.bed = bed; b.walkSpeed = walkSpeed;
@@ -449,7 +464,7 @@ class NpcCrowd {
       npc.anim.carry = carrying(i);
       if (dt <= 0.f) npc.anim.sitAmt = npc.anim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
       if (dt <= 0.f) npc.anim.carryAmt = npc.anim.carry ? 1.f : 0.f, npc.anim.carryKind = npc.anim.carry;
-      npc.anim.lantern = lanternsOut_ && !s.hidden && npc.anim.work == kWorkNone && !br.guest && br.phase != kNpcHome;  // after dark, out and about (not indoors as a guest)
+      npc.anim.lantern = lanternsOut_ && !s.hidden && !br.spirit && npc.anim.work == kWorkNone && !br.guest && br.phase != kNpcHome;  // after dark, out and about (not indoors as a guest)
       if (dt <= 0.f) npc.anim.lanternAmt = npc.anim.lantern ? 1.f : 0.f;           // (paused test views: in hand at once)
       V3 dir{std::sin(s.yaw), 0, std::cos(s.yaw)};
       if (br.wading) dir = V3{std::sin(br.drawYaw), 0.f, std::cos(br.drawYaw)};
@@ -515,6 +530,7 @@ class NpcCrowd {
       // sitting: drawn sliding onto the seat (the body stops short of it) and turned to face out
       V3 at = s.pos; float yaw = s.yaw;
       if (brains_[size_t(i)].boatK >= 2) { at = brains_[size_t(i)].drawP; yaw = brains_[size_t(i)].drawYaw; }
+      else if (brains_[size_t(i)].spirit) at = brains_[size_t(i)].spiritAt;  // (over the water, by the stove: just there)
       else if (npc.anim.sitAmt > 0.f) {
         const NpcBrain &br = brains_[size_t(i)];
         const float a = npc.anim.sitAmt;
@@ -620,8 +636,9 @@ class NpcCrowd {
     int best = -1; float bd = maxDist;
     for (int i = 0; i < n_; ++i) {
       if (host_[i].hidden) continue;
-      V3 d = host_[i].pos - p; d.y *= 0.5f;
-      float l = len(d);
+      const bool sp = brains_[size_t(i)].spirit;
+      V3 d = (sp ? brains_[size_t(i)].spiritAt : host_[i].pos) - p; d.y *= 0.5f;
+      float l = len(d) - (sp ? brains_[size_t(i)].spiritReach : 0.f);  // (a spirit keeps its place: in reach from further off the shore, or only close by the stove)
       if (l < bd) { bd = l; best = i; }
     }
     return best;
@@ -1699,6 +1716,14 @@ class NpcCrowd {
     const NpcBody &s = host_[i];
     NpcCmd &c = cmdHost_[i];
     if (b.gone) { c.mode = kNpcHidden; b.phase = kNpcIndoors; b.talking = false; return; }
+    if (b.spirit) {  // (a spirit: where it's put, or nowhere)
+      b.talking = talking; c.faceOn = 1; c.face = player;
+      b.reactT = std::fmax(b.reactT - dt, 0.f); b.faceT = std::fmax(b.faceT - dt, 0.f);
+      if (!b.spiritShow) { c.mode = kNpcHidden; b.phase = kNpcIndoors; return; }
+      b.phase = kNpcOut;
+      if (c.mode == kNpcHidden || c.mode == kNpcWalk) { c.mode = kNpcAppear; c.target = b.target; c.serial = b.serial; }
+      return;
+    }
     if (b.dateUntil >= 0.f && hour >= b.dateUntil) b.dateUntil = -1.f;  // (over)
     const float bed = std::fmax(gathers(b) ? std::fmax(b.bed, atParty(b) ? partyUntil_ : gatherUntil_) : b.bed, b.dateUntil);  // (a gathering, a date: up late)
     const bool night = hour >= bed || hour < b.wake;

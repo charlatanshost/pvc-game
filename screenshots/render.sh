@@ -129,9 +129,9 @@ SHOTS=(
   "131_party|SAVE=screenshots/fixtures/party_save.txt NOPAUSE=1 PVC_DAY_MINUTES=2 PVC_DUMP_FRAMES=380"
   "132_magic|SAVE=screenshots/fixtures/magic_save.txt PVC_CHARMS=1 PVC_DUMP_FRAMES=100"
   "133_spells|SAVE=screenshots/fixtures/spells_save.txt PVC_AUTOCAST=1 PVC_SPELLS=1 PVC_DUMP_FRAMES=100"
-  "134_forest_spirit|SAVE=screenshots/fixtures/spirit_save.txt PVC_AUTOSPIRIT=1 PVC_DUMP_FRAMES=100"
-  "135_lake_spirit|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOSPIRIT=1 PVC_DUMP_FRAMES=100"
-  "136_hearth_spirit|SAVE=screenshots/fixtures/hearth_spirit_save.txt PVC_AUTOSPIRIT=1 PVC_DUMP_FRAMES=100"
+  "134_forest_spirit|SAVE=screenshots/fixtures/spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=2 PVC_DUMP_FRAMES=150"
+  "135_lake_spirit|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=3 PVC_DUMP_FRAMES=150"
+  "136_hearth_spirit|SAVE=screenshots/fixtures/hearth_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=5 PVC_DUMP_FRAMES=150"
 )
 
 for v in "${SHOTS[@]}"; do

@@ -2365,6 +2365,47 @@ int main() {
       { Village r = q; r.spiritTrust[kSpiritLake] = 1; r.spiritTrust[kSpiritHearth] = 0; for (auto &m : r.mem) { m = NpcMemory{}; m.friendship = 30; m.spiritTold = 1; }
         CHECK(r.spiritLine(pc2, 2, ts) && ts.written.find("stove") != std::string::npos); }  // (met the lake spirit already: no story of it)
     }
+    printf("the spirits as people:\n");
+    {
+      Village o = v; VillageCtx pc2 = pc;
+      const int n = int(pc2.names.size());
+      for (auto &x : o.needs) x = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1; o.homeDay = 5;
+      o.bag.assign(size_t(kItemKinds), 0);
+      pc2.hour = 22.f; pc2.home = true; pc2.homeGroup = 0;
+      pc2.spirits.assign(size_t(n), -1); pc2.spirits[3] = kSpiritForest; pc2.spirits[4] = kSpiritHearth;
+      pc2.traits.assign(size_t(n), kTraitCheerful); pc2.traits[3] = kSpiritTrait[kSpiritForest]; pc2.traits[4] = kSpiritTrait[kSpiritHearth];
+      o.spiritNpc[kSpiritForest] = 3; o.spiritNpc[kSpiritHearth] = 4;
+      for (auto &m : o.mem) { m = NpcMemory{}; m.talks = 3; m.friendship = 40; }
+      CHECK(o.spiritAt(3) == kSpiritForest && o.spiritAt(4) == kSpiritHearth && o.spiritAt(0) == -1);
+      const std::vector<int> nb = pc2.neighbours(0);
+      CHECK(std::find(nb.begin(), nb.end(), 3) == nb.end() && std::find(nb.begin(), nb.end(), 4) == nb.end());  // (not the village's)
+      CHECK(!o.canCourt(pc2, 3, 0) && Village::heartOf(pc2, 4) == kHeartBold && Village::heartOf(pc2, 3) == kHeartSlow);
+      CHECK(Village::relBase(pc2, 0, 3) == 0 && Village::likes(pc2, 3) == kItemMushrooms && Village::dislikes(pc2, 3) == kItemFirewood);
+      TalkSpecial ts;
+      CHECK(o.greeting(pc2, 3, ts) && ts.written.find("Sylva") != std::string::npos);
+      printf("  %s\n", ts.written.c_str());
+      CHECK(o.greeting(pc2, 3, ts) && ts.written.find("Sylva") == std::string::npos && ts.written.find("mushrooms or berries") != std::string::npos);
+      printf("  %s\n", ts.written.c_str());
+      CHECK(o.secondLine(pc2, 3, ts) && ts.writtenOnly);
+      printf("  %s\n", ts.written.c_str());
+      o.askAbout(pc2, 4, kAskFamily, ts); CHECK(ts.written.find("hearth") != std::string::npos);
+      std::string l; CHECK(o.invite(pc2, 3, l) == -1);  // (can't come to a party: it keeps its place)
+      // a gift it loves: trust, once a night; another the same night is an ordinary gift
+      o.bag[size_t(kItemMushrooms)] = 2;
+      CHECK(o.giveOne(pc2, 3, kItemMushrooms, ts) && o.spiritTrust[kSpiritForest] == 1 && o.have(kItemMushrooms) == 1);
+      printf("  %s\n", ts.written.c_str());
+      CHECK(o.giveOne(pc2, 3, kItemMushrooms, ts) && o.spiritTrust[kSpiritForest] == 1 && o.have(kItemMushrooms) == 0);
+      // a family: not that way; a proposal: wed there and then
+      SocialResult r; CHECK(o.familyAct(pc2, 3, r, false) == 2);
+      o.sweet = 3; o.sweetStage = kCourting; o.sweetDay = 1;
+      CHECK(o.romanceAct(pc2, 3, r, true) == 0 && o.sweetStage == kMarried && r.line.find("wed") != std::string::npos);
+      printf("  %s\n", r.line.c_str());
+      { Village e = o; e.sweet = 4; e.sweetStage = kCourting; e.sweetDay = 1;  // (Ember too)
+        CHECK(e.romanceAct(pc2, 4, r, true) == 0 && e.sweetStage == kMarried && r.line.find("hearthstone") != std::string::npos); }
+      // a spirit isn't tired at night
+      CHECK(o.mood(pc2, 3).kind != kMoodTired);
+    }
     printf("your party:\n");
     {
       Village o = v; VillageCtx pc2 = pc;

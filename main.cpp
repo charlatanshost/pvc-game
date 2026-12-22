@@ -861,7 +861,7 @@ int main(int argc, char **argv) {
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
   // gone for the night (you ran at it); the one out by you now (spiritK), where it is, within reach of E
   bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99};
-  bool spiritOut = false, nearSpirit = false; int spiritK = -1; V3 spiritPos{};
+  bool spiritOut = false, nearSpirit = false, spiritShown = false; int spiritK = -1; V3 spiritPos{};  // (spiritShown: as a person)
   std::vector<V3> fires;
   for (const SceneEntry &e : entries)
     if (e.fire && terrain) fires.push_back({e.pos.x, terrain->heightAt(e.pos.x, e.pos.z), e.pos.z});
@@ -1411,6 +1411,11 @@ int main(int argc, char **argv) {
     c.cooking = fireOn; c.fireX = fireP.x; c.fireZ = fireP.z;
     c.hour = hour; c.rain = rain > 0.f; c.market = isMarketDay(day) && hour < kMarketTo;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.traits.push_back(crowd->traitKind(i));
+    if (crowd) {  // the spirits: who they are, their natures
+      c.spirits.assign(size_t(crowd->count()), -1);
+      for (int k = 0; k < kSpirits; ++k)
+        if (const int i = village.spiritNpc[k]; i >= 0 && i < crowd->count()) { c.spirits[size_t(i)] = (signed char)k; c.traits[size_t(i)] = kSpiritTrait[k]; }
+    }
     c.midwinter = !fireOn ? 0 : getenv("PVC_MIDWINTER") && atoi(getenv("PVC_MIDWINTER")) ? (hour >= kMidwinterFrom && hour < kMidwinterTo ? 3 : hour < kMidwinterFrom ? 2 : 0) : midwinterPhase(day, hour);
     c.feast = !fireOn ? 0 : getenv("PVC_FEAST") && atoi(getenv("PVC_FEAST")) ? (hour >= kFeastFrom && hour < kFeastTo ? 3 : hour < kFeastFrom ? 2 : 0) : feastPhase(day, hour);
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
@@ -2671,6 +2676,38 @@ int main(int argc, char **argv) {
     else if (age < 14.f) { wake = 7.f; bed = 21.f; speed = 1.15f; } else { wake = 6.5f; bed = 22.f; speed = 1.2f; }
   };
   auto newcomerLook = [](const Newcomer &nc, float age) { CharacterParams p = randomCharacter(nc.seed); p.age = std::fmin(age, 99.f); return p; };
+  // The spirits' shapes (errand.hpp kSpiritPerson): MakeHuman pieces by name (none of them without the assets: then
+  // just tall, tinted people). The forest's antlered, moth-winged, in a long green dress; the lake's pale blue, in a
+  // robe; the hearth's a short, ember-skinned woman with faun horns.
+  auto spiritLook = [](int k) {
+    CharacterParams p = randomCharacter(0x5917u + uint32_t(k) * 7919u);
+    const Wardrobe &wr = wardrobe();
+    auto wear = [&](int slot, const char *name) { p.wear[slot] = wr.find(slot, name); };
+    auto ears = [&](const char *name, float amt) { if (const int v = wr.find(kNumWear + 1, name)) { p.shape[1] = v; p.shapeAmt[1] = amt; } };
+    for (int &w : p.wear) w = 0;
+    for (int &sh : p.shape) sh = 0;
+    p.facialHair = kFaceNone; p.hat = kHatNone; p.glasses = kGlassesNone; p.shoes = kShoeBare; p.scarf = false; p.age = 30.f; p.weight = 0.f; p.asMade = 0;
+    if (k == kSpiritForest) {
+      p.sex = 1.f; p.height = 1.86f; p.build = 0.8f; p.muscle = 0.3f;
+      p.colors[kPartSkin] = V3{0.62f, 0.74f, 0.52f}; p.colors[kPartHair] = V3{0.25f, 0.42f, 0.16f}; p.colors[kPartEyes] = V3{0.75f, 0.6f, 0.15f};
+      p.colors[kPartShirt] = V3{0.2f, 0.42f, 0.22f}; p.bottom = kBottomDress; p.colors[kPartPants] = p.colors[kPartShirt];
+      p.hairStyle = kHairLong; wear(kWHair, "cortu_shaggy_green_hair"); wear(kWOutfit, "elvs_goddess_dress1"); wear(kWHat, "elvs_deer_antlers_1");
+      wear(kWBody, "elvs_static_wings5_fairy_moth1"); ears("elvs_flap_ears_2", 0.8f);
+      if (p.wear[kWHat]) p.hat = kHatBeanie;  // (a hat slot item shows only with a hat on: the antlers)
+    } else if (k == kSpiritLake) {
+      p.sex = 0.f; p.height = 1.88f; p.build = 0.85f; p.muscle = 0.4f;
+      p.colors[kPartSkin] = V3{0.62f, 0.74f, 0.86f}; p.colors[kPartHair] = V3{0.78f, 0.84f, 0.9f}; p.colors[kPartEyes] = V3{0.2f, 0.45f, 0.75f};
+      p.colors[kPartShirt] = V3{0.16f, 0.26f, 0.45f}; p.colors[kPartPants] = p.colors[kPartShirt];
+      p.hairStyle = kHairLong; wear(kWHair, "long01"); wear(kWOutfit, "donitz_monk_robe"); ears("elvs_flap_ears_1", 0.5f);
+    } else {
+      p.sex = 1.f; p.height = 0.85f; p.build = 0.95f; p.muscle = 0.3f; p.weight = 0.25f;  // (a grown woman, a short one: no taller than the stove)
+      p.colors[kPartSkin] = V3{0.86f, 0.46f, 0.24f}; p.colors[kPartHair] = V3{0.95f, 0.55f, 0.12f}; p.colors[kPartEyes] = V3{1.f, 0.75f, 0.2f};
+      p.colors[kPartShirt] = V3{0.3f, 0.24f, 0.22f}; p.colors[kPartPants] = p.colors[kPartShirt];
+      p.hairStyle = kHairShort; wear(kWHair, "cortu_strawberry_cloud_hair"); wear(kWOutfit, "wdg_mycenaean_tunic"); wear(kWBody, "culturalibre_faun_horns");
+      ears("elvs_flap_ears_3", 0.7f);
+    }
+    return p;
+  };
   auto syncKids = [&](bool rebuild) {
     if (!crowd) return;
     if (rebuild) {
@@ -2680,6 +2717,7 @@ int main(int argc, char **argv) {
       for (const Child &k : village.children) if (!k.island) all.push_back(k);
       for (Child &k : all) k.npc = -1;
       for (Newcomer &nc : village.newcomers) nc.npc = -1;
+      for (int &sn : village.spiritNpc) sn = -1;
       village.newcomers.erase(std::remove_if(village.newcomers.begin(), village.newcomers.end(), [&](const Newcomer &nc) {
         return nc.house < 0 || nc.house >= int(world.houses.size()) || nc.group < 0 || nc.group >= crowd->groups() || nc.name.empty(); }), village.newcomers.end());
       for (Newcomer &nc : village.newcomers) if (nc.partner >= int(village.newcomers.size())) nc.partner = -1;
@@ -2698,8 +2736,21 @@ int main(int argc, char **argv) {
     std::vector<std::pair<int, int>> order;  // (k: a child's index; -1 - k: a newcomer's)
     for (size_t k = 0; k < village.children.size(); ++k) if (village.children[k].npc < 0 && childWalkDay(village.children[k]) <= day) order.push_back({childWalkDay(village.children[k]), int(k)});
     for (size_t k = 0; k < village.newcomers.size(); ++k) if (village.newcomers[k].npc < 0 && village.newcomers[k].day <= day) order.push_back({village.newcomers[k].day, -1 - int(k)});
+    if (village.spiritJoin >= 0 && village.spiritJoin <= day)  // the spirits, the day your magic woke: after the others that day
+      for (int k = 0; k < kSpirits; ++k) if (village.spiritNpc[k] < 0) order.push_back({village.spiritJoin, -100000 - k});
     std::stable_sort(order.begin(), order.end(), [](const std::pair<int, int> &a, const std::pair<int, int> &b) { return a.first < b.first || (a.first == b.first && a.second >= 0 && b.second < 0); });
     for (const auto &[jd, k] : order) {
+      if (k <= -100000) {  // a spirit: no house, no family, no day of its own (shown at night, at its place)
+        const int sk = -100000 - k;
+        const int i = crowd->addNpc(spiritLook(sk), kSpiritPerson[sk], 0, -1, spiritOk[sk] ? spiritHome[sk] : crowd->group(0).home, 0.f, 24.f, 1.f);
+        if (i < 0) break;
+        village.spiritNpc[sk] = i;
+        crowd->setSpirit(i, false, spiritHome[sk]);
+        families.addNewcomer(i, "", -1);
+        npcHouse0.push_back(-1);
+        village.resize(crowd->count());
+        continue;
+      }
       if (k < 0) {  // a newcomer: at their door, with a family of their own (or their partner's)
         Newcomer &nc = village.newcomers[size_t(-1 - k)];
         const HousePlaced &hp = world.houses[size_t(nc.house)];
@@ -2804,7 +2855,7 @@ int main(int argc, char **argv) {
       for (size_t o = 0; o < open.size();) {  // grown up since: the first free (kin of the one who left it first)
         const Open &w = open[o]; int who = -1, best = 1 << 30;
         for (int j = 0; j < n; ++j) {
-          if (jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(w.was) || !here(j, d)) continue;
+          if (jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(w.was) || !here(j, d) || crowd->spirit(j)) continue;
           const float a = ageAtDay(j, d);
           if (a < 18.f || a >= kRetireAge) continue;
           const int score = (families.kin(w.was, j) != kKinNone ? 0 : 1) * 1000 + j;
@@ -2821,7 +2872,7 @@ int main(int argc, char **argv) {
         if (!gone && ageAtDay(i, d) < kRetireAge) continue;
         int heir = -1, best = 1 << 30;
         for (int j = 0; j < n; ++j) {
-          if (j == i || jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(i) || !here(j, d)) continue;
+          if (j == i || jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(i) || !here(j, d) || crowd->spirit(j)) continue;
           const float a = ageAtDay(j, d);
           if (a < 18.f || a >= kRetireAge) continue;
           const int kin = families.kin(i, j), score = (kin == kKinChild ? 0 : kin != kKinNone ? 1 : 2) * 1000 + j;
@@ -2838,7 +2889,8 @@ int main(int argc, char **argv) {
       if (from[size_t(i)] >= 0 && size_t(from[size_t(i)]) < jobPlace0.size()) jobPlace[size_t(i)] = jobPlace0[size_t(from[size_t(i)])];
       village.jobs[size_t(i)] = jobPlace[size_t(i)].n ? jb[size_t(i)] : int(kJobNone);
       const int w = village.jobs[size_t(i)];
-      if (w == kJobNone) { crowd->setJob(i, kWorkNone, 0.f, 0.f, nullptr, nullptr, 0); crowd->setLoads(i, 0, 0); }
+      if (crowd->spirit(i)) village.jobs[size_t(i)] = kJobNone;  // (a spirit: no work)
+      if (village.jobs[size_t(i)] == kJobNone) { crowd->setJob(i, kWorkNone, 0.f, 0.f, nullptr, nullptr, 0); crowd->setLoads(i, 0, 0); }
       else crowd->setLoads(i, jobLoad(w, seasonOf(day), false), jobLoad(w, seasonOf(day), true));
     }
     applySeason(seasonOf(day), false);
@@ -3833,6 +3885,27 @@ int main(int argc, char **argv) {
         } else
           nearSpirit = std::hypot(me.x - spiritPos.x, me.z - spiritPos.z) < (k == kSpiritLake ? 5.f : k == kSpiritHearth ? 2.4f : 3.2f);
       }
+      spiritShown = false;
+      if (crowd) {  // the spirits as people (villagers at the end of the list from the day your magic woke): once one
+                    // trusts you it shows itself at its place, its light at its breast; you talk to it as to anyone
+        if (village.magicAwake() && village.spiritJoin < 0) { village.spiritJoin = day; syncKids(false); }
+        for (int k = 0; k < kSpirits; ++k) {
+          const int i = village.spiritNpc[k];
+          if (i < 0 || i >= crowd->count()) continue;
+          const bool show = k == spiritK && spiritOut && village.spiritTrust[k] >= 1;
+          V3 at = spiritHome[k];
+          if (k == kSpiritHearth && homeIdx >= 0) at = furn[kFurnStove].p + homeOut * 0.7f + homeSide * 1.5f;  // (on the hearthstone, beside the stove: the stove still cooks)
+          if (k == kSpiritLake && terrain) at.y = terrain->waterLevel() + 0.04f + 0.03f * std::sin(tAnim * 0.9f);  // (standing on the water)
+          crowd->setSpirit(i, show, at, k == kSpiritLake ? 1.9f : k == kSpiritForest ? 1.f : 0.f);
+          if (frames == 60 && getenv("PVC_TALKLOG")) printf("spirit %d (%s): out %d shown %d at %.2f %.2f %.2f\n", k, crowd->name(i), k == spiritK && spiritOut, show, at.x, at.y, at.z);
+          if (!show) continue;
+          float fx = me.x - at.x, fz = me.z - at.z; const float fl = std::hypot(fx, fz);
+          if (fl > 1e-3f) { fx /= fl; fz /= fl; }
+          spiritPos = at + V3{fx * 0.3f, k == kSpiritHearth ? 1.3f : 2.35f, fz * 0.3f};  // (its light: over its head, a little toward you)
+          spiritShown = true;
+          nearSpirit = false;  // (E talks to it now)
+        }
+      }
     }
     if (petsOn && game) {  // your pets: your footsteps, a new day's mood, a step each; what happened, said
       const V3 me = gameHost->pos;
@@ -3866,6 +3939,8 @@ int main(int argc, char **argv) {
         // talking: E with someone in reach starts or continues a conversation; walking off ends it
         const V3 me = gameHost->pos;
         nearNpc = crowd->nearest(me, 2.6f);
+        if (nearNpc >= 0 && village.spiritAt(nearNpc) == kSpiritHearth && homeIdx >= 0 &&
+            std::hypot(me.x - furn[kFurnStove].p.x, me.z - furn[kFurnStove].p.z) < furn[kFurnStove].reach) nearNpc = -1;  // (at the stove: E cooks; Ember's a step aside)
         // you were sweet on villager `other` (act: kSoc): your sweetheart sees it from within 30 m, or one close to
         // them (Village::telltale) within 15 m of you sees it and tells them. Returns who: 0 none, 1 they saw, 2 told
         auto sweetSees = [&](const VillageCtx &cx, int other, int act) {
@@ -4938,6 +5013,7 @@ int main(int argc, char **argv) {
             std::string r;
             if (walkWho == w) { r = "All right, I'll head back. Thank you - that was lovely."; walkEnd = 1; }
             else if (walkWho >= 0) r = std::string("Aren't you out walking with ") + crowd->name(walkWho) + "? Another day!";
+            else if (crowd->spirit(w)) r = "I can't go far from my place, you know that. But stay here with me a while?";
             else if (village.ailing(w)) r = "I'm not well enough for a walk today. Another time?";
             else if (crowd->guest(w)) r = "Let's sit a while first.";
             else if (crowd->workHours(w)) r = "I'd love to, but there's work to do. Ask me when I'm done.";
@@ -4965,6 +5041,12 @@ int main(int argc, char **argv) {
           const NpcBody &ns = crowd->body(talkNpc);
           TalkInfo ti{};
           ti.name = crowd->name(talkNpc); ti.age = crowd->age(talkNpc); ti.trait = crowd->trait(talkNpc);
+          if (const int sk = village.spiritAt(talkNpc); sk >= 0) {  // a spirit: who it is, for the model (no age, no village)
+            static const char *kWho[kSpirits] = {"the spirit of the forest, ancient, dreamy and gentle, an antlered woman with moth wings who speaks of trees, owls and deer",
+                                                 "the spirit of the lake, ancient, wise and calm, a pale man who stands on the water and speaks of depths, fish and weather",
+                                                 "the spirit of the traveller's own hearth, small, warm and full of jokes, who lives in their stove"};
+            ti.spirit = kWho[sk]; ti.trait = kWho[sk];
+          }
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
           if (village.job(talkNpc) != kJobNone) ti.job = kJobName[village.job(talkNpc)];
           ti.atWork = crowd->atWork(talkNpc) ? jobDoing(village.job(talkNpc), seasonOf(day)) : nullptr;
@@ -5940,7 +6022,7 @@ int main(int argc, char **argv) {
           const float tr = float(village.spiritTrust[spiritK]) / float(kSpiritMax);
           static const V3 kCol[kSpirits] = {V3{0.65f, 1.f, 0.45f}, V3{0.3f, 0.6f, 1.f}, V3{1.f, 0.5f, 0.18f}};
           L.pos = spiritPos; L.postY = L.pos.y; L.radius = spiritK == kSpiritHearth ? 0.08f : 0.2f;
-          L.emit = kCol[spiritK] * ((45.f + 55.f * tr) * (spiritK == kSpiritHearth ? 0.4f + 0.12f * std::sin(tAnim * 7.3f) * std::sin(tAnim * 3.1f) : 0.85f + 0.15f * std::sin(tAnim * 2.2f)));
+          L.emit = kCol[spiritK] * ((spiritShown ? 0.45f : 1.f) * (45.f + 55.f * tr) * (spiritK == kSpiritHearth ? 0.4f + 0.12f * std::sin(tAnim * 7.3f) * std::sin(tAnim * 3.1f) : 0.85f + 0.15f * std::sin(tAnim * 2.2f)));
         }
         if (std::memcmp(now, &world.state.lights[npcLight0], sizeof now) != 0) {
           std::memcpy(&world.state.lights[npcLight0], now, sizeof now);

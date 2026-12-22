@@ -1,15 +1,16 @@
 # saved game (F5 saves, F9 loads; delete to start over)
 # screenshot fixture (screenshots/render.sh 136_hearth_spirit, golden hearth_spirit): late at night in your house,
-# by the stove, the hearth spirit's trust at 1, firewood in the bag; PVC_AUTOSPIRIT=1 visits it (one more power)
-pos -6.6 3.2 39.0
+# by the stove, the hearth spirit's trust at 1 (Ember, beside it), firewood in the bag, seen through your own eyes;
+# PVC_AUTOTALK=1 PVC_AUTOGIVE=5 gives Ember the firewood (one more power)
+pos -7.6 3.2 38.4
 vel 0 0 0
 orbs 0 33554431
 won 0
 timer 0
 weather 2
 fly 0
-thirdperson 1
-view 0.6 -0.3
+thirdperson 0
+view 0.6 -0.75
 discovered 0
 day 5
 home 0

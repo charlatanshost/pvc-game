@@ -167,7 +167,7 @@ struct NpcMemory {
   int recallDay = -1;          // the last day they brought one up
   std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
   int interestSaid = 0;        // the interests of yours (kInterest bits) they've acted on: asked you to lend a hand (saved)
-  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend (saved)
+  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend; for spirit k itself, 64 << k: you've met it as a person (saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -384,6 +384,13 @@ enum { kSpiritForest = 0, kSpiritLake, kSpiritHearth, kSpirits };
 constexpr int kSpiritMax = 4;  // trust: one a night, with a gift
 [[maybe_unused]] static const char *kSpiritName[kSpirits] = {"the forest spirit", "the lake spirit", "the hearth spirit"};
 static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}, {kItemFish, kItemFlowers}, {kItemFirewood, -1}};  // (-1: any dish you've cooked)
+// The spirits as people (once they trust you, they take a shape you can talk to: villagers at the end of
+// the list, joined the day your magic woke, main.cpp). Their names, natures (kTrait), what they can't
+// abide, and their shape: the forest's a tall antlered woman with moth wings, the lake's a pale man, the
+// hearth's a short, ember-skinned woman with faun horns (bold: she may ask you first).
+static const char *kSpiritPerson[kSpirits] = {"Sylva", "Marin", "Ember"};
+constexpr int kSpiritTrait[kSpirits] = {kTraitDreamy, kTraitWise, kTraitJoker};
+constexpr int kSpiritDislikes[kSpirits] = {kItemFirewood, kItemMushrooms, kItemFish};
 static const char *kSpiritSays[kSpirits][kSpiritMax + 1] = {
     {"The light shrinks back among the trees, watching you. Perhaps it would like something from the woods.",
      "The light trembles, then a voice like leaves: 'You came gently. Come again.'",
@@ -958,10 +965,12 @@ struct VillageCtx {
   std::vector<int> traits;           // villager i's nature (kTrait; empty: all cheerful)
   int traitOf(int i) const { return size_t(i) < traits.size() ? traits[size_t(i)] : 0; }
   int groupOf(int i) const { return size_t(i) < group.size() ? group[size_t(i)] : 0; }
-  // the villagers of i's village (i among them), in order
+  std::vector<signed char> spirits;  // villager i is spirit k (kSpirits), else -1 (empty: none)
+  int spiritOf(int i) const { return i >= 0 && size_t(i) < spirits.size() ? spirits[size_t(i)] : -1; }
+  // the villagers of i's village (i among them), in order (not the spirits: they keep to their own places)
   std::vector<int> neighbours(int i) const {
     std::vector<int> v;
-    for (int j = 0; j < int(names.size()); ++j) if (groupOf(j) == groupOf(i)) v.push_back(j);
+    for (int j = 0; j < int(names.size()); ++j) if (groupOf(j) == groupOf(i) && (spiritOf(j) < 0 || j == i)) v.push_back(j);
     return v;
   }
   // j's village as people in i's say it ("" if it's the same one, or has no name)
@@ -1065,6 +1074,8 @@ struct Village {
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
   int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
+  int spiritJoin = -1;  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
+  int spiritNpc[kSpirits] = {-1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
   std::string spiritWhere, lakeWhere;  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
@@ -1187,8 +1198,11 @@ struct Village {
   std::vector<HomePiece> pieces;  // furniture you made (kPieceKinds), placed or the one you're carrying
 
   // What villager i likes and dislikes (gift items, different), from the world seed.
-  static int likes(const VillageCtx &c, int i) { return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
+  static int likes(const VillageCtx &c, int i) {
+    if (const int k = c.spiritOf(i); k >= 0) return kSpiritLikes[k][0];
+    return kGiftItems[talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount)]; }
   static int dislikes(const VillageCtx &c, int i) {
+    if (const int k = c.spiritOf(i); k >= 0) return kSpiritDislikes[k];
     const uint32_t a = talkHash(c.seed * 31u + uint32_t(i) * 7717u) % uint32_t(kGiftCount),
                    b = 1u + talkHash(c.seed * 53u + uint32_t(i) * 337u) % uint32_t(kGiftCount - 1);
     return kGiftItems[(a + b) % uint32_t(kGiftCount)];
@@ -1310,6 +1324,8 @@ struct Village {
     if (k == kSpellSky) return spiritTrust[kSpiritLake] >= 2;
     return k >= 0 && k < kSpells && kSpellLearn[k] >= 0 && brewed >= kSpellLearn[k];
   }
+  // Which spirit villager i is (-1: a villager); spiritNpc is set by main.cpp as they join.
+  int spiritAt(int i) const { for (int k = 0; k < kSpirits; ++k) if (i >= 0 && spiritNpc[k] == i) return k; return -1; }
   bool forestFriend() const { return spiritTrust[kSpiritForest] >= kSpiritMax; }
   bool lakeFriend() const { return spiritTrust[kSpiritLake] >= kSpiritMax; }
   int powerMax() const { return kPowerMax + (spiritTrust[kSpiritHearth] >= 2) + (spiritTrust[kSpiritHearth] >= kSpiritMax); }
@@ -1328,11 +1344,16 @@ struct Village {
     if (spiritNight[k] == night) { line = spiritTrust[k] > 0 ? "It hums softly, glad of you. Come again tomorrow night." : kSpiritSays[k][0]; return 0; }
     bag.resize(size_t(kItemKinds));
     const int gift = spiritGift(k);
-    if (gift < 0) {
+    if (gift >= 0) return spiritTake(k, night, gift, line);
+    {
       line = spiritTrust[k] == 0 ? kSpiritSays[k][0] : std::string(k == kSpiritHearth ? "The fire crackles, hopeful. It would like " : "It drifts close, then away. It would like ") + kErrandItems[kSpiritLikes[k][0]][1] + " or " +
                                                          (kSpiritLikes[k][1] >= 0 ? kErrandItems[kSpiritLikes[k][1]][1] : "something you've cooked") + ".";
       return 1;
     }
+  }
+  // Spirit k takes `gift` from your bag tonight: trust up (or, at full trust, it's simply glad), and what it says.
+  int spiritTake(int k, int night, int gift, std::string &line) {
+    bag.resize(size_t(kItemKinds));
     --bag[size_t(gift)];
     spiritNight[k] = night;
     if (spiritTrust[k] >= kSpiritMax) { line = std::string("You leave the ") + kErrandItems[gift][1] + ". The light brightens, warm as an old friend."; return 2; }
@@ -1469,7 +1490,7 @@ struct Village {
       NpcNeed &d = needs[size_t(i)];
       uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u);
       if (d.kind != kNeedNone || (h & 0xffu) > 120u) continue;  // about half of them, each day
-      if (givesErrand(i) || young(c, i)) continue;  // (children: no needs to see to)
+      if (givesErrand(i) || young(c, i) || c.spiritOf(i) >= 0) continue;  // (children, the spirits: no needs to see to)
       int kinds[kNeedKinds + 1], nk = 0;
       const bool fetch = c.poiX.size() == c.pois.size() && !c.pois.empty();
       std::vector<int> nb = c.neighbours(i);  // (friends and neighbours: in their own village; grown)
@@ -1514,7 +1535,7 @@ struct Village {
       if ((h & 0xffu) < 110u) {  // about 2 days in 5
         int cand[64], nc = 0;
         for (int i = 0; i < n && nc < 64; ++i)
-          if (level(i) >= 2 && !young(c, i) && needs[size_t(i)].kind != kNeedSick && !(meetDay == c.day && (i == meetA || i == meetB)) && c.groupOf(i) == c.homeGroup) cand[nc++] = i;
+          if (level(i) >= 2 && !young(c, i) && c.spiritOf(i) < 0 && needs[size_t(i)].kind != kNeedSick && !(meetDay == c.day && (i == meetA || i == meetB)) && c.groupOf(i) == c.homeGroup) cand[nc++] = i;
         if (nc) { visitor = cand[(h >> 8) % uint32_t(nc)]; visitDay = c.day; visitDone = 0; }
       }
     }
@@ -1801,6 +1822,7 @@ struct Village {
     if (storyGreeting(c, i, s)) return true;  // a story moves on
     if (jealousLine(c, i, s)) return true;    // your sweetheart saw you with someone
     if (sweetLine(c, i, s)) return true;      // your sweetheart
+    if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
@@ -2269,6 +2291,20 @@ struct Village {
   }
   bool giveOne(const VillageCtx &c, int i, int item, TalkSpecial &s) {
     if (item < 0 || item >= kItemKinds || bag[size_t(item)] <= 0 || size_t(i) >= mem.size()) return false;
+    if (const int k = spiritAt(i); k >= 0) {  // a spirit, given what it loves, once a night: its trust grows (what it teaches, gives)
+      const bool liked = item == kSpiritLikes[k][0] || item == kSpiritLikes[k][1] || (kSpiritLikes[k][1] < 0 && isDish(item));
+      const int night = nightOf(c.day, c.hour);
+      if (liked && spiritNight[k] != night) {
+        std::string line;
+        spiritTake(k, night, item, line);
+        NpcMemory &m = mem[size_t(i)];
+        m.friendship = std::min(100, m.friendship + kFriendLiked); m.giftDay = c.day;
+        remember(i, kMemGift, c.day, item);
+        s = {line, "", {}, -1}; s.writtenOnly = true;
+        giftItem = giftFrom = -1;
+        return true;
+      }
+    }
     bringForward(i);
     --bag[size_t(item)];
     if (isDish(item)) ++life.dishGifts;
@@ -2710,6 +2746,22 @@ struct Village {
   bool secondLine(const VillageCtx &c, int i, TalkSpecial &s, bool remind = true) {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[256];
+    if (const int k = c.spiritOf(i); k >= 0) {  // a spirit: what it knows (not the village's news), a new thing each time
+      static const char *kLore[kSpirits][6] = {
+          {"The oldest oak on this hill was an acorn when the first boat came over the water.", "Foxes dream of chickens. Deer dream of running. Owls don't dream - they're too busy listening.",
+           "When the bluebells come, the whole wood holds its breath. Come see them with me.", "Mushrooms are the wood talking to itself under the ground. It gossips terribly.",
+           "Villagers carve their names in my birches. I don't mind. It tickles.", "I sang the first nightingale its song. It's been showing off ever since."},
+          {"There's a pike in the deep middle as old as the village. She and I don't talk.", "Rain is only the lake visiting the sky. It always comes home.",
+           "The fishers think I don't see them tip their hats. I see. I'm fond of them for it.", "In winter I sleep under the ice, and dream of summer swimmers.",
+           "Fog is me, reaching up to see the stars better.", "Drop a flower on the water and I'll know what you wished. Don't tell anyone."},
+          {"Your kettle thinks it's the most important thing in the house. Don't tell it about me.", "Ashes are just fire having a rest.",
+           "Knock knock. Who's there? Embers. Embers who? Em-bers-t into flames! Hee.", "The mice in your wall are very polite. They say good night.",
+           "Pine logs crackle, oak logs sing. Birch logs gossip.", "If you whistle in the chimney, the wind whistles back. Try it!"}};
+      const uint32_t h = talkHash(uint32_t(m.talks) * 2654435761u + uint32_t(c.day) * 31u + uint32_t(i));
+      s = {kLore[k][h % 6u], "", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
     if (remind && reminder(c, i, s)) return true;
     if (upset(i)) {  // no news for you just now
       s = {c.traitOf(i) % 10 == kTraitShy ? "I... I'd rather not talk just now." : "I'd rather not talk just now, if it's all the same to you.",
@@ -2963,7 +3015,7 @@ struct Village {
             c.midwinter >= 2 ? "Midwinter night - the bonfire, the singing." : "Market day! Always lively.";
     }
     md.score = s;
-    const bool late = c.hour >= 21.5f || c.hour < 6.5f;
+    const bool late = (c.hour >= 21.5f || c.hour < 6.5f) && c.spiritOf(i) < 0;  // (a spirit: the night is its day)
     const NpcMemory *m = size_t(i) < mem.size() ? &mem[size_t(i)] : nullptr;
     if (m && std::abs(lift) >= 8 && m->liftKind != kMoodContent) {  // what just happened, first
       md.kind = lift >= 25 ? kMoodElated : m->liftKind;
@@ -3266,6 +3318,7 @@ struct Village {
   bool canCourt(const VillageCtx &c, int a, int b) const {
     const int n = int(c.names.size());
     if (a == b || a < 0 || b < 0 || a >= n || b >= n || a == sweet || b == sweet) return false;  // (yours is taken)
+    if (c.spiritOf(a) >= 0 || c.spiritOf(b) >= 0) return false;  // (the spirits keep to themselves: only you)
     if (c.groupOf(a) != c.groupOf(b) || ageOf(c, a) < 20.f || ageOf(c, b) < 20.f || std::fabs(ageOf(c, a) - ageOf(c, b)) > 15.f) return false;
     if (partnerOf(c, a) >= 0 || partnerOf(c, b) >= 0) return false;
     if (heartOf(c, a) == kHeartFriends || heartOf(c, b) == kHeartFriends) return false;  // (not the courting kind)
@@ -3465,7 +3518,13 @@ struct Village {
     }
     r.npcExpr = tr == kTraitShy ? kExprShy : kExprLaugh; r.npcGest = kGestHug; r.playerGest = kGestHug; r.playerExpr = kExprHappy;
     addLift(i, now, 35, kMoodElated);
-    if (sweet == i) {  // engaged: the wedding on the green, a few days on
+    if (sweet == i && c.spiritOf(i) >= 0) {  // a spirit: no wedding on the green (it can't leave its place) - wed here and now, by night
+      sweetStage = kEngaged; sweetMarry(c);
+      static const char *kWed[kSpirits] = {"Yes. Then let the wood be our witness - the owls, the old oaks, the stars between them. There: we're wed. Spirit-fashion.",
+                                           "Yes. Take my hand - the lake will remember this as long as there's water in it. There. We're wed, you and I.",
+                                           "Yes! Yes yes yes! Hold my hands - over the hearthstone, that's how my kind do it. There! We're wed. I'm going to crackle all night."};
+      r.line = kWed[c.spiritOf(i)];
+    } else if (sweet == i) {  // engaged: the wedding on the green, a few days on
       sweetStage = kEngaged; sweetDay = c.day; sweetWed = wedDayFrom(c.day);
       for (const Couple &k : couples) if (k.stage == kEngaged && k.wedDay == sweetWed) sweetWed = wedDayFrom(sweetWed);
       r.line = invited ? "You said yes! Oh - I've been carrying that question about for days!" : "Yes! Yes, of course! Oh, wait till everyone hears!";
@@ -3535,6 +3594,7 @@ struct Village {
   // dreamy, wise, practical and curious, one in twelve of the rest); the shy, worriers, wise and practical are
   // mostly slow to warm (others now and then); the rest steady
   static int heartOf(const VillageCtx &c, int i) {
+    if (c.spiritOf(i) >= 0) return c.spiritOf(i) == kSpiritForest ? kHeartSlow : c.spiritOf(i) == kSpiritHearth ? kHeartBold : kHeartSteady;  // (Ember: bold)
     if (romanceBold(c, i)) return kHeartBold;
     const int tr = c.traitOf(i) % 10;
     const uint32_t h = talkHash(c.seed * 0x85EBCA6Bu + uint32_t(i) * 0xC2B2AE35u + 7u);
@@ -4270,6 +4330,11 @@ struct Village {
   }
   int familyAct(const VillageCtx &c, int i, SocialResult &r, bool invited) {
     r = SocialResult{};
+    if (c.spiritOf(i) >= 0) {  // (a spirit: not as you'd have one)
+      r.res = 2; r.npcExpr = kExprShy; r.npcGest = kGestShrug;
+      r.line = "A child? Oh, love... spirits aren't born that way. But the wood is full of little ones who need looking after - and so are you.";
+      return 2;
+    }
     const int can = familyCan(c, i);
     if (can == 2 || (can == 1 && !invited)) {
       r.res = 2; r.npcExpr = kExprShy; r.npcGest = kGestShrug;
@@ -4715,7 +4780,7 @@ struct Village {
   }
   // Can villager i be asked (the talk menu's 0)? A neighbour of your house's village, grown, met, not on a trip
   bool canInvite(const VillageCtx &c, int i) const {
-    return c.home && homeOwned() && size_t(i) < mem.size() && mem[size_t(i)].talks > 0 && !young(c, i) && !passed(i) && c.groupOf(i) == c.homeGroup;
+    return c.home && homeOwned() && size_t(i) < mem.size() && mem[size_t(i)].talks > 0 && !young(c, i) && !passed(i) && c.groupOf(i) == c.homeGroup && c.spiritOf(i) < 0;
   }
   // You ask villager i to your party: 1 yes, 0 no thank you, -1 can't be asked. Their answer goes by how well you
   // know them, how they like company, their mood and nature; your sweetheart and close friends always come.
@@ -4848,6 +4913,44 @@ struct Village {
       }
     }
     if (!w[0]) return false;
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  // A spirit's hello: the first time you meet it as a person, then by how close you are (and, before tonight's
+  // gift, a hint at what it would like). In its own voice: never reworded.
+  bool spiritHello(const VillageCtx &c, int i, TalkSpecial &s) {
+    const int k = c.spiritOf(i);
+    if (k < 0 || size_t(i) >= mem.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    static const char *kFirst[kSpirits] = {
+        "So. Now you see me as I am. I'm Sylva - the wood's own. You came softly, night after night; I don't forget that.",
+        "You can see me now? Good. I'm Marin. I've watched you at the water's edge. Sit with me a while, if you like.",
+        "Oh! You can see me! I'm Ember. I live in your stove - well, I'm your stove's, really. Hello, hello!"};
+    static const char *kSays[kSpirits][4][2] = {
+        {{"The owls told me you were coming.", "Hush... listen. The birches are talking in their sleep."},
+         {"You're back. The wood is glad of you - and so am I.", "Walk with me a moment? The night smells of rain and pine."},
+         {"There you are. I kept the glade warm for you.", "I watched the deer by moonlight and thought of you."},
+         {"My dear one. The whole wood leans toward you when you come.", "Stay till the stars turn. I've so much to show you."}},
+        {{"The water is still tonight. Can you hear how deep it is?", "You've come to the edge again. Most folk don't."},
+         {"Ah, you. The fish have been asking after you.", "The moon's on the water. It's the best hour for talking."},
+         {"I've been waiting. The lake has been restless without you.", "Come, sit by the water. Tell me about your day."},
+         {"There you are, my heart. The whole lake is calm when you're here.", "I'd follow you up the river if I could."}},
+        {{"Is it late? I lose track, in the fire.", "Psst! Your kettle's been grumbling about you."},
+         {"You're home! Did you bring me a log? A little log?", "I warmed your boots. You're welcome."},
+         {"My favourite person in the whole house! Which is only you. Still counts!", "Sit, sit. Tell me everything. I'll crackle at the good bits."},
+         {"Best friend! This house is the happiest house. I can tell. I'm the stove.", "I'll keep the fire up all night for you. I always do."}}};
+    char w[240];
+    if (!(m.spiritTold & (64 << k))) { m.spiritTold |= 64 << k; snprintf(w, sizeof w, "%s", kFirst[k]); }
+    else {
+      const int lv = std::clamp(level(i), 0, 3);
+      const uint32_t h = talkHash(uint32_t(c.day) * 31u + uint32_t(i) * 7u);
+      std::string t = kSays[k][lv][h & 1u];
+      if (spiritNight[k] != nightOf(c.day, c.hour) && spiritTrust[k] < kSpiritMax)
+        t += k == kSpiritHearth ? " (It eyes your bag hopefully: firewood, or something you've cooked.)"
+           : k == kSpiritLake ? " (A gift of fish or wildflowers would please it.)" : " (It would love mushrooms or berries.)";
+      snprintf(w, sizeof w, "%s", t.c_str());
+    }
     s = {w, "", {}, -1};
     s.writtenOnly = true;
     return true;
@@ -5040,6 +5143,21 @@ struct Village {
     return o;
   }
   void askAbout(const VillageCtx &c, int i, int what, TalkSpecial &s) {
+    if (const int k = c.spiritOf(i); k >= 0 && what != kAskYou && what != kAskCourting) {  // a spirit, about itself
+      static const char *kAns[kSpirits][3] = {
+          {"Family? The wood is my family. Every fern and fox in it.", "Me? I'm as old as the oldest oak here, and younger than this spring's leaves. I dream a great deal.",
+           "Friends... the owls, the deer. And you, now. Folk in the village tell stories of me, but they don't come."},
+          {"I had a sister once - the river. She ran off to the sea long ago.", "I'm the lake's patience, mostly. I've watched this valley a very long time. I listen more than I talk.",
+           "The fish, the herons. The fishers who tip their hats to the water. And you."},
+          {"Every hearth has one of us. We're all cousins, sort of. We don't visit much. Too far to walk, too small to try!",
+           "I'm Ember! I'm small, I'm warm, and I'm extremely good at being a fire. I tell jokes. Some are good.",
+           "You! And the kettle, on good days. The kettle's moody."}};
+      const int a = what == kAskFamily ? 0 : what == kAskSelf ? 1 : 2;
+      if (what == kAskSelf && size_t(i) < mem.size()) mem[size_t(i)].tasteKnown |= 8;
+      s = {kAns[k][a], "", {}, -1};
+      s.writtenOnly = true;
+      return;
+    }
     if (what == kAskFamily) askFamily(c, i, s);
     else if (what == kAskSelf) askSelf(c, i, s);
     else if (what == kAskFriends) askFriends(c, i, s);
@@ -5072,6 +5190,7 @@ struct Village {
   int chatsTogether = 0;                          // (varies the rolls)
   static int relBase(const VillageCtx &c, int i, int j) {
     if (i == j) return 100;
+    if (c.spiritOf(i) >= 0 || c.spiritOf(j) >= 0) return 0;  // (the spirits and the villagers: strangers to each other)
     const int a = std::min(i, j), b = std::max(i, j);
     int r = int(talkHash(c.seed * 0x27D4EB2Du + uint32_t(a) * 7919u + uint32_t(b) * 104729u) % 61u) - 20;  // -20..40
     if (c.groupOf(a) == c.groupOf(b)) r += 12;  // neighbours know each other
