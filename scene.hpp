@@ -452,7 +452,7 @@ static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, Sur
   nOut = {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};
   if (surf) {
     *surf = evalMaterial(MaterialView{hv.mats, hv.texs, hv.texels}, h.mat, h.tu, h.tv);
-    if (back && h.mat == hv.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; }  // (inside the mouth)
+    if (back && h.mat == hv.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; surf->emissive = V3{0, 0, 0}; }  // (inside the mouth)
   }
   return true;
 }

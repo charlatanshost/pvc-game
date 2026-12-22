@@ -506,7 +506,7 @@ marvel when you're its friend. `PVC_AUTOSPIRIT=1` presses E at the spirit on fra
 Running means holding Shift (or the test's run): walk, and it stays.
 
 **The spirits as people.** Once a spirit trusts you (its first gift), it shows you its shape: a MakeHuman
-person at its place, its light over its head. Sylva, the forest's, is a tall antlered woman with moth
+person at its place, its light over its head, its skin and hair glowing softly in its own color (`PVC_SPIRITGLOW=x` sets the strength; 0 none). Sylva, the forest's, is a tall antlered woman with moth
 wings in a long green dress; Marin, the lake's, a pale man in a robe who stands on the water; Ember, the
 hearth's, a short woman with faun horns in a tunic who sits on the hearthstone a step aside from the stove (at the stove
 itself E still cooks). From then on E talks to them like anyone: their own hellos, and things only they

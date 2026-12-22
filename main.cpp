@@ -110,6 +110,7 @@ static HumanShape humanShapeOf(const CharacterParams &c) {
 static HumanLook humanLookOf(const CharacterParams &c) {
   HumanLook L;
   L.shape = humanShapeOf(c);
+  L.glow = c.glow;
   L.height = c.height;
   const bool female = c.sex > 0.5f;
   const Wardrobe &W = wardrobe();
@@ -2687,6 +2688,8 @@ int main(int argc, char **argv) {
     for (int &w : p.wear) w = 0;
     for (int &sh : p.shape) sh = 0;
     p.facialHair = kFaceNone; p.hat = kHatNone; p.glasses = kGlassesNone; p.shoes = kShoeBare; p.scarf = false; p.age = 30.f; p.weight = 0.f; p.asMade = 0;
+    static const float kGlow[kSpirits] = {0.3f, 0.2f, 0.25f};  // (their skin and hair give a little light: wavefront.hpp squares the albedo for it)
+    p.glow = getenv("PVC_SPIRITGLOW") ? float(atof(getenv("PVC_SPIRITGLOW"))) : kGlow[k];
     if (k == kSpiritForest) {
       p.sex = 1.f; p.height = 1.86f; p.build = 0.8f; p.muscle = 0.3f;
       p.colors[kPartSkin] = V3{0.62f, 0.74f, 0.52f}; p.colors[kPartHair] = V3{0.25f, 0.42f, 0.16f}; p.colors[kPartEyes] = V3{0.75f, 0.6f, 0.15f};

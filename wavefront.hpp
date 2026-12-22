@@ -468,7 +468,7 @@ class WavefrontPT {
         hn[i] = characterNormal(characterRef(who), ro + rd * th);
       }
       V3 nH; SurfaceProps sH; int hw = 0;  // MakeHuman bodies (human.hpp), when on: the surface here (charSurface skips it)
-      if (humanHit(ro, rd, tEnd, th, nH, &sH, false, &hw)) { ht[i] = th; hm[i] = 7; hmm[i] = hw; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.metallic, sH.roughness}; }
+      if (humanHit(ro, rd, tEnd, th, nH, &sH, false, &hw)) { ht[i] = th; hm[i] = 7; hmm[i] = hw; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.emissive.x > 0.f ? -sH.emissive.x : sH.metallic, sH.roughness}; }  // (a glow: as a negative metallic)
     }));
   }
   void shadowNpc(const int *cnt) {
@@ -716,6 +716,7 @@ class WavefrontPT {
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
           SurfaceProps sp = mat == 7 || mat == 17 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
                                      : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
+          if (mat == 7 && sp.metallic < 0.f) { sp.emissive = mul(sp.albedo, sp.albedo) * -sp.metallic; sp.metallic = 0.f; }  // a glowing body (a spirit's skin, hair: albedo squared keeps its hue)
           seasonSurface(sp, mat, p, nn);  // snow (winter)
           if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gWorld.get().sky.furnace) { sp.albedo = V3{1, 1, 1}; sp.metallic = 0.f; sp.emissive = V3{0, 0, 0}; }  // white furnace test

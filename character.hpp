@@ -83,6 +83,7 @@ struct CharacterParams {
   // their slot's color unless asMade (their own colors); a hat or shoes show only when worn (hat, shoes above)
   int wear[kNumWear] = {};
   int asMade = 0;
+  float glow = 0.f;  // skin and hair give light: emission = their color x this (a spirit's; MakeHuman bodies only)
   // shape targets (wardrobe.hpp ShapeSlot): per slot the target + 1 (0: none) and its strength (0..1)
   int shape[kNumShape] = {};
   float shapeAmt[kNumShape] = {};

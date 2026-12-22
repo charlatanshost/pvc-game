@@ -891,6 +891,7 @@ struct HumanLook {
   std::string eyes = "brown";
   std::string hair; V3 hairColor{0.1f, 0.07f, 0.05f};
   std::string brows = "eyebrow001", lashes = "eyelashes01";
+  float glow = 0.f;  // skin, hair and brows give light: their color x this (wavefront.hpp: carried as a negative metallic)
   // what's worn: clothes/<dir>/<dir>.mhclo in the system assets, or (dir with a '/') <dir>.mhclo under the assets' root;
   // tint: the texture's brightness x top (pieces on the legs: bottom); flat: the color alone (a printed pattern
   // that would show through); part: 0 all of it, 1 only its top (a shirt from a whole outfit), 2 only its bottom
@@ -1021,11 +1022,12 @@ struct HumanAssets {
   }
   // (shared by every body: the same one again is the same index, so rebuilding a body doesn't grow the list)
   std::unordered_map<std::string, int> matByKey;
-  int material(int baseTex, V3 color, float rough, int normTex = -1, bool cutout = false) {
-    char key[160];
-    snprintf(key, sizeof key, "%d %.3f %.3f %.3f %.2f %d %d", baseTex, color.x, color.y, color.z, rough, normTex, int(cutout));
+  int material(int baseTex, V3 color, float rough, int normTex = -1, bool cutout = false, float glow = 0.f) {
+    char key[176];
+    snprintf(key, sizeof key, "%d %.3f %.3f %.3f %.2f %d %d %.3f", baseTex, color.x, color.y, color.z, rough, normTex, int(cutout), glow);
     if (auto it = matByKey.find(key); it != matByKey.end()) return it->second;
     Material m; m.baseColor = color; m.roughness = rough; m.metallic = 0.f; m.baseTex = baseTex; m.normTex = normTex;
+    m.emissive = V3{glow, glow, glow};  // (a glow: gray, its strength; what's lit is the albedo's color, wavefront.hpp)
     if (cutout) m.alphaCutoff = 0.5f;
     mats.set.mats.push_back(m);
     return matByKey[key] = int(mats.set.mats.size()) - 1;
@@ -1151,11 +1153,11 @@ struct HumanAssets {
     }
     if (!L.hair.empty()) {
       const std::string rel = L.hair.find('/') != std::string::npos ? L.hair + ".mhclo" : "hair/" + L.hair + "/" + L.hair + ".mhclo";
-      wear(rel, material(proxyTex(rel, false, true), L.hairColor * 2.f, 0.45f, proxyTex(rel, true, false), true), false);
+      wear(rel, material(proxyTex(rel, false, true), L.hairColor * 2.f, 0.45f, proxyTex(rel, true, false), true, L.glow), false);
     }
     if (!L.brows.empty()) {
       const std::string rel = L.brows.find('/') != std::string::npos ? L.brows + ".mhclo" : "eyebrows/" + L.brows + "/" + L.brows + ".mhclo";
-      wear(rel, material(proxyTex(rel, false, true), L.hairColor * 1.6f, 0.6f, -1, true), false);
+      wear(rel, material(proxyTex(rel, false, true), L.hairColor * 1.6f, 0.6f, -1, true, L.glow), false);
     }
     if (!L.lashes.empty()) {
       const std::string rel = L.lashes.find('/') != std::string::npos ? L.lashes + ".mhclo" : "eyelashes/" + L.lashes + "/" + L.lashes + ".mhclo";
@@ -1190,7 +1192,7 @@ struct HumanAssets {
         auto ch = [&](float want, float have) { return std::fmin(Lr * std::sqrt(want / std::fmax(have, 1e-4f) / Lr), 3.f); };
         tint = {ch(c.x, mu.x), ch(c.y, mu.y), ch(c.z, mu.z)};
       }
-      const int skinMat = material(skinTex, tint, 0.5f);
+      const int skinMat = material(skinTex, tint, 0.5f, -1, false, L.glow);
       m.skinMat = skinMat;
       std::vector<std::array<int, 8>> faces;
       for (const auto &f : pack.faces) if (f.part == kHumanSkin) faces.push_back({f.v[0], f.v[1], f.v[2], f.v[3], f.t[0], f.t[1], f.t[2], f.t[3]});
