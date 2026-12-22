@@ -384,7 +384,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       int i = -1, b = 0;
       if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
-        d.village.mem[size_t(i)].spiritTold = b == 2 ? 1 | 8 : std::clamp(b, 0, 511);  // (bits; an old save's 2: the forest's told and marvelled - a 2 alone can't happen now)
+        d.village.mem[size_t(i)].spiritTold = b == 2 ? 1 | 8 : std::clamp(b, 0, 2047);  // (bits; an old save's 2: the forest's told and marvelled - a 2 alone can't happen now)
       }
     }
     else if (!strcmp(key, "interest")) {

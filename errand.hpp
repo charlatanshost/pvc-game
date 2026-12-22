@@ -167,7 +167,7 @@ struct NpcMemory {
   int recallDay = -1;          // the last day they brought one up
   std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
   int interestSaid = 0;        // the interests of yours (kInterest bits) they've acted on: asked you to lend a hand (saved)
-  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend; for spirit k itself, 64 << k: you've met it as a person (saved)
+  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend; for spirit k itself, 64 << k: you've met it as a person; 512: had their say about you courting a spirit, 1024: marrying one (saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -393,10 +393,10 @@ constexpr int kSpiritTrait[kSpirits] = {kTraitDreamy, kTraitWise, kTraitJoker};
 constexpr int kSpiritDislikes[kSpirits] = {kItemFirewood, kItemMushrooms, kItemFish};
 // Each spirit's own thing to do together (it takes kSocPicnic's place in DO SOMETHING...: spirits don't
 // eat): once a night, sitting with them a while (socialSecs) as they talk
-static const char *kSpiritAct[kSpirits] = {"WATCH THE STARS", "LISTEN TO THE LAKE", "TELL FIRE STORIES"};
-static const char *kSpiritActDoing[kSpirits] = {"STARGAZING WITH ", "LISTENING TO THE LAKE WITH ", "FIRE STORIES WITH "};
-static const char *kSpiritActDone[kSpirits] = {"YOU WATCHED THE STARS WITH ", "YOU LISTENED TO THE LAKE WITH ", "YOU TRADED FIRE STORIES WITH "};
-static const char *kSpiritActMem[kSpirits] = {"STARGAZING", "LISTENING TO THE LAKE", "FIRE STORIES"};
+[[maybe_unused]] static const char *kSpiritAct[kSpirits] = {"WATCH THE STARS", "LISTEN TO THE LAKE", "TELL FIRE STORIES"};
+[[maybe_unused]] static const char *kSpiritActDoing[kSpirits] = {"STARGAZING WITH ", "LISTENING TO THE LAKE WITH ", "FIRE STORIES WITH "};
+[[maybe_unused]] static const char *kSpiritActDone[kSpirits] = {"YOU WATCHED THE STARS WITH ", "YOU LISTENED TO THE LAKE WITH ", "YOU TRADED FIRE STORIES WITH "};
+[[maybe_unused]] static const char *kSpiritActMem[kSpirits] = {"STARGAZING", "LISTENING TO THE LAKE", "FIRE STORIES"};
 static const char *kSpiritActSays[kSpirits][4] = {
     {"Sit. No - lie back, the grass won't mind. Now look up.",
      "That bright one is the Heron. She walks the sky all summer, looking for the moon's lost fish.",
@@ -1842,6 +1842,7 @@ struct Village {
     if (jealousLine(c, i, s)) return true;    // your sweetheart saw you with someone
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
+    if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
@@ -4917,6 +4918,46 @@ struct Village {
       if (companyOf(c, i) == kCompanyClose) m.friendship = std::max(0, m.friendship - 2);  // (the ones who love company: a little put out)
     } else return false;
     m.partySaid = c.day;
+    s = {w, "", {}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
+  // You're courting a spirit, or married to one: each grown villager who knows you has their say once
+  // (and once more when you wed), by their nature. Those fond of magic think the better of you for it
+  // (+2), those who mistrust it a little less (-2); the rest just talk.
+  bool spiritLoveLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (sweet < 0 || size_t(i) >= mem.size() || i == sweet || c.spiritOf(i) >= 0) return false;
+    const int k = c.spiritOf(sweet);
+    if (k < 0 || level(i) < 1 || ageOf(c, i) < 16.f) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const bool wed = sweetStage == kMarried;
+    const int bit = wed ? 1024 : 512;
+    if (m.spiritTold & bit) return false;
+    const int tr = c.traitOf(i) % 10, taste = magicTaste(tr);
+    const char *nm = kSpiritPerson[k];
+    static const char *kWhat[kSpirits] = {"the forest spirit", "the lake spirit", "a hearth spirit"};
+    char w[320];
+    if (wed) {
+      if (taste < 0) snprintf(w, sizeof w, tr == kTraitWorrier ? "Married to %s... I do hope you know what you've done. The old tales never end the same way twice."
+                                          : "Wed to a spirit. Well. It's your life. I'll not pretend I understand it.", nm);
+      else if (taste > 0) snprintf(w, sizeof w, "You married %s! There hasn't been a wedding like that since the old songs. I'm so glad for you both.", nm);
+      else if (tr == kTraitJoker) snprintf(w, sizeof w, "Married to %s! Does %s at least do the dishes? No? Spirits. Typical.", nm, k == kSpiritLake ? "he" : "she");
+      else snprintf(w, sizeof w, "Married to %s! The whole village is still talking about it. Congratulations - I think!", nm);
+    } else {
+      if (taste < 0) {
+        if (tr == kTraitWorrier) snprintf(w, sizeof w, "You and %s? Oh, do be careful. My gran said folk who love the fair ones forget their own kind, and wander off one night for good.", nm);
+        else if (tr == kTraitGrumpy) snprintf(w, sizeof w, "Courting %s, I hear. It isn't natural. Find yourself someone with a proper pair of boots.", kWhat[k]);
+        else snprintf(w, sizeof w, "Walking out with %s? What do you even do of an evening? It can't come to supper. I'd think hard, if I were you.", kWhat[k]);
+      } else if (taste > 0) {
+        if (tr == kTraitDreamy) snprintf(w, sizeof w, "You and %s! It's like something out of the old songs. Do you think it'll teach you to hear the trees?", nm);
+        else if (tr == kTraitCurious) snprintf(w, sizeof w, "You're courting %s? Then tell me everything: does %s sleep? Feel the cold? Have a favourite color?", nm, k == kSpiritLake ? "he" : "she");
+        else snprintf(w, sizeof w, "So it's %s, is it? Spirits love long and well, they say. Be kind to %s, and it'll be kind to you.", nm, k == kSpiritLake ? "him" : "her");
+      } else if (tr == kTraitJoker) snprintf(w, sizeof w, "Courting %s! Bring %s to the feast - we'll save a seat by the %s.", nm, k == kSpiritLake ? "him" : "her", k == kSpiritLake ? "well" : k == kSpiritHearth ? "fire" : "flowers");
+      else if (tr == kTraitShy) snprintf(w, sizeof w, "I, um... I heard about you and %s. That's... I think that's lovely, actually.", nm);
+      else snprintf(w, sizeof w, "You and %s? Well! The whole village is talking. Can't say I saw that coming.", nm);
+    }
+    m.spiritTold |= bit | (wed ? 512 : 0);
+    if (taste) m.friendship = std::clamp(m.friendship + 2 * taste, 0, 100);
     s = {w, "", {}, -1};
     s.writtenOnly = true;
     return true;

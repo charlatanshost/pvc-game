@@ -2751,7 +2751,7 @@ int main(int argc, char **argv) {
         crowd->setSpirit(i, false, spiritHome[sk]);
         families.addNewcomer(i, "", -1);
         npcHouse0.push_back(-1);
-        village.resize(crowd->count());
+        village.resize(std::max(crowd->count(), int(village.mem.size())));  // (only ever grows here: a save's memories of those yet to rejoin are kept)
         continue;
       }
       if (k < 0) {  // a newcomer: at their door, with a family of their own (or their partner's)
@@ -2765,7 +2765,7 @@ int main(int argc, char **argv) {
         nc.npc = i;
         families.addNewcomer(i, nc.surname, pn);
         npcHouse0.push_back(nc.house);
-        village.resize(crowd->count());
+        village.resize(std::max(crowd->count(), int(village.mem.size())));  // (only ever grows here: a save's memories of those yet to rejoin are kept)
         continue;
       }
       Child &c = village.children[size_t(k)];
@@ -2780,7 +2780,7 @@ int main(int argc, char **argv) {
       c.npc = i;
       families.addChild(i, c.pa, c.pb);
       npcHouse0.push_back(c.house);
-      village.resize(crowd->count());
+      village.resize(std::max(crowd->count(), int(village.mem.size())));
     }
   };
   auto kidsGrow = [&]() {  // their looks and days, as they grow (each game hour)
@@ -3053,6 +3053,7 @@ int main(int argc, char **argv) {
     if (crowd && village.base > 0 && village.base < crowd->baseCount()) village.shiftFrom(village.base, crowd->baseCount() - village.base);  // (villages added since)
     if (crowd) village.base = crowd->baseCount();
     syncKids(true);  // (the children of this save, walking in the order they did)
+    if (getenv("PVC_TALKLOG")) printf("load: %d villagers (base %d), spirits joined day %d as %d %d %d, day %d\n", crowd ? crowd->count() : 0, crowd ? crowd->baseCount() : 0, village.spiritJoin, village.spiritNpc[0], village.spiritNpc[1], village.spiritNpc[2], day);
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
     applyMoves();      // (grown children in houses of their own)
@@ -3900,7 +3901,7 @@ int main(int argc, char **argv) {
           if (k == kSpiritHearth && homeIdx >= 0) at = furn[kFurnStove].p + homeOut * 0.7f + homeSide * 1.5f;  // (on the hearthstone, beside the stove: the stove still cooks)
           if (k == kSpiritLake && terrain) at.y = terrain->waterLevel() + 0.04f + 0.03f * std::sin(tAnim * 0.9f);  // (standing on the water)
           crowd->setSpirit(i, show, at, k == kSpiritLake ? 1.9f : k == kSpiritForest ? 1.f : 0.f);
-          if (frames == 60 && getenv("PVC_TALKLOG")) printf("spirit %d (%s): out %d shown %d at %.2f %.2f %.2f\n", k, crowd->name(i), k == spiritK && spiritOut, show, at.x, at.y, at.z);
+          if (frames == 60 && getenv("PVC_TALKLOG")) printf("spirit %d (%s, villager %d): out %d shown %d at %.2f %.2f %.2f\n", k, crowd->name(i), i, k == spiritK && spiritOut, show, at.x, at.y, at.z);
           if (!show) continue;
           float fx = me.x - at.x, fz = me.z - at.z; const float fl = std::hypot(fx, fz);
           if (fl > 1e-3f) { fx /= fl; fz /= fl; }

@@ -1,0 +1,104 @@
+# screenshot fixture (screenshots/render.sh 138_spirit_love, golden spirit_love): the talk view by Anton by day, your magic
+# awake and Sylva (villager 42, the forest spirit, trust 3) courting you; Anton has his say on it
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+day 5
+home 1
+villager 0 5 -1 -1 0 0 0 -1
+friend 0 50 5 1 2 -1 -1 -1
+villager 1 5 -1 -1 0 0 0 -1
+friend 1 50 5 1 2 -1 -1 -1
+villager 2 5 -1 -1 0 0 0 -1
+friend 2 50 5 1 2 -1 -1 -1
+villager 3 5 -1 -1 0 0 0 -1
+friend 3 50 5 1 2 -1 -1 -1
+villager 4 5 -1 -1 0 0 0 -1
+friend 4 50 5 1 2 -1 -1 -1
+villager 5 5 -1 -1 0 0 0 -1
+friend 5 50 5 1 2 -1 -1 -1
+villager 6 5 -1 -1 0 0 0 -1
+friend 6 50 5 1 2 -1 -1 -1
+villager 7 5 -1 -1 0 0 0 -1
+friend 7 50 5 1 2 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1
+friend 8 50 5 1 2 -1 -1 -1
+villager 9 5 -1 -1 0 0 0 -1
+friend 9 50 5 1 2 -1 -1 -1
+villager 10 5 -1 -1 0 0 0 -1
+friend 10 50 5 1 2 -1 -1 -1
+villager 11 5 -1 -1 0 0 0 -1
+friend 11 50 5 1 2 -1 -1 -1
+villager 12 5 -1 -1 0 0 0 -1
+friend 12 50 5 1 2 -1 -1 -1
+villager 13 5 -1 -1 0 0 0 -1
+friend 13 50 5 1 2 -1 -1 -1
+villager 14 5 -1 -1 0 0 0 -1
+friend 14 50 5 1 2 -1 -1 -1
+villager 15 5 -1 -1 0 0 0 -1
+friend 15 50 5 1 2 -1 -1 -1
+villager 16 5 -1 -1 0 0 0 -1
+friend 16 50 5 1 2 -1 -1 -1
+villager 17 5 -1 -1 0 0 0 -1
+friend 17 50 5 1 2 -1 -1 -1
+villager 18 5 -1 -1 0 0 0 -1
+friend 18 50 5 1 2 -1 -1 -1
+villager 19 5 -1 -1 0 0 0 -1
+friend 19 50 5 1 2 -1 -1 -1
+villager 20 5 -1 -1 0 0 0 -1
+friend 20 50 5 1 2 -1 -1 -1
+villager 21 5 -1 -1 0 0 0 -1
+friend 21 50 5 1 2 -1 -1 -1
+villager 22 5 -1 -1 0 0 0 -1
+friend 22 50 5 1 2 -1 -1 -1
+villager 23 5 -1 -1 0 0 0 -1
+friend 23 50 5 1 2 -1 -1 -1
+villager 24 5 -1 -1 0 0 0 -1
+friend 24 50 5 1 2 -1 -1 -1
+villager 25 5 -1 -1 0 0 0 -1
+friend 25 50 5 1 2 -1 -1 -1
+villager 26 5 -1 -1 0 0 0 -1
+friend 26 50 5 1 2 -1 -1 -1
+villager 27 5 -1 -1 0 0 0 -1
+friend 27 50 5 1 2 -1 -1 -1
+villager 28 5 -1 -1 0 0 0 -1
+friend 28 50 5 1 2 -1 -1 -1
+villager 29 5 -1 -1 0 0 0 -1
+friend 29 50 5 1 2 -1 -1 -1
+villager 30 5 -1 -1 0 0 0 -1
+friend 30 50 5 1 2 -1 -1 -1
+villager 31 5 -1 -1 0 0 0 -1
+friend 31 50 5 1 2 -1 -1 -1
+villager 32 5 -1 -1 0 0 0 -1
+friend 32 50 5 1 2 -1 -1 -1
+villager 33 5 -1 -1 0 0 0 -1
+friend 33 50 5 1 2 -1 -1 -1
+villager 34 5 -1 -1 0 0 0 -1
+friend 34 50 5 1 2 -1 -1 -1
+villager 35 5 -1 -1 0 0 0 -1
+friend 35 50 5 1 2 -1 -1 -1
+villager 36 5 -1 -1 0 0 0 -1
+friend 36 50 5 1 2 -1 -1 -1
+villager 37 5 -1 -1 0 0 0 -1
+friend 37 50 5 1 2 -1 -1 -1
+villager 38 5 -1 -1 0 0 0 -1
+friend 38 50 5 1 2 -1 -1 -1
+villager 39 5 -1 -1 0 0 0 -1
+friend 39 50 5 1 2 -1 -1 -1
+villager 40 5 -1 -1 0 0 0 -1
+friend 40 50 5 1 2 -1 -1 -1
+villager 41 5 -1 -1 0 0 0 -1
+friend 41 50 5 1 2 -1 -1 -1
+magic 6 1 1 -1
+spiritjoin 5
+spirit 0 3 4
+friend 42 85 5 1 2 -1 -1 -1
+sweet 42 0 3 -1 -1 -1 -1 0

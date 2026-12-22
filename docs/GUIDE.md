@@ -517,6 +517,9 @@ place, since spirits don't eat): WATCH THE STARS with Sylva, LISTEN TO THE LAKE 
 with Ember. You sit down facing them for 14 s while they talk; once a night, a little friendship, and they
 remember it (`PVC_AUTOSOCIAL=12` picks it in tests). Any of the three can become your sweetheart (Sylva is slow to warm, Ember bold); a
 spirit who says yes to marrying you weds you there and then, by night, since it can't come to the green.
+The village has its say: each grown villager who knows you remarks on it once when you start courting a
+spirit and once when you wed one, by nature. The dreamy, curious and wise are delighted (+2 friendship),
+worriers fret and the grumpy and practical think it unnatural (-2); the rest just talk.
 Spirits don't walk with you, come to parties, start families, take
 work, court villagers or tire at night; villagers don't count them as friends. They join the villager list
 the day your magic wakes (after anyone who joined that day), so saves keep everyone's place.

@@ -121,6 +121,7 @@ VIEWS=(
   "lake_spirit|GOLDEN_SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=3 PVC_DUMP_FRAMES=150"
   "hearth_spirit|GOLDEN_SAVE=screenshots/fixtures/hearth_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=5 PVC_DUMP_FRAMES=150"
   "spirit_glow|GOLDEN_SAVE=screenshots/fixtures/spirit_save.txt PVC_HUMAN=1 PVC_DUMP_FRAMES=60"
+  "spirit_love|GOLDEN_SAVE=screenshots/fixtures/spirit_love_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=100"
   "spirit_night|GOLDEN_SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
   "deadwood|GOLDEN_SAVE=tests/golden/chop_save.txt NOPAUSE=1 PVC_AXE=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=100"
   "bridge_done|PVC_GAME=0 PVC_PROJECT=3 PVC_CAM=276,2.2,140,-20,-15 PVC_TIME=10"

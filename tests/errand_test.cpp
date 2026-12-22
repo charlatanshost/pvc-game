@@ -2418,6 +2418,26 @@ int main() {
         printf("  %s\n", r.line.c_str());
         SharedMem sm; sm.kind = kMemSpirit; sm.a = kSpiritHearth; sm.day = pc2.day - 3; sm.n = 1;
         CHECK(e.memoryTitle(pc2, 4, sm, false) == "FIRE STORIES"); }
+      // the village's say on you courting a spirit: once each, by nature; and once more when you wed
+      { Village e = v; VillageCtx c3 = pc2;
+        for (auto &m : e.mem) { m = NpcMemory{}; m.talks = 3; m.friendship = 40; }
+        e.spiritNpc[kSpiritForest] = 3; e.spiritNpc[kSpiritHearth] = 4;
+        c3.traits[0] = kTraitGrumpy; c3.traits[1] = kTraitDreamy; c3.traits[2] = kTraitCheerful;
+        c3.ages.assign(c3.names.size(), 40.f);
+        TalkSpecial t2;
+        CHECK(!e.spiritLoveLine(c3, 0, t2));  // (no sweetheart)
+        e.sweet = 3; e.sweetStage = kCourting; e.sweetDay = 1;
+        CHECK(e.spiritLoveLine(c3, 0, t2) && t2.written.find("natural") != std::string::npos && e.mem[0].friendship == 38);
+        printf("  %s\n", t2.written.c_str());
+        CHECK(e.spiritLoveLine(c3, 1, t2) && t2.written.find("Sylva") != std::string::npos && e.mem[1].friendship == 42);
+        printf("  %s\n", t2.written.c_str());
+        CHECK(e.spiritLoveLine(c3, 2, t2) && e.mem[2].friendship == 40);
+        CHECK(!e.spiritLoveLine(c3, 0, t2) && !e.spiritLoveLine(c3, 3, t2));  // (said it; the spirit itself says nothing of the sort)
+        e.sweetStage = kMarried;
+        CHECK(e.spiritLoveLine(c3, 1, t2) && t2.written.find("married") != std::string::npos && !e.spiritLoveLine(c3, 1, t2));
+        printf("  %s\n", t2.written.c_str());
+        e.mem[5].friendship = 40;
+        { Village f = e; f.sweet = 0; f.sweetStage = kCourting; CHECK(!f.spiritLoveLine(c3, 5, t2)); } }  // (a villager sweetheart: nothing)
     }
     printf("your party:\n");
     {
