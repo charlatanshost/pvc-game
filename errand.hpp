@@ -82,10 +82,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemSpirit, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY", "A NIGHT TOGETHER"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 // Something you typed to them that they remember (Village::noteSaid): your words, the day, how it came
 // across (dialogue.hpp chatTone), and whether they've brought it up since (toldLine)
@@ -391,6 +391,25 @@ static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}, {k
 static const char *kSpiritPerson[kSpirits] = {"Sylva", "Marin", "Ember"};
 constexpr int kSpiritTrait[kSpirits] = {kTraitDreamy, kTraitWise, kTraitJoker};
 constexpr int kSpiritDislikes[kSpirits] = {kItemFirewood, kItemMushrooms, kItemFish};
+// Each spirit's own thing to do together (it takes kSocPicnic's place in DO SOMETHING...: spirits don't
+// eat): once a night, sitting with them a while (socialSecs) as they talk
+static const char *kSpiritAct[kSpirits] = {"WATCH THE STARS", "LISTEN TO THE LAKE", "TELL FIRE STORIES"};
+static const char *kSpiritActDoing[kSpirits] = {"STARGAZING WITH ", "LISTENING TO THE LAKE WITH ", "FIRE STORIES WITH "};
+static const char *kSpiritActDone[kSpirits] = {"YOU WATCHED THE STARS WITH ", "YOU LISTENED TO THE LAKE WITH ", "YOU TRADED FIRE STORIES WITH "};
+static const char *kSpiritActMem[kSpirits] = {"STARGAZING", "LISTENING TO THE LAKE", "FIRE STORIES"};
+static const char *kSpiritActSays[kSpirits][4] = {
+    {"Sit. No - lie back, the grass won't mind. Now look up.",
+     "That bright one is the Heron. She walks the sky all summer, looking for the moon's lost fish.",
+     "And those seven, close together? Sisters. They were trees once, in a wood older than this one.",
+     "Look, a falling star! Quick - wish. Don't tell me what. I'll know if it comes true."},
+    {"Sit by the edge with me. Close your eyes. Now listen.",
+     "That lapping? It's the shore telling the stones about the rain upstairs. It gossips terribly.",
+     "Deeper down, the old pike is turning over in his sleep. He's dreamed of the same frog for forty years.",
+     "And under all of it... the spring, where the water starts. It sounds like someone humming."},
+    {"Stories! Sit close. Fire stories have to be told near the coals or they go cold.",
+     "Once a spark got out of a chimney and flew all the way to the moon. That's why it's so pale. It's scorched.",
+     "Your turn. ...No? Then I'll tell another. The one about the kettle who wanted to be a dragon.",
+     "...and he never boiled over again. The end! You laughed. I saw it. I'm counting that."}};
 static const char *kSpiritSays[kSpirits][kSpiritMax + 1] = {
     {"The light shrinks back among the trees, watching you. Perhaps it would like something from the woods.",
      "The light trembles, then a voice like leaves: 'You came gently. Come again.'",
@@ -3041,6 +3060,10 @@ struct Village {
     if (act == kSocRomance) return romanceCan(c, i) ? 1 : 0;
     if (act == kSocPart) return sweet == i ? 0 : 1;
     if (upset(i)) return 6;  // (upset with you: SAY SORRY first)
+    if (act == kSocPicnic && c.spiritOf(i) >= 0) {  // (a spirit's own thing: once a night)
+      const NpcMemory *m = size_t(i) < mem.size() ? &mem[size_t(i)] : nullptr;
+      return m && m->socialDay == c.day && m->socialTimes[kSocPicnic] > 0 ? 7 : 0;
+    }
     if (act == kSocFamily) return familyCan(c, i) ? 1 : 0;
     if (act == kSocPeace) return quarrelWith(i) < 0 ? 3 : lv < 1 ? 1 : 0;
     if (act == kSocHug && lv < 2) return 1;
@@ -3072,6 +3095,8 @@ struct Village {
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
       r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
       if (can == 6) { r.line = c.traitOf(i) % 10 == kTraitGrumpy ? "Now? After what you did? I don't think so." : "Not now. I'm still upset with you."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
+      else if (can == 7) { static const char *kAgain[kSpirits] = {"Again? The stars have moved on. Come back tomorrow night.", "The lake has said all it will tonight. Tomorrow.", "I'm all out of stories! Tomorrow night - I'll think up worse ones."};
+                           r.line = kAgain[std::clamp(c.spiritOf(i), 0, kSpirits - 1)]; r.npcExpr = kExprHappy; }
       else if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
       else if (can == 4) r.line = act == kSocSing ? "Sing? Now? Ask me of an evening, by the fire." : c.rain ? "In this weather? Another day!" : "At this hour? Ha - another time.";
       else if (can == 5) { r.line = "A picnic with nothing to eat? Bring something and I'm yours."; r.npcExpr = kExprHappy; }
@@ -3080,6 +3105,18 @@ struct Village {
       else if (act == kSocPeace) r.line = "That's between me and them. I don't know you well enough to talk about it.";
       else r.line = act == kSocDance ? "Dance? With me? Maybe when I know you better." : act == kSocTease ? "I don't know you well enough to take that kindly."
                   : "Maybe when I know you a little better.";
+      return r.res;
+    }
+    if (act == kSocPicnic && c.spiritOf(i) >= 0) {  // a spirit's own thing: it always goes well
+      const int k = c.spiritOf(i);
+      const int df = std::min(5, std::max(0, kSocialFriendMax - m.socialGain));
+      m.socialGain += df; m.friendship = std::clamp(m.friendship + df, 0, 100);
+      ++m.socialTimes[act]; ++m.socialN;
+      addLift(i, now, 22, kMoodHappy);
+      remember(i, kMemSpirit, c.day, k);
+      r.res = 0; r.friendDelta = df; r.line = kSpiritActSays[k][0];
+      r.npcExpr = kExprHappy; r.npcGest = kGestNod; r.playerExpr = kExprHappy;
+      r.npcMood = mood(c, i).kind;
       return r.res;
     }
     // the odds: the act, then friendship, their nature, their mood, and how much you've done today
@@ -3440,6 +3477,12 @@ struct Village {
     return true;
   }
   // What the romance act is called with villager i now
+  // What DO SOMETHING... calls act with villager i (a spirit has its own in kSocPicnic's place)
+  const char *socName(const VillageCtx &c, int i, int act) const {
+    if (act == kSocRomance) return romanceName(i);
+    if (act == kSocPicnic && c.spiritOf(i) >= 0) return kSpiritAct[c.spiritOf(i)];
+    return kSocName[std::clamp(act, 0, kSocKinds - 1)];
+  }
   const char *romanceName(int i) const {
     return sweet != i ? "ASK THEM OUT" : sweetStage == kCourting ? "PROPOSE" : "A KISS ON THE CHEEK";
   }
@@ -4986,6 +5029,7 @@ struct Village {
   std::string memoryTitle(const VillageCtx &c, int i, const SharedMem &e, bool when = true) const {
     std::string t = kMemName[std::clamp(e.kind, 0, kMemKinds - 1)];
     if (e.kind == kMemPicnic && e.n > 1) t = "PICNICS";
+    else if (e.kind == kMemSpirit && e.a >= 0 && e.a < kSpirits) t = kSpiritActMem[e.a];
     else if (e.kind == kMemGift && e.a >= 0 && e.a < kItemKinds) t = std::string("THE ") + kErrandItems[e.a][0];
     else if ((e.kind == kMemPeace || e.kind == kMemMatch) && e.b >= 0 && size_t(e.b) < c.names.size())
       t += std::string(" WITH ") + c.names[size_t(e.b)];
@@ -5105,6 +5149,16 @@ struct Village {
         snprintf(t, sizeof t, "you and the traveller fell out %s and made up. Say you're glad of it.", wn);
         must = {"behind"};
         break;
+      case kMemSpirit: {
+        static const char *kSay[kSpirits] = {"The night we watched the stars, %s - I still look for the Heron and think of you.",
+                                             "You sat and listened to the lake with me %s. Hardly anyone ever does. It remembers you.",
+                                             "Our fire stories %s! I've told yours to the kettle. It didn't laugh either."};
+        const int k = std::clamp(e.a, 0, kSpirits - 1);
+        snprintf(w, sizeof w, kSay[k], wn);
+        snprintf(t, sizeof t, "%s with the traveller %s. Remember it fondly.", k == 0 ? "you watched the stars" : k == 1 ? "you listened to the lake" : "you told fire stories", wn);
+        must = {k == 0 ? "stars" : k == 1 ? "lake" : "stories"};
+        break;
+      }
       case kMemParty:
         snprintf(w, sizeof w, e.a >= 3 ? "Your party %s - I still think about it. When's the next one?" : "I enjoyed your party %s. You should have another!", wn);
         snprintf(t, sizeof t, "you went to the traveller's party %s and enjoyed it. Ask when the next one is.", wn);

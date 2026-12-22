@@ -153,6 +153,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 134_forest_spirit.png | Sylva, the forest spirit, in her shape in the glade at night, teaching speak with animals when you give her mushrooms in conversation. |
 | 135_lake_spirit.png | Marin, the lake spirit, standing on the water by the shore west of the village at night, teaching call the weather for a fish. |
 | 136_hearth_spirit.png | Ember, the hearth spirit (a short woman with faun horns), beside your stove at night (seen through your eyes), giving you one more power for firewood. |
+| 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |

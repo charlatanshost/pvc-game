@@ -1209,7 +1209,7 @@ int main(int argc, char **argv) {
   bool proposing = false;              // talking: their suggestion, 1 yes, 2 no thanks
   std::vector<float> proposeAt;        // per villager: when they last came over (game hours since the start)
   // something together that takes a while (catch, a picnic, a song: errand.hpp socialSecs). ready: they're in place.
-  struct Together { int act = -1, who = -1; float t = 0.f, dur = 0.f, wait = 0.f; bool ready = false; V3 from{}, spot{}, rug{}, face{}; float rugYaw = 0.f; };
+  struct Together { int act = -1, who = -1, spirit = -1, said = 0; float t = 0.f, dur = 0.f, wait = 0.f; bool ready = false; V3 from{}, spot{}, rug{}, face{}; float rugYaw = 0.f; };  // (spirit: a spirit's own thing, kSpiritAct; said: how many of its lines so far)
   Together together;
   V3 handW[2]{};                       // your palms in the world, last frame (the ball)
   V3 ballP{}, ballFrom{}; int ballLeg = -1;  // the ball: where, where its flight began, which leg of the throw
@@ -1583,7 +1583,7 @@ int main(int argc, char **argv) {
     for (const V3 &f : fires) if (std::hypot(at.x - f.x, at.z - f.z) < 90.f) push(f.x, f.y - 0.02f, f.z, 0.4f, 13, -2);  // the cooking fires
     if (wedAt.y > -1e8f) push(wedAt.x, wedAt.y, wedAt.z, wedYaw, kPieceShape[kPieceArbor], -4);  // a wedding today: the arbor on the green
     if (together.act == kSocCatch) push(ballP.x, ballP.y - 0.055f * kItemScale, ballP.z, 0.f, 46, -5);  // the ball in play
-    if (together.act == kSocPicnic) push(together.rug.x, together.rug.y + 0.005f, together.rug.z, together.rugYaw, 32, -3);  // the picnic blanket
+    if (together.act == kSocPicnic && together.spirit < 0) push(together.rug.x, together.rug.y + 0.005f, together.rug.z, together.rugYaw, 32, -3);  // the picnic blanket
     if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f) {
       int bits = 0;  // what's on the shelf (scene.hpp shape 21)
       for (int k = 1; k < kCraftCount; ++k) bits |= village.onShow[k] ? 1 << k : 0;
@@ -4661,7 +4661,10 @@ int main(int argc, char **argv) {
             V3 d = np - me; d.y = 0.f;
             d = len(d) > 1e-3f ? norm(d) : V3{0.f, 0.f, 1.f};
             auto ground = [&](V3 p) { if (terrain) p.y = terrain->heightAt(p.x, p.z); else p.y = me.y; return p; };
-            if (act == kSocCatch) together.spot = ground(me + d * 2.6f);
+            together.spirit = act == kSocPicnic ? village.spiritAt(w) : -1;
+            if (together.spirit >= 0) {  // a spirit's own thing: they stay where they are; you sit down facing them
+              together.spot = crowd->brain(w).spiritAt; together.ready = true; together.said = 1;
+            } else if (act == kSocCatch) together.spot = ground(me + d * 2.6f);
             else if (act == kSocPicnic) {  // on a blanket, facing each other across it
               together.spot = ground(me + d * 1.9f);
               together.rug = ground(me + d * 0.95f); together.rugYaw = std::atan2(-d.z, d.x);
@@ -4674,11 +4677,12 @@ int main(int argc, char **argv) {
               if (dot(side, d) < 0.f) side = side * -1.f;
               together.spot = ground(me + side * 0.85f);
             }
-            crowd->setActivity(w, true, together.spot, act == kSocSing ? together.spot + (together.face - me) : me, act == kSocPicnic);
+            if (together.spirit < 0) crowd->setActivity(w, true, together.spot, act == kSocSing ? together.spot + (together.face - me) : me, act == kSocPicnic);
             crowd->react(w, r.npcExpr, r.npcGest, dur + 30.f);  // (held until it's over)
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = dur + 30.f; socialWho = w;
             if (act == kSocSing && crowd->playerEmote(kGestSing, me, festive) > 0) say("OTHERS JOIN IN THE SONG", 2.5f);
             talkT = 4.f;  // (their word, then the talk box makes way for the game)
+            if (together.spirit >= 0) { talkT = 4.5f; talkBye = true; }  // (a spirit talks on as you sit: no choices meanwhile)
           } else {
             crowd->react(w, r.npcExpr, r.npcGest, secs(r.npcGest));
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = secs(r.playerGest); socialWho = w;
@@ -4695,7 +4699,7 @@ int main(int argc, char **argv) {
           else if (r.res == 0 && r.friendDelta > 0 && dur <= 0.f) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
           else if (r.res == 1 && r.friendDelta < 0) say("THAT DIDN'T GO DOWN WELL", 2.5f);
           if (r.other >= 0) crowd->setFriends(r.other, village.friendsOf(soc, r.other)), crowd->setFriends(w, village.friendsOf(soc, w));
-          if (talkLog) printf("talk %s (%s%s: %s, friendship %+d, mood %s): %s\n", crowd->name(w), kSocName[act], invited ? ", their idea" : "",
+          if (talkLog) printf("talk %s (%s%s: %s, friendship %+d, mood %s): %s\n", crowd->name(w), village.socName(soc, w, act), invited ? ", their idea" : "",
                               r.res == 0 ? "went well" : r.res == 1 ? "went badly" : "not now", r.friendDelta, kMoodName[r.npcMood], r.line.c_str());
         };
         static const int autoSocial = getenv("PVC_AUTOSOCIAL") ? atoi(getenv("PVC_AUTOSOCIAL")) : 0;  // test: do something (1-13: kSoc + 1) after the first line
@@ -4808,12 +4812,19 @@ int main(int argc, char **argv) {
           V3 nd = crowd->body(w).pos - together.spot; nd.y = 0.f;
           if (!together.ready && (len(nd) < 0.35f || (together.wait += dt) > 4.f)) together.ready = true;
           if (together.ready) together.t += dt;
-          const bool walked = len(mv) > 0.8f || crowd->body(w).hidden;
+          if (together.spirit >= 0 && together.said < 4 && together.t >= 4.5f * float(together.said)) {  // a spirit talks on: the next of its lines
+            talkNpc = w; talkText = kSpiritActSays[together.spirit][together.said++]; talkT = 4.5f; talkBye = true;
+            talkReq = 0; giftMode = false; socialMode = false; askMode = false; swapK = -1;
+            if (talkLog) printf("together: %s says: %s\n", crowd->name(w), talkText.c_str());
+          }
+          const bool walked = len(mv) > (together.spirit >= 0 ? 1.6f : 0.8f) || crowd->body(w).hidden;  // (a spirit's: sitting on a shore's slope drifts a little)
           if (together.t >= together.dur || walked) {
             const char *nm = crowd->name(w);
-            if (!walked) say(caps(together.act == kSocCatch ? std::string("A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
+            if (!walked) say(caps(together.spirit >= 0 ? std::string(kSpiritActDone[together.spirit]) + nm
+                                  : together.act == kSocCatch ? std::string("A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
                                   : std::string("YOU SANG TOGETHER WITH ") + nm), 3.f);
-            if (talkLog) printf("together: %s with %s %s after %.1f s\n", kSocName[together.act], nm, walked ? "stopped" : "done", together.t);
+            if (talkLog && walked) printf("together: moved %.2f m, hidden %d\n", len(mv), int(crowd->body(w).hidden));
+            if (talkLog) printf("together: %s with %s %s after %.1f s\n", village.socName(soc, w, together.act), nm, walked ? "stopped" : "done", together.t);
             crowd->setActivity(w, false); crowd->setGestT(w, -1.f);
             crowd->react(w, kExprHappy, kGestNone, 0.f);
             playerReactT = 0.f; socialWho = -1;
@@ -6255,7 +6266,8 @@ int main(int argc, char **argv) {
           const NpcBody &bd = crowd->body(who);
           WavefrontPT &pt = studio->tracer();
           pt.npcs = wf->npcs; pt.player = wf->player; pt.item = false; pt.limits = wf->limits; pt.useEmbree = wf->useEmbree;
-          const Camera pcam = PortraitStudio::framing(bd.pos + V3{0.f, 0.925f * crowd->params(who).height, 0.f}, bd.yaw);
+          const V3 at = crowd->brain(who).spirit ? crowd->brain(who).spiritAt : bd.pos;  // (a spirit: where it's drawn - Marin's body waits on the lake bed)
+          const Camera pcam = PortraitStudio::framing(at + V3{0.f, 0.925f * crowd->params(who).height, 0.f}, bd.yaw);
           static const bool ptime = getenv("PVC_PORTRAIT_TIME") != nullptr;  // (test: each capture frame's GPU time, the queue drained around it)
           auto t0 = std::chrono::steady_clock::now();
           if (ptime) { q.wait(); t0 = std::chrono::steady_clock::now(); }
@@ -7105,7 +7117,7 @@ int main(int argc, char **argv) {
             lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
             lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
           } else if (talkNpc < 0 && together.act >= 0) {  // a game of catch, a picnic, a song: how long, and how to stop
-            std::string h = (together.act == kSocCatch ? std::string("PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : std::string("SINGING WITH ")) +
+            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string("PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : std::string("SINGING WITH ")) +
                             crowd->name(together.who) + "    WALK OFF TO STOP";
             for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(h); col = 0xffe0a0;
@@ -7276,7 +7288,7 @@ int main(int argc, char **argv) {
               const std::vector<int> sh = shownActs(talkNpc, socialPage);
               for (size_t q = 0; q < sh.size(); ++q) {
                 const int k = sh[q];
-                lines.push_back(std::to_string(q + 1) + "  " + (k == kSocRomance ? village.romanceName(talkNpc) : kSocName[k]));
+                lines.push_back(std::to_string(q + 1) + "  " + village.socName(sc, talkNpc, k));
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
               lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);

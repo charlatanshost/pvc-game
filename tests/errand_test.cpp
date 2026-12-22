@@ -2405,6 +2405,19 @@ int main() {
         CHECK(e.romanceAct(pc2, 4, r, true) == 0 && e.sweetStage == kMarried && r.line.find("hearthstone") != std::string::npos); }
       // a spirit isn't tired at night
       CHECK(o.mood(pc2, 3).kind != kMoodTired);
+      // each spirit's own thing in a picnic's place: night or not, no food; once a night; remembered
+      { Village e = o; e.sweet = -1;
+        CHECK(std::string(e.socName(pc2, 3, kSocPicnic)) == "WATCH THE STARS" && std::string(e.socName(pc2, 4, kSocPicnic)) == "TELL FIRE STORIES");
+        CHECK(std::string(e.socName(pc2, 0, kSocPicnic)) == "HAVE A PICNIC");
+        CHECK(e.socialCan(pc2, 3, kSocPicnic) == 0 && e.socialCan(pc2, 0, kSocPicnic) != 0);  // (22:00: no picnic with a villager)
+        const int f0 = e.mem[3].friendship;
+        CHECK(e.social(pc2, 3, kSocPicnic, r) == 0 && r.line == kSpiritActSays[kSpiritForest][0] && e.mem[3].friendship > f0);
+        bool had = false; for (const SharedMem &s : e.mem[3].shared) had |= s.kind == kMemSpirit && s.a == kSpiritForest;
+        CHECK(had);
+        CHECK(e.socialCan(pc2, 3, kSocPicnic) == 7 && e.social(pc2, 3, kSocPicnic, r) == 2 && r.line.find("tomorrow") != std::string::npos);
+        printf("  %s\n", r.line.c_str());
+        SharedMem sm; sm.kind = kMemSpirit; sm.a = kSpiritHearth; sm.day = pc2.day - 3; sm.n = 1;
+        CHECK(e.memoryTitle(pc2, 4, sm, false) == "FIRE STORIES"); }
     }
     printf("your party:\n");
     {

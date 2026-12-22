@@ -188,6 +188,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/136_hearth_spirit.png"><img src="screenshots/thumbs/136_hearth_spirit.jpg" alt="Inside the player's house at night: Ember, the hearth spirit, a short woman with faun horns, stands beside the stove under an ember glow; given firewood, Ember grows the player's magic by one power"></a><br><sub><b>The hearth spirit:</b> every home has one. Late at night, look into your stove; feed it and Ember, a short horned woman, steps out to keep you company, grows your magic (up to 5 power a day) and leaves glow charms.</sub></td>
+<td><a href="screenshots/life_sim/137_spirit_night.png"><img src="screenshots/thumbs/137_spirit_night.jpg" alt="Moonlit lake at night: the player sits on the shore beside Marin, the lake spirit, a pale long-haired man standing at the water's edge, who says the lapping is the shore telling the stones about the rain"></a><br><sub><b>A night with a spirit:</b> each spirit has its own thing to do together, once a night: watch the stars with Sylva, listen to the lake with Marin, trade fire stories with Ember.</sub></td>
 </tr>
 </table>
 
