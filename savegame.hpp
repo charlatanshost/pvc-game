@@ -144,6 +144,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (const SharedMem &e : v.mem[i].shared) fprintf(f, "shared %zu %d %d %d %d %d %d\n", i, e.kind, e.day, e.a, e.b, e.n, e.told);
     if (v.mem[i].recallDay >= 0) fprintf(f, "recall %zu %d\n", i, v.mem[i].recallDay);
     for (const ChatNote &n : v.mem[i].told) fprintf(f, "told %zu %d %d %d %s\n", i, n.day, n.tone, n.recalled, n.text.c_str());  // what you said to them (the words last)
+    if (v.mem[i].interestSaid) fprintf(f, "interest %zu %d\n", i, v.mem[i].interestSaid);  // what you love they've acted on
     {  // falling out with you, and their tastes you know
       const NpcMemory &m = v.mem[i];
       if (m.hurt || m.upsetDay >= 0 || m.tasteKnown || m.jealousOf >= 0) fprintf(f, "hurt %zu %d %d %d %d %d %d %d\n", i, m.hurt, m.upsetDay, m.upsetWhy, m.amends, m.tasteKnown, m.jealousOf, m.jealousBy);
@@ -353,6 +354,13 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         std::vector<SharedMem> &sv = d.village.mem[size_t(i)].shared;
         if (std::none_of(sv.begin(), sv.end(), [&](const SharedMem &o) { return o.kind == e.kind; })) sv.push_back(e);
+      }
+    }
+    else if (!strcmp(key, "interest")) {
+      int i = -1, b = 0;
+      if (sscanf(v, "%d %d", &i, &b) == 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].interestSaid = b & ((1 << kInterests) - 1);
       }
     }
     else if (!strcmp(key, "told")) {

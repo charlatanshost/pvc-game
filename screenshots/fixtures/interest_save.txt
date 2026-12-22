@@ -1,0 +1,21 @@
+# saved game (F5 saves, F9 loads; delete to start over)
+# screenshot fixture (screenshots/render.sh 130_interest, golden interest): you told Anton, a fisher you saw yesterday,
+# that you love fishing; today he asks you to lend a hand at the lake
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 2.6 -0.1
+discovered 0
+day 6
+home 0
+strays 3
+villager 8 5 -1 -1 0 0 0 -1
+friend 8 50 5 1 5 -1 -1 -1
+goalheard 8 0 0 0 3
+told 8 5 0 0 I love fishing at dawn

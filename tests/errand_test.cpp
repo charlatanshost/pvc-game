@@ -2098,6 +2098,88 @@ int main() {
         CHECK(w.outfitLine(bc, a, s) && say(kNm[a], s) && s.written.find(kNm[b]) != std::string::npos); }
     }
 
+    printf("told interests:\n");
+    {
+      // what you said you love: a liking and a word of it, not negated
+      CHECK(Village::interestOf("I love fishing at dawn") == kIntFishing);
+      CHECK(Village::interestOf("Baking bread is my favourite thing") == kIntCooking);
+      CHECK(Village::interestOf("I really enjoy singing") == kIntMusic);
+      CHECK(Village::interestOf("I like long walks in the forest") == kIntWalking);
+      CHECK(Village::interestOf("I hate fishing") < 0 && Village::interestOf("I don't like dancing") < 0);
+      CHECK(Village::interestOf("Where is the lake?") < 0 && Village::interestOf("I love you") < 0);
+      CHECK(Village::interestOf("I'd love to go fishing") == kIntFishing);  // (and not "fishy" for "fish")
+      CHECK(Village::interestOf("I love fishy smells") < 0);
+      Village o = v; VillageCtx ic = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      ic.day = 50; ic.hour = 12.f; ic.rain = false;
+      const int n = int(ic.names.size());
+      auto fresh = [&](Village &q, int i, int f) { NpcMemory &m = q.mem[size_t(i)]; m = NpcMemory{}; m.talks = 5; m.friendship = f; m.lastTalkDay = ic.day - 1;
+                                                   m.storyDay = ic.day; m.story = 2 * kStoryChapters; m.outfitSeen = q.outfitHash(); m.sewnFor = 1; m.likeKnown = 1;
+                                                   m.presentDay = ic.day; m.tasteKnown = 32; };
+      int fi = -1;  // a grown fisher
+      for (int i = 0; i < n && fi < 0; ++i) if (!o.passed(i) && !o.young(ic, i) && o.job(i) == kJobFisher) fi = i;
+      CHECK(fi >= 0);
+      for (int i = 0; i < n; ++i) fresh(o, i, 30);
+      { // told them yourself: once they ask you to lend a hand at the lake, then not again
+        Village q = o; int from = -1;
+        CHECK(q.interestKnown(ic, fi, from) < 0);
+        q.noteSaid(ic, fi, kToneNone, "I love fishing at dawn");
+        CHECK(q.interestKnown(ic, fi, from) == kIntFishing && from == fi);
+        TalkSpecial s;
+        CHECK(q.interestLine(ic, fi, s) && say(kNm[fi], s) && s.written.find("lake") != std::string::npos && s.written.find("You said") != std::string::npos);
+        CHECK(!q.interestLine(ic, fi, s));
+        // said "I hate fishing" since: nothing known now (the latest liking said wins, negations don't count)
+        Village h = o; h.noteSaid(ic, fi, kToneNone, "I hate fishing, it's so dull");
+        CHECK(h.interestKnown(ic, fi, from) < 0 && !h.interestLine(ic, fi, s)); }
+      { // told a friend of theirs in their village: they heard, and say who said
+        Village q = o; int fr = -1;
+        for (int j = 0; j < n && fr < 0; ++j)
+          if (j != fi && !q.passed(j) && !q.young(ic, j) && ic.groupOf(j) == ic.groupOf(fi) && q.rel(ic, fi, j) >= kRelFriend) fr = j;
+        if (fr >= 0) {
+          q.noteSaid(ic, fr, kToneNone, "Honestly I adore fishing more than anything");
+          int from = -1;
+          CHECK(q.interestKnown(ic, fi, from) == kIntFishing && from == fr);
+          TalkSpecial s;
+          CHECK(q.interestLine(ic, fi, s) && say(kNm[fi], s) && s.written.find(kNm[fr]) != std::string::npos);
+        } else printf("  (no friend of the fisher here)\n"); }
+      { // not their work: no lend-a-hand (a non-fisher told of fishing)
+        int nf = -1;
+        for (int i = 0; i < n && nf < 0; ++i) if (!o.passed(i) && !o.young(ic, i) && o.job(i) != kJobFisher) nf = i;
+        Village q = o; q.noteSaid(ic, nf, kToneNone, "I love fishing at dawn"); TalkSpecial s;
+        int from = -1;
+        if (q.interestKnown(ic, nf, from) == kIntFishing && from == nf) CHECK(!q.interestLine(ic, nf, s)); }
+      { // a close friend's present: what you love, some days, said so
+        int got = 0, other = 0;
+        for (int d = 0; d < 20; ++d) {
+          Village q = o; VillageCtx dc = ic; dc.day = ic.day + 10 + d;
+          fresh(q, fi, 90); q.mem[size_t(fi)].presentDay = -100; q.mem[size_t(fi)].lastTalkDay = dc.day - 1;
+          q.noteSaid(dc, fi, kToneNone, "I love fishing at dawn"); q.mem[size_t(fi)].interestSaid = 1 << kIntFishing;
+          TalkSpecial s;
+          for (int k = 0; k < 12 && q.mem[size_t(fi)].presentDay != dc.day; ++k) if (!q.greeting(dc, fi, s)) break;
+          if (q.mem[size_t(fi)].presentDay != dc.day) continue;
+          if (s.written.find("fresh fish") != std::string::npos || s.written.find("love fishing") != std::string::npos) {
+            ++got; CHECK(s.written.find("love fishing") != std::string::npos);
+            if (got == 1) printf("  %-6s %s\n", kNm[fi], s.written.c_str());
+          } else ++other;
+        }
+        CHECK(got > 0 && other > 0); }
+      { // they invite you to what you love (some of the time), when it's on
+        int sang = 0, tries = 0;
+        for (int i = 0; i < n; ++i) {
+          if (o.passed(i) || o.young(ic, i)) continue;
+          for (int d = 0; d < 6; ++d) {
+            Village q = o; VillageCtx dc = ic; dc.day = ic.day + d;
+            fresh(q, i, 40); q.noteSaid(dc, i, kToneNone, "I love singing old songs");
+            std::string line;
+            const int act = q.propose(dc, i, false, false, line);
+            ++tries;
+            if (act == kSocSing && line.find("love singing") != std::string::npos) { if (!sang) printf("  %-6s %s\n", kNm[i], line.c_str()); ++sang; }
+          }
+        }
+        CHECK(sang > 0 && sang < tries); }
+    }
+
     printf("falling out:\n");
     {
       Village o = v; VillageCtx fc = pc;

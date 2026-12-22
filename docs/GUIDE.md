@@ -437,6 +437,15 @@ They remember what you say: kind, rude and flirty lines, and anything you tell t
 hears them whenever that villager speaks, and a day or more later (most days, once each) they bring
 it up themselves, at the hello or just after ("You said my bread was awful. I still remember."). The
 villager book shows the last one: YOU WERE KIND, YOU WERE RUDE, YOU FLIRTED or YOU TOLD THEM.
+Tell someone what you love ("I love fishing at dawn", "baking bread is my favourite thing") and
+it shapes what they do. The interests are fishing, cooking, flowers, singing, dancing, games,
+reading, walking and woodwork; a "hate", "don't" or "not" in the same line doesn't count, and the
+latest thing you said wins. A fisher, farmer or woodcutter whose work it is asks you once to lend a
+hand ("You said you love fishing! Come and lend me a hand at the lake some time"). A close friend's
+present is, half the time, something for it (a fresh fish, bread, wildflowers, a book, berries, a
+carved bird). When they come over, half the time they ask you to the act you love if it's on (sing,
+dance, a game of catch, a picnic at midday). Word spreads: a friend or relative in the same village
+knows it too, and says who told them ("Erik tells me you love fishing!").
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

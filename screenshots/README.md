@@ -146,6 +146,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 127_talk_portrait.png | The talk box with Anton's portrait at its top left beside his name, taken a moment into the conversation |
 | 128_company.png | Hugo's profile with the new Company line (LIKES SOME ROOM): how often a villager wants to see you, shown once you've found out |
 | 129_gift_worn.png | Anton noticing the bilberry blue jacket he made you, days later: "There's the bilberry blue jacket I made you! You wear it well, you know." |
+| 130_interest.png | Anton, a fisher you told you love fishing: "You said you love fishing! Come and lend me a hand at the lake some time - just ask while I'm at work." |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |

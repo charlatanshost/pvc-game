@@ -176,6 +176,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/128_company.png"><img src="screenshots/thumbs/128_company.jpg" alt="Hugo's profile in the villager book: In love, Steady in love; Company, Likes some room"></a><br><sub><b>Their own way with people:</b> some love seeing you every day, some like some room; the bold flirt back, others would rather stay friends. The book shows it once you know them.</sub></td>
 <td><a href="screenshots/life_sim/129_gift_worn.png"><img src="screenshots/thumbs/129_gift_worn.jpg" alt="Anton says: There's the bilberry blue jacket I made you! You wear it well, you know."></a><br><sub><b>They notice what they made you:</b> wear a villager's gift and they bring it up by name now and then; your sweetheart feels a pang at someone else's work.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/130_interest.png"><img src="screenshots/thumbs/130_interest.jpg" alt="Anton says: You said you love fishing! Come and lend me a hand at the lake some time - just ask while I'm at work."></a><br><sub><b>They remember what you love:</b> tell a villager you love fishing, singing or baking and it shapes what they invite you to, the presents they save you, and who asks you to lend a hand. Word spreads to their friends.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

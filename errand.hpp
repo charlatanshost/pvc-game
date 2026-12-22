@@ -161,6 +161,7 @@ struct NpcMemory {
   std::vector<SharedMem> shared; // things you did together (kMem; one each)
   int recallDay = -1;          // the last day they brought one up
   std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
+  int interestSaid = 0;        // the interests of yours (kInterest bits) they've acted on: asked you to lend a hand (saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -234,7 +235,24 @@ enum { kCompanyEasy = 0, kCompanyClose, kCompanyFree };
 [[maybe_unused]] static const char *kCompanyName[] = {"LIKES A VISIT NOW AND THEN", "LOVES TO SEE YOU OFTEN", "LIKES SOME ROOM"};
 // ...per kind: days away before a friend misses you; before your friendship starts to fade (kFriendAway)
 static const int kCompanyMiss[3] = {3, 2, 5}, kCompanyAway[3] = {3, 2, 6};
-constexpr int kCompanyStreak = 4;  // free: this many days in a row and it's a bit much (no friendship for that day's talk)
+constexpr int kCompanyStreak = 4;
+// What you've told a villager you love (Village::interestOf: from what you said, ChatNote): what they invite you
+// to, the presents they save you, and a worker asking you to lend a hand at it
+enum { kIntFishing = 0, kIntCooking, kIntFlowers, kIntMusic, kIntDancing, kIntGames, kIntBooks, kIntWalking, kIntWood, kInterests };
+[[maybe_unused]] static const char *kInterestWord[kInterests] = {"fishing", "cooking", "flowers", "singing", "dancing", "games", "reading", "walking", "woodwork"};
+// ...the words that mean it (whole words), the present it brings (kErrandItems), the act they'd invite you to (kSoc, -1 none), the work (kJob)
+static const char *const kInterestWords[kInterests][8] = {
+    {"fish", "fishing", "lake", "boat", "boats", "rowing", nullptr},
+    {"cook", "cooking", "bake", "baking", "bread", "pie", "pies", "food"},
+    {"flower", "flowers", "garden", "gardening", "plants", "growing", nullptr},
+    {"sing", "singing", "song", "songs", "music", "fiddle", nullptr},
+    {"dance", "dancing", nullptr},
+    {"ball", "games", "catch", "sport", "sports", "running", nullptr},
+    {"read", "reading", "book", "books", "stories", "poems", nullptr},
+    {"walk", "walks", "walking", "hike", "hiking", "mountains", "exploring", "forest"},
+    {"wood", "woodwork", "carving", "carve", "whittling", nullptr}};
+static const int kInterestGift[kInterests] = {12, 3, 10, -1, -1, -1, 7, 11, 22};  // fish, bread, wildflowers, -, -, -, a book, berries, a carved bird
+static const int kInterestJob[kInterests] = {1, -1, 2, -1, -1, -1, -1, -1, 3};    // fisher, farmer (flowers, growing), woodcutter  // free: this many days in a row and it's a bit much (no friendship for that day's talk)
 // What each nature loves to do with you and can't abide (kSoc; a villager's own pick of each, Village::loveAct, hateAct)
 static const int kTraitLoves[10][3] = {{kSocDance, kSocHighFive, kSocCatch}, {kSocAsk, kSocPicnic, kSocChat}, {kSocCompliment, kSocPicnic, kSocAsk},
                                        {kSocChat, kSocCatch, kSocAsk}, {kSocSing, kSocPicnic, kSocChat}, {kSocAsk, kSocPicnic, kSocCompliment},
@@ -1983,12 +2001,18 @@ struct Village {
     }
     if (missedLine(c, i, s)) return true;  // a friend you've not seen in days (before their present: that keeps)
     if (companyLine(c, i, s)) return true;  // how they like your company: every day, or with some room
+    if (interestLine(c, i, s)) return true;  // what you said you love is their work: lend a hand
     if (m.friendship >= 80 && (m.presentDay < 0 || c.day - m.presentDay >= 3)) {  // a close friend: a present
-      const int it = kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
+      int from = -1;
+      const int ik = interestKnown(c, i, from), ig = ik >= 0 ? kInterestGift[ik] : -1;
+      const bool forIt = ig >= 0 && (talkHash(uint32_t(c.day) * 71u + uint32_t(i)) & 1u);  // (half the time: something for what you love)
+      const int it = forIt ? ig : kGiftItems[talkHash(uint32_t(c.day) * 131u + uint32_t(i) * 17u + c.seed) % uint32_t(kGiftCount)];
       m.presentDay = c.day;
       addToBag(it, i);
       giftItem = -1;  // (the line says it)
-      snprintf(w, sizeof w, "I saved this %s for you. Don't argue, that's what friends are for!", kErrandItems[it][0]);
+      if (forIt && from == i) snprintf(w, sizeof w, "You said you love %s, so I saved this %s for you. Don't argue!", kInterestWord[ik], kErrandItems[it][0]);
+      else if (forIt) snprintf(w, sizeof w, "%s says you love %s - so I saved this %s for you. Don't argue!", c.names[size_t(from)], kInterestWord[ik], kErrandItems[it][0]);
+      else snprintf(w, sizeof w, "I saved this %s for you. Don't argue, that's what friends are for!", kErrandItems[it][0]);
       snprintf(t, sizeof t, "you are close friends with the traveller; give them a %s you saved for them, warmly.", kErrandItems[it][0]);
       s = {w, t, {kErrandItems[it][1]}, -1};
       s.writtenOnly = true;
@@ -4876,6 +4900,62 @@ struct Village {
     }
     return false;
   }
+  // What you said you love, in words (kInterest; -1: none): a liking ("love", "like", "enjoy", "favourite"...)
+  // and a word of the interest, not negated ("hate", "don't", "not", "never", "can't")
+  static int interestOf(const std::string &said) {
+    std::vector<std::string> w;
+    std::string cur;
+    for (char ch : said + " ") {
+      const char l = char(std::tolower((unsigned char)ch));
+      if (std::isalpha((unsigned char)l) || l == '\'') cur += l;
+      else if (!cur.empty()) { w.push_back(cur); cur.clear(); }
+    }
+    bool liking = false;
+    for (const std::string &x : w) {
+      if (x == "hate" || x == "hates" || x == "don't" || x == "dont" || x == "not" || x == "never" || x == "can't" || x == "cant" || x == "dislike") return -1;
+      liking = liking || x == "love" || x == "loves" || x == "like" || x == "likes" || x == "enjoy" || x == "enjoys" || x == "adore" || x == "fond" ||
+               x == "favourite" || x == "favorite" || x == "passion";
+    }
+    if (!liking) return -1;
+    for (const std::string &x : w)
+      for (int k = 0; k < kInterests; ++k)
+        for (const char *t : kInterestWords[k]) if (t && x == t) return k;
+    return -1;
+  }
+  // An interest of yours villager i knows of, the latest: from what you told them (from = i), or else what
+  // you told a friend or kin of theirs in their village (from = them). -1: none.
+  int interestKnown(const VillageCtx &c, int i, int &from) const {
+    auto own = [&](int j) {
+      if (size_t(j) >= mem.size()) return -1;
+      const auto &t = mem[size_t(j)].told;
+      for (auto it = t.rbegin(); it != t.rend(); ++it) if (it->tone == 0 || it->tone == 1) { const int k = interestOf(it->text); if (k >= 0) return k; }
+      return -1;
+    };
+    from = i;
+    if (const int k = own(i); k >= 0) return k;
+    for (const int j : friendsOf(c, i))
+      if (!passed(j) && c.groupOf(j) == c.groupOf(i)) if (const int k = own(j); k >= 0) { from = j; return k; }
+    if (c.fam && i < c.fam->n)
+      for (int j = 0; j < c.fam->n && j < int(c.names.size()); ++j)
+        if (j != i && !passed(j) && c.fam->kin(i, j) != kKinNone && c.groupOf(j) == c.groupOf(i)) if (const int k = own(j); k >= 0) { from = j; return k; }
+    return -1;
+  }
+  // A worker whose work is what you love asks you to lend a hand at it, once (interestSaid): greetingLine
+  bool interestLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.talks < 1 || young(c, i) || job(i) == kJobNone || upset(i)) return false;
+    int from = -1;
+    const int k = interestKnown(c, i, from);
+    if (k < 0 || kInterestJob[k] != job(i) || (m.interestSaid >> k & 1)) return false;
+    m.interestSaid |= 1 << k;
+    static const char *kWhere[kJobKinds] = {"", "at the lake", "in the fields", "in the woods", ""};
+    char w[240];
+    if (from == i) snprintf(w, sizeof w, "You said you love %s! Come and lend me a hand %s some time - just ask while I'm at work.", kInterestWord[k], kWhere[job(i)]);
+    else snprintf(w, sizeof w, "%s tells me you love %s! Come and lend me a hand %s some time - just ask while I'm at work.", c.names[size_t(from)], kInterestWord[k], kWhere[job(i)]);
+    s = {w, "", {kInterestWord[k]}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
   // Villagers come to you: something villager i would like to do with you now (a kSoc act, -1: nothing),
   // and how they put it. gathering: a dance or a feast on their green now; fireNear: by the village fire.
   int propose(const VillageCtx &c, int i, bool gathering, bool fireNear, std::string &line) const {
@@ -4906,6 +4986,23 @@ struct Village {
     if ((md.kind == kMoodHappy || md.kind == kMoodElated) && lv >= 1) opt[no++] = kSocHighFive;
     if (tr == kTraitJoker || (h & 3u) == 0u) opt[no++] = kSocJoke;
     opt[no++] = kSocChat;
+    {  // something you said you love, if it's on today (half the time)
+      int from = -1;
+      const int k = interestKnown(c, i, from);
+      const int want = k == kIntMusic ? kSocSing : k == kIntDancing ? kSocDance : k == kIntGames ? kSocCatch : k == kIntCooking ? kSocPicnic : -1;
+      const bool on = want == kSocSing || want == kSocDance ? lv >= 1 : want == kSocCatch ? (!c.rain && c.hour >= 8.f && c.hour < 18.5f && lv >= 1)
+                    : want == kSocPicnic ? (!c.rain && c.hour >= 11.f && c.hour < 15.f && lv >= 2) : false;
+      if (on && (h >> 12 & 1u)) {
+        static const char *kAsk[kInterests] = {"", "You said you love good food - I've packed a picnic. Share it with me?", "", "You said you love singing! Sing with me?",
+                                               "You said you love dancing - come on, dance with me!", "You said you love games - fancy a game of catch?", "", "", ""};
+        static const char *kHeard[kInterests] = {"", "%s says you love good food - so I've packed a picnic. Share it with me?", "", "%s says you love singing! Sing with me?",
+                                                 "%s says you love dancing - come on, show me!", "%s tells me you love games - fancy a game of catch?", "", "", ""};
+        char w[200];
+        if (from == i) snprintf(w, sizeof w, "%s", kAsk[k]); else snprintf(w, sizeof w, kHeard[k], c.names[size_t(from)]);
+        line = w;
+        return want;
+      }
+    }
     if (lv >= 2 && (h >> 4 & 1u))  // a friend: again, something you did together before
       for (int k = 0; k < no; ++k) {
         static const int kMemFor[] = {kSocPicnic, kMemPicnic, kSocCatch, kMemCatch, kSocSing, kMemSong, kSocDance, kMemDance, kSocJoke, kMemJoke};
