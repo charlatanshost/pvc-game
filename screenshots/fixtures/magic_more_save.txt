@@ -1,0 +1,19 @@
+# screenshot fixture (screenshots/render.sh 156_body_swap, 157_love_potion; goldens spell_swap, spell_call, love_potion): by Anton on the green,
+# your magic grown further: 12 brews, 15 spells cast (come hither and body swap learned), a love potion in the bag
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+
+day 5
+home 1
+magic 12 0 -1 -1 -1 -1 -1 -1 -1 0
+spells 3 -1 15
+bag 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1

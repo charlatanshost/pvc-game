@@ -171,6 +171,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 153_miller.png | The miller sweeping by the mill's door. |
 | 154_forge.png | The forge beside the tinker's workshop, its coals glowing. |
 | 155_pump.png | Villagers round the village pump on the green. |
+| 156_body_swap.png | The body swap spell: you wear Anton's looks and he wears yours, until dawn. |
+| 157_love_potion.png | A love potion given to Anton: sweet on you for the day. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

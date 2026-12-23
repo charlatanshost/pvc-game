@@ -160,6 +160,9 @@ VIEWS=(
   "miller|GOLDEN_SAVE=screenshots/fixtures/miller_save.txt PVC_ATWORK=1"
   "forge|GOLDEN_SAVE=screenshots/fixtures/forge_save.txt PVC_ATWORK=1"
   "pump|GOLDEN_SAVE=tests/golden/pump_save.txt"
+  "spell_swap|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_DUMP_FRAMES=60"
+  "spell_call|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=11 PVC_DUMP_FRAMES=60"
+  "love_potion|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

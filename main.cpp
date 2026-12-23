@@ -944,6 +944,10 @@ int main(int argc, char **argv) {
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
   float sparkT = 0.f; V3 sparkAt{};  // the sparks spell: seconds left, where they rise from
   float floatT = 0.f;                // the float spell: seconds left
+  // The body swap spell: the villager wearing your looks (you theirs) until dawn after swapDay, else -1.
+  // Neither look is saved: charParams stays yours (the save, the customizer), swapTheirs is what you show.
+  int swapNpc = -1, swapDay = -1; CharacterParams swapTheirs{}, swapSet{}, youWear{};  // swapSet: the look last given them; youWear: yours as worn now
+  int callWho = -1; float callT = 0.f;  // the come hither spell: who's on their way to you, and for how long
   bool warp = false; V3 warpTo{};    // homeward: the player moved there before the next game step
   int spellPg = 0, spellPick = -1;   // the spells menu's page; the spell chosen (its number), to cast this frame
   bool enchPage = false; int enchPg = 0, enchPick = -1;  // the spells menu's 0 page: enchanting (its page; the enchantment chosen, this frame)
@@ -1556,6 +1560,7 @@ int main(int argc, char **argv) {
         }
       }
     }
+    c.swapped = swapNpc;
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
@@ -4203,7 +4208,9 @@ int main(int argc, char **argv) {
       // shows them as they are (and saves those)
       static CharacterParams wearing;
       if (openWorld && game) applyWorn(charParams);
-      wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
+      const CharacterParams &shownLook = swapNpc >= 0 && !customizing ? swapTheirs : charParams;  // (the body swap spell: theirs)
+      wearing = snowCover > 0.3f && !customizing && openWorld ? winterClothes(shownLook, 0u, true) : shownLook;
+      youWear = swapNpc < 0 ? wearing : snowCover > 0.3f && !customizing && openWorld ? winterClothes(charParams, 0u, true) : charParams;
       if (const char *ca = getenv("PVC_CHARANIM")) {  // test: a pose held (key:value pairs: stride, phase, sit, seat, gest, gestt, work, workt, time)
         char key[16]; float val; const char *c = ca; int used = 0;
         while (sscanf(c, "%15[^:]:%f%n", key, &val, &used) == 2) {
@@ -4287,11 +4294,12 @@ int main(int argc, char **argv) {
       {  // the MakeHuman body (human.hpp): PVC_HUMAN=1 draws the player with it (and the nearest villagers: below, after their bake)
         static CharacterParams hLast; static bool hHave = false;
         hsys.init(q, wf != nullptr);
-        if (hsys.on() && (!hHave || memcmp(&hLast, &charParams, sizeof charParams))) {
-          memcpy(&hLast, &charParams, sizeof charParams); hHave = true;
+        const CharacterParams &hLook = swapNpc >= 0 && !customizing ? swapTheirs : charParams;  // (the body swap spell: theirs)
+        if (hsys.on() && (!hHave || memcmp(&hLast, &hLook, sizeof hLook))) {
+          memcpy(&hLast, &hLook, sizeof hLook); hHave = true;
           hsys.finishJob();  // (a villager's build shares the materials)
           const auto t0 = std::chrono::steady_clock::now();
-          const HumanMesh hm = hsys.assets->build(humanLookOf(charParams), hsys.playerBody);
+          const HumanMesh hm = hsys.assets->build(humanLookOf(hLook), hsys.playerBody);
           if (const char *dp = getenv("PVC_HUMAN_DUMP")) {  // test aid: the triangles as text (x y z of 3 corners, u v of 3, material)
             if (FILE *f = fopen(dp, "w")) {
               for (const Tri &t : hm.tris) fprintf(f, "%g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %d\n", t.v0.x, t.v0.y, t.v0.z, t.v1.x, t.v1.y, t.v1.z,
@@ -5251,7 +5259,11 @@ int main(int argc, char **argv) {
         if (spellOpen && spellPick >= 0) {  // casting a spell
           const int k = spellPick;
           spellPick = -1;
-          if (k < kSpells) {
+          if (k == kSpellSwap && swapNpc >= 0) {  // cast again: undone (no power spent)
+            crowd->setLook(swapNpc, swapTheirs); village.swapEnded(swapNpc); swapNpc = -1; resetAccum = true;
+            say("YOU SAY THE WORDS BACKWARDS - YOU'RE YOURSELF AGAIN", 3.f);
+            if (talkLog) printf("swap: undone\n");
+          } else if (k < kSpells) {
             const V3 me = gameHost->pos;
             int res = village.canCast(k, day);
             int regrown = 0;
@@ -5266,6 +5278,31 @@ int main(int argc, char **argv) {
                 if (d < bd) { bd = d; target = i; }
               }
               if (target < 0) res = 4;
+            }
+            if (res == 0 && k == kSpellSwap && crowd) {  // body swap: the nearest grown villager within 8 m
+              float bd = 8.f;
+              for (int i = 0; i < crowd->count(); ++i) {
+                if (village.passed(i) || crowd->body(i).hidden || crowd->age(i) < 16.f || village.spiritAt(i) >= 0) continue;
+                const V3 b = crowd->body(i).pos;
+                const float d = std::hypot(b.x - me.x, b.z - me.z);
+                if (d < bd) { bd = d; target = i; }
+              }
+              if (target < 0) res = 4;
+            }
+            if (res == 0 && k == kSpellCall && crowd) {  // come hither: the villager nearest where you're looking, within kCallRange
+              const V3 fw{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+              float ba = 1e9f;
+              for (int i = 0; i < crowd->count(); ++i) {
+                if (village.passed(i) || crowd->body(i).hidden) continue;
+                V3 d = crowd->body(i).pos - me; d.y = 0.f;
+                const float l = len(d);
+                if (l > kCallRange || l < 0.5f) continue;
+                const float a = std::acos(std::clamp(dot(d, fw) / l, -1.f, 1.f));
+                if (a < std::fmax(0.2f, std::atan(1.5f / l)) && a < ba) { ba = a; target = i; }
+              }
+              if (target < 0) res = 4;
+              else if (len(crowd->body(target).pos - me) < 3.f) res = 7;
+              else if (!crowd->canCome(target) || callWho >= 0) res = 8;
             }
             if (res == 0 && k == kSpellHome && !(village.homeOwned() && homeIdx >= 0)) res = 5;
             if (res == 0 && k == kSpellBlossom && village.bag[size_t(kItemFlowers)] >= kBagMax) res = 6;
@@ -5323,6 +5360,27 @@ int main(int argc, char **argv) {
                   if (n) m += " - " + std::to_string(n) + (n == 1 ? " WATCHES" : " WATCH");
                   reacted = n > 0;
                 }
+              } else if (k == kSpellSwap) {  // you show their looks, they yours, till dawn
+                std::string how;
+                const VillageCtx vc = villageCtx();
+                const int r = village.swapSpell(vc, target, how);
+                const std::string nm = crowd->name(target);
+                if (r == 3) m = nm + " " + how;
+                else {
+                  swapTheirs = crowd->params(target); swapSet = youWear; swapNpc = target; swapDay = hour < 6.f ? day - 1 : day;
+                  crowd->setLook(target, swapSet); resetAccum = true;
+                  m = "THE WORLD LURCHES - YOU'RE WEARING " + nm + "'S FACE, AND " + nm + " " + how;
+                  crowd->react(target, r == 0 ? kExprLaugh : r == 2 ? kExprCross : kExprSurprised, r == 0 ? kGestLaugh : r == 2 ? kGestNone : kGestShrug, 3.f);
+                }
+                if (talkLog) printf("swap with %s: %d %s\n", nm.c_str(), r, how.c_str());
+                reacted = true;
+              } else if (k == kSpellCall) {  // they hear you, and come
+                const std::string nm = crowd->name(target);
+                crowd->setApproach(target, true); callWho = target; callT = 0.f;
+                crowd->react(target, kExprSurprised, kGestNone, 1.2f);
+                m = "YOU CALL " + nm + "'S NAME ON THE WIND - " + nm + " LOOKS UP, AND COMES";
+                if (talkLog) printf("call %s\n", nm.c_str());
+                reacted = true;
               } else if (k == kSpellFloat) {
                 floatT = kFloatSecs; jumpPressed = true;
                 m = "YOU FEEL LIGHT AS THISTLEDOWN - JUMP, AND DRIFT";
@@ -5360,7 +5418,10 @@ int main(int argc, char **argv) {
               if (const int nl = village.spellLearnedNow(); nl >= 0) m += std::string(" - AND YOU'VE LEARNED A NEW SPELL: ") + kSpellName[nl];
               spellOpen = false;
             } else m = res == 1 ? std::string("YOU HAVEN'T LEARNED THAT SPELL YET")
-                     : res == 2 ? "NOT ENOUGH POWER - IT COMES BACK OVERNIGHT" : res == 4 ? "NOBODY NEAR ENOUGH TO CAST IT ON"
+                     : res == 2 ? "NOT ENOUGH POWER - IT COMES BACK OVERNIGHT"
+                     : res == 4 ? (k == kSpellCall ? "NOBODY THERE TO CALL - FACE THE ONE YOU WANT" : "NOBODY NEAR ENOUGH TO CAST IT ON")
+                     : res == 7 ? std::string(crowd->name(target)) + " IS RIGHT BESIDE YOU ALREADY"
+                     : res == 8 ? (callWho >= 0 ? std::string("SOMEONE IS ON THEIR WAY TO YOU ALREADY") : std::string(crowd->name(target)) + " HEARS YOU, BUT CAN'T COME JUST NOW")
                      : res == 5 ? "YOU HAVE NO HOME TO GO TO YET" : res == 6 ? "YOUR BAG IS FULL OF FLOWERS ALREADY" : "NOTHING PICKED NEAR HERE TO GROW BACK";
             if (m.find(" says: \"") == std::string::npos) for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.5f);
@@ -5640,6 +5701,34 @@ int main(int argc, char **argv) {
               if (len(d) < 20.f) say(caps(std::string(crowd->name(i)) + " AND " + crowd->name(j) + " ARE QUARRELLING"), 3.f);
             }
             if (talkLog || getenv("PVC_NPCLOG")) printf("chat: %s and %s %s (now %d)\n", crowd->name(i), crowd->name(j), r == 1 ? "quarrel" : r == 0 ? "get on" : "won't talk", village.rel(soc, i, j));
+          }
+        }
+        if (swapNpc >= 0) {  // the body swap: till dawn (or they're gone); their look kept up with yours
+          const int w = swapNpc;
+          if ((day > swapDay && hour >= 6.f) || day > swapDay + 1 || village.passed(w) || w >= crowd->count()) {
+            if (w < crowd->count()) crowd->setLook(w, swapTheirs);
+            if (!village.passed(w)) village.swapEnded(w);
+            swapNpc = -1; resetAccum = true;
+            say(caps("THE SPELL WEARS OFF - YOU'RE YOURSELF AGAIN, AND " + std::string(crowd->name(w)) + " HAS THEIR OWN FACE BACK"), 3.f);
+            if (talkLog) printf("swap: worn off\n");
+          } else {
+            if (memcmp(&crowd->params(w), &swapSet, sizeof swapSet)) swapTheirs = crowd->params(w);  // (their look moved on: growing old)
+            if (memcmp(&swapSet, &youWear, sizeof swapSet) || memcmp(&crowd->params(w), &swapSet, sizeof swapSet)) { swapSet = youWear; crowd->setLook(w, swapSet); }
+          }
+        }
+        if (callWho >= 0) {  // come hither: on their way to you
+          const int w = callWho;
+          callT += dt;
+          if (crowd->approached(w) && talkNpc < 0 && together.act < 0) {
+            crowd->setApproach(w, false); callWho = -1;
+            talkNpc = w; talkText = village.calledLine(villageCtx(), w); talkT = kTalkHold; talkLine = 1; talkReq = 0;
+            giftMode = false; socialMode = false; askMode = false; swapK = -1;
+            crowd->react(w, kExprHappy, kGestWave, 1.5f);
+            if (talkLog) printf("called %s: %s\n", crowd->name(w), talkText.c_str());
+          } else if (callT > 90.f || crowd->body(w).hidden || village.passed(w) || !crowd->approaching(w)) {
+            crowd->setApproach(w, false); callWho = -1;
+            say(caps(std::string(crowd->name(w)) + " COULDN'T FIND THE WAY TO YOU"), 3.f);
+            if (talkLog) printf("call: %s gives up\n", crowd->name(w));
           }
         }
         {  // villagers come to you: now and then one who knows you comes over with something in mind
@@ -8029,7 +8118,7 @@ int main(int argc, char **argv) {
               const int k = cl[size_t(q)], n = village.have(potionItem(k));
               lines.push_back(std::to_string(q - pg * 8 + 1) + "  " + std::to_string(n) + " " + kErrandItems[potionItem(k)][0] + "  - " + kCharmWhat[k]);
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
-              const bool gift = k == kPotFriend || k == kPotTruth || k == kPotMend;
+              const bool gift = k == kPotFriend || k == kPotTruth || k == kPotMend || k == kPotLove;
               cols.push_back(n > 0 && !gift ? 0xe0c8ff : 0x8a8a8a);
             }
             if (pages > 1) { lines.push_back("9  MORE CHARMS"); cols.push_back(0xd8d8d8); }

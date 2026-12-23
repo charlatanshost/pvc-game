@@ -219,6 +219,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/154_forge.png"><img src="screenshots/thumbs/154_forge.jpg" alt="A brick forge with a stone hood and chimney beside the tinker's timber workshop, its bed of coals glowing orange, leather bellows on one side and a quench tub on the other."></a><br><sub><b>The forge:</b> iron tools that chop, dig and fish better.</sub></td>
 <td><a href="screenshots/life_sim/155_pump.png"><img src="screenshots/thumbs/155_pump.jpg" alt="Three villagers standing round a dark green cast-iron pump and its stone trough on the village green, beside a footpath."></a><br><sub><b>The village pump:</b> where the village meets, and your garden's water.</sub></td>
+<td><a href="screenshots/life_sim/156_body_swap.png"><img src="screenshots/thumbs/156_body_swap.jpg" alt="You, now with a villager's curly fair hair, beard and olive shirt, beside him wearing your bald head and green shirt, after the body swap spell."></a><br><sub><b>Body swap:</b> trade looks with a villager until dawn.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/157_love_potion.png"><img src="screenshots/thumbs/157_love_potion.jpg" alt="A talk with the villager Anton after giving him a love potion: 'It tastes of roses... oh. Oh my. Have you always had such lovely eyes?'"></a><br><sub><b>A love potion:</b> sweet on you for the day, if their heart is free.</sub></td>
 </tr>
 </table>
 

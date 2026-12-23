@@ -828,6 +828,14 @@ class NpcCrowd {
     return !b.gone && b.phase == kNpcOut && !b.talking && !b.atWork && !b.toWork && !b.workNow && !b.trip && !b.guest && !b.companion && !b.calling &&
            !b.atStall && !b.toStall && b.boatK == 0 && !b.toBoat && b.visit < 0 && b.meet < 0 && !b.act && !b.ailing && !b.takeHome && !b.approach;
   }
+  // Could villager i come when called (the come hither spell): out, and not at work, a stall, a boat or with
+  // someone (a chat with a friend, or a visit, they'd leave for it)
+  bool canCome(int i) const {
+    if (i < 0 || i >= n_) return false;
+    const NpcBrain &b = brains_[size_t(i)];
+    return !b.gone && b.phase == kNpcOut && !b.talking && !b.atWork && !b.toWork && !b.workNow && !b.trip && !b.guest && !b.companion && !b.calling &&
+           !b.atStall && !b.toStall && b.boatK == 0 && !b.toBoat && !b.act && !b.ailing && !b.takeHome && !b.approach;
+  }
   // Villager i comes over to you (false: back to their day)
   void setApproach(int i, bool on) {
     if (i < 0 || i >= n_) return;

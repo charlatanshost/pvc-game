@@ -1579,6 +1579,21 @@ int main() {
     CHECK(yes > 40 && yes < 100);
     { Village o = v; o.mem[2].friendship = 85;
       for (int k = 0; k < 50; ++k) { VillageCtx d = sc; d.day = 30 + k; if (o.social(d, 2, kSocRomance, r) == 1) { CHECK(o.romanceCan(d, 2) == 8); { TalkSpecial t{r.line, "", {}, -1}; CHECK(say(kNm[2], t)); } d.day += 3; CHECK(o.romanceCan(d, 2) == 0); printf("  no: %s\n", r.line.c_str()); break; } } }
+    {  // a love potion: sweet on you today, if their heart is free (too young, spoken for: just a sweet drink, a flutter)
+      Village o = v; o.mem[2].friendship = 66; o.mem[3].friendship = 60; o.mem[12].friendship = 60;
+      o.bag[size_t(potionItem(kPotLove))] = 3;
+      CHECK(potionOf(potionItem(kPotLove)) == kPotLove && potionItem(kPotLove) == kItemPotion3 && kItemPotion3 < kItemKinds);
+      CHECK(o.useCharm(kPotLove, sc.day) == 2);  // (a gift)
+      CHECK(o.romanceCan(sc, 2) == 1);
+      TalkSpecial t;
+      CHECK(o.loveHow(sc, 2) == 0 && o.give(sc, 2, potionItem(kPotLove), t) && say(kNm[2], t));
+      CHECK(o.smitten(sc, 2) && o.mem[2].friendship == 72 && o.romanceCan(sc, 2) == 0);  // (72 + 15: ready to walk out with you, today)
+      { VillageCtx d = sc; d.day += 1; CHECK(!o.smitten(d, 2) && o.romanceCan(d, 2) == 1); }  // (worn off by tomorrow)
+      CHECK(o.loveHow(sc, 3) == 4 && o.give(sc, 3, potionItem(kPotLove), t) && say(kNm[3], t) && !o.smitten(sc, 3));
+      CHECK(o.loveHow(sc, 12) == 1 && o.give(sc, 12, potionItem(kPotLove), t) && say(kNm[12], t) && !o.smitten(sc, 12));
+      CHECK(!o.calledLine(sc, 2).empty());
+      printf("  smitten: %s\n  called: %s\n", o.calledLine(sc, 2).c_str(), o.calledLine(sc, 5).c_str());
+    }
     v.mem[2].friendship = 85;
     for (int k = 0; k < 50 && v.sweet < 0; ++k) { VillageCtx d = sc; d.day = 30 + k; v.social(d, 2, kSocRomance, r); }
     CHECK(v.sweet == 2 && v.sweetStage == kCourting); printf("  yes: %s\n", r.line.c_str());
@@ -2312,6 +2327,30 @@ int main() {
       printf("  prank: %s\n", how.c_str());
       sc.day = 52; o.laughDay = 52;  // (the laughing charm: even a grump laughs)
       CHECK(o.prankSpell(sc, b, 1, how) == 0);
+      // come hither at 12 casts, body swap at 15
+      o.casts = 11; CHECK(!o.spellKnown(kSpellCall)); o.spend(kSpellLight); CHECK(o.spellLearnedNow() == kSpellCall && o.spellKnown(kSpellCall) && !o.spellKnown(kSpellSwap));
+      o.casts = 15; CHECK(o.spellKnown(kSpellSwap) && o.spellLearnedNow() == kSpellSwap);
+      // body swap: the dreamy laugh, the grump is cross; once a day (with charm and prank)
+      sc.day = 53;
+      CHECK(o.swapSpell(sc, a, how) == 0 && o.mem[size_t(a)].friendship == 40 && o.swapSpell(sc, a, how) == 3);
+      printf("  swap: %s\n", how.c_str());
+      const int h1 = o.mem[size_t(b)].hurt;
+      CHECK(o.swapSpell(sc, b, how) == 2 && o.mem[size_t(b)].hurt > h1);
+      // talking while swapped: the one with your face, and anyone else, has something to say
+      { VillageCtx d = sc; d.day = 54; d.swapped = a; TalkSpecial t;
+        int c = b + 1; while (o.passed(c) || o.upset(c)) ++c;
+        CHECK(o.greeting(d, a, t) && !t.written.empty() && t.written.find(d.names[size_t(a)]) == std::string::npos);
+        printf("  swapped, theirs: %s\n", t.written.c_str());
+        CHECK(o.greeting(d, c, t) && t.written.find(d.names[size_t(a)]) != std::string::npos);
+        printf("  swapped, others: %s\n", t.written.c_str());
+        CHECK(o.greeting(d, c, t) && t.written.find(d.names[size_t(a)]) == std::string::npos);  // (once a swap)
+        for (int tr = 0; tr < 10; ++tr) {  // everyone else, by nature
+          VillageCtx e = d; e.traits[size_t(c)] = tr; o.swapHeard.assign(o.mem.size(), 0);
+          CHECK(o.greeting(e, c, t) && say(e.names[size_t(c)], t)); }
+        o.swapEnded(a); d.swapped = -1; d.day = 55;
+        CHECK(o.greeting(d, a, t) && t.written.find("ever do that") != std::string::npos);  // (the morning after: they hated it)
+        printf("  after: %s\n", t.written.c_str());
+        CHECK(o.greeting(d, a, t) && t.written.find("ever do that") == std::string::npos); }
     }
     printf("the tinker:\n");
     {

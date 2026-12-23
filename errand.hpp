@@ -325,26 +325,29 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"heartmend", "heartmend"}, {"four-leaf tonic", "four-leaf"},
     {"sack of flour", "flour"},
     {"plate of griddle cakes", "cakes"}, {"pumpkin pie", "pumpkin pie"}, {"apple turnover", "turnover"}, {"fish pie", "fish pie"},
-    {"herb flatbread", "flatbread"}};
+    {"herb flatbread", "flatbread"},
+    {"love potion", "love potion"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
 constexpr int kItemDish = 15, kDishBase = 5, kDishCount = 10;            // 15-19 cooked at the fire; the rest at kItemDish2 (dishItem)
 constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
-constexpr int kItemPotion = 27, kPotionCount = 14;                        // 27-34 brewed at the fire (hedge magic; 5-7 a spirit teaches), then 37-42
+constexpr int kItemPotion = 27, kPotionCount = 15;                        // 27-34 brewed at the fire (hedge magic; 5-7 a spirit teaches), then 37-42
 enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler, kPotWild, kPotMoon, kPotLaugh,
-       kPotYouth, kPotFleet, kPotFeather, kPotTruth, kPotMend, kPotLuck };  // (8-13: learned as you brew, kBrewAfter)
+       kPotYouth, kPotFleet, kPotFeather, kPotTruth, kPotMend, kPotLuck, kPotLove };  // (8-14: learned as you brew, kBrewAfter)
 constexpr int kItemStone = 35, kItemOre = 36;                             // 35-36 mined with the tinker's pick (forage.hpp outcrops)
 constexpr int kItemPotion2 = 37;                                          // 37-42: the brews from kPotYouth on
 constexpr int kItemFlour = 43;                                            // 43 ground at the tinker's mill (E at its door, once a day)
 constexpr int kItemDish2 = 44;                                            // 44-48: the dishes made with flour (recipes kDishBase on)
-constexpr int kItemKinds = 49;
+constexpr int kItemPotion3 = 49;                                          // 49: the brews from kPotLove on
+constexpr int kItemKinds = 50;
 // Brew k's item, and the brew an item is (-1: not one): the first 8 at kItemPotion, the rest at kItemPotion2.
-static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : kItemPotion2 + (k - kPotYouth); }
+static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : k < kPotLove ? kItemPotion2 + (k - kPotYouth) : kItemPotion3 + (k - kPotLove); }
 static inline int potionOf(int item) {
   return item >= kItemPotion && item < kItemPotion + kPotYouth ? item - kItemPotion
-       : item >= kItemPotion2 && item < kItemPotion2 + (kPotionCount - kPotYouth) ? kPotYouth + (item - kItemPotion2) : -1;
+       : item >= kItemPotion2 && item < kItemPotion2 + (kPotLove - kPotYouth) ? kPotYouth + (item - kItemPotion2)
+       : item >= kItemPotion3 && item < kItemPotion3 + (kPotionCount - kPotLove) ? kPotLove + (item - kItemPotion3) : -1;
 }
 static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
@@ -398,33 +401,37 @@ static const Recipe kBrews[kPotionCount] = {
     {{kItemFlowers, kItemBerries, kItemFirewood}, {2, 1, 1}, "two wildflowers, berries and firewood"},
     {{kItemHerbs, kItemTomatoes, -1}, {2, 1, 0}, "herbs and a tomato"},
     {{kItemBerries, kItemFlowers, kItemTomatoes}, {1, 1, 1}, "berries, a wildflower and a tomato"},
-    {{kItemStone, kItemHerbs, kItemFlowers}, {1, 1, 1}, "a chunk of stone, herbs and a wildflower"}};
+    {{kItemStone, kItemHerbs, kItemFlowers}, {1, 1, 1}, "a chunk of stone, herbs and a wildflower"},
+    {{kItemFlowers, kItemBerries, -1}, {3, 2, 0}, "three wildflowers and two berries"}};
 [[maybe_unused]] static const char *kCharmWhat[kPotionCount] = {"ripens what grows in your garden", "clears the sky", "a gift: warms a heart",
                                                "a soft light about you until dawn", "the fish bite sooner and bigger, today",
                                                "all you forage comes in twos, today", "your power full, and one more, today",
                                                "every joke and tease lands, today", "you, a year younger",
                                                "you run like the wind, today", "you leap high and land like a leaf, today",
                                                "a gift: they tell you their tastes, all of them", "a gift: mends a falling-out at once",
-                                               "every gift you give is just the thing, today"};
+                                               "every gift you give is just the thing, today",
+                                               "a gift: they're sweet on you, today"};
 // Who teaches each brew (a spirit, at full trust: its own brew; -1 known from the start)
-constexpr int kBrewTeacher[kPotionCount] = {-1, -1, -1, -1, -1, 0, 1, 2, -1, -1, -1, -1, -1, -1};  // (0-2: kSpiritForest, kSpiritLake, kSpiritHearth)
+constexpr int kBrewTeacher[kPotionCount] = {-1, -1, -1, -1, -1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1};  // (0-2: kSpiritForest, kSpiritLake, kSpiritHearth)
 // How many brews you've made before you work out each (the hedge craft deepening; 0: from the start)
-constexpr int kBrewAfter[kPotionCount] = {0, 0, 0, 0, 0, 0, 0, 0, 12, 4, 5, 7, 9, 10};
+constexpr int kBrewAfter[kPotionCount] = {0, 0, 0, 0, 0, 0, 0, 0, 12, 4, 5, 7, 9, 10, 11};
 // Hedge magic, stage 2: spells cast with M (main.cpp does what each does). The magic wakes with
 // your first brew; each spell is learned after so many brews (kSpellLearn); casting spends power
 // (kSpellCost), which comes back overnight (Village::refill).
-enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpellHome, kSpellBlossom, kSpellCharm, kSpellPrank, kSpellSpark, kSpellFloat, kSpells };
+enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpellHome, kSpellBlossom, kSpellCharm, kSpellPrank, kSpellSpark, kSpellFloat,
+       kSpellCall, kSpellSwap, kSpells };
 [[maybe_unused]] static const char *kSpellName[kSpells] = {"light", "growth", "call the weather", "speak with animals", "homeward", "blossom",
-                                                           "charm", "prank", "sparks", "float"};
+                                                           "charm", "prank", "sparks", "float", "come hither", "body swap"};
 [[maybe_unused]] static const char *kSpellWhat[kSpells] = {"an orb of light ahead of you, for a few minutes", "what's been picked near you grows back",
                                           "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk",
                                           "home to your door in a whirl of leaves", "wildflowers spring up at your feet, whatever the season",
                                           "the villager nearest you brightens, and warms to you", "a harmless trick on the villager nearest you",
-                                          "a fountain of colored sparks over your head", "you leap, and drift down slow as thistledown, for a while"};
-constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2};
-constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
-constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10};  // spells cast before you learn it (the craft growing with use)
-constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f;  // how long the sparks and the float last (seconds)
+                                          "a fountain of colored sparks over your head", "you leap, and drift down slow as thistledown, for a while",
+                                          "the villager you're looking at hears you call, and comes", "you and the villager nearest you trade looks, until dawn"};
+constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2};
+constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
+constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10, 12, 15};  // spells cast before you learn it (the craft growing with use)
+constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f, kCallRange = 60.f;  // (come hither: how far your call carries, m)  // how long the sparks and the float last (seconds)
 // Enchanting (learned after kEnchantAfter brews): a charm and kEnchantPower power bound into one kind
 // of thing you own, for good (every one of that kind: all your lamp posts). The spells menu's 0 page.
 enum { kEnchLamp = 0, kEnchMusic, kEnchScope, kEnchPick, kEnchAxe, kEnchRod, kEnchPlanter, kEnchGarden, kEnchBed, kEnchStove, kEnchKinds };
@@ -1090,6 +1097,7 @@ struct VillageCtx {
   uint32_t alive = 0;                // bit k: orb k still out there
   int collected = 0, orbsLeft = 0;
   uint32_t seed = 1;                 // varies the choices
+  int swapped = -1;                  // the body swap spell: the villager wearing your looks (and you theirs), else -1
   std::vector<float> poiX, poiZ;     // where the points of interest are (fetch; empty: no fetch errands)
   std::vector<float> npcX, npcZ;     // where the villagers are now (fetch: places near the giver first)
   float px = 0.f, pz = 0.f;          // the player
@@ -1683,7 +1691,7 @@ struct Village {
   int useCharm(int k, int day) {
     bag.resize(size_t(kItemKinds));
     if (k < 0 || k >= kPotionCount || bag[size_t(potionItem(k))] <= 0) return 1;
-    if (k == kPotFriend || k == kPotTruth || k == kPotMend) return 2;
+    if (k == kPotFriend || k == kPotTruth || k == kPotMend || k == kPotLove) return 2;
     if ((k == kPotFleet && fleetDay == day) || (k == kPotFeather && featherDay == day) || (k == kPotLuck && luckDay == day)) return 3;
     if (k == kPotFleet) fleetDay = day;
     if (k == kPotFeather) featherDay = day;
@@ -1751,6 +1759,27 @@ struct Village {
     line = kShrug[kind & 3];
     return 1;
   }
+  // The body swap spell on villager i (main.cpp trades the looks): 0 they're delighted (friendship
+  // up), 1 bewildered, 2 cross (hurt: kWhyRude), 3 had enough magic today. line: their reaction.
+  int swapSpell(const VillageCtx &c, int i, std::string &line) {
+    if (size_t(i) >= mem.size()) return 3;
+    spellOn.resize(mem.size(), -1);
+    if (spellOn[size_t(i)] == c.day) { line = "has had enough magic for one day"; return 3; }
+    spellOn[size_t(i)] = c.day;
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10, mt = magicTaste(c.traitOf(i));
+    ++swapN; swapTook = 1;  // (a new swap: everyone has their say again)
+    if (mt > 0 || tr == kTraitJoker || tr == kTraitCurious) {
+      m.friendship = std::min(100, m.friendship + 3); addLift(i, float(c.day) * 24.f + c.hour, 10, kMoodHappy);
+      line = "looks down at themselves and bursts out laughing"; swapTook = 0; return 0;
+    }
+    if (mt < 0 || tr == kTraitGrumpy || upset(i)) { hurtBy(c, i, 8, kWhyRude); line = "stares at their new hands in horror - and glares at you"; swapTook = 2; return 2; }
+    line = "pats their new face, bewildered"; return 1;
+  }
+  // The swap's over (main.cpp: at dawn, or undone): the one who wore your face has a word about it, next time you talk.
+  void swapEnded(int i) { swapAfter = i; }
+  int swapN = 0, swapTook = 1, swapAfter = -1;  // swaps so far; how the last one's villager took it (swapSpell's 0-2); who has the morning-after word (not saved)
+  std::vector<int> swapHeard;                   // (each villager: the swap they last had their say about)
   // Which spirit villager i is (-1: a villager); spiritNpc is set by main.cpp as they join.
   int spiritAt(int i) const { for (int k = 0; k < kSpirits; ++k) if (i >= 0 && spiritNpc[k] == i) return k; return -1; }
   bool forestFriend() const { return spiritTrust[kSpiritForest] >= kSpiritMax; }
@@ -2308,6 +2337,7 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     const char *me = c.names[i];
     char w[200], t[256];
+    if (swapLine(c, i, s)) return true;       // you're wearing someone else's face (the body swap spell)
     if (coldLine(c, i, s)) return true;       // upset with you (or letting it go)
     if (storyGreeting(c, i, s)) return true;  // a story moves on
     if (jealousLine(c, i, s)) return true;    // your sweetheart saw you with someone
@@ -2855,6 +2885,29 @@ struct Village {
       m.likeKnown = 1; m.tasteKnown |= 3;
       m.friendship = std::min(100, m.friendship + kFriendGift);
       s = {w, t, {"tea"}, -1}; s.writtenOnly = true;
+      m.giftDay = c.day;
+      return true;
+    }
+    if (item == potionItem(kPotLove) && m.upsetDay < 0) {  // a love potion: sweet on you today (if their heart is free to be)
+      const int mt = magicTaste(c.traitOf(i)), how = loveHow(c, i);
+      static const char *kSaid[5] = {
+          "It tastes of roses... oh. Oh my. Have you always had such lovely eyes?",
+          "Oh! It's ever so sweet. I feel all fluttery - but my heart's spoken for, you know. What was in that?",
+          "Oh, that's warm right through. I'm fond of you, I truly am - as the very best of friends.",
+          "Roses and berries... You know I'm yours already, you goose. But I'll take it.",
+          "It tastes like a summer fair! Can I have another?"};
+      snprintf(w, sizeof w, "%s", how == 0 && mt < 0 ? "Did you put something in this? It's... oh. Never mind. Have you always been this handsome? Or pretty. Both."
+                                  : kSaid[how]);
+      snprintf(t, sizeof t, "%s", how == 0 ? "the traveller gives you a love potion they brewed; you feel giddy and sweet on them for the day. Flirt a little, blushing."
+                                  : how == 1 ? "the traveller gives you a love potion, but your heart belongs to someone else; you feel fluttery and laugh it off kindly."
+                                  : how == 2 ? "the traveller gives you a love potion; you aren't the romantic kind, so it just makes you feel warmly fond of them as a friend."
+                                  : how == 3 ? "you are the traveller's sweetheart; they give you a love potion. Tease them fondly that you're already theirs."
+                                             : "the traveller gives you a sweet rosy drink; you are young and it just tastes lovely. Be delighted by the taste.");
+      loveDay.resize(mem.size(), -1);
+      if (how == 0) loveDay[size_t(i)] = c.day;
+      m.friendship = std::min(100, m.friendship + (how == 0 || how == 3 ? 6 : how == 2 ? 4 : 2));
+      addLift(i, float(c.day) * 24.f + c.hour, how == 0 || how == 3 ? 15 : 8, kMoodHappy);
+      s = {w, t, {}, -1}; s.writtenOnly = true;
       m.giftDay = c.day;
       return true;
     }
@@ -4016,6 +4069,19 @@ struct Village {
   static constexpr int kSweetAsk = 80, kSweetPropose = 90, kSweetDays = 4, kSweetLeave = 55;
   // 0 yes; else why not: 1 not close enough yet, 6 you're with someone, 7 they can't (taken, too young,
   // another village), 8 they said no lately, 9 no home of your own (to propose), 10 too soon (to propose)
+  // A love potion given to villager i: how they take it. 0 sweet on you today (smitten), 1 their heart's
+  // spoken for (or yours is: your sweetheart is someone else), 2 not the courting kind, 3 your
+  // sweetheart already, 4 under 20 (just a sweet drink).
+  std::vector<int> loveDay;  // the day each villager drank a love potion you gave them (not saved: it's for the day)
+  static constexpr int kLoveLift = 15;  // (how much readier to walk out with you a love potion makes them, today)
+  int loveHow(const VillageCtx &c, int i) const {
+    if (ageOf(c, i) < 20.f) return 4;  // (the young: courting is for the grown)
+    if (sweet == i) return 3;
+    if (sweet >= 0 || !canCourtYou(c, i)) return 1;
+    if (heartOf(c, i) == kHeartFriends) return 2;
+    return 0;
+  }
+  bool smitten(const VillageCtx &c, int i) const { return size_t(i) < loveDay.size() && loveDay[size_t(i)] == c.day; }
   int romanceCan(const VillageCtx &c, int i) const {
     if (size_t(i) >= mem.size()) return 1;
     const NpcMemory &m = mem[size_t(i)];
@@ -4029,8 +4095,9 @@ struct Village {
     if (!canCourtYou(c, i)) return 7;
     if (heartOf(c, i) == kHeartFriends) return 11;  // (not the courting kind)
     if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
-    if (heartOf(c, i) == kHeartSlow && m.friendship >= kSweetAsk && m.friendship < kSweetAsk + 8) return 12;  // (slow to warm: not yet)
-    return m.friendship < kSweetAsk ? 1 : 0;
+    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0);  // (a love potion today: they're readier)
+    if (heartOf(c, i) == kHeartSlow && f >= kSweetAsk && f < kSweetAsk + 8) return 12;  // (slow to warm: not yet)
+    return f < kSweetAsk ? 1 : 0;
   }
   // The romance act with villager i (social's kSocRomance). invited: they asked you and you said yes.
   int romanceAct(const VillageCtx &c, int i, SocialResult &r, bool invited) {
@@ -5658,6 +5725,89 @@ struct Village {
     return false;
   }
   // The miller (once the mill's done): their hello, then at FRIEND a fourth sack of flour a day for you
+  // What villager i says, come over at your call (the come hither spell): by their taste for magic and how well they know you.
+  std::string calledLine(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size()) return "You called?";
+    const int mt = magicTaste(c.traitOf(i)), lv = level(i);
+    if (smitten(c, i)) return "I heard you calling, clear as a bell - I'd have come from twice as far. What is it?";
+    if (mt < 0) return lv >= 2 ? "Was that you, in my head? Don't do that, it gave me the shivers. ...Well, I'm here now. What is it?"
+                               : "I heard my name on the wind and my feet just walked. I don't like it. What do you want?";
+    if (mt > 0) return "Your voice, right in my ear, from right across the village! Magic! What did you call me for?";
+    return lv >= 2 ? "I heard you call - funny, you sounded close. What can I do for you?" : "Did you call me? I could have sworn I heard my name.";
+  }
+  // Talking while the body swap spell holds (c.swapped: who has your looks), once a swap each, by who they are:
+  // the one wearing your face (by how they took it), your sweetheart, the swapped one's partner, and the rest
+  // by nature. And the morning after, the one who wore your face (swapAfter).
+  bool swapLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size()) return false;
+    const int tr = c.traitOf(i) % 10, mt = magicTaste(c.traitOf(i));
+    const uint32_t h = talkHash(c.seed * 0x5A3Bu + uint32_t(swapN) * 131u + uint32_t(i) * 17u);
+    auto pick = [&](std::initializer_list<const char *> l) { return *(l.begin() + h % l.size()); };
+    char w[360], t[360];
+    if (c.swapped < 0) {  // the morning after
+      if (i != swapAfter) return false;
+      swapAfter = -1;
+      snprintf(w, sizeof w, "%s", swapTook == 0 ? pick({"I checked the mirror first thing - just me again. Bit of a shame, really. Do it again sometime?",
+                                                         "Back in my own skin! Though I'll miss your long legs. That was the best day I've had all season."})
+                                  : swapTook == 2 ? "My own face back, and not a moment too soon. Don't ever do that to me again. I mean it."
+                                                  : pick({"I patted my face first thing to be sure. It's mine again. I think I'd rather it stayed that way.",
+                                                          "That was the strangest day of my life. I'm still not sure whether to laugh or lie down."}));
+      snprintf(t, sizeof t, "yesterday the traveller swapped looks with you by magic until dawn; now you're yourself again. Tell them how you feel about it: %s",
+               swapTook == 0 ? "you loved it." : swapTook == 2 ? "you hated it and are still cross." : "it was very strange.");
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    if (size_t(c.swapped) >= c.names.size()) return false;
+    swapHeard.resize(mem.size(), 0);
+    if (swapHeard[size_t(i)] == swapN) return false;  // (had their say about this one)
+    swapHeard[size_t(i)] = swapN;
+    const char *who = c.names[size_t(c.swapped)];
+    const char *how = "astonished";
+    if (i == c.swapped) {  // the one wearing your face, by how they took it
+      if (swapTook == 0)
+        snprintf(w, sizeof w, "%s", tr == kTraitJoker ? "I've been practising your walk all day. Look! Nobody's noticed. Best day of my life."
+                                    : mt > 0 ? "Your hands are bigger than mine - and there's a little scar here. Fascinating! Real magic, in my own skin. Well, yours."
+                                             : pick({"Everyone keeps calling me by your name! I could get used to this. Dawn, you said? Pity.",
+                                                     "I went to the pond just to look at myself. At you. Whichever. Ha!"}));
+      else if (swapTook == 2)
+        snprintf(w, sizeof w, "%s", tr == kTraitGrumpy ? "Don't you smile at me with my own mouth. Put me back. Now."
+                                                       : "I don't like it. I don't like it at all. Everyone stares. Dawn - you promise it's dawn?");
+      else
+        snprintf(w, sizeof w, "%s", tr == kTraitShy ? "Please don't look at me... I mean, at you... oh, I don't know where to look."
+                                                    : "It's so strange, seeing my own face on you. Do I really frown like that? You will give it back by morning?");
+      how = swapTook == 0 ? "delighted and playful" : swapTook == 2 ? "cross and wanting it undone" : "bewildered";
+      snprintf(t, sizeof t, "the traveller cast a spell and you've swapped looks with them until dawn; you're talking to your own face. React, %s.", how);
+    } else if (sweet == i) {  // your sweetheart
+      snprintf(w, sizeof w, "%s", mt < 0 ? "I'd know you anywhere, even in %s's face. But no holding hands till you look like yourself again."
+                                         : "I'd know you anywhere - even in %s's face. Ha! Come and find me at dawn, when you're you.");
+      std::string f = w; snprintf(w, sizeof w, f.c_str(), who);
+      how = mt < 0 ? "fond but uneasy" : "fond and amused";
+      snprintf(t, sizeof t, "you are the traveller's sweetheart; they've swapped looks with %s by magic until dawn, but you know them anyway. React, %s.", who, how);
+    } else if (partnerOf(c, c.swapped) == i) {  // the swapped one's own partner
+      snprintf(w, sizeof w, mt > 0 || tr == kTraitJoker ? "You're wearing my %s's face, and they've got yours? Ha! I'll have them back by dawn, mind."
+                                                       : "That's my %s's face you've got on. I want them back the way they were, by morning.", who);
+      how = mt > 0 || tr == kTraitJoker ? "amused" : "protective and cross";
+      snprintf(t, sizeof t, "the traveller has swapped looks with your partner %s by magic until dawn. React, %s.", who, how);
+    } else {  // everyone else, by nature
+      const char *f;
+      switch (tr) {
+        case kTraitJoker: f = "%s! Oh wait - it's you! Ha! Can you do me next? I've always wanted to be taller."; how = "delighted, joking"; break;
+        case kTraitGrumpy: f = "You're not %s. Nobody's fooled. Meddling with folks' faces - it isn't right."; how = "disapproving"; break;
+        case kTraitWorrier: f = "%s? No - it's you! What if it doesn't wear off? What if you're stuck? Oh, I don't like this."; how = "anxious"; break;
+        case kTraitShy: f = "Oh! %s, I - no... it's you, isn't it? I didn't know where to look. I still don't."; how = "flustered"; break;
+        case kTraitPractical: f = "You've %s's face. Fine. Just see it's back by morning - there's work to be done."; how = "unimpressed, practical"; break;
+        case kTraitCurious: case kTraitWise: case kTraitDreamy:
+          f = "%s? No... the eyes are wrong. It's you in there! How did you do it? Does it feel strange, in someone else's skin?"; how = "fascinated"; break;
+        default: f = pick({"Morning, %s - wait. That's not their walk, that's yours! Magic, isn't it? Ha! Does %s know?",
+                           "%s, you look - no. That grin's not theirs. Is that you under there? You rascal."}); how = "amused"; break;
+      }
+      snprintf(w, sizeof w, f, who, who);
+      snprintf(t, sizeof t, "the traveller has swapped looks with %s by magic until dawn; you see through it. React, %s.", who, how);
+      if (mt > 0) mem[size_t(i)].friendship = std::min(100, mem[size_t(i)].friendship + 1);  // (magic in the village: they love it)
+    }
+    s = {w, t, {}, -1}; s.writtenOnly = true;
+    return true;
+  }
   bool millerLine(const VillageCtx &c, int i, TalkSpecial &s) {
     if (i != miller || !millDone() || size_t(i) >= mem.size() || upset(i)) return false;
     NpcMemory &m = mem[size_t(i)];
