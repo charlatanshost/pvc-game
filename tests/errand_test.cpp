@@ -73,6 +73,20 @@ int main() {
     CHECK(!npcCheck(t, "Hello again, traveller! Lovely morning.")); // (they know your name)
     t.you = nullptr; CHECK(npcCheck(t, "Hello again, traveller! Lovely morning."));
   }
+  {  // a reply names only the villagers it was told of (npcNames)
+    npcNames() = {"liv", "olav", "elin", "rosa", "bram"};
+    TalkInfo t{}; t.name = "Rosa"; t.age = 40; t.trait = "kind"; t.orbDist = -1.f; t.met = 1; t.line = 1; t.special = true;
+    t.sp = {"Did you hear? Liv and Olav are expecting a baby! The whole village is knitting.", "Liv and Olav are expecting a baby; share the happy news.", {"baby", "Liv", "Olav"}, -1};
+    CHECK(npcCheck(t, "Liv and Olav are expecting a baby! I'm so happy for them."));
+    CHECK(!npcCheck(t, "Elin and Olav are expecting a baby! I'm so happy for them."));   // (a name swapped)
+    CHECK(!npcCheck(t, "Liv is expecting a baby! I'm so happy."));                       // (both parents)
+    t.sp.never = {"we're expecting", "our baby"};
+    CHECK(!npcCheck(t, "We're expecting a baby, Liv and Olav. So exciting!"));          // (not their own news)
+    CHECK(!npcCheck(t, "Liv and Olav are expecting a baby! Bram is knitting already.")); // (someone not in it)
+    CHECK(npcCheck(t, "Liv and Olav are expecting a baby! I'll knit a blanket, olive green.")); // ("olive" is no Liv, "lived" none either)
+    t.family = "Bram (your partner)"; CHECK(npcCheck(t, "Liv and Olav are expecting a baby! Bram is knitting already."));  // (family: known)
+    npcNames().clear();
+  }
   VillageCtx c;
   c.names = {"Rosa", "Bram", "Ida", "Olav"};
   c.pois = {titleCase("NORTH CAPE"), titleCase("GREY CRAGS")};

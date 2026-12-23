@@ -4917,7 +4917,9 @@ struct Village {
                          snprintf(t, sizeof t, "the traveller and %s are expecting a baby; congratulate them warmly.", c.names[size_t(e.a)]); }
       else { snprintf(w, sizeof w, "Did you hear? %s and %s are expecting a baby! The whole village is knitting.", c.names[size_t(e.a)], c.names[size_t(e.b)]);
              snprintf(t, sizeof t, "%s and %s are expecting a baby; share the happy news.", c.names[size_t(e.a)], c.names[size_t(e.b)]); }
-      s = {w, t, {"baby"}, -1};
+      s = {w, t, {"baby", c.names[size_t(e.a)]}, -1};
+      if (e.b != kYou) s.must.push_back(c.names[size_t(e.b)]);  // (the parents, by name: the model mixed them up)
+      s.never = {"we're having", "we're expecting", "we are expecting", "we're going to have", "our baby", "i'm expecting", "i am expecting", "grandparent"};  // (nor made it their own)
       return true;
     }
     for (size_t k = children.size(); k-- > 0;) {

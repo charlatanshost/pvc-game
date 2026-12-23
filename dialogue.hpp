@@ -31,6 +31,7 @@ struct TalkSpecial {
   std::string said;               // (chat) what they typed (or, recalled the day after, what they said then)
   bool typed = false;             // (chat) a reply to a line typed just now (main.cpp shows it, and keeps it for the talk's turns)
   std::vector<std::pair<std::string, std::string>> earlier;  // (chat) this talk's last exchanges (typed, answered): turns before this one
+  std::vector<std::string> never;  // words the reply mustn't say (lower case: "we're" in others' news)
 };
 
 struct TalkInfo {
@@ -66,6 +67,16 @@ struct TalkInfo {
   const char *you = nullptr;                       // your name, once they know it (the game menu's; at a first hello you tell them)
   const char *tastes = nullptr;                    // what they know the traveller loves and can't abide (Village::interestSummary)
 };
+
+// Every villager's name, lower case (main.cpp fills it): a reply may name only those it was told of (npcCheck)
+inline std::vector<std::string> &npcNames() { static std::vector<std::string> v; return v; }
+static inline bool hasWord(const std::string &s, const std::string &w) {  // w as a whole word in s (both lower case)
+  for (size_t k = s.find(w); k != std::string::npos; k = s.find(w, k + 1)) {
+    const bool a = k == 0 || !std::isalpha((unsigned char)s[k - 1]), b = k + w.size() >= s.size() || !std::isalpha((unsigned char)s[k + w.size()]);
+    if (a && b) return true;
+  }
+  return false;
+}
 
 static inline uint32_t talkHash(uint32_t v) {  // small integer hash for picking among lines
   v = v * 747796405u + 2891336453u;
@@ -401,6 +412,15 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
     std::string y; for (const char *c = t.you; *c; ++c) y += char(std::tolower((unsigned char)*c));
     for (size_t k; (k = r.find(y)) != std::string::npos;) r.replace(k, y.size(), "you");
   }
+  {  // the villagers it names: only ones it was told of (a 1-bit model swaps names: "Elin and Olav" for Liv and Olav)
+    std::string known;
+    auto add = [&](const char *x) { if (x) { known += ' '; for (const char *c = x; *c; ++c) known += char(std::tolower((unsigned char)*c)); } };
+    add(t.name); add(t.family); add(t.shared); add(t.told); add(t.boatOut); add(t.tastes); add(t.bond);
+    if (t.special) { add(t.sp.task.c_str()); add(t.sp.written.c_str()); add(t.sp.said.c_str()); for (auto &e : t.sp.earlier) { add(e.first.c_str()); add(e.second.c_str()); } }
+    else add(npcSayLine(t).c_str());
+    for (const std::string &n : npcNames())
+      if (hasWord(r, n) && !hasWord(known, n)) return false;
+  }
   for (const char *bad : {"assistant", "traveller:", "task", "villager:", "<", "/think"})
     if (r.find(bad) != std::string::npos) return false;
   if (r.compare(0, 5, "think") == 0) return false;  // (a <think> block leaking through: npcClean drops the brackets; "I think" is fine)
@@ -479,6 +499,7 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
     }
     return true;
   }
+  if (t.special) for (const std::string &w : t.sp.never) if (r.find(w) != std::string::npos) return false;
   if (t.special) {  // the words it must say; then no directions, distances or other numbers
     for (const std::string &w : t.sp.must) {
       std::string lw;

@@ -6359,6 +6359,10 @@ int main(int argc, char **argv) {
           // they'll remember what they pointed you to
           if (!ti.special && talkKind(ti.line) == kTalkOrb && !ti.won && orbK >= 0) mem.orbTold = orbK;
           if (!ti.special && talkKind(ti.line) == kTalkPlace && poiK >= 0) mem.poiTold = poiK;
+          {  // everyone's name, for the reply checks (a reply may name only those it was told of)
+            auto &nn = npcNames(); nn.clear();
+            for (int k = 0; k < crowd->count(); ++k) { std::string n = crowd->name(k); for (char &ch : n) ch = char(std::tolower((unsigned char)ch)); if (n.size() > 1) nn.push_back(n); }
+          }
           talkInfo = ti;
           talkFallback = npcSay(ti);
           ++mem.talks;
@@ -6385,7 +6389,7 @@ int main(int argc, char **argv) {
             talkReq = 0; talkT = kTalkHold;
             if (talkInfo.sp.typed) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
             if (talkLog && talkInfo.sp.typed) printf("talk %s (you said \"%s\"; model %.0f ms%s): %s\n", talkInfo.name, talkInfo.sp.said.c_str(), waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
-            else if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", talkText.c_str());
+            else if (talkLog) printf("talk %s (line %d, model %.0f ms%s): %s\n", talkInfo.name, talkLine, waited * 1000.f, ok ? "" : ", failed checks: written line", ok ? talkText.c_str() : (talkText + "  [model: " + c + "]").c_str());
           } else if (waited > llmWait) {
             talkText = talkFallback; talkReq = 0; talkT = kTalkHold;  // too slow: its answer is dropped
             if (talkInfo.sp.typed) { chatLog.push_back({talkInfo.sp.said, talkText}); if (chatLog.size() > 6) chatLog.erase(chatLog.begin()); }
