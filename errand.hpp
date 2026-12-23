@@ -319,7 +319,8 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"bunch of carrots", "carrots"}, {"basket of tomatoes", "tomatoes"}, {"pumpkin", "pumpkin"},
     {"bloom tonic", "tonic"}, {"fair-weather charm", "charm"}, {"friendship brew", "brew"}, {"glow charm", "glow"},
     {"angler's charm", "angler"},
-    {"wildwood draught", "draught"}, {"moonwater", "moonwater"}, {"laughing charm", "laughing"}};
+    {"wildwood draught", "draught"}, {"moonwater", "moonwater"}, {"laughing charm", "laughing"},
+    {"chunk of stone", "stone"}, {"lump of iron ore", "ore"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
@@ -328,7 +329,9 @@ constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-2
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
 constexpr int kItemPotion = 27, kPotionCount = 8;                         // 27-34 brewed at the fire (hedge magic; the last 3 a spirit teaches)
 enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler, kPotWild, kPotMoon, kPotLaugh };
-constexpr int kItemKinds = 35;
+constexpr int kItemStone = 35, kItemOre = 36;                             // 35-36 mined with the tinker's pick (forage.hpp outcrops)
+constexpr int kItemKinds = 37;
+static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
 static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
@@ -561,12 +564,15 @@ constexpr float kProjHours = 8.f, kProjLend = 0.3f;  // wearing a friend's favor
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
 // Up to kPieceMax of a kind; kPiecesMax in the house, kYardMax in the yard.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceFence = 3, kPieceGate = 4, kPieceBench = 5, kPieceLamp = 6,
-       kPiecePlanter = 7, kPieceArbor = 8, kPieceKinds = 9, kPieceYard0 = 3 };
-[[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug", "fence", "gate", "garden bench", "lamp post", "planter", "arbor"};
-[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54};  // scene.hpp itemShape (the bench: the story bench's)
-static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1};
+       kPiecePlanter = 7, kPieceArbor = 8, kPieceMusicBox = 9, kPieceTelescope = 10, kPieceKinds = 11, kPieceYard0 = 3, kPieceYardEnd = 9,
+       kPieceInvent0 = 9 };  // (yard pieces: kPieceYard0..kPieceYardEnd-1; inventions from kPieceInvent0, indoors, made from the workbench's tinker page)
+[[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug", "fence", "gate", "garden bench", "lamp post", "planter", "arbor",
+                                                    "music box", "telescope"};
+[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54, 59, 60};  // scene.hpp itemShape (the bench: the story bench's)
+static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1, 1, 1};
 constexpr int kPiecesMax = 8, kYardMax = 28;
-static inline bool pieceYard(int k) { return k >= kPieceYard0 && k < kPieceKinds; }
+static inline bool pieceYard(int k) { return k >= kPieceYard0 && k < kPieceYardEnd; }
+static inline bool pieceInvention(int k) { return k >= kPieceInvent0 && k < kPieceKinds; }
 static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
@@ -576,7 +582,9 @@ static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
     {{kItemFirewood, 0, -1}, {2, 1, 0}, "firewood and honey"},                                // a lamp post: its candle of beeswax
     {{kItemFirewood, kItemFlowers, -1}, {2, 3, 0}, "firewood and wildflowers"},
-    {{kItemFirewood, kItemFlowers, -1}, {4, 4, 0}, "firewood and wildflowers"}};
+    {{kItemFirewood, kItemFlowers, -1}, {4, 4, 0}, "firewood and wildflowers"},
+    {{kItemOre, kItemFirewood, -1}, {1, 2, 0}, "iron ore and firewood"},                      // a music box: an iron comb and drum in a wooden case
+    {{kItemOre, kItemStone, kItemFirewood}, {2, 1, 1}, "iron ore, stone and firewood"}};      // a telescope: an iron tube, a polished-stone mirror, a wooden stand
 // A piece of furniture at home, in the house's own frame: x along the door wall, z out of
 // it (meters from its center), yaw from the house's. Not placed: you're carrying it.
 struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
@@ -1110,6 +1118,9 @@ struct Village {
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
   bool axe = false;                 // the woodcutter's old axe, given to a friend (deadwood: forage.hpp, main.cpp)
+  bool pick = false; int mined = 0; // the tinker's old hammer and pick (stone and ore: forage.hpp outcrops); chunks dug (saved: pick)
+  int tinker = -1;                  // the village's tinker (main.cpp sets it: tinkerOf), who teaches the inventions
+  int tinkerTold = 0;               // what the tinker has taught: 1 the pick and the music box, 2 the telescope (saved: pick)
   int woodChopped = 0;              // bundles you've split with it
   int did[9] = {};                  // how often you've done each kInterest (Village::doneInterest: villagers see it; saved)
   LifeStats life;                   // what the life goals count
@@ -1440,8 +1451,9 @@ struct Village {
   int yardPlaced(int k = -1) const { int n = 0; for (const HomePiece &p : pieces) n += p.placed && pieceYard(p.kind) && (k < 0 || p.kind == k); return n; }
   // Make piece k at the workbench: 0 made (now carried), 1 something's missing, 2 your hands are full,
   // 3 you have as many of those as there's room for (kPieceMax), 4 the house (kPiecesMax) or the yard (kYardMax) is full.
-  int makePiece(int k) {
+  int makePiece(int k) {  // 0 made (you're carrying it), 1 missing something, 2 carrying one, 3 enough of those, 4 no room, 5 not yet taught
     if (k < 0 || k >= kPieceKinds) return 1;
+    if (!inventKnown(k)) return 5;
     if (carried() >= 0) return 2;
     if (pieceCount(k) >= kPieceMax[k]) return 3;
     if (piecesIn(pieceYard(k)) >= (pieceYard(k) ? kYardMax : kPiecesMax)) return 4;
@@ -1452,7 +1464,22 @@ struct Village {
     pieces.push_back(p);
     return 0;
   }
-  bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && canMake(kPieceRecipe[k]); }
+  bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && inventKnown(k) && canMake(kPieceRecipe[k]); }
+  // The inventions the tinker has taught you (other pieces: always)
+  bool inventKnown(int k) const { return !pieceInvention(k) || (k == kPieceMusicBox ? (tinkerTold & 1) != 0 : k == kPieceTelescope ? (tinkerTold & 2) != 0 : false); }
+  // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the
+  // curious, then the wise; among those, one with no other work (often retired); not a spirit; -1 if nobody fits
+  int tinkerOf(const VillageCtx &c) const {
+    int best = -1, bestScore = -1;
+    for (int i = 0; i < int(c.names.size()); ++i) {
+      const float age = ageOf(c, i);
+      if (c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || age < 22.f || age > 80.f || passed(i)) continue;
+      const int t = c.traitOf(i) % 10;  // (a tinkering nature first; then someone with time for it: retired, or no trade)
+      const int score = 2 * (t == kTraitPractical ? 3 : t == kTraitCurious ? 2 : t == kTraitWise ? 1 : 0) + (job(i) == kJobNone ? 1 : 0);
+      if (score > bestScore) { best = i; bestScore = score; }
+    }
+    return best;
+  }
   static std::string pieceText(int k) { return makeText(kPieceRecipe[k]); }
 
   bool homeOwned() const { return homeDay >= 0; }
@@ -1668,7 +1695,7 @@ struct Village {
     chest.resize(size_t(kItemKinds));
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
-    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceKinds - kPieceYard0)) - 1; m.petSeen &= 3; }
+    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceYardEnd - kPieceYard0)) - 1; m.petSeen &= 3; }
     strayTold &= 3;
     if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
     projStage = std::min(std::max(projStage, -1), kProjStages);
@@ -1865,6 +1892,7 @@ struct Village {
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
+    if (tinkerLine(c, i, s)) return true;      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
@@ -4984,6 +5012,33 @@ struct Village {
     s = {w, "", {}, -1};
     s.writtenOnly = true;
     return true;
+  }
+  // The tinker teaches you, a step at a time as you get on: at FRIENDLY their old hammer and pick
+  // (stone and iron ore) and the music box; at FRIEND the telescope.
+  bool tinkerLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (i != tinker || size_t(i) >= mem.size() || upset(i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const int lv = level(i);
+    if (!(tinkerTold & 1) && lv >= 1) {
+      tinkerTold |= 1; pick = true;
+      m.friendship = std::min(100, m.friendship + kFriendTalk);
+      s = {"You've the look of someone who wonders how things work. Here - my old pick. Stone on the steep slopes; iron ore up high, where the rock "
+           "shows rust. Ore and firewood make a music box - I've written how in your workbench's book of inventions.",
+           "you are the village tinker; give the traveller your old hammer and pick for stone and iron ore, and teach them to make a music box at their workbench.",
+           {"pick"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if ((tinkerTold & 1) && !(tinkerTold & 2) && lv >= 2) {
+      tinkerTold |= 2;
+      s = {"Ever wanted a closer look at the stars? Two lumps of ore for the tube, a chunk of stone polished to a mirror, a bit of wood for the legs. "
+           "A telescope! Set it by your window. I've drawn you the plan in your workbench's book of inventions.",
+           "you are the village tinker; teach the traveller, now a friend, to build a telescope at their workbench, from ore, stone and wood.",
+           {"telescope"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    return false;
   }
   bool partyFedAny(int i) const { return size_t(i) < partyFed.size() && partyFed[size_t(i)]; }
   // The spirits: villagers who like magic, friendly with you, tell you the old stories once your

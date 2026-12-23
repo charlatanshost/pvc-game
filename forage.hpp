@@ -5,6 +5,7 @@
 //   herbs        on hillsides and high ground
 //   wildflowers  in low, flat meadows
 //   deadwood     fallen branches near trees, driftwood on the shores (kItemFirewood): split with the woodcutter's axe, not picked
+//   outcrops     stone on steep ground, iron ore (rust-streaked) high up (kItemStone, kItemOre): dug with the tinker's pick
 // Walk over one to pick it (main.cpp); it grows back after kRegrowDays, in its season (deadwood:
 // kRegrowWood, any season). The nearest
 // ones are drawn as items (scene.hpp ItemsState, own ray kernels): they are not in
@@ -17,7 +18,7 @@
 #include <vector>
 
 constexpr int kRegrowDays = 3, kRegrowWood = 4;
-static inline int regrowDays(int kind) { return kind == kItemFirewood ? kRegrowWood : kRegrowDays; }
+static inline int regrowDays(int kind) { return kind == kItemFirewood || isMined(kind) ? kRegrowWood : kRegrowDays; }
 constexpr float kPickReach = 1.1f;  // walk this close (m) to pick one
 
 struct ForageSpot { float x, y, z, yaw; int kind; };  // kind: what goes in the bag (kItemHerbs..kItemBerries; kItemFirewood: deadwood)
@@ -99,6 +100,17 @@ class Forage {
         const float alt = w.height(x, z) - w.water;
         if (alt < 0.5f || alt > 1.6f || slope(x, z) > 0.3f || (w.clear && !w.clear(x, z))) continue;
         add(x, z, kItemFirewood, h);
+      }
+    // outcrops (last of all, so older saves keep their numbers): stone where the ground is steep, iron
+    // ore among them where it's high and bare (a 12 m grid)
+    for (int j = 0; j < n; ++j)
+      for (int i = 0; i < n; ++i) {
+        const uint32_t h = hash(seed * 0x7F4A7C15u ^ uint32_t(j * n + i) * 0x94D049BBu);
+        if (unit(h) > 0.16f) continue;
+        const float x = w.x0 + (i + unit(hash(h + 19u))) * cell, z = w.z0 + (j + unit(hash(h + 23u))) * cell;
+        const float alt = w.height(x, z) - w.water, sl = slope(x, z);
+        if (sl < 0.45f || sl > 1.05f || alt < 4.f || (w.clear && !w.clear(x, z))) continue;
+        add(x, z, alt > 28.f && unit(hash(h + 29u)) < 0.45f ? kItemOre : kItemStone, h);
       }
     picked.assign(spots.size(), -1);
     // a grid of cells for nearby lookups

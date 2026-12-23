@@ -1,0 +1,17 @@
+# test fixture for tests/golden.sh (tinker view): out on the green with Elin, the tinker (villager 3), FRIENDLY: PVC_WALK=3 brings her beside you; she gives you her pick
+pos 20 3 10
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+day 5
+home 1
+villager 0 5 -1 -1 0 0 0 -1
+villager 3 5 -1 -1 0 0 0 -1
+friend 3 30 4 1 2 -1 -1 -1

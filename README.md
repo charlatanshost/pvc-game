@@ -193,6 +193,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/139_spirit_brews.png"><img src="screenshots/thumbs/139_spirit_brews.jpg" alt="Beside the village fire with its cooking pot, the brew menu lists the five hedge brews, then the wildwood draught (mushrooms, berries, herbs) and a greyed ??? that Marin may teach one day"></a><br><sub><b>The spirits' brews:</b> each spirit teaches its own the night it calls you friend: Sylva's wildwood draught (forage in twos), Marin's moonwater (power brimming), Ember's laughing charm (every joke lands).</sub></td>
+<td><a href="screenshots/life_sim/140_mining.png"><img src="screenshots/thumbs/140_mining.jpg" alt="On a steep hillside above the lake, the player raises a pick over their head; a bar reads 'Digging out iron ore'."></a><br><sub><b>Stone and iron ore:</b> the village tinker gives you their old pick once you're friendly; dig on the hillsides, ore where the rock shows rust.</sub></td>
+<td><a href="screenshots/life_sim/141_inventions.png"><img src="screenshots/thumbs/141_inventions.jpg" alt="Inside the player's house: a wooden telescope on a tripod aimed at the window, and a music box with a brass horn by the bed."></a><br><sub><b>Inventions</b> from the tinker's lessons, built at your workbench: a music box that sets you and the neighbours dancing, and a telescope.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/142_telescope.png"><img src="screenshots/thumbs/142_telescope.jpg" alt="A round eyepiece view of the night sky full of stars, a cloud and a mountain peak at its edge."></a><br><sub><b>Through the telescope:</b> stars, a far galaxy and the moon by night, clouds and a hawk by day.</sub></td>
 </tr>
 </table>
 

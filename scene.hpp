@@ -731,7 +731,8 @@ static inline float itemBound(int kind, float scale) {
        : kind == 36 ? 2.6f : kind == 37 ? 0.95f : kind == 38 ? 1.9f : kind == 39 ? 1.45f : kind == 40 ? 1.f : kind == 41 ? 0.62f
        : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
-       : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
+       : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1822,6 +1823,50 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       d = creatureShape(kind - 42, q * kFurnScale, amt, part) * (1.f / kFurnScale);
       break;
     }
+    case 59: { // music box: a wooden cabinet on four short legs, a crank at its side and a brass horn rising from the top (front +z)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.62f, -0.02f}, {0.32f, 0.66f, 0.32f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.42f, 0.f}, {0.24f, 0.13f, 0.18f}) - 0.012f) * u, 0);  // the cabinet
+      for (int k = 0; k < 4; ++k) add(sdRoundCone(p, V3{(k & 1) ? 0.2f : -0.2f, 0.f, (k & 2) ? 0.14f : -0.14f}, V3{(k & 1) ? 0.19f : -0.19f, 0.3f, (k & 2) ? 0.13f : -0.13f}, 0.018f, 0.022f) * u, 0);
+      add(sdRoundCone(p, V3{0.25f, 0.44f, 0.f}, V3{0.31f, 0.44f, 0.f}, 0.012f, 0.012f) * u, 1);  // the crank: an axle
+      add(sdRoundCone(p, V3{0.31f, 0.44f, 0.f}, V3{0.31f, 0.36f, 0.04f}, 0.01f, 0.01f) * u, 1);  //   its arm
+      add(sdRoundCone(p, V3{0.31f, 0.36f, 0.04f}, V3{0.35f, 0.36f, 0.04f}, 0.016f, 0.016f) * u, 0);  //   and handle
+      add(sdRoundCone(p, V3{0.02f, 0.55f, -0.04f}, V3{0.04f, 0.78f, -0.08f}, 0.025f, 0.03f) * u, 1);  // the horn: a neck,
+      add(sdRoundCone(p, V3{0.04f, 0.78f, -0.08f}, V3{0.05f, 0.92f, -0.14f}, 0.03f, 0.035f) * u, 1);  //   bending forward,
+      {                                                                                                 //   flaring to a bell facing front
+        const V3 ha{0.05f, 0.92f, -0.14f}, hb{0.06f, 1.02f, 0.12f};
+        const float outer = sdRoundCone(p, ha, hb, 0.035f, 0.125f), inner = sdRoundCone(p, ha + (hb - ha) * 0.15f, hb + (hb - ha) * 0.08f, 0.024f, 0.112f);
+        add(sycl::fmax(outer, -inner) * u, outer < -0.006f ? 2 : 1);  // (brass outside; dark down its throat)
+      }
+      break;
+    }
+    case 60: { // telescope: three wooden legs from a brass head 1.2 m up; the tube tilted up toward local -z, the eyepiece at the back
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.85f, -0.15f}, {0.5f, 0.9f, 0.75f});
+      if (far > 0.05f) { d = far * u; break; }
+      const V3 head{0.f, 1.2f, 0.f};
+      for (int k = 0; k < 3; ++k) {
+        const float a = 6.2831853f * float(k) / 3.f + 0.5f;
+        add(sdRoundCone(p, V3{0.42f * sycl::cos(a), 0.f, 0.42f * sycl::sin(a)}, head, 0.018f, 0.024f) * u, 0);
+      }
+      add((len(p - head) - 0.05f) * u, 1);                                                       // the head
+      const V3 back = head + V3{0.f, -0.2f, 0.42f}, front = head + V3{0.f, 0.32f, -0.62f};      // the tube, up and out
+      add(sdRoundCone(p, back, front, 0.05f, 0.075f) * u, 1);
+      add(sdRoundCone(p, front - (front - back) * 0.04f, front + (front - back) * 0.03f, 0.085f, 0.085f) * u, 0);  // a wooden band at its mouth
+      add(sdRoundCone(p, back, back + V3{0.f, -0.04f, 0.1f}, 0.022f, 0.018f) * u, 2);            // the eyepiece
+      break;
+    }
+    case 61: { // an outcrop: three weathered boulders half sunk in the turf, run together (kPlantScale; amt 1: iron ore, rust veins)
+      const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
+      const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.82f, 0.4f, 0.66f});
+      if (far > 0.05f) { d = far * u; break; }
+      const float b = smin(sdEllipsoid(p - V3{0.f, 0.12f, 0.f}, {0.52f, 0.4f, 0.44f}),
+                      smin(sdEllipsoid(p - V3{0.5f, 0.f, 0.24f}, {0.3f, 0.24f, 0.26f}), sdEllipsoid(p - V3{-0.46f, -0.02f, -0.2f}, {0.3f, 0.2f, 0.28f}), 0.12f), 0.14f);
+      const float lump = 0.028f * sycl::sin(p.x * 9.f + p.z * 3.f) * sycl::sin(p.y * 11.f + p.z * 7.f) + 0.012f * sycl::sin(p.x * 23.f - p.y * 19.f);
+      add((b + lump) * 0.8f * u, 0);  // (the lumps steepen it: a safe step)
+      break;
+    }
     case 41: { // deadwood: a fallen branch on the ground along local x, two side twigs, its broken end pale (forage, kPlantScale)
       const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
       const float far = sdBox(p - V3{0.f, 0.08f, 0.f}, {0.6f, 0.14f, 0.34f});
@@ -1972,6 +2017,22 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     if (part == 2) return goods == 1 ? V3{0.6f, 0.64f, 0.66f} : goods == 2 ? V3{0.24f, 0.5f, 0.15f}
                         : goods == 3 ? (sycl::fabs(m.z) > 0.23f ? V3{0.72f, 0.56f, 0.34f} : V3{0.3f, 0.21f, 0.13f}) : V3{0.72f, 0.45f, 0.18f};
     return goods == 2 ? V3{0.9f, 0.42f, 0.06f} : V3{0.8f, 0.48f, 0.1f};  // carrots; jars of honey
+  }
+  if (it.kind == 59 || it.kind == 60) {  // the inventions: wood, brass, dark (red: carried where it can't go)
+    const V3 c = part == 0 ? V3{0.42f, 0.25f, 0.12f} : part == 1 ? V3{0.78f, 0.58f, 0.22f} : V3{0.05f, 0.04f, 0.03f};
+    return it.amt > 0.5f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+  }
+  if (it.kind == 61) {  // an outcrop: grey stone, mottled; ore: wandering rust-red veins through darker rock
+    const V3 m = lq * kPlantScale;
+    const float n = 0.6f * sycl::sin(m.x * 7.f + sycl::sin(m.z * 5.f) * 1.5f) * sycl::sin(m.y * 6.f + m.z * 4.f) + 0.4f * sycl::sin(m.x * 19.f - m.z * 15.f + m.y * 11.f);
+    if (it.amt > 0.5f) {
+      const float w = m.x * 0.7f + m.y * 1.1f + m.z * 0.4f + 0.18f * sycl::sin(m.z * 6.f + m.x * 4.f) + 0.08f * sycl::sin(m.y * 17.f);
+      const float w2 = -m.x * 0.5f + m.y * 0.6f + m.z * 0.9f + 0.15f * sycl::sin(m.x * 7.f - m.y * 5.f);
+      const float vein = sycl::fmin(sycl::fabs(sycl::sin(w * 7.f)), sycl::fabs(sycl::sin(w2 * 5.f) + 0.25f * sycl::sin(m.x * 13.f)));
+      if (vein < 0.2f) return V3{0.5f, 0.2f, 0.08f} * (0.8f + 0.25f * n + (0.2f - vein));
+      return V3{0.35f, 0.33f, 0.31f} * (0.88f + 0.12f * n);
+    }
+    return V3{0.44f, 0.43f, 0.4f} * (0.88f + 0.12f * n);
   }
   if (it.kind == 41) {  // deadwood: grey-brown bark in rough bands, the broken end pale
     if (part == 1) return {0.6f, 0.5f, 0.35f};

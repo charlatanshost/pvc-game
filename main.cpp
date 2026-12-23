@@ -320,6 +320,7 @@ struct FrameParams {
   float rain;  // 0..1: rain streaks drawn over the image
   float snowfall;  // 0..1: falling snow instead (winter)
   float night;  // 0..1: for grading
+  float scope;  // 0..1: looking through your telescope: the round eyepiece, black about it
 };
 
 // The compass word for a direction on the map (dx, dz: -z is north): "north", "south-east", ...
@@ -935,6 +936,10 @@ int main(int argc, char **argv) {
   int homeIdx = -1, nearFurn = -1;
   bool chestOpen = false, craftOpen = false, shelfOpen = false, wardrobeOpen = false;
   bool craftYard = false;  // the workbench's page for the yard (0 turns to it and back)
+  bool craftTinker = false;  // its inventions page (0 after the yard's, once the tinker has taught you)
+  constexpr float kScopeTime = 14.f;  // (s at the eyepiece)
+  float scopeT = 0.f; V3 scopeAt{}; float scopeYaw = 0.f, scopeYaw0 = 0.f, scopePitch0 = 0.f; int scopeLine = 0;  // looking through the telescope: the view, and yours to go back to
+  float musicT = 0.f;      // the music box playing (seconds left)
   int wardSlot = kWearTop;  // the slot the wardrobe's DYE and SEW work on
   V3 wreathP{}; float wreathYaw = 0.f;
   V3 porch{};  // where a friend calling on you waits
@@ -1084,7 +1089,7 @@ int main(int argc, char **argv) {
   auto bridgeDeck = [&]() { return Deck{{bridge.mid.x, bridge.y + 0.404f, bridge.mid.z}, bridge.u.x, bridge.u.z, bridge.half, 1.08f, 0.f}; };
   auto pieceHalf = [](int kind, float &hx, float &hz) {  // (a fence's or gate's to just short of its end posts' middles: they meet end to end)
     static const float kHalf[kPieceKinds][2] = {{0.24f, 0.24f}, {0.58f, 0.38f}, {0.9f, 0.55f}, {0.93f, 0.03f}, {0.62f, 0.03f},
-                                                {0.78f, 0.28f}, {0.12f, 0.12f}, {0.46f, 0.19f}, {0.78f, 0.38f}};
+                                                {0.78f, 0.28f}, {0.12f, 0.12f}, {0.46f, 0.19f}, {0.78f, 0.38f}, {0.26f, 0.2f}, {0.34f, 0.34f}};
     hx = kHalf[kind][0]; hz = kHalf[kind][1];
   };
   // Do two footprints overlap? (separating axes; a little gap allowed)
@@ -1808,7 +1813,8 @@ int main(int argc, char **argv) {
       forage.nearest(at.x, at.z, 40.f, day, view ? 4 * kMaxItems : kMaxItems - is.n, near);  // (the nearest in view, after culling)
       for (int k : near) {
         const ForageSpot &f = forage.spots[size_t(k)];
-        push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind == kItemFirewood ? 41 : f.kind, k);  // herbs grow upright (shape 12); deadwood: shape 41
+        if (isMined(f.kind)) push(f.x, f.y, f.z, f.yaw, 61, k, f.kind == kItemOre ? 1.f : 0.f);  // an outcrop (scene.hpp shape 61; amt 1: rust-streaked ore)
+        else push(f.x, f.y, f.z, f.yaw, f.kind == kItemHerbs ? 12 : f.kind == kItemFirewood ? 41 : f.kind, k);  // herbs grow upright (shape 12); deadwood: shape 41
       }
     }
     if (is.n > 0) {  // a sphere around them all, and the grass trampled around each (a mask near the player)
@@ -2403,8 +2409,9 @@ int main(int argc, char **argv) {
       return true;
     };
     forage.build(terrainEntry ? terrainEntry->seed : 1u, fw);
-    printf("Forage: %zu spots (herbs %d, mushrooms %d, flowers %d, berries %d, deadwood %d) in %.0f ms\n", forage.spots.size(), forage.count(kItemHerbs),
+    printf("Forage: %zu spots (herbs %d, mushrooms %d, flowers %d, berries %d, deadwood %d, stone %d, ore %d) in %.0f ms\n", forage.spots.size(), forage.count(kItemHerbs),
            forage.count(kItemMushrooms), forage.count(kItemFlowers), forage.count(kItemBerries), forage.count(kItemFirewood),
+           forage.count(kItemStone), forage.count(kItemOre),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tf).count());
   }
   if (crowd && terrain && crowd->groups() > 0) {  // the lake spirit's water: a little way off a gentle shore (land within 3 m), 40-220 m from the first village, the nearest such
@@ -3057,6 +3064,7 @@ int main(int argc, char **argv) {
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
     applyMoves();      // (grown children in houses of their own)
+    if (openWorld && crowd) village.tinker = village.tinkerOf(villageCtx());
     seedWardrobe();
     if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
       if (d.petsSaved) for (int k = 0; k < kPets; ++k) pets.pets[k] = d.pets[k];
@@ -3077,6 +3085,11 @@ int main(int argc, char **argv) {
   syncKids(true);
   if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   else settleAge(false);
+  if (openWorld && crowd) {  // the village's tinker (errand.hpp tinkerOf): who teaches the inventions
+    village.tinker = village.tinkerOf(villageCtx());
+    if (village.tinker >= 0) printf("tinker: %s (villager %d)\n", crowd->name(village.tinker), village.tinker);
+  }
+  if (getenv("PVC_PICK")) { village.pick = true; village.tinkerTold |= atoi(getenv("PVC_PICK")) & 3; }  // test aid: the pick (and what's taught: 1, 3)
   if (crowd && openWorld && getenv("PVC_NEWCOMERS")) {  // test aid: newcomers today, to the first empty house of village n (1, 2...)
     const int g = atoi(getenv("PVC_NEWCOMERS")) - 1;
     for (int h = 0; h < int(world.houses.size()); ++h) {
@@ -3398,7 +3411,11 @@ int main(int argc, char **argv) {
           for (size_t k = 0; k < r1.size(); ++k) if (r1[k].kind == cur.kind && r1[k].idx == cur.idx) bookSel = int(k);
         } else if (down && ks == XK_q) pickPressed = true;
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
-        if (down && ks == XK_0 && craftOpen) craftYard = !craftYard;
+        if (down && ks == XK_0 && craftOpen) {  // house -> yard -> inventions (once taught) -> house
+          if (craftTinker) craftTinker = false;
+          else if (craftYard) { craftYard = false; craftTinker = (village.tinkerTold & 1) != 0; }
+          else craftYard = true;
+        }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; spellOpen = false; }
         if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
@@ -3545,6 +3562,21 @@ int main(int argc, char **argv) {
         const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
         cam.pos = cam.pos + (lendAt - gameHost->pos) * a;
       }
+      if (scopeT > 0.f && !customizing) {  // through the telescope: up at the sky (a move key, or its time, ends it; your own view back)
+        const bool moved = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '];
+        scopeT = moved ? 0.f : scopeT - dt;
+        if (scopeT <= 0.f) { scopeT = 0.f; cam.yaw = scopeYaw0; cam.pitch = scopePitch0; }
+        else {
+          cam.pos = scopeAt; cam.yaw = scopeYaw + 0.12f * std::sin(scopeT * 0.25f); cam.pitch = 0.62f;
+          const bool night = hour >= 20.5f || hour < 5.f;
+          static const char *kNight[3] = {"THROUGH THE TELESCOPE: MORE STARS THAN YOU EVER SAW - THE HERON, THE SEVEN SISTERS",
+                                          "A FAINT SMUDGE OF LIGHT - ANOTHER WORLD OF STARS, VERY FAR AWAY", "THE MOON'S FACE: MOUNTAINS, AND GREY SEAS OF DUST"};
+          static const char *kDay[3] = {"THROUGH THE TELESCOPE: CLOUDS, CLOSE ENOUGH TO TOUCH", "A HAWK, CIRCLING HIGH OVER THE HILLS", "COME BACK AT NIGHT FOR THE STARS"};
+          const int ln = std::min(2, int((kScopeTime - scopeT) / 4.5f));
+          if (ln != scopeLine || scopeT > kScopeTime - 0.1f) { scopeLine = ln; say(night ? kNight[ln] : kDay[ln], 4.6f); }
+        }
+      }
+      if (musicT > 0.f) musicT = std::max(0.f, musicT - dt);
       static const bool trace = getenv("PVC_TRACE") != nullptr;  // test aid: the player and camera, every frame
       if (trace) {
         static int tf = 0;
@@ -3633,7 +3665,7 @@ int main(int argc, char **argv) {
         forage.nearest(gameHost->pos.x, gameHost->pos.z, kPickReach, day, 4, reach);
         for (int sp : reach) {  // walk over a plant: picked (in view or not)
           const ForageSpot &f = forage.spots[size_t(sp)];
-          if (f.kind == kItemFirewood) continue;  // (deadwood: split with the axe, E)
+          if (f.kind == kItemFirewood || isMined(f.kind)) continue;  // (deadwood: split with the axe; outcrops: dug with the pick; E)
           const float dx = gameHost->pos.x - f.x, dz = gameHost->pos.z - f.z;
           if (dx * dx + dz * dz > kPickReach * kPickReach || std::fabs(gameHost->pos.y - f.y) > 2.f) continue;
           static int fullSpot = -1;
@@ -3661,7 +3693,7 @@ int main(int argc, char **argv) {
       const bool atWork = (lendWho >= 0 || chopSpot >= 0) && !customizing;  // lending a hand, or splitting deadwood
       lendAmt = atWork ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
       if (animPaused && atWork) lendAmt = 1.f;
-      if (atWork) { charAnim.work = chopSpot == kSiteSpot ? kWorkChop : chopSpot >= 0 ? kWorkSplit : lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
+      if (atWork) { charAnim.work = chopSpot == kSiteSpot ? kWorkChop : chopSpot >= 0 ? (isMined(forage.spots[size_t(chopSpot)].kind) ? kWorkPick : kWorkSplit) : lendPose; charAnim.rodOwn = false; charAnim.lantern = false; }
       charAnim.rod = fishState == kFishBite ? -std::fabs(std::sin(fishT * 13.f)) : fishState == kFishCast ? 1.f - 2.f * std::fmin(fishT / kCastTime, 1.f) : 1.5f * fishStrike;
       charAnim.sit = sitPiece >= 0 && !customizing; charAnim.seatH = 0.49f;
       if (together.act == kSocPicnic && !customizing && crowd) {  // a picnic: sitting on the blanket where you stand, facing them
@@ -4176,8 +4208,28 @@ int main(int argc, char **argv) {
             if (talkLog) printf("sit: chair %d\n", sitPiece);
           }
           if (sitPiece >= 0) nearPiece = -1;
+          static const bool autoInvent = getenv("PVC_AUTOINVENT") != nullptr;  // test: E on the invention in reach, on frame 40
+          { static int f = 0; if (autoInvent && ++f == 40 && nearPiece >= 0 && pieceInvention(village.pieces[size_t(nearPiece)].kind)) talkPressed = true; }
+          if (nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && pieceInvention(village.pieces[size_t(nearPiece)].kind)) {  // E: use it (Q picks it up)
+            talkPressed = false;
+            const HomePiece &pc = village.pieces[size_t(nearPiece)];
+            const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
+            if (pc.kind == kPieceMusicBox) {  // a tune: anyone about dances, or claps along
+              musicT = 25.f;
+              const int n = crowd ? crowd->playerEmote(kGestDance, me, true) : 0;
+              playerExpr = kExprHappy; playerGest = kGestDance; playerReactT = 6.f; socialWho = -1;
+              say(n > 0 ? "THE MUSIC BOX PLAYS A WALTZ - " + std::to_string(n) + (n == 1 ? " DANCES ALONG" : " DANCE ALONG") : "THE MUSIC BOX PLAYS A WALTZ", 4.f);
+              if (talkLog) printf("music box: %d dance\n", n);
+            } else {  // the telescope: the view through it (up past the roof, at the sky it points to)
+              scopeT = kScopeTime; scopeLine = 0;
+              scopeAt = w + V3{0.f, 6.5f, 0.f};
+              scopeYaw = homeYaw + pc.yaw + 3.1415927f;  // (it points out along its local -z, the way it was set down)
+              scopeYaw0 = cam.yaw; scopePitch0 = cam.pitch;
+              if (talkLog) printf("telescope: looking at yaw %.2f\n", scopeYaw);
+            }
+          }
           const bool pickE = nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && village.pieces[size_t(nearPiece)].kind != kPieceChair &&
-                             village.pieces[size_t(nearPiece)].kind != kPieceBench;
+                             village.pieces[size_t(nearPiece)].kind != kPieceBench && !pieceInvention(village.pieces[size_t(nearPiece)].kind);
           if (nearPiece >= 0 && (pickPressed || pickE)) {
             talkPressed = pickPressed = false;
             village.pieces[size_t(nearPiece)].placed = false;
@@ -4297,12 +4349,16 @@ int main(int argc, char **argv) {
           nearWood = -1;
           if (terrain && !forage.spots.empty() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && fishState == kFishOff && chopSpot < 0) {
             static std::vector<int> wn;
-            forage.nearest(me.x, me.z, 1.8f, day, 8, wn);
-            for (int k : wn) if (forage.spots[size_t(k)].kind == kItemFirewood && std::fabs(me.y - forage.spots[size_t(k)].y) < 1.5f) { nearWood = k; break; }
+            forage.nearest(me.x, me.z, 2.4f, day, 8, wn);  // (an outcrop is broad, and on a slope: further, and further up or down)
+            for (int k : wn) {
+              const ForageSpot &f = forage.spots[size_t(k)];
+              const bool rock = isMined(f.kind);
+              if ((f.kind == kItemFirewood || rock) && std::fabs(me.y - f.y) < (rock ? 2.5f : 1.5f) && (rock || std::hypot(me.x - f.x, me.z - f.z) < 1.8f)) { nearWood = k; break; }
+            }
           }
           if (chopSpot >= 0) {
             const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing || !noTalk;
-            if (moved) { say(chopSpot == kSiteSpot ? "YOU STOP WORKING" : "YOU STOP CHOPPING", 2.f); chopSpot = -1; if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
+            if (moved) { say(chopSpot == kSiteSpot ? "YOU STOP WORKING" : isMined(forage.spots[size_t(chopSpot)].kind) ? "YOU STOP DIGGING" : "YOU STOP CHOPPING", 2.f); chopSpot = -1; if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
             else if (chopSpot == kSiteSpot) {
               if ((chopT += dt) >= kChopTime) {  // a spell's work at the bridge: a good part of a day's
                 chopSpot = -1;
@@ -4311,7 +4367,14 @@ int main(int argc, char **argv) {
                 say(done ? projDoneSaid(st) : "YOU LENT A HAND AT THE BRIDGE", 3.5f);
                 if (talkLog) printf("bridge: lent a hand, stage %d work %.2f, helped %d\n", village.projStage, village.projWork, village.life.projHelp);
               }
-            } else if ((chopT += dt) >= kChopTime) {
+            } else if ((chopT += dt) >= kChopTime && isMined(forage.spots[size_t(chopSpot)].kind)) {  // an outcrop: a chunk of stone, a lump of ore
+              const int it = forage.spots[size_t(chopSpot)].kind;
+              forage.picked[size_t(chopSpot)] = day;
+              ++village.bag[size_t(it)]; ++village.mined;
+              say(it == kItemOre ? "DUG OUT A LUMP OF IRON ORE" : "BROKE OFF A CHUNK OF STONE", 3.f);
+              if (talkLog) printf("mine: spot %d done, %s %d, mined %d\n", chopSpot, kErrandItems[it][1], village.bag[size_t(it)], village.mined);
+              chopSpot = -1;
+            } else if (chopT >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
               ++village.bag[size_t(kItemFirewood)];
               ++village.woodChopped; village.life.gathered |= 1 << kItemFirewood; village.doneInterest(kIntWood);
@@ -4319,15 +4382,19 @@ int main(int argc, char **argv) {
               if (talkLog) printf("chop: spot %d done, firewood %d, chopped %d\n", chopSpot, village.bag[size_t(kItemFirewood)], village.woodChopped);
               chopSpot = -1;
             }
-          } else if (nearWood >= 0 && (talkPressed || (autoChop && village.axe))) {
+          } else if (nearWood >= 0 && (talkPressed || (autoChop && (isMined(forage.spots[size_t(nearWood)].kind) ? village.pick : village.axe)))) {
             talkPressed = false;
-            if (!village.axe) say("DEADWOOD - THE WOODCUTTER'S AXE WOULD SPLIT IT", 3.f);
-            else if (village.bag[size_t(kItemFirewood)] >= kBagMax) say("NO ROOM FOR MORE FIREWOOD", 2.5f);
-            else {  // stand beside the branch's middle, on your side of it, facing it
+            const int wk = forage.spots[size_t(nearWood)].kind;
+            if (isMined(wk) && !village.pick) say(wk == kItemOre ? "IRON ORE IN THE ROCK - YOU'D NEED A PICK" : "GOOD STONE - YOU'D NEED A PICK", 3.f);
+            else if (isMined(wk) && village.bag[size_t(wk)] >= kBagMax) say(std::string("NO ROOM FOR MORE ") + kErrandItems[wk][1], 2.5f);
+            else if (!isMined(wk) && !village.axe) say("DEADWOOD - THE WOODCUTTER'S AXE WOULD SPLIT IT", 3.f);
+            else if (!isMined(wk) && village.bag[size_t(kItemFirewood)] >= kBagMax) say("NO ROOM FOR MORE FIREWOOD", 2.5f);
+            else {  // stand beside the branch's middle, on your side of it, facing it (an outcrop: at its edge, on your side)
               const ForageSpot &f = forage.spots[size_t(nearWood)];
               const V3 perp{std::sin(f.yaw), 0.f, std::cos(f.yaw)};  // (across the branch: its local z)
               const float sg = dot(me - V3{f.x, me.y, f.z}, perp) >= 0.f ? 1.f : -1.f;
-              lendAt = V3{f.x, 0.f, f.z} + perp * (0.8f * sg);
+              const float tx = me.x - f.x, tz = me.z - f.z, tl = std::max(std::hypot(tx, tz), 1e-3f);
+              lendAt = isMined(wk) ? V3{f.x + tx / tl * 1.1f, 0.f, f.z + tz / tl * 1.1f} : V3{f.x, 0.f, f.z} + perp * (0.8f * sg);
               lendAt.y = terrain->heightAt(lendAt.x, lendAt.z) + (me.y - terrain->heightAt(me.x, me.z));
               lendYaw = std::atan2(f.x - lendAt.x, f.z - lendAt.z);
               chopSpot = nearWood; chopT = 0.f;
@@ -4462,17 +4529,22 @@ int main(int argc, char **argv) {
         }
         static const int autoYard = getenv("PVC_CRAFTYARD") ? atoi(getenv("PVC_CRAFTYARD")) : -1;  // test: the yard's page; n (1-6): make that a moment after
         if (talkPressed && noTalk && nearFurn == kFurnBench) { craftOpen = !craftOpen; craftYard = craftOpen && autoYard >= 0; talkPressed = false; }
-        if (!craftOpen) craftYard = false;
+        if (!craftOpen) craftYard = craftTinker = false;
+        static const int autoTinker = getenv("PVC_CRAFTTINKER") ? atoi(getenv("PVC_CRAFTTINKER")) : -1;  // test: the inventions page; n (1-2): make that a moment after
+        if (craftOpen && autoTinker >= 0 && !craftTinker) { craftTinker = true; craftYard = false; }
         { static int open = 0; open = craftYard ? open + 1 : 0; if (open == 30 && autoYard >= 1) giveKey = autoYard - 1; }
-        const int pieceKey = !craftOpen || giveKey < 0 ? -1 : craftYard ? (giveKey < kPieceKinds - kPieceYard0 ? kPieceYard0 + giveKey : -1)
+        { static int open = 0; open = craftTinker ? open + 1 : 0; if (open == 30 && autoTinker >= 1) giveKey = autoTinker - 1; }
+        const int pieceKey = !craftOpen || giveKey < 0 ? -1 : craftTinker ? (giveKey < kPieceKinds - kPieceInvent0 ? kPieceInvent0 + giveKey : -1)
+                           : craftYard ? (giveKey < kPieceYardEnd - kPieceYard0 ? kPieceYard0 + giveKey : -1)
                            : giveKey >= kCraftCount && giveKey < kCraftCount + kPieceYard0 ? giveKey - kCraftCount : -1;
-        if (craftOpen && craftYard && pieceKey < 0) giveKey = -1;
+        if (craftOpen && (craftYard || craftTinker) && pieceKey < 0) giveKey = -1;
         if (pieceKey >= 0) {  // 5-7: make furniture for the house (the yard's page: 1-6 for the yard), into your arms
           const int k = pieceKey, res = village.makePiece(k);
           const std::string w = pieceWord(k);
           std::string m = res == 0 ? (k == kPieceArbor ? "YOU MADE AN " : "YOU MADE A ") + w + (pieceYard(k) ? " - TAKE IT OUT TO YOUR YARD" : " - CARRY IT WHERE YOU LIKE, E  PUT IT DOWN")
                         : res == 1 ? "YOU NEED " + Village::pieceText(k) : res == 2 ? std::string("YOUR HANDS ARE FULL")
-                        : res == 3 ? (pieceYard(k) ? "YOUR YARD HAS ENOUGH OF THOSE" : "THE HOUSE HAS ENOUGH OF THOSE")
+                        : res == 3 ? (pieceYard(k) ? "YOUR YARD HAS ENOUGH OF THOSE" : pieceInvention(k) ? "YOU HAVE ONE ALREADY" : "THE HOUSE HAS ENOUGH OF THOSE")
+                        : res == 5 ? std::string("THE TINKER HASN'T SHOWN YOU HOW YET")
                         : std::string(pieceYard(k) ? "YOUR YARD IS FULL" : "THE HOUSE IS FULL");
           say(m, res == 0 ? 4.f : 3.f);
           if (talkLog) printf("make piece %d: %s\n", k, m.c_str());
@@ -6212,7 +6284,8 @@ int main(int argc, char **argv) {
     float blend = 1.f / float(accumFrames + 1);
     if (!animPaused) blend = std::fmax(blend, 0.2f);
 
-    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rain, snowCover > 0.3f ? rain : 0.f, night};
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rain, snowCover > 0.3f ? rain : 0.f, night,
+                   scopeT > 0.f ? std::fmin(1.f, std::fmin(scopeT, kScopeTime - scopeT) * 4.f) : 0.f};
     uint32_t *out = dev[cur];
     V3 *acc = accum;
     MeshView mesh = meshView;
@@ -6346,6 +6419,11 @@ int main(int argc, char **argv) {
         if (pv.bloom) col = gradeColor(col, px, py, fp.w, fp.h, fp.night);
         if (fp.rain > 0.f) col = rainStreaks(col, px, py, fp.h, fp.t, fp.rain);
         if (fp.snowfall > 0.f) col = snowFlakes(col, px, py, fp.h, fp.t, fp.snowfall);
+        if (fp.scope > 0.f) {  // the telescope's eyepiece: a soft-edged circle, dimming to its rim
+          const float ex = (px + 0.5f - 0.5f * fp.w) / (0.5f * fp.h), ey = (py + 0.5f - 0.5f * fp.h) / (0.5f * fp.h), r = sycl::sqrt(ex * ex + ey * ey);
+          const float m = (1.f - sycl::smoothstep(0.8f, 0.92f, r)) * (1.f - 0.35f * r * r);
+          col = col * (1.f + (m - 1.f) * fp.scope);
+        }
         col = {sycl::sqrt(sycl::clamp(col.x, 0.f, 1.f)), sycl::sqrt(sycl::clamp(col.y, 0.f, 1.f)),
                sycl::sqrt(sycl::clamp(col.z, 0.f, 1.f))};
         out[idx] = (uint32_t(col.x * 255) << 16) | (uint32_t(col.y * 255) << 8) | uint32_t(col.z * 255);
@@ -7061,7 +7139,7 @@ int main(int argc, char **argv) {
           }
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
-        if (game && village.bagSlot(0) >= 0 && !bookOpen) {
+        if (game && village.bagSlot(0) >= 0 && !bookOpen && scopeT <= 0.f) {  // (not at the telescope's eyepiece)
           const char *head = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE" : "BAG";
           struct Slot { std::string key, what; };
           std::vector<Slot> sl;
@@ -7087,7 +7165,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
+        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
@@ -7156,7 +7234,9 @@ int main(int argc, char **argv) {
             lines.push_back("E  SIT DOWN    Q  PICK UP THE " + pieceWord(village.pieces[size_t(nearSeat)].kind)); col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearPiece >= 0) {
             const int k = village.pieces[size_t(nearPiece)].kind;
-            lines.push_back((k == kPieceChair || k == kPieceBench ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k)); col = 0xc8ffe0;
+            if (pieceInvention(k)) lines.push_back((k == kPieceMusicBox ? "E  PLAY THE MUSIC BOX" : "E  LOOK THROUGH THE TELESCOPE") + std::string("    Q  PICK IT UP"));
+            else lines.push_back((k == kPieceChair || k == kPieceBench ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k));
+            col = 0xc8ffe0;
           } else if (talkNpc < 0 && cookOpen && brewPage) {  // brews and charms: the ones the bag can make in green
             lines.push_back("BREW - PRESS A NUMBER"); cols.push_back(0xd0a0ff);
             for (int r = 0; r < kPotionCount; ++r) {
@@ -7226,19 +7306,26 @@ int main(int argc, char **argv) {
               cols.push_back(on ? 0xffe0a0 : have ? 0xc8ffe0 : 0x8a8a8a);
             }
           } else if (talkNpc < 0 && craftOpen) {  // the workbench: what it makes, the ones the bag has the makings of in green
-            lines.push_back(craftYard ? "WORKBENCH: FOR THE YARD - PRESS A NUMBER" : "WORKBENCH - PRESS A NUMBER"); cols.push_back(0xffd040);
-            for (int r = 0; r < kCraftCount && !craftYard; ++r) {
+            lines.push_back(craftTinker ? "WORKBENCH: INVENTIONS - PRESS A NUMBER" : craftYard ? "WORKBENCH: FOR THE YARD - PRESS A NUMBER" : "WORKBENCH - PRESS A NUMBER"); cols.push_back(0xffd040);
+            for (int k = kPieceInvent0; k < kPieceKinds && craftTinker; ++k) {  // the tinker's inventions (one each), the ones not yet taught as ???
+              const bool known = village.inventKnown(k);
+              lines.push_back(std::to_string(k - kPieceInvent0 + 1) + "  " + (known ? std::string(kPieceName[k]) + "  - " + Village::pieceText(k) + (village.pieceCount(k) ? "  (made)" : "")
+                                                                             : std::string("???  - the tinker may teach you")));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(known && village.canMakePiece(k) && !village.pieceCount(k) ? 0xc8ffe0 : 0x8a8a8a);
+            }
+            for (int r = 0; r < kCraftCount && !craftYard && !craftTinker; ++r) {
               lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemCraft + r][0] + "  - " + Village::craftText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCraft(r) ? 0xc8ffe0 : 0x8a8a8a);
             }
-            for (int k = craftYard ? kPieceYard0 : 0; k < (craftYard ? kPieceKinds : kPieceYard0); ++k) {  // furniture (how many you have of the most there's room for)
+            for (int k = craftYard ? kPieceYard0 : 0; k < (craftYard ? kPieceYardEnd : kPieceYard0) && !craftTinker; ++k) {  // furniture (how many you have of the most there's room for)
               lines.push_back(std::to_string(craftYard ? k - kPieceYard0 + 1 : kCraftCount + k + 1) + "  " + kPieceName[k] + "  - " + Village::pieceText(k) +
                               "  - HAVE " + std::to_string(village.pieceCount(k)) + "/" + std::to_string(kPieceMax[k]));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canMakePiece(k) && village.pieceCount(k) < kPieceMax[k] ? 0xc8ffe0 : 0x8a8a8a);
             }
-            lines.push_back(craftYard ? "0  BACK TO THINGS FOR THE HOUSE" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
+            lines.push_back(craftTinker || (craftYard && !(village.tinkerTold & 1)) ? "0  BACK TO THINGS FOR THE HOUSE" : craftYard ? "0  INVENTIONS" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;
@@ -7262,9 +7349,17 @@ int main(int argc, char **argv) {
             lines.push_back(village.projReady() ? "E  LEND A HAND WITH " + upperS(kProj[village.projStage].name)
                                                 : "E  THE BRIDGE SITE - WANTS " + upperS(village.projWants()));
             col = 0xc8ffe0;
-          } else if (talkNpc < 0 && nearNpc < 0 && nearWood >= 0 && chopSpot < 0) {  // deadwood in reach
-            lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= kBagMax ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
-            col = village.axe ? 0xc8ffe0 : 0x8a8a8a;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearWood >= 0 && chopSpot < 0) {  // deadwood (or an outcrop) in reach
+            const int wk = forage.spots[size_t(nearWood)].kind;
+            if (isMined(wk)) {
+              lines.push_back(!village.pick ? (wk == kItemOre ? "IRON ORE IN THE ROCK - YOU'D NEED A PICK" : "GOOD STONE - YOU'D NEED A PICK")
+                              : village.bag[size_t(wk)] >= kBagMax ? std::string("NO ROOM FOR MORE ") + upperS(kErrandItems[wk][1])
+                              : wk == kItemOre ? "E  DIG OUT THE IRON ORE" : "E  BREAK OFF SOME STONE");
+              col = village.pick ? 0xc8ffe0 : 0x8a8a8a;
+            } else {
+              lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= kBagMax ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
+              col = village.axe ? 0xc8ffe0 : 0x8a8a8a;
+            }
           } else if (talkNpc < 0 && nearNpc < 0 && (fishCan || fishState != kFishOff)) {  // fishing: what E does now
             lines.push_back(fishState == kFishBite ? "A BITE!  E  PULL" : fishState != kFishOff ? "WAITING FOR A BITE...  E  REEL IN"
                             : village.bag[size_t(kItemFish)] >= kBagMax ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
@@ -7372,6 +7467,7 @@ int main(int argc, char **argv) {
           } else {
             std::string p = village.mem.size() > size_t(nearNpc) && village.mem[size_t(nearNpc)].talks ? std::string("E  TALK TO ") + crowd->name(nearNpc) : "E  TALK";
             if (p.size() > 7 && village.job(nearNpc) != kJobNone) p += std::string(" THE ") + kJobTitle[village.job(nearNpc)];
+            else if (p.size() > 7 && nearNpc == village.tinker) p += " THE TINKER";
             if (p.size() > 7 && crowd->groupOf(nearNpc) > 0 && !crowd->group(crowd->groupOf(nearNpc)).name.empty())  // another village's
               p += " OF " + [](std::string s) { for (char &ch : s) ch = char(std::toupper((unsigned char)ch)); return s; }(crowd->group(crowd->groupOf(nearNpc)).name);
             if (village.sweet == nearNpc) p += village.sweetStage == kMarried ? "  - YOUR PARTNER" : village.sweetStage == kEngaged ? "  - YOUR FIANCE" : "  - YOUR SWEETHEART";
@@ -7485,7 +7581,8 @@ int main(int argc, char **argv) {
           }
         }
         if ((lendWho >= 0 || chopSpot >= 0) && crowd && !bookOpen) {  // lending a hand, splitting deadwood: how far along, above the talk box
-          std::string h = chopSpot == kSiteSpot ? std::string("WORKING ON THE BRIDGE    W  STOP") : chopSpot >= 0 ? std::string("SPLITTING DEADWOOD    W  STOP") : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
+          std::string h = chopSpot == kSiteSpot ? std::string("WORKING ON THE BRIDGE    W  STOP")
+                        : chopSpot >= 0 ? std::string(!isMined(forage.spots[size_t(chopSpot)].kind) ? "SPLITTING DEADWOOD" : forage.spots[size_t(chopSpot)].kind == kItemOre ? "DIGGING OUT IRON ORE" : "BREAKING STONE") + "    W  STOP" : std::string("HELPING ") + crowd->name(lendWho) + "    W  STOP";
           for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
           const int tw = std::max(UiList::textWidth(h.c_str(), u, 1), 90 * u), bw = tw + 12 * u, bh = 21 * u;
           const int bx = W / 2 - bw / 2, by = std::max(4 * u, int(H * 0.72f) - 60 * u - bh);

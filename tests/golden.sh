@@ -136,6 +136,11 @@ VIEWS=(
   "remembrance|PVC_GAME=0 PVC_DAY=420 PVC_TIME=16 PVC_CAM=-9.5,4.0,22.5,75,-18"
   # MakeHuman people (the default when the data is fetched; the views above keep the SDF figures, the fallback)
   "human_talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_HUMAN=1 PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
+  "mine_dig|GOLDEN_SAVE=tests/golden/mine_save.txt NOPAUSE=1 PVC_PICK=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=118"
+  "tinker|GOLDEN_SAVE=tests/golden/tinker_save.txt PVC_WALK=3 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=110"
+  "craft_tinker|GOLDEN_SAVE=tests/golden/craft_tinker_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_CRAFTTINKER=0 PVC_DUMP_FRAMES=60"
+  "inventions|GOLDEN_SAVE=tests/golden/inventions_save.txt"
+  "telescope|GOLDEN_SAVE=tests/golden/telescope_save.txt NOPAUSE=1 PVC_AUTOINVENT=1 PVC_DUMP_FRAMES=130"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

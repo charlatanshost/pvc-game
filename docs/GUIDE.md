@@ -63,7 +63,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
-| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces, then to the inventions, 1-2); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
 | P | path tracing / fast raymarch preview |
@@ -213,6 +213,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PROJECT` | unset | `n`: the village project (the bridge) at stage n: -1 not begun, 0 the posts, 1 the deck, 2 the railings, 3 finished; `n.f` (e.g. `1.5`): with that stage's materials in and f of its work done (test views) |
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
+| `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
+| `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught (1 the music box, 3 the telescope too) |
+| `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope) |
 | `PVC_PETS` | `1` | `0`: no pets or strays (open world) |
 | `PVC_PET` | unset | test aid: `dog`, `cat` or `both` yours at the start (named REX and MILO), following you; `PVC_PETMODE=2` staying, `3` sent home; `PVC_PETFRONT=1` puts them in front of you, facing you |
 | `PVC_PETLOOK` | unset | `coat,marks,ears,catcoat,catmarks`: your pets' looks (test views) |
@@ -277,7 +280,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_SEASON` | from the day | the island's look at this point of the year: `0` spring … `3` winter, fractional (`3.5`: midwinter snow). Only the look: what grows still follows the day |
 | `PVC_ROD` | off | test aid: the fisher's rod is already yours |
 | `PVC_AXE` | off | test aid: the woodcutter's axe is already yours |
-| `PVC_AUTOCHOP` | off | test aid: with the axe, split the first deadwood in reach |
+| `PVC_AUTOCHOP` | off | test aid: with the axe, split the first deadwood in reach (with the pick, dig the first outcrop) |
 | `PVC_AUTOFISH` | off | test aid: casts whenever it can and pulls 0.3 s into each bite; prints casts, bites (with the frame) and catches |
 | `PVC_DAY` | from the save | start on this day (0: the first day of spring; 20: the harvest feast; 21: winter; 24: midwinter night) |
 | `PVC_PLAYER_SCENE` | off | `1`: draw the player inside `scene()` as before, instead of in the character passes (A/B timing) |
@@ -922,6 +925,24 @@ arbor. Q beside a piece picks it up again (E too, except for the bench).
 
 A villager you're FRIENDLY with who's talked to you before mentions each kind of thing in your
 yard once, the newest first. It's the Homesteader life goal.
+
+**The tinker, stone and iron ore.** One grown villager of the first village is its tinker: the
+most practical (then the curious, then the wise), a retired one if there's a choice (the startup
+log prints `tinker: NAME`). Once you're FRIENDLY they give you their old hammer and pick and teach
+you to make a music box; once you're a FRIEND, a telescope. With the pick, E beside an outcrop
+(boulders on the steeper hillsides, above the shore) digs for six seconds like splitting
+deadwood: grey rock gives a chunk of stone; rust-veined rock, up high, a lump of iron ore. The
+outcrop is spent for four days.
+
+**Inventions.** At the open workbench, 0 turns from the house's page to the yard's, then (once
+the tinker has taught you) to the inventions, then back:
+
+| Key | Invention | Made from | Up to |
+|-----|-----------|-----------|-------|
+| 1 | a music box with a brass horn: E winds it and plays a waltz, and you dance; villagers within 12 m join in or clap, as they're inclined | iron ore, 2 firewood | 1 |
+| 2 | a telescope on a tripod: E looks up through it for 14 s (a move key stops): stars, a galaxy and the moon by night, clouds and a hawk by day | 2 iron ore, stone, firewood | 1 |
+
+They go in the house like furniture (carried, E to put down, Q to pick up).
 
 **Pets.** Two strays live in the village: a golden dog that hangs about near the green and a
 grey striped cat by the door of the house nearest the fire. A villager who's talked to you twice

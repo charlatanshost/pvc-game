@@ -640,7 +640,7 @@ int main() {
       if (said == 0) CHECK(s.written.find("arbor") != std::string::npos);  // (the arbor was made last)
       CHECK(say(c.names[2], s)); ++said;
     }
-    CHECK(said == kPieceKinds - kPieceYard0 && v.life.yardPraise == said && v.mem[2].yardSeen == (1 << said) - 1);
+    CHECK(said == kPieceYardEnd - kPieceYard0 && v.life.yardPraise == said && v.mem[2].yardSeen == (1 << said) - 1);
     CHECK(v.goalMetric(hc, kMetYardPraise) == said);
     // a new kind isn't remarked on twice: taken in, it's still been seen
     v.mem[3].talks = 1; v.mem[3].friendship = 30; v.mem[3].yardSeen = 0x3f & ~(1 << (kPieceGate - kPieceYard0));
@@ -2281,6 +2281,49 @@ int main() {
       CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
       CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
       CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
+    }
+    printf("the tinker:\n");
+    {
+      Village o = v; VillageCtx tc = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      const int n = int(tc.names.size());
+      tc.group.assign(size_t(n), 0); tc.ages.assign(size_t(n), 40.f); tc.traits.assign(size_t(n), kTraitCheerful); tc.spirits.assign(size_t(n), -1);
+      tc.traits[0] = kTraitCurious; tc.traits[2] = kTraitPractical; tc.traits[3] = kTraitPractical;
+      o.jobs.assign(size_t(n), kJobNone); o.jobs[2] = kJobFisher;
+      CHECK(o.tinkerOf(tc) == 3);  // (practical, and no trade: before practical with one)
+      tc.group[3] = 1; CHECK(o.tinkerOf(tc) == 2);  // (only the first village's)
+      tc.ages[2] = 85.f; CHECK(o.tinkerOf(tc) == 0);  // (too old for it: the curious)
+      tc.spirits[0] = 0; CHECK(o.tinkerOf(tc) > 0);  // (never a spirit; nor someone passed on)
+      tc = pc; tc.group.assign(size_t(n), 0); tc.ages.assign(size_t(n), 40.f); tc.traits.assign(size_t(n), kTraitPractical); tc.spirits.assign(size_t(n), -1);
+      o.tinker = o.tinkerOf(tc);
+      const int t = o.tinker;
+      CHECK(t >= 0);
+      for (auto &m : o.mem) m = NpcMemory{};
+      o.bag.assign(size_t(kItemKinds), 0);
+      o.bag[size_t(kItemOre)] = 3; o.bag[size_t(kItemStone)] = 1; o.bag[size_t(kItemFirewood)] = 5;
+      CHECK(!o.inventKnown(kPieceMusicBox) && o.inventKnown(kPieceChair) && !o.canMakePiece(kPieceMusicBox));
+      CHECK(o.makePiece(kPieceMusicBox) == 5 && o.bag[size_t(kItemOre)] == 3);  // (not taught: nothing used)
+      TalkSpecial ts;
+      CHECK(!o.tinkerLine(tc, t, ts));  // (a stranger: nothing yet)
+      CHECK(!o.tinkerLine(tc, t == 0 ? 1 : 0, ts));  // (only the tinker)
+      o.mem[size_t(t)].friendship = 25;
+      CHECK(o.tinkerLine(tc, t, ts) && o.pick && (o.tinkerTold & 1) && ts.written.find("music box") != std::string::npos);
+      printf("  %s\n", ts.written.c_str());
+      CHECK(!o.tinkerLine(tc, t, ts));  // (once; the telescope waits for friendship)
+      CHECK(o.makePiece(kPieceMusicBox) == 0 && o.bag[size_t(kItemOre)] == 2 && o.bag[size_t(kItemFirewood)] == 3 && pieceInvention(kPieceMusicBox) && !pieceYard(kPieceMusicBox));
+      o.pieces.back().placed = true;
+      CHECK(o.makePiece(kPieceTelescope) == 5);
+      o.mem[size_t(t)].friendship = 55;
+      CHECK(o.tinkerLine(tc, t, ts) && (o.tinkerTold & 2) && ts.written.find("telescope") != std::string::npos && !o.tinkerLine(tc, t, ts));
+      printf("  %s\n", ts.written.c_str());
+      CHECK(o.makePiece(kPieceTelescope) == 0 && o.bag[size_t(kItemOre)] == 0 && o.bag[size_t(kItemStone)] == 0 && o.bag[size_t(kItemFirewood)] == 2);
+      o.pieces.back().placed = true;
+      o.bag[size_t(kItemOre)] = 5; o.bag[size_t(kItemStone)] = 5;
+      CHECK(o.makePiece(kPieceTelescope) == 3);  // (one's enough)
+      Village u = v; u.tinker = t; for (auto &m : u.mem) m = NpcMemory{}; u.mem[size_t(t)].friendship = 60; u.mem[size_t(t)].upsetDay = 1;
+      CHECK(u.upset(t) && !u.tinkerLine(tc, t, ts));  // (upset with you: not now)
+      CHECK(isMined(kItemStone) && isMined(kItemOre) && !isMined(kItemFirewood));
     }
     printf("the forest spirit:\n");
     {
