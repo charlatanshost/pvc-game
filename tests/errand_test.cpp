@@ -47,6 +47,32 @@ int main() {
         }
     for (auto &k : kCases) if (chatTone(k.s) != k.tone) { printf("FAIL chatTone(\"%s\") = %s, want %s\n", k.s, kToneName[chatTone(k.s)], kToneName[k.tone]); ++fails; }
   }
+  {  // your name in hellos (dialogue.hpp withYou, npcSay) and in the checks
+    CHECK(withYou("Hello again!", "Ada", 0) == "Hello again, Ada!");
+    CHECK(withYou("Hm. Hello.", "Ada", 0) == "Hm. Hello, Ada.");                           // (too short to take it: the next)
+    CHECK(withYou("Oh - hello. Long day.", "Ada", 0) == "Oh - hello, Ada. Long day.");
+    CHECK(withYou("Hello... sorry, I'm not much company today.", "Ada", 0) == "Hello, Ada... sorry, I'm not much company today.");
+    CHECK(withYou("Good morning! I'm Rosa. Nice to meet you.", "Ada", 4) == "Good morning! I'm Rosa. Nice to meet you, Ada.");  // (a first hello: always)
+    CHECK(withYou("I'm Rosa, the baker.", "Ada", 0) == "I'm Rosa, the baker.");             // (never after their own name)
+    CHECK(withYou("Hello again!", "Ada", 3) == "Hello again!");                              // (not every time)
+    CHECK(withYou("Hello again, Ada!", "Ada", 0) == "Hello again, Ada!");
+    int named = 0;
+    for (int h = 0; h < 96; ++h) {  // every hello still passes the checks, named or not, met or not
+      for (int met = 0; met < 2; ++met)
+        for (int mood = 0; mood < 7; ++mood) {
+          TalkInfo t{}; t.name = "Rosa"; t.age = 40; t.trait = "kind"; t.mood = mood; t.orbDist = -1.f; t.hour = h * 0.25f; t.met = met; t.you = "Ada";
+          const std::string w = npcSay(t);
+          named += w.find("Ada") != std::string::npos;
+          if (!npcCheck(t, w)) { printf("FAIL hello with your name: %s\n", w.c_str()); ++fails; }
+          if (!met) CHECK(w.find("Nice to meet you, Ada.") != std::string::npos);
+        }
+    }
+    CHECK(named > 96 * 7 + 96 * 7 / 3 && named < 2 * 96 * 7);  // (every first hello; about three in five after)
+    TalkInfo t{}; t.name = "Rosa"; t.age = 40; t.trait = "kind"; t.orbDist = -1.f; t.met = 1; t.line = 0; t.you = "Weston";
+    CHECK(npcCheck(t, "Hello again, Weston! Lovely morning."));    // (a name with "west" in it is no direction)
+    CHECK(!npcCheck(t, "Hello again, traveller! Lovely morning.")); // (they know your name)
+    t.you = nullptr; CHECK(npcCheck(t, "Hello again, traveller! Lovely morning."));
+  }
   VillageCtx c;
   c.names = {"Rosa", "Bram", "Ida", "Olav"};
   c.pois = {titleCase("NORTH CAPE"), titleCase("GREY CRAGS")};

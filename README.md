@@ -229,6 +229,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/160_title_menu.png"><img src="screenshots/thumbs/160_title_menu.jpg" alt="The title screen: Oakhollow, A village life, with Continue (Mara - Autumn 6, year 1), New game, Load game, Controls and Quit on a dark panel beside the village green."></a><br><sub><b>The title screen:</b> continue your latest save, or start a new life: name yourself, then make your character</sub></td>
 <td><a href="screenshots/life_sim/161_load_game.png"><img src="screenshots/thumbs/161_load_game.jpg" alt="The Load game list: Mara (Autumn 6, year 1, today), Tobias Fenwick (Spring 4) and Your first game (Summer 7, year 2), with Enter Load, Del Delete and Esc Back."></a><br><sub><b>Your saves:</b> as many as you like, each its own world and character; Esc in play pauses with Save, Load and Main menu</sub></td>
+<td><a href="screenshots/life_sim/162_your_name.png"><img src="screenshots/thumbs/162_your_name.jpg" alt="The talk box: Anton says Good morning! I'm Anton, the fisher round here. Nice to meet you, Ada."></a><br><sub><b>They call you by name:</b> the name you give a new game; you tell villagers at your first hello, and it comes up in their hellos after</sub></td>
 </tr>
 </table>
 

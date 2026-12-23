@@ -156,6 +156,7 @@ SHOTS=(
   "159_magic_mirror|SAVE=tests/golden/magic_mirror_save.txt PVC_AUTOINVENT=1 PVC_DUMP_FRAMES=60"
   "160_title_menu|SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=title PVC_DUMP_FRAMES=60"
   "161_load_game|SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=load PVC_DUMP_FRAMES=60"
+  "162_your_name|SAVE=screenshots/fixtures/your_name_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=100"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

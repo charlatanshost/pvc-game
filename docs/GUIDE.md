@@ -83,7 +83,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 **The game menu (open world):** the game starts at a title screen over the village green:
 - **Continue** plays your most recent save (its name, season and day are shown under it).
-- **New game** asks your name, then opens the customizer to make your character. Tab (or Esc) when you're done starts the game, and it is saved at once.
+- **New game** asks your name (villagers use it: you tell them at your first hello, "Nice to meet you, Ada", and after that it comes up in about three hellos in five; the language model is told it too), then opens the customizer to make your character. Tab (or Esc) when you're done starts the game, and it is saved at once.
 - **Load game** lists your saves, the latest first, with the season, day and time in each, and when you last played it. W/S or the mouse choose, Enter loads, Del (or X) deletes after asking (Y deletes, N keeps it).
 - **Controls** lists the keys. **Quit** ends the game.
 

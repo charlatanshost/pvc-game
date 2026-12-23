@@ -63,6 +63,7 @@ struct TalkInfo {
   const char *heart = nullptr;                     // (chat) how they are in love and with company (main.cpp, from errand.hpp heartOf, companyOf)
   int heartKind = -1;                              // (chat) errand.hpp kHeart: 0 steady, 1 slow to warm, 2 bold, 3 would rather stay friends (-1: not said)
   const char *told = nullptr;                      // what the traveller has said to them before (Village::toldSummary)
+  const char *you = nullptr;                       // your name, once they know it (the game menu's; at a first hello you tell them)
   const char *tastes = nullptr;                    // what they know the traveller loves and can't abide (Village::interestSummary)
 };
 
@@ -96,7 +97,7 @@ static inline const char *timeOfDay(float h) {
 }
 
 // ---- hand-made lines (and the fallback) ----------------------------------------
-static inline std::string npcSay(const TalkInfo &t) {
+static inline std::string npcSayLine(const TalkInfo &t) {
   if (t.special) return t.sp.written;
   char b[200];
   const int kind = talkKind(t.line);
@@ -208,6 +209,34 @@ static inline std::string npcSay(const TalkInfo &t) {
   return one({kSeasonTalk[sn][0], kSeasonTalk[sn][1]});
 }
 
+// Your name in a hello, now and then (always in a first hello's "Nice to meet you"): put after the
+// first sentence that can take it ("Hello again, Ada!"), not one where they give their own name
+static inline std::string withYou(const std::string &s, const char *you, uint32_t pick) {
+  if (!you || !*you || s.find(you) != std::string::npos) return s;
+  if (size_t k = s.find("Nice to meet you."); k != std::string::npos) return s.substr(0, k) + "Nice to meet you, " + you + "." + s.substr(k + 17);
+  if (pick % 5 >= 3) return s;  // (three hellos in five)
+  size_t st = 0;
+  for (int n = 0; n < 2 && st < s.size(); ++n) {
+    const size_t e = s.find_first_of(".!?", st);
+    if (e == std::string::npos) break;
+    const size_t a = s.find_first_not_of(' ', st);
+    const std::string sent = s.substr(a, e - a);
+    if (sent.size() >= 5 && sent.back() != '-' && sent.back() != ',' && sent.find("I'm ") == std::string::npos &&
+        sent.find("I am ") == std::string::npos && sent.find("name") == std::string::npos && sent.find('"') == std::string::npos) {
+      const std::string out = s.substr(0, e) + ", " + you + s.substr(e);
+      return out.size() <= 168 ? out : s;
+    }
+    st = s.find_first_not_of(".!?", e);
+    if (st == std::string::npos) break;
+  }
+  return s;
+}
+static inline std::string npcSay(const TalkInfo &t) {
+  const std::string s = npcSayLine(t);
+  if (t.line != 0 || !t.you || (t.special && t.sp.chat)) return s;
+  return withYou(s, t.you, talkHash(uint32_t(t.name[0]) * 131u + uint32_t(t.age) * 7u + uint32_t(t.hour * 4.f)));
+}
+
 // ---- the language model's version ----------------------------------------------
 // Qwen3 chat format (Bonsai 8B is a 1-bit Qwen3-8B) with thinking switched off by
 // an empty <think> block. The instructions and examples come first and never
@@ -250,6 +279,11 @@ static inline std::string npcPrompt(const TalkInfo &t) {
     snprintf(head, sizeof head, "You are %s, named %s; not a villager. %s in %s.%s\n", t.spirit, t.name, timeOfDay(t.hour), kSeasonWord[t.season & 3],
              t.met && t.line == 0 ? " You have met the traveller before." : "");
   std::string who = head;
+  if (t.you && (t.line == 0 || (t.special && t.sp.chat))) {  // your name, in a hello or a talk (the topics: it crowded them out)
+    who.pop_back();
+    who += t.met ? std::string(" The traveller's name is ") + t.you + "; you may use it now and then.\n"
+                 : std::string(" The traveller has just told you their name: ") + t.you + ".\n";
+  }
   static const char *kMoodSay[7] = {"", "happy", "in high spirits", "a little low", "cross and short-tempered", "tired", "unwell"};
   if (t.mood > 0 && t.mood < 7) { who.pop_back(); who += std::string(" Right now you feel ") + kMoodSay[t.mood] + ": let it show.\n"; }
   if (t.job) {  // the village's fisher, farmer...; working now?
@@ -362,6 +396,11 @@ static inline bool npcCheck(const TalkInfo &t, const std::string &reply) {
   if (reply.size() < 6 || reply.size() > 170) return false;
   std::string r;
   for (char c : reply) r += char(std::tolower((unsigned char)c));
+  if (t.you) {  // they know your name: not "traveller"; and your name is no direction or number ("Weston")
+    if (r.find("travel") != std::string::npos) return false;
+    std::string y; for (const char *c = t.you; *c; ++c) y += char(std::tolower((unsigned char)*c));
+    for (size_t k; (k = r.find(y)) != std::string::npos;) r.replace(k, y.size(), "you");
+  }
   for (const char *bad : {"assistant", "traveller:", "task", "villager:", "<", "/think"})
     if (r.find(bad) != std::string::npos) return false;
   if (r.compare(0, 5, "think") == 0) return false;  // (a <think> block leaking through: npcClean drops the brackets; "I think" is fine)

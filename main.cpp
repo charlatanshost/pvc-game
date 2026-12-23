@@ -6253,6 +6253,7 @@ int main(int argc, char **argv) {
           ti.tastes = tasteWords.empty() ? nullptr : tasteWords.c_str();
           NpcMemory &mem = village.mem[size_t(talkNpc)];
           ti.met = mem.talks > 0;
+          ti.you = !playerName.empty() && (ti.met || talkLine == 0) ? playerName.c_str() : nullptr;  // (your name: at a first hello you tell them)
           // what about: an errand or a memory first, then the usual topics (greeting, orb, place, small talk)
           if (talkLine == 0) talkNormal = 0;
           const int favorsBefore = village.favors;

@@ -177,6 +177,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 159_magic_mirror.png | Asking the magic mirror what Anton thinks of you. |
 | 160_title_menu.png | The title screen over the village green: continue your latest save, a new game, load, controls. |
 | 161_load_game.png | Your saves, the latest first, with the season, day and time in each and when you last played. |
+| 162_your_name.png | A first meeting: Anton ends his hello with "Nice to meet you, Ada." |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
