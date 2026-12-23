@@ -1506,6 +1506,7 @@ int main(int argc, char **argv) {
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
   bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
+  bool menuRename = false;       // the name screen for the game going (a save from before names, or the pause menu's Your name)
   bool inSlot = false;           // playing one of the menu's saves (its folder has your look too)
   bool newGameChar = false;      // a new game: making your character (TAB or Esc: done, and saved)
   std::string menuName;          // the name being typed for a new game
@@ -3390,8 +3391,9 @@ int main(int argc, char **argv) {
     if (!getenv("PVC_SAVES") && adoptOldSave(slotRoot, saveGamePath(), "saves/character.txt")) printf("Game: your save is now %s/first-1\n", slotRoot.c_str());
     slots = listSlots(slotRoot);
     const std::string mt = menuTest ? menuTest : "title";
-    menu = mt == "load" ? kMenuLoad : mt == "name" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : kMenuTitle;
-    menuScenic = savePath.empty() || (menuTest && mt != "pause");  // (test views: the title's, over its view)
+    menuRename = mt == "rename";
+    menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : kMenuTitle;
+    menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename");  // (test views: the title's, over its view)
     menuBack = menuScenic ? kMenuTitle : kMenuPause;
     if (menu == kMenuName) menuName = "Mara";
   }
@@ -3763,11 +3765,11 @@ int main(int argc, char **argv) {
   bool running = true, first = true;
 
   // ---- the game menu (menu.hpp): what its keys and buttons do ----
-  enum { kItContinue, kItNew, kItLoad, kItControls, kItQuit, kItResume, kItSave, kItMain };
+  enum { kItContinue, kItNew, kItLoad, kItControls, kItQuit, kItResume, kItSave, kItMain, kItName };
   auto menuItems = [&]() {
     std::vector<int> v;
     if (menu == kMenuTitle) { if (!slots.empty()) v.push_back(kItContinue); v.push_back(kItNew); if (!slots.empty()) v.push_back(kItLoad); v.push_back(kItControls); v.push_back(kItQuit); }
-    else if (menu == kMenuPause) v = {kItResume, kItSave, kItLoad, kItControls, kItMain, kItQuit};
+    else if (menu == kMenuPause) v = {kItResume, kItSave, kItName, kItLoad, kItControls, kItMain, kItQuit};
     return v;
   };
   auto openMenu = [&](int m) {
@@ -3792,6 +3794,7 @@ int main(int argc, char **argv) {
     if (!loadGame(false)) return false;
     menu = kMenuNone; menuScenic = false; menuReset = true;
     say(playerName.empty() ? std::string("WELCOME BACK") : "WELCOME BACK, " + upperName(playerName), 3.f);
+    if (playerName.empty()) { menu = kMenuName; menuRename = true; menuName.clear(); }  // (a save from before names: yours, please)
     return true;
   };
   auto startNew = [&](const std::string &name) {
@@ -3808,7 +3811,8 @@ int main(int argc, char **argv) {
   auto menuDo = [&](int item) {
     switch (item) {
       case kItContinue: if (!slots.empty()) loadSlot(slots[0]); break;
-      case kItNew: menu = kMenuName; menuName.clear(); break;
+      case kItNew: menu = kMenuName; menuName.clear(); menuRename = false; break;
+      case kItName: menu = kMenuName; menuName = playerName; menuRename = true; break;
       case kItLoad: openMenu(kMenuLoad); break;
       case kItControls: openMenu(kMenuControls); break;
       case kItQuit: running = false; break;
@@ -3821,8 +3825,14 @@ int main(int argc, char **argv) {
     const bool up = ks == XK_w || ks == XK_Up, dn = ks == XK_s || ks == XK_Down;
     const bool ok = ks == XK_Return || ks == XK_KP_Enter || ks == XK_space || ks == XK_e;
     if (menu == kMenuName) {
-      if (ks == XK_Escape) menu = menuScenic ? kMenuTitle : kMenuPause;
-      else if (ks == XK_Return || ks == XK_KP_Enter) { std::string n = menuName; while (!n.empty() && n.back() == ' ') n.pop_back(); if (!n.empty()) startNew(n); }
+      if (ks == XK_Escape) menu = menuRename ? (playerName.empty() ? kMenuNone : kMenuPause) : menuScenic ? kMenuTitle : kMenuPause;
+      else if (ks == XK_Return || ks == XK_KP_Enter) {
+        std::string n = menuName; while (!n.empty() && n.back() == ' ') n.pop_back();
+        if (n.empty()) return;
+        if (!menuRename) { startNew(n); return; }
+        playerName = n; menu = kMenuNone; menuRename = false;  // (the villagers who know you use it from your next hello)
+        if (saveGame()) say("VILLAGERS WILL CALL YOU " + upperName(n), 3.5f);
+      }
       else if (ks == XK_BackSpace) { if (!menuName.empty()) menuName.pop_back(); }
       else if (menuName.size() < 20 && (isalpha((unsigned char)ch) || (!menuName.empty() && (ch == ' ' || ch == '-' || ch == '\'')))) menuName += menuName.empty() ? char(toupper((unsigned char)ch)) : ch;
       return;
@@ -3897,16 +3907,16 @@ int main(int argc, char **argv) {
       }
       footer(x + 2 * u, std::max(H - 22 * u, y + 8 * u), {{"W S", "Choose"}, {"ENTER", "Select"}}, false);
     } else if (menu == kMenuPause) {
-      const int pw = 130 * u, ph = 30 * u + 6 * 19 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      const int pw = 130 * u, ph = 30 * u + 7 * 19 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Paused", uicol::kGold);
       if (!playerName.empty()) L.text(x + pw - 8 * u - UiList::textWidth(playerName.c_str(), u), y0 + 7 * u, u, playerName.c_str(), uicol::kMuted);
       int y = y0 + 22 * u;
-      static const char *kLabel[] = {"", "", "Load game", "Controls", "Quit", "Resume", "Save", "Main menu"};
+      static const char *kLabel[] = {"", "", "Load game", "Controls", "Quit", "Resume", "Save", "Main menu", "Your name"};
       const std::vector<int> it = menuItems();
       for (size_t k = 0; k < it.size(); ++k) { row(int(k), x + 4 * u, y, pw - 8 * u, 16 * u, kLabel[it[k]], nullptr); y += 19 * u; }
-      footer(x, y0 + ph + 8 * u, {{"ESC", "Resume"}});
+      if (y0 + ph + 20 * u < H) footer(x, y0 + ph + 8 * u, {{"ESC", "Resume"}});  // (a small window: no room)
     } else if (menu == kMenuLoad || menu == kMenuDelete) {
       const int pw = 240 * u, rows = std::min<int>(7, std::max<int>(1, int(slots.size()))), rh = 24 * u;
       const int ph = 32 * u + rows * (rh + 3 * u), x = (W - pw) / 2, y0 = (H - ph) / 2;
@@ -3939,15 +3949,17 @@ int main(int argc, char **argv) {
         footer(qx + 8 * u, qy + 20 * u, {{"Y", "Delete"}, {"N", "Keep it"}});
       } else footer(x, y0 + ph + 8 * u, {{"ENTER", "Load"}, {"DEL", "Delete"}, {"ESC", "Back"}});
     } else if (menu == kMenuName) {
-      const int pw = 180 * u, ph = 62 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      const char *ask = menuRename && playerName.empty() ? "This save has no name yet. What's your name?" : menuRename ? "What would you like to be called?" : "What's your name?";
+      const int pw = std::max(180 * u, UiList::textWidth(ask, u) + 16 * u), ph = 62 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
-      L.bold(x + 8 * u, y0 + 7 * u, u, "A new life", uicol::kGold);
-      L.text(x + 8 * u, y0 + 20 * u, u, "What's your name?", uicol::kText);
+      L.bold(x + 8 * u, y0 + 7 * u, u, menuRename ? "Your name" : "A new life", uicol::kGold);
+      L.text(x + 8 * u, y0 + 20 * u, u, ask, uicol::kText);
       L.round(x + 8 * u, y0 + 32 * u, pw - 16 * u, 18 * u, 2 * u, 0x0c1018, 0x141a26, 240, std::max(1, u / 2), 0x7aa8d8, 200);
       const int nw = L.bold(x + 13 * u, y0 + 37 * u, u, menuName.empty() ? " " : menuName.c_str(), 0xffffff);
       if ((frames / 20) % 2 == 0) L.rect(x + 13 * u + (menuName.empty() ? 0 : nw) + u, y0 + 36 * u, std::max(1, u / 2) + 1, 9 * u, 0xffffff);
-      footer(x, y0 + ph + 8 * u, {{"ENTER", "Begin"}, {"ESC", "Back"}});
+      if (menuRename) footer(x, y0 + ph + 8 * u, {{"ENTER", "Done"}, {"ESC", playerName.empty() ? "Not now" : "Back"}});
+      else footer(x, y0 + ph + 8 * u, {{"ENTER", "Begin"}, {"ESC", "Back"}});
     } else if (menu == kMenuControls) {
       static const std::pair<const char *, const char *> kKeys[] = {
           {"WASD", "Move"}, {"MOUSE", "Look (drag)"}, {"SHIFT", "Run"}, {"SPACE", "Jump"}, {"F", "Fly"}, {"V", "First / third person"},

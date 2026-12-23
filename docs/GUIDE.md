@@ -87,7 +87,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 - **Load game** lists your saves, the latest first, with the season, day and time in each, and when you last played it. W/S or the mouse choose, Enter loads, Del (or X) deletes after asking (Y deletes, N keeps it).
 - **Controls** lists the keys. **Quit** ends the game.
 
-Esc in play pauses the world with Resume, Save, Load game, Controls, Main menu (saves, then back to the title) and Quit (saves). The game also saves itself each morning, when you sleep and when you quit.
+Esc in play pauses the world with Resume, Save, Your name (change what villagers call you), Load game, Controls, Main menu (saves, then back to the title) and Quit (saves). Loading a save that has no name yet (one from before names, like "Your first game") asks for one first; Esc plays on without. The game also saves itself each morning, when you sleep and when you quit.
 
 Each save is a folder, `saves/<world>/<name>-<n>/` (for the island, `saves/open/`): `game.txt` (the world), `character.txt` (your look) and `game.txt.portraits` (the villagers' faces). The first time the menu runs, a save from before it (`saves/game_open.txt` and `saves/character.txt`) is copied in as "Your first game"; the old files are left where they were.
 
@@ -191,7 +191,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
 | `PVC_NOMENU` | unset | `1`: no game menu in the open world: straight into `saves/game_open.txt`, as before the menu (Esc quits) |
-| `PVC_MENU` | unset | test aid: show one of the game menu's screens in a test run: `title`, `load`, `name`, `pause` or `controls` (with `PVC_SAVE` set, and `PVC_SAVES` for the saves listed) |
+| `PVC_MENU` | unset | test aid: show one of the game menu's screens in a test run: `title`, `load`, `name`, `rename` (naming a save that has none), `pause` or `controls` (with `PVC_SAVE` set, and `PVC_SAVES` for the saves listed) |
 | `PVC_SAVES` | `saves/<world>` | the folder of the game menu's saves (tests: `tests/golden/menu_saves`) |
 | `PVC_NOW` | unset | test aid: the time (Unix seconds) the save list counts "today" and "yesterday" from |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
