@@ -733,7 +733,8 @@ static inline float itemBound(int kind, float scale) {
        : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
-       : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f
+       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1918,6 +1919,128 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    case 63: { // a tall case clock (front +z): plinth, trunk, hood with its dial; the hands show amt's hour (amt: the hour, +100 carried
+               // where it can't go); a brass pendulum bob swinging at the trunk's window. Parts: 0 wood, 1 brass, 2 dark (hands), 3 the dial
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.0f, 0.f}, {0.27f, 1.02f, 0.19f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.26f, 0.f}, {0.22f, 0.26f, 0.15f}) - 0.01f) * u, 0);  // the plinth
+      add((sdBox(p - V3{0.f, 0.97f, 0.f}, {0.17f, 0.46f, 0.12f}) - 0.006f) * u, 0);  // the trunk
+      add((sdBox(p - V3{0.f, 1.67f, 0.f}, {0.22f, 0.24f, 0.15f}) - 0.01f) * u, 0);  // the hood
+      add(sycl::fmax(len(V3{p.x, p.y - 1.86f, 0.f}) - 0.2f, sycl::fabs(p.z) - 0.13f) * u, 0);  // its arched top
+      add((len(p - V3{0.f, 2.0f, 0.f}) - 0.035f) * u, 1);  // a brass finial
+      const V3 fc{0.f, 1.68f, 0.166f};  // (proud of the hood's rounded front, 0.16)
+      add(sycl::fmax(len(V3{p.x, p.y - fc.y, 0.f}) - 0.16f, sycl::fabs(p.z - fc.z) - 0.004f) * u, 3);  // the dial
+      add(sycl::fmax(sycl::fabs(len(V3{p.x, p.y - fc.y, 0.f}) - 0.168f) - 0.012f, sycl::fabs(p.z - fc.z) - 0.008f) * u, 1);  // its brass ring
+      {
+        const float hr = sycl::fmod(amt, 50.f), ah = 6.2831853f * hr / 12.f, am = 6.2831853f * (hr - sycl::floor(hr));
+        const V3 h0 = fc + V3{0.f, 0.f, 0.008f}, m0 = fc + V3{0.f, 0.f, 0.012f};  // (local x is the viewer's left, facing the front)
+        add(sdRoundCone(p, h0, h0 + V3{-0.09f * sycl::sin(ah), 0.09f * sycl::cos(ah), 0.f}, 0.009f, 0.006f) * u, 2);  // the hour hand
+        add(sdRoundCone(p, m0, m0 + V3{-0.13f * sycl::sin(am), 0.13f * sycl::cos(am), 0.f}, 0.006f, 0.004f) * u, 2);  // the minute hand
+      }
+      add(sdBox(p - V3{0.f, 0.95f, 0.124f}, {0.08f, 0.26f, 0.004f}) * u, 2);  // the window in the trunk (dark glass)
+      {
+        const float sw = 0.22f * sycl::sin(gWorld.get().sky.cloudTime * 3.3f);  // (a second's beat)
+        const V3 piv{0.f, 1.18f, 0.135f}, bob = piv + V3{0.36f * sycl::sin(sw), -0.36f * sycl::cos(sw), 0.f};
+        add(sdRoundCone(p, piv, bob, 0.004f, 0.004f) * u, 1);
+        add(sycl::fmax(len(V3{p.x - bob.x, p.y - bob.y, 0.f}) - 0.05f, sycl::fabs(p.z - bob.z) - 0.008f) * u, 1);  // the bob
+      }
+      break;
+    }
+    case 64: { // a weathervane on a post: compass arms N E S W, and over them a gilt rooster on an arrow that swings with the wind
+               // (amt +2: carried where it can't go). Parts: 0 the post, 1 iron, 2 gilt
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.3f, 0.f}, {0.48f, 1.32f, 0.48f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sdRoundCone(p, V3{0.f, -0.3f, 0.f}, V3{0.f, 2.05f, 0.f}, 0.07f, 0.05f) * u, 0);  // the post
+      add(sdRoundCone(p, V3{0.f, 2.f, 0.f}, V3{0.f, 2.48f, 0.f}, 0.014f, 0.012f) * u, 1);  // the iron spindle
+      add(sdRoundCone(p, V3{-0.3f, 2.1f, 0.f}, V3{0.3f, 2.1f, 0.f}, 0.01f, 0.01f) * u, 1);  // the compass arms
+      add(sdRoundCone(p, V3{0.f, 2.1f, -0.3f}, V3{0.f, 2.1f, 0.3f}, 0.01f, 0.01f) * u, 1);
+      for (int k = 0; k < 4; ++k) {  // a ball on the end of each
+        const float a = 1.5707963f * float(k);
+        add((len(p - V3{0.31f * sycl::cos(a), 2.1f, 0.31f * sycl::sin(a)}) - 0.025f) * u, 1);
+      }
+      if (sdBox(p - V3{0.f, 2.36f, 0.f}, {0.47f, 0.24f, 0.47f}) * u < d) {  // (the arrow and rooster: only when their box is nearer than what's found)
+        const float wa = 0.7f + 0.35f * sycl::sin(gWorld.get().sky.cloudTime * 0.13f) + 0.08f * sycl::sin(gWorld.get().sky.cloudTime * 0.9f);  // (the wind: veering slowly)
+        const float c = sycl::cos(wa), sn = sycl::sin(wa);
+        const V3 r{c * p.x - sn * p.z, p.y - 2.3f, sn * p.x + c * p.z};  // the arrow's frame: along x
+        add(sdRoundCone(r, V3{-0.36f, 0.f, 0.f}, V3{0.36f, 0.f, 0.f}, 0.009f, 0.009f) * u, 1);  // the arrow's shaft,
+        add(sycl::fmax(sdBox(r - V3{0.38f, 0.f, 0.f}, {0.06f, 0.05f, 0.006f}), 0.8f * (r.x - 0.44f) + 0.6f * sycl::fabs(r.y)) * u, 1);  // its head,
+        add(sdBox(r - V3{-0.36f, 0.f, 0.f}, {0.07f, 0.08f, 0.005f}) * u, 1);  // its tail feather
+        const V3 b = r - V3{0.f, 0.15f, 0.f};  // the rooster, facing +x along it (into the wind)
+        float ro = sdEllipsoid(b, {0.12f, 0.075f, 0.018f});
+        ro = smin(ro, sdEllipsoid(b - V3{0.1f, 0.08f, 0.f}, {0.04f, 0.05f, 0.016f}), 0.03f);  // the neck and head
+        ro = smin(ro, sdEllipsoid(b - V3{-0.12f, 0.08f, 0.f}, {0.05f, 0.11f, 0.012f}), 0.03f);  // the tail, up
+        ro = sycl::fmin(ro, sdBox(b - V3{0.105f, 0.14f, 0.f}, {0.02f, 0.02f, 0.008f}));  // the comb
+        ro = sycl::fmin(ro, sdRoundCone(b, V3{0.01f, -0.06f, 0.f}, V3{0.01f, -0.15f, 0.f}, 0.008f, 0.008f));  // its leg to the arrow
+        add(ro * u, 2);
+      }
+      break;
+    }
+    case 65: { // a handcart: a plank bed over two iron-rimmed wheels, two handles out in front (+z) and a prop leg under them
+               // (amt +2: carried where it can't go). Parts: 0 wood, 1 iron, 2 the bed's inside (darker)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.5f, 0.05f}, {0.7f, 0.52f, 1.22f});
+      if (far > 0.05f) { d = far * u; break; }
+      const float outer = sdBox(p - V3{0.f, 0.74f, -0.15f}, {0.48f, 0.2f, 0.66f}), inner = sdBox(p - V3{0.f, 0.82f, -0.15f}, {0.44f, 0.2f, 0.62f});
+      add(sycl::fmax(outer, -inner) * u, inner < 0.02f && p.y > 0.57f ? 2 : 0);  // the bed: a floor and four sides
+      for (int k = 0; k < 2; ++k) {
+        const float sg = k ? 1.f : -1.f;
+        add(sdRoundCone(p, V3{0.4f * sg, 0.58f, -0.75f}, V3{0.36f * sg, 0.78f, 1.15f}, 0.03f, 0.025f) * u, 0);  // a handle: a rail under the bed, out in front
+        const V3 w = V3{p.z + 0.1f, p.y - 0.45f, p.x - 0.6f * sg};  // a wheel (in its own plane: y, z), at x +-0.6
+        if (sdBox(w, {0.46f, 0.46f, 0.07f}) * u >= d) continue;  // (only when its box is nearer than what's found)
+        const float wr = sycl::sqrt(w.x * w.x + w.y * w.y);
+        add(sdTorusY(V3{w.x, w.z, w.y}, 0.42f, 0.035f) * u, 1);  // the iron rim
+        add(sdTorusY(V3{w.x, w.z, w.y}, 0.38f, 0.028f) * u, 0);  // the felloe
+        add(sdCyl(V3{w.x, w.z, w.y}, 0.07f, -0.06f, 0.06f) * u, 0);  // the hub
+        const float a = sycl::atan2(w.y, w.x), s8 = 0.7853982f, a8 = a - s8 * sycl::round(a / s8);
+        add(sdBox(V3{wr * sycl::cos(a8) - 0.22f, wr * sycl::sin(a8), w.z}, {0.16f, 0.015f, 0.015f}) * u, 0);  // eight spokes
+      }
+      add(sdRoundCone(p, V3{-0.66f, 0.45f, -0.1f}, V3{0.66f, 0.45f, -0.1f}, 0.025f, 0.025f) * u, 1);  // the axle
+      add(sdRoundCone(p, V3{0.f, 0.f, 0.55f}, V3{0.f, 0.56f, 0.5f}, 0.03f, 0.03f) * u, 0);  // the prop leg
+      break;
+    }
+    case 66: { // the tinker's workshop (main.cpp Shop), in meters, open in front (+z): a stone plinth, plank back and side walls, a shingle
+               // roof sloping down to the front on two posts; inside a workbench along the back, a gear on the wall over it, an anvil on a
+               // stump by the front and a barrel of iron rods. Parts: 0 stone, 1 wood, 2 shingles, 3 iron
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.15f, -0.03f}, {2.1f, 1.8f, 1.55f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sdBox(p - V3{0.f, -0.25f, -0.1f}, {1.92f, 0.38f, 1.32f}) * u, 0);  // the plinth (into the ground)
+      const float top = 2.78f - 0.26f * (p.z + 1.3f);  // the walls' top under the roof's slope
+      add(sycl::fmax(sdBox(p - V3{0.f, 1.4f, -1.3f}, {1.85f, 1.4f, 0.06f}), p.y - top) * u, 1);  // the back wall
+      add(sycl::fmax(sdBox(V3{sycl::fabs(p.x) - 1.8f, p.y - 1.4f, p.z + 0.1f}, {0.06f, 1.4f, 1.2f}), p.y - top) * u, 1);  // the side walls
+      add(sdBox(V3{sycl::fabs(p.x) - 1.8f, p.y - 1.07f, p.z - 1.15f}, {0.08f, 1.07f, 0.08f}) * u, 1);  // the front posts
+      {
+        const float sl = 0.26f, nz = 1.f / sycl::sqrt(1.f + sl * sl);  // the roof: a slab sloping down to the front, overhanging
+        const float pl = (p.y - (2.85f - sl * (p.z + 1.3f))) * nz;
+        add(sycl::fmax(sycl::fmax(sycl::fabs(pl) - 0.045f, sycl::fabs(p.x) - 2.05f), sycl::fabs(p.z + 0.03f) - 1.5f) * u, 2);
+      }
+      // (the things inside, in three groups, each only when its box is nearer than what's found: no nearer than its box)
+      if (sdBox(p - V3{0.f, 0.48f, -0.98f}, {1.32f, 0.54f, 0.3f}) * u < d) {
+        add(sdBox(p - V3{0.f, 0.89f, -0.98f}, {1.3f, 0.035f, 0.28f}) * u, 1);  // the bench top
+        add(sdBox(V3{sycl::fabs(p.x) - 1.2f, p.y - 0.43f, p.z + 0.98f}, {0.05f, 0.43f, 0.24f}) * u, 1);  // its ends
+        add(sdBox(p - V3{-0.6f, 0.97f, -1.05f}, {0.14f, 0.05f, 0.09f}) * u, 3);  // a vise on it
+      }
+      if (sdBox(p - V3{0.45f, 1.75f, -1.2f}, {0.34f, 0.34f, 0.03f}) * u < d) {  // a big gear on the wall over the bench
+        const V3 g = p - V3{0.45f, 1.75f, -1.2f};
+        const float r = sycl::sqrt(g.x * g.x + g.y * g.y), a = sycl::atan2(g.y, g.x);
+        const float teeth = r - 0.3f - 0.035f * sycl::step(0.f, sycl::cos(a * 12.f));
+        add(sycl::fmax(sycl::fmax(teeth, 0.17f - r), sycl::fabs(g.z) - 0.025f) * u, 3);
+        const float a6 = a - 1.0471976f * sycl::round(a / 1.0471976f);
+        add(sycl::fmax(sycl::fmax(sycl::fabs(r * sycl::sin(a6)) - 0.025f, r - 0.2f), sycl::fabs(g.z) - 0.02f) * u, 3);  // its spokes
+      }
+      if (sdBox(p - V3{1.17f, 0.36f, 0.4f}, {0.31f, 0.37f, 0.23f}) * u < d) {
+        add(sdCyl(p - V3{1.15f, 0.f, 0.4f}, 0.22f, 0.f, 0.5f) * u, 1);  // the stump
+        add((sdBox(p - V3{1.15f, 0.6f, 0.4f}, {0.17f, 0.1f, 0.08f}) - 0.01f) * u, 3);  // the anvil
+        add(sycl::fmax(sycl::fmax(0.7f * (p.x - 1.44f) + 0.7f * sycl::fabs(p.y - 0.64f), sycl::fabs(p.z - 0.4f) - 0.05f), 1.3f - p.x) * u, 3);  // its horn
+      }
+      if (sdBox(p - V3{-1.4f, 0.64f, 0.55f}, {0.26f, 0.64f, 0.26f}) * u < d) {
+        add(sdCyl(p - V3{-1.4f, 0.f, 0.55f}, 0.24f, 0.f, 0.7f) * u, 1);  // a barrel
+        for (int k = 0; k < 3; ++k) add(sdRoundCone(p, V3{-1.45f + 0.05f * float(k), 0.5f, 0.52f + 0.04f * float(k)}, V3{-1.38f + 0.1f * float(k - 1), 1.25f, 0.6f - 0.06f * float(k)}, 0.012f, 0.012f) * u, 3);  // iron rods in it
+      }
+      break;
+    }
     case 61: { // an outcrop: three weathered boulders half sunk in the turf, run together (kPlantScale; amt 1: iron ore, rust veins)
       const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
       const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.82f, 0.4f, 0.66f});
@@ -2086,6 +2209,24 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     if (part == 2) return goods == 1 ? V3{0.6f, 0.64f, 0.66f} : goods == 2 ? V3{0.24f, 0.5f, 0.15f}
                         : goods == 3 ? (sycl::fabs(m.z) > 0.23f ? V3{0.72f, 0.56f, 0.34f} : V3{0.3f, 0.21f, 0.13f}) : V3{0.72f, 0.45f, 0.18f};
     return goods == 2 ? V3{0.9f, 0.42f, 0.06f} : V3{0.8f, 0.48f, 0.1f};  // carrots; jars of honey
+  }
+  if (it.kind == 63) {  // the clock: wood, brass, dark hands and glass, a cream dial (red: carried where it can't go: amt + 100)
+    const V3 c = part == 0 ? V3{0.36f, 0.19f, 0.09f} : part == 1 ? V3{0.78f, 0.58f, 0.22f} : part == 2 ? V3{0.03f, 0.03f, 0.03f} : V3{0.9f, 0.86f, 0.74f};
+    return it.amt >= 50.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+  }
+  if (it.kind == 64 || it.kind == 65) {  // the weathervane (post, iron, gilt) and the cart (wood, iron, the bed's inside) (red: amt >= 2)
+    const V3 c = it.kind == 64 ? (part == 0 ? V3{0.38f, 0.27f, 0.16f} : part == 1 ? V3{0.06f, 0.06f, 0.065f} : V3{0.8f, 0.6f, 0.18f})
+                               : (part == 0 ? V3{0.52f, 0.37f, 0.2f} : part == 1 ? V3{0.07f, 0.07f, 0.075f} : V3{0.4f, 0.28f, 0.15f});
+    return it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+  }
+  if (it.kind == 66) {  // the workshop: stone, planks (each board its own shade), shingles, iron
+    if (part == 1) {
+      const V3 m = lq * kFurnScale;
+      const float b = sycl::floor(m.y / 0.18f + (sycl::fabs(m.z) > 1.2f ? 0.f : 0.5f));
+      const float h = sycl::sin(b * 12.9898f + sycl::floor(m.x * 0.6f) * 4.1f) * 43758.5453f, v = h - sycl::floor(h);
+      return V3{0.42f, 0.29f, 0.16f} * (0.82f + 0.3f * v);
+    }
+    return part == 0 ? V3{0.26f, 0.25f, 0.23f} : part == 2 ? V3{0.3f, 0.22f, 0.17f} : V3{0.08f, 0.08f, 0.085f};
   }
   if (it.kind == 59 || it.kind == 60) {  // the inventions: wood, brass, dark (red: carried where it can't go)
     const V3 c = part == 0 ? V3{0.42f, 0.25f, 0.12f} : part == 1 ? V3{0.78f, 0.58f, 0.22f} : V3{0.05f, 0.04f, 0.03f};

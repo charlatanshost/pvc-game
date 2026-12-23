@@ -144,6 +144,8 @@ SHOTS=(
   "147_enchanted_lamps|SAVE=screenshots/fixtures/enchanted_lamps_save.txt"
   "148_mill|SAVE=screenshots/fixtures/mill_save.txt"
   "149_griddle_cakes|SAVE=tests/golden/meal_save.txt PVC_GUEST=1 PVC_SIT=1 PVC_MEAL=6 PVC_MEAL_EATEN=0.15"
+  "150_workshop|SAVE=screenshots/fixtures/shop_save.txt PVC_ATWORK=1"
+  "151_vane_and_cart|SAVE=tests/golden/tinker_yard_save.txt"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

@@ -656,7 +656,7 @@ int main() {
     printf("  goal %s: %zu steps done at once\n", kGoalName[kGoalYard], v.goalUpdate(hc).size());
     CHECK(v.goalSteps[kGoalYard] == kGoalSteps);
     // validate: yardSeen bits past the yard's kinds are dropped
-    { Village o = v; o.mem[0].yardSeen = -1; o.validate(4, 2); CHECK(o.mem[0].yardSeen == 0x3f); }
+    { Village o = v; o.mem[0].yardSeen = -1; o.validate(4, 2); CHECK(o.mem[0].yardSeen == kYardSeenBits && kYardSeenBits == 0x63f); }
   }
   {  // the woodcutter's old axe: the first hand you lend them (any friendship), or once FRIENDLY at their work; then they notice what you've split
     {
@@ -2408,7 +2408,48 @@ int main() {
         }
         printf("  flour dishes asked for: %d\n", flourMeals);
         CHECK(flourMeals > 0);
+        printf("  the workshop:\n");  // up the morning after the mill's done; the clock, the weathervane, the cart taught there
+        {
+          Village x = w; VillageCtx sc = mc; TalkSpecial s2;
+          for (HomePiece &p : x.pieces) p.placed = true;
+          sc.day = 30; x.newDay(sc); CHECK(!x.shopOpen());  // (no room beside the tinker's house)
+          sc.shop = true; sc.day = 31; x.newDay(sc); CHECK(x.shopOpen() && x.shopDay == 31 && x.shopMorning);
+          sc.day = 32; x.newDay(sc); CHECK(!x.shopMorning && x.shopDay == 31);
+          { Village y = o; VillageCtx yc = sc; yc.day = 40; y.needDay = 39; y.newDay(yc); CHECK(!y.shopOpen()); }  // (no mill yet: no workshop)
+          x.mem[size_t(t)].friendship = 55;
+          CHECK(!x.inventKnown(kPieceClock) && x.makePiece(kPieceClock) == 5);
+          CHECK(x.tinkerLine(sc, t, s2) && (x.tinkerTold & 4) && s2.written.find("clock") != std::string::npos);
+          printf("  %s\n", s2.written.c_str());
+          CHECK(x.inventKnown(kPieceClock) && !x.inventKnown(kPieceVane) && !x.tinkerLine(sc, t, s2));  // (the weathervane: once you've made the clock)
+          x.bag[size_t(kItemOre)] = 4; x.bag[size_t(kItemFirewood)] = 10;
+          CHECK(x.makePiece(kPieceClock) == 0 && x.have(kItemOre) == 2 && x.have(kItemFirewood) == 7 && !pieceYard(kPieceClock));
+          x.pieces.back().placed = true;
+          CHECK(x.tinkerLine(sc, t, s2) && (x.tinkerTold & 8) && s2.written.find("weathervane") != std::string::npos);
+          CHECK(!x.tinkerLine(sc, t, s2));  // (the cart: for a close friend)
+          x.mem[size_t(t)].friendship = 85;
+          CHECK(x.tinkerLine(sc, t, s2) && (x.tinkerTold & 16) && s2.written.find("cart") != std::string::npos && !x.tinkerLine(sc, t, s2));
+          CHECK(pieceYard(kPieceVane) && pieceYard(kPieceCart) && pieceInvention(kPieceVane) && pieceInvention(kPieceCart) && kPieceShape[kPieceCart] == 65);
+          CHECK(!x.hasCart() && x.makePiece(kPieceCart) == 0 && !x.hasCart() && x.have(kItemOre) == 0 && x.have(kItemFirewood) == 1);
+          x.pieces.back().placed = true;
+          CHECK(x.hasCart() && x.makePiece(kPieceCart) == 3);
+          VillageCtx hc = sc; hc.home = true;  // (villagers remark on the new things in your yard)
+          const int vi = (t + 1) % int(x.mem.size());
+          x.mem[size_t(vi)].talks = 1; x.mem[size_t(vi)].friendship = 30; x.mem[size_t(vi)].yardSeen = 0;
+          CHECK(x.yardLine(hc, vi, s2) && s2.written.find("cart") != std::string::npos);
+          x.pieces.push_back(HomePiece{kPieceVane, 3.f, 3.f, 0.f, true});
+          CHECK(x.yardLine(hc, vi, s2) && s2.written.find("weathervane") != std::string::npos && !x.yardLine(hc, vi, s2));
+        }
       }
+    }
+    printf("weather:\n");  // a new day's each morning: from the seed and the day, by the season
+    {
+      int n[4][4] = {};
+      for (int d = 0; d < 2000; ++d) for (int s = 0; s < 4; ++s) ++n[s][dayWeather(7u, d, s)];
+      for (int s = 0; s < 4; ++s) { printf("  season %d: %d clear, %d fair, %d cloudy, %d rain\n", s, n[s][0], n[s][1], n[s][2], n[s][3]); for (int w = 0; w < 4; ++w) CHECK(n[s][w] > 100); }
+      CHECK(n[kSummer][3] < n[kSpring][3] && n[kSummer][0] > n[kSpring][0]);  // (summer: drier)
+      int same = 0;
+      for (int d = 0; d < 200; ++d) { CHECK(dayWeather(7u, d, 1) == dayWeather(7u, d, 1)); same += dayWeather(7u, d, 1) == dayWeather(8u, d, 1); }
+      CHECK(same < 150);  // (another world: other weather)
     }
     printf("more brews:\n");
     {

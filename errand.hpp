@@ -627,15 +627,17 @@ static const ProjStage kMill[kMillStages] = {{"the footings", {kItemStone, -1}, 
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
 // Up to kPieceMax of a kind; kPiecesMax in the house, kYardMax in the yard.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceFence = 3, kPieceGate = 4, kPieceBench = 5, kPieceLamp = 6,
-       kPiecePlanter = 7, kPieceArbor = 8, kPieceMusicBox = 9, kPieceTelescope = 10, kPieceKinds = 11, kPieceYard0 = 3, kPieceYardEnd = 9,
-       kPieceInvent0 = 9 };  // (yard pieces: kPieceYard0..kPieceYardEnd-1; inventions from kPieceInvent0, indoors, made from the workbench's tinker page)
+       kPiecePlanter = 7, kPieceArbor = 8, kPieceMusicBox = 9, kPieceTelescope = 10, kPieceClock = 11, kPieceVane = 12, kPieceCart = 13,
+       kPieceKinds = 14, kPieceYard0 = 3, kPieceYardEnd = 9,
+       kPieceInvent0 = 9 };  // (yard pieces: kPieceYard0..kPieceYardEnd-1, and the weathervane and the cart; inventions from kPieceInvent0, made from the workbench's tinker page)
 [[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug", "fence", "gate", "garden bench", "lamp post", "planter", "arbor",
-                                                    "music box", "telescope"};
-[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54, 59, 60};  // scene.hpp itemShape (the bench: the story bench's)
-static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1, 1, 1};
+                                                    "music box", "telescope", "clock", "weathervane", "cart"};
+[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54, 59, 60, 63, 64, 65};  // scene.hpp itemShape (the bench: the story bench's)
+static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1, 1, 1, 1, 1, 1};
 constexpr int kPiecesMax = 8, kYardMax = 28;
-static inline bool pieceYard(int k) { return k >= kPieceYard0 && k < kPieceYardEnd; }
+static inline bool pieceYard(int k) { return (k >= kPieceYard0 && k < kPieceYardEnd) || k == kPieceVane || k == kPieceCart; }
 static inline bool pieceInvention(int k) { return k >= kPieceInvent0 && k < kPieceKinds; }
+constexpr int kYardSeenBits = ((1 << (kPieceYardEnd - kPieceYard0)) - 1) | (1 << (kPieceVane - kPieceYard0)) | (1 << (kPieceCart - kPieceYard0));  // (NpcMemory::yardSeen: the yard's kinds)
 static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {4, 0, 0}, "firewood"},
@@ -647,7 +649,19 @@ static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, kItemFlowers, -1}, {2, 3, 0}, "firewood and wildflowers"},
     {{kItemFirewood, kItemFlowers, -1}, {4, 4, 0}, "firewood and wildflowers"},
     {{kItemOre, kItemFirewood, -1}, {1, 2, 0}, "iron ore and firewood"},                      // a music box: an iron comb and drum in a wooden case
-    {{kItemOre, kItemStone, kItemFirewood}, {2, 1, 1}, "iron ore, stone and firewood"}};      // a telescope: an iron tube, a polished-stone mirror, a wooden stand
+    {{kItemOre, kItemStone, kItemFirewood}, {2, 1, 1}, "iron ore, stone and firewood"},       // a telescope: an iron tube, a polished-stone mirror, a wooden stand
+    {{kItemOre, kItemFirewood, -1}, {2, 3, 0}, "iron ore and firewood"},                      // a clock: iron wheels and a pendulum in a tall wooden case
+    {{kItemOre, kItemFirewood, -1}, {2, 1, 0}, "iron ore and firewood"},                      // a weathervane: an iron rooster and arrow on a post
+    {{kItemFirewood, kItemOre, -1}, {6, 2, 0}, "firewood and iron ore"}};                     // a cart: a wooden bed, iron-rimmed wheels
+// The weather (main.cpp): each morning a new day's, from the world seed and the day: 0 clear, 1 fair,
+// 2 cloudy, 3 overcast (rain; snow in winter). Spring and autumn are wetter; summer's drier.
+static inline int dayWeather(uint32_t seed, int day, int season) {
+  static const int kOdds[4][4] = {{20, 35, 25, 20}, {40, 35, 15, 10}, {20, 30, 28, 22}, {22, 30, 28, 20}};  // per season: clear, fair, cloudy, overcast (in 100)
+  int r = int(talkHash(seed * 2654435761u + uint32_t(day) * 40503u + 17u) % 100u);
+  for (int w = 0; w < 3; ++w) { if (r < kOdds[season & 3][w]) return w; r -= kOdds[season & 3][w]; }
+  return 3;
+}
+[[maybe_unused]] static const char *kForecast[4] = {"clear skies", "fair weather", "clouds", "rain"};
 // A piece of furniture at home, in the house's own frame: x along the door wall, z out of
 // it (meters from its center), yaw from the house's. Not placed: you're carrying it.
 struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
@@ -1070,6 +1084,7 @@ struct VillageCtx {
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
   bool bridge = false;               // there's a bridge to be built (the village project; a `bridge` line)
   bool mill = false;                 // there's a place on the lake shore for the tinker's water mill
+  bool shop = false;                 // there's room beside the tinker's house for their workshop
   // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
@@ -1211,7 +1226,10 @@ struct Village {
   bool axe = false;                 // the woodcutter's old axe, given to a friend (deadwood: forage.hpp, main.cpp)
   bool pick = false; int mined = 0; // the tinker's old hammer and pick (stone and ore: forage.hpp outcrops); chunks dug (saved: pick)
   int tinker = -1;                  // the village's tinker (main.cpp sets it: tinkerOf), who teaches the inventions
-  int tinkerTold = 0;               // what the tinker has taught: 1 the pick and the music box, 2 the telescope (saved: pick)
+  int tinkerTold = 0;               // what the tinker has taught: 1 the pick and the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart (saved: pick)
+  int shopDay = -1;                 // the day the tinker opened their workshop (the morning after the mill was finished; saved: pick)
+  bool shopMorning = false;         // (transient: it opened this morning)
+  int wakeHour = 7;                 // when you wake from a night's sleep (your clock sets it: 5-10; saved: pick)
   int woodChopped = 0;              // bundles you've split with it
   int did[9] = {};                  // how often you've done each kInterest (Village::doneInterest: villagers see it; saved)
   LifeStats life;                   // what the life goals count
@@ -1673,7 +1691,9 @@ struct Village {
   }
   bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && inventKnown(k) && canMake(kPieceRecipe[k]); }
   // The inventions the tinker has taught you (other pieces: always)
-  bool inventKnown(int k) const { return !pieceInvention(k) || (k == kPieceMusicBox ? (tinkerTold & 1) != 0 : k == kPieceTelescope ? (tinkerTold & 2) != 0 : false); }
+  bool inventKnown(int k) const { return !pieceInvention(k) || (tinkerTold & (1 << (k - kPieceInvent0))) != 0; }
+  bool hasCart() const { for (const HomePiece &p : pieces) if (p.kind == kPieceCart && p.placed) return true; return false; }  // (firewood, stone and ore come two at a time)
+  bool shopOpen() const { return shopDay >= 0; }
   // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the
   // curious, then the wise; among those, one with no other work (often retired); not a spirit; -1 if nobody fits
   int tinkerOf(const VillageCtx &c) const {
@@ -1755,6 +1775,8 @@ struct Village {
       bag.resize(size_t(kItemKinds));
       if (bag[3] < kBagMax) { ++bag[3]; millMorning |= 2; }
     }
+    shopMorning = false;
+    if (c.shop && !shopOpen() && millDone() && c.day > millDay && tinker >= 0 && !passed(tinker)) { shopDay = c.day; shopMorning = true; }  // the tinker's workshop: up the morning after the mill's done
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
@@ -1916,7 +1938,7 @@ struct Village {
     chest.resize(size_t(kItemKinds));
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
-    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= (1 << (kPieceYardEnd - kPieceYard0)) - 1; m.petSeen &= 3; }
+    for (NpcMemory &m : mem) { m.friendship = std::min(std::max(m.friendship, 0), 100); m.yardSeen &= kYardSeenBits; m.petSeen &= 3; }
     strayTold &= 3;
     if (lifeGoal < -1 || lifeGoal >= kGoalKinds) lifeGoal = -1;
     projStage = std::min(std::max(projStage, -1), kProjStages);
@@ -5334,7 +5356,39 @@ struct Village {
           {"Listen - hear the wheel? The mill's grinding! Fresh flour for every oven in the village, and bread at your door each morning. Thank you.",
            "the water mill is finished and grinding. Celebrate; the whole village will have flour, and promise the traveller a fresh loaf every morning."}};
       s = {kSaid[st - 1][0], kSaid[st - 1][1], {"mill"}, -1};
+      if (st >= kMillStages && c.shop) {  // (and with time on their hands now, a workshop)
+        s.written += " With the wheel doing the grinding, I'll have my hands free at last - I'm putting up a proper workshop beside my house.";
+        s.task += " Say that with the mill grinding, you'll finally have time to put up a proper workshop beside your house.";
+      }
       if (st >= kMillStages) { m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, millDay >= 0 ? millDay : 0); }
+      return true;
+    }
+    // The workshop open: the clock (FRIEND), then the weathervane once you've made the clock, then the cart (CLOSE FRIEND)
+    if (shopOpen() && !(tinkerTold & 4) && (tinkerTold & 3) == 3 && lv >= 2) {
+      tinkerTold |= 4;
+      s = {"Come and see my workshop! A bench of my own, and room to think. Here's the first thing I worked out at it: a clock. Iron wheels, "
+           "a pendulum, a tall case of firewood. Set it and it'll have you up at whatever hour you like. The plan's in your book of inventions.",
+           "you are the village tinker, proud of the new workshop beside your house. Show it off, and teach the traveller to build a clock at "
+           "their workbench from iron ore and firewood: set it, and it wakes them at the hour they choose.", {"clock", "workshop"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if ((tinkerTold & 4) && !(tinkerTold & 8) && lv >= 2 && pieceCount(kPieceClock) > 0) {
+      tinkerTold |= 8;
+      s = {"How's that clock keeping? Now, here's one for your yard: a weathervane. An iron rooster on a post - it turns to the wind, and the wind "
+           "tells you what tomorrow brings. Ore and a bit of wood. I've put it in your book.",
+           "you are the village tinker; teach the traveller to build a weathervane for their yard from iron ore and wood: an iron rooster on "
+           "a post that turns to the wind and tells tomorrow's weather.", {"weathervane"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if ((tinkerTold & 8) && !(tinkerTold & 16) && lv >= 3) {
+      tinkerTold |= 16;
+      s = {"You've been hauling wood and stone up and down these hills by the armful - I've watched you. Let me give you my best plan yet: a cart. "
+           "Iron-rimmed wheels, a good deep bed. Keep it in your yard and you'll bring home twice the load. It's in your book.",
+           "you are the village tinker, now a close friend; give the traveller your best plan: a cart with iron-rimmed wheels, kept in their "
+           "yard, so firewood, stone and ore come home two at a time.", {"cart"}, -1};
+      s.writtenOnly = true;
       return true;
     }
     return false;
@@ -6667,8 +6721,13 @@ struct Village {
         {"The flowers in your planters are coming on nicely. You've a green thumb.",
          "the traveller has planters of flowers in their yard. Admire the flowers, say they have a green thumb."},
         {"An arbor, with flowers on it! Next you'll have roses climbing all over it.",
-         "the traveller has built a flowered arbor in their yard. Admire it, imagine roses climbing it."}};
-    static const char *kWord[kPieceKinds - kPieceYard0] = {"fence", "gate", "bench", "lamp", "flowers", "arbor"};
+         "the traveller has built a flowered arbor in their yard. Admire it, imagine roses climbing it."},
+        {nullptr, nullptr}, {nullptr, nullptr}, {nullptr, nullptr},  // (the indoor inventions)
+        {"A weathervane in your yard! I'll look to your rooster before I hang my washing out.",
+         "the traveller has put up a weathervane in their yard. Say you'll look to it before hanging your washing out."},
+        {"Is that your own cart in the yard? Well, look at you! You'll be hauling for the whole village next.",
+         "the traveller has a cart of their own in their yard. Tease them that they'll be hauling for the whole village next."}};
+    static const char *kWord[kPieceKinds - kPieceYard0] = {"fence", "gate", "bench", "lamp", "flowers", "arbor", "", "", "", "weathervane", "cart"};
     s = {kSaid[k - kPieceYard0][0], kSaid[k - kPieceYard0][1], {kWord[k - kPieceYard0]}, -1};
     return true;
   }

@@ -209,6 +209,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/148_mill.png"><img src="screenshots/thumbs/148_mill.jpg" alt="A small stone mill with a slate roof on a sandy lake shore, a wooden water wheel turning beside it in the shallows."></a><br><sub><b>The mill</b> you build with the tinker grinds the village's flour.</sub></td>
 <td><a href="screenshots/life_sim/149_griddle_cakes.png"><img src="screenshots/thumbs/149_griddle_cakes.jpg" alt="A guest at your kitchen table, with plates of griddle cakes and a stack of them in the middle."></a><br><sub><b>Baking</b> with the mill's flour: cakes, pies, turnovers, flatbread.</sub></td>
+<td><a href="screenshots/life_sim/150_workshop.png"><img src="screenshots/thumbs/150_workshop.jpg" alt="An open-fronted timber workshop beside a cottage: the tinker stands at a workbench under a big iron gear, an anvil on a stump and a barrel of iron rods at the front."></a><br><sub><b>The tinker's workshop</b>, up once the mill is done.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/151_vane_and_cart.png"><img src="screenshots/thumbs/151_vane_and_cart.jpg" alt="A cottage with a handcart on one side of the yard and a weathervane with a gilt rooster on the other."></a><br><sub><b>A weathervane and a cart:</b> tomorrow's weather, and twice the load.</sub></td>
 </tr>
 </table>
 

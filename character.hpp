@@ -123,7 +123,7 @@ inline void partColors(const CharacterParams &cp, V3 out[kNumParts]) {
 
 // Work poses (villagers at work, npc.hpp): a tool in both hands, moving in a loop.
 enum { kWorkNone = 0, kWorkFish = 1, kWorkHoe = 2, kWorkChop = 3, kWorkSweep = 4, kWorkSow = 5, kWorkHarvest = 6, kWorkShovel = 7, kWorkSplit = 8,
-       kWorkRow = 9, kWorkPick = 10 };  // (kWorkPick: as kWorkSplit, with a pick: digging at an outcrop)  // (rowing: sitting in the boat, scene.hpp shape 23, facing its stern; the oars are drawn here)
+       kWorkRow = 9, kWorkPick = 10, kWorkHammer = 11 };  // (kWorkHammer: the tinker at a bench, a hammer in the right hand, the left steadying the work)  // (kWorkPick: as kWorkSplit, with a pick: digging at an outcrop)  // (rowing: sitting in the boat, scene.hpp shape 23, facing its stern; the oars are drawn here)
 // Loads carried (villagers taking the day's work home, or their goods to the market): logs on the right
 // shoulder, a basket of vegetables in both hands, a string of fish in the right hand, a basket of bread.
 enum { kCarryNone = 0, kCarryLogs = 1, kCarryVeg = 2, kCarryFish = 3, kCarryBread = 4, kCarryBaby = 5 };
@@ -852,6 +852,14 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
       const V3 h = Bt + D * (0.26f * s);
       piece(kPartWood, h, 0.015f * s, Tp + D * (0.06f * s), 0.016f * s);
       for (int k = -1; k <= 1; ++k) piece(kPartMetal, h + across * (0.065f * k * s), 0.026f * s, Bt + across * (0.075f * k * s), 0.022f * s);
+    } else if (an.workKind == kWorkHammer) {  // at a bench (its top at waist height): the hammer lifted, brought down on the work; the left hand holds it
+      const float u = fr(T / 0.95f), up = u < 0.6f ? sm(u / 0.6f) : u < 0.7f ? 1.f - sm((u - 0.6f) / 0.1f) : 0.f;
+      const V3 Ds = norm(V3{-0.3f, -0.35f, 0.88f}), Dr = norm(V3{-0.15f, 0.75f, 0.6f});
+      const V3 D = norm(Ds + (Dr - Ds) * up), G = P(0.12f, -0.36f, 0.18f) + (P(0.16f, -0.12f, 0.15f) - P(0.12f, -0.36f, 0.18f)) * up;
+      grip[1] = G + D * (0.03f * s); grip[0] = P(-0.1f, -0.47f, 0.36f);
+      const V3 head = G + D * (0.25f * s), edge = norm(cross(D, V3{1.f, 0.f, 0.f}));
+      piece(kPartWood, G - D * (0.03f * s), 0.013f * s, head, 0.012f * s);
+      piece(kPartMetal, head - edge * (0.045f * s), 0.022f * s, head + edge * (0.055f * s), 0.02f * s);
     }
   }
   // ---- a load carried (not at work, not sitting): the hands on it (hb per hand: [0] left, [1] right)

@@ -153,6 +153,9 @@ VIEWS=(
   "mill_site|GOLDEN_SAVE=screenshots/fixtures/mill_site_save.txt"
   "cook_flour|GOLDEN_SAVE=screenshots/fixtures/flour_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60 PVC_COOKPAGE=2"
   "meal_flour|GOLDEN_SAVE=tests/golden/meal_save.txt PVC_GUEST=1 PVC_SIT=1 PVC_MEAL=6 PVC_MEAL_EATEN=0.3"
+  "workshop|GOLDEN_SAVE=screenshots/fixtures/shop_save.txt PVC_ATWORK=1"
+  "tinker_yard|GOLDEN_SAVE=tests/golden/tinker_yard_save.txt"
+  "clock|GOLDEN_SAVE=tests/golden/clock_save.txt"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

@@ -87,7 +87,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
-  if (v.pick || v.tinkerTold) fprintf(f, "pick %d %d %d\n", int(v.pick), v.mined, v.tinkerTold);  // the tinker's pick, chunks dug, what they've taught
+  if (v.pick || v.tinkerTold || v.shopDay >= 0 || v.wakeHour != 7) fprintf(f, "pick %d %d %d %d %d\n", int(v.pick), v.mined, v.tinkerTold, v.shopDay, v.wakeHour);  // the tinker's pick, chunks dug, what they've taught, their workshop's day, your clock's waking hour
   if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);  // the day the spirits joined the villagers
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
@@ -481,7 +481,8 @@ inline bool readSave(SaveData &d, const std::string &path) {
                                                 &d.village.fleetDay, &d.village.featherDay, &d.village.luckDay, &d.village.youthDrunk, &d.village.enchanted);
       d.village.enchanted &= (1 << kEnchKinds) - 1; }  // (older saves: the first 6)
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
-    else if (!strcmp(key, "pick")) { int pk = 0; sscanf(v, "%d %d %d", &pk, &d.village.mined, &d.village.tinkerTold); d.village.pick = pk != 0; d.village.tinkerTold &= 3; }
+    else if (!strcmp(key, "pick")) { int pk = 0; sscanf(v, "%d %d %d %d %d", &pk, &d.village.mined, &d.village.tinkerTold, &d.village.shopDay, &d.village.wakeHour); d.village.pick = pk != 0; d.village.tinkerTold &= 31;
+      d.village.wakeHour = std::clamp(d.village.wakeHour, 5, 10); }
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {
       d.village.chest.assign(size_t(kItemKinds), 0);

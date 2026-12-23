@@ -72,7 +72,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | X | post effects on/off: bloom, auto exposure, color grading |
 | [ / ] | open world: time of day back / forward half an hour |
 | L | open world: stop / restart the day cycle |
-| G | open world: weather: clear, fair, cloudy, overcast with rain (changes over about 20 s) |
+| G | open world: weather: clear, fair, cloudy, overcast with rain (changes over about 20 s; each morning brings a new day's) |
 | B | mesh ray tracing: Embree hardware RT / our own BVH |
 | O | path tracer: wavefront / legacy megakernel |
 | T | pause/resume animation (paused + denoiser = converges to a clean image) |
@@ -214,8 +214,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
-| `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught (1 the music box, 3 the telescope too) |
-| `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope) |
+| `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
+| `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane) |
+| `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
+| `PVC_WEATHER_FIXED` | unset | test aid: the weather stays as it is from day to day (no new day's weather each morning) |
 | `PVC_MILL` | unset | test aid: the mill at stage `n` (-1 to 3); `n.`: with that stage's materials in (it stands the next morning) |
 | `PVC_AUTOMILL` | off | test aid: press E at the mill's site on frame 30 |
 | `PVC_ENCHANT` | unset | test aid: `0` opens the enchanting page on frame 30; `k` enchants thing k on frame 20 |
@@ -1005,8 +1007,13 @@ the tinker has taught you) to the inventions, then back:
 |-----|-----------|-----------|-------|
 | 1 | a music box with a brass horn: E winds it and plays a waltz, and you dance; villagers within 12 m join in or clap, as they're inclined | iron ore, 2 firewood | 1 |
 | 2 | a telescope on a tripod: E looks up through it for 14 s (a move key stops): stars, a galaxy and the moon by night, clouds and a hawk by day | 2 iron ore, stone, firewood | 1 |
+| 3 | a tall case clock, its hands at the hour and its pendulum swinging: E sets the hour it wakes you after a night's sleep (5-10; 7 without a clock) | 2 iron ore, 3 firewood | 1 |
+| 4 | a weathervane, a gilt rooster on an arrow over compass arms, swinging with the wind (for the yard): E tells tomorrow's weather | 2 iron ore, firewood | 1 |
+| 5 | a handcart with iron-rimmed wheels (for the yard): while it's in your yard, deadwood and outcrops give two at a time (room in the bag allowing) | 6 firewood, 2 iron ore | 1 |
 
-They go in the house like furniture (carried, E to put down, Q to pick up).
+The music box, the telescope and the clock go in the house like furniture (carried, E to put down, Q to
+pick up); the weathervane and the cart go in the yard. E uses an invention, Q picks it up. The clock, the
+weathervane and the cart are taught at the tinker's workshop (below).
 
 **Mending.** Once you have the pick, villagers sometimes need something of theirs mended (a
 weathervane, a garden wall, a kettle, a clock, a hearthstone, a cart wheel, a doorstep) and ask you
@@ -1029,6 +1036,18 @@ The tinker remarks on each stage, and the villager book's notes show how far it'
 sets the stage (-1 to 3; `n.` with its materials in, standing the next morning; done, E at its door gives
 you the day's flour: see Cooking) and `PVC_AUTOMILL`
 presses E at the site on frame 30 (test aids).
+
+**The tinker's workshop.** The morning after the mill is finished, the tinker puts up a workshop beside
+their house: an open-fronted timber shop with a workbench, a vise, a big gear on the wall, an anvil on a
+stump and a barrel of iron rods (the startup log prints `Workshop:`). By day (9:30 to 4) they hammer at
+its bench, if they've no other trade. There they teach you, a step at a time: once you're FRIENDS the
+clock; once you've made the clock, the weathervane; once you're CLOSE FRIENDS, the cart. `PVC_SHOP=1`
+puts the workshop up already, once the mill's done (test aid).
+
+**The weather.** Each morning brings a new day's weather (clear, fair, cloudy, or overcast with rain;
+snow in winter), the same for every game of the same world. Summer's drier, spring and autumn wetter.
+The fair-weather charm, the call the weather spell and G change it for the rest of the day.
+`PVC_WEATHER_FIXED=1` (or `PVC_CLOUDS`) keeps it as it is (test aid).
 
 **Pets.** Two strays live in the village: a golden dog that hangs about near the green and a
 grey striped cat by the door of the house nearest the fire. A villager who's talked to you twice
