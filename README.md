@@ -198,6 +198,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/142_telescope.png"><img src="screenshots/thumbs/142_telescope.jpg" alt="A round eyepiece view of the night sky full of stars, a cloud and a mountain peak at its edge."></a><br><sub><b>Through the telescope:</b> stars, a far galaxy and the moon by night, clouds and a hawk by day.</sub></td>
+<td><a href="screenshots/life_sim/143_brews.png"><img src="screenshots/thumbs/143_brews.jpg" alt="By the village fire, the brew menu's second page lists the featherleaf draught, truth tea, heartmend, the four-leaf tonic, and a ??? to be worked out after 12 brews."></a><br><sub><b>More brews</b> worked out as you brew: run like the wind, leap like a leaf, truth tea, heartmend, a lucky day, the elixir of youth.</sub></td>
 </tr>
 </table>
 

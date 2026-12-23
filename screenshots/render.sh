@@ -137,6 +137,7 @@ SHOTS=(
   "140_mining|SAVE=tests/golden/mine_save.txt NOPAUSE=1 PVC_PICK=1 PVC_AUTOCHOP=1 PVC_DUMP_FRAMES=118"
   "141_inventions|SAVE=tests/golden/inventions_save.txt"
   "142_telescope|SAVE=tests/golden/telescope_save.txt NOPAUSE=1 PVC_AUTOINVENT=1 PVC_DUMP_FRAMES=130"
+  "143_brews|SAVE=screenshots/fixtures/brews_more_save.txt PVC_AUTOTALK=1 PVC_BREWPAGE=2 PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

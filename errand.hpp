@@ -320,22 +320,32 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"bloom tonic", "tonic"}, {"fair-weather charm", "charm"}, {"friendship brew", "brew"}, {"glow charm", "glow"},
     {"angler's charm", "angler"},
     {"wildwood draught", "draught"}, {"moonwater", "moonwater"}, {"laughing charm", "laughing"},
-    {"chunk of stone", "stone"}, {"lump of iron ore", "ore"}};
+    {"chunk of stone", "stone"}, {"lump of iron ore", "ore"},
+    {"elixir of youth", "elixir"}, {"fleetfoot tonic", "fleetfoot"}, {"featherleaf draught", "featherleaf"}, {"cup of truth tea", "tea"},
+    {"heartmend", "heartmend"}, {"four-leaf tonic", "four-leaf"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
 constexpr int kItemDish = 15, kDishCount = 5;                            // 15-19 cooked at the fire
 constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
-constexpr int kItemPotion = 27, kPotionCount = 8;                         // 27-34 brewed at the fire (hedge magic; the last 3 a spirit teaches)
-enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler, kPotWild, kPotMoon, kPotLaugh };
+constexpr int kItemPotion = 27, kPotionCount = 14;                        // 27-34 brewed at the fire (hedge magic; 5-7 a spirit teaches), then 37-42
+enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler, kPotWild, kPotMoon, kPotLaugh,
+       kPotYouth, kPotFleet, kPotFeather, kPotTruth, kPotMend, kPotLuck };  // (8-13: learned as you brew, kBrewAfter)
 constexpr int kItemStone = 35, kItemOre = 36;                             // 35-36 mined with the tinker's pick (forage.hpp outcrops)
-constexpr int kItemKinds = 37;
+constexpr int kItemPotion2 = 37;                                          // 37-42: the brews from kPotYouth on
+constexpr int kItemKinds = 43;
+// Brew k's item, and the brew an item is (-1: not one): the first 8 at kItemPotion, the rest at kItemPotion2.
+static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : kItemPotion2 + (k - kPotYouth); }
+static inline int potionOf(int item) {
+  return item >= kItemPotion && item < kItemPotion + kPotYouth ? item - kItemPotion
+       : item >= kItemPotion2 && item < kItemPotion2 + (kPotionCount - kPotYouth) ? kPotYouth + (item - kItemPotion2) : -1;
+}
 static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
 static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
-static inline bool isPotion(int item) { return item >= kItemPotion && item < kItemPotion + kPotionCount; }
+static inline bool isPotion(int item) { return potionOf(item) >= 0; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
 struct Recipe { int in[3], n[3]; const char *words; };  // words: the ingredients, as said ("mushrooms and vegetables")
 static const Recipe kRecipes[kDishCount] = {
@@ -354,7 +364,7 @@ static const Recipe kCrafts[kCraftCount] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
     {{kItemFirewood, -1, -1}, {1, 0, 0}, "firewood"}};
 constexpr int kFriendCraft = 8;  // something you made: liked by everyone, a little less than a dish
-// Hedge magic, stage 1: brews and charms (kItemPotion + k), brewed at a fire or your stove (the
+// Hedge magic, stage 1: brews and charms (potionItem(k)), brewed at a fire or your stove (the
 // cook menu's 0 page) from what grows wild. Used from the bag with C (Village::useCharm) except
 // the friendship brew, which is a gift (giveOne). What each does: kCharmWhat.
 static const Recipe kBrews[kPotionCount] = {
@@ -365,13 +375,24 @@ static const Recipe kBrews[kPotionCount] = {
     {{kItemFish, kItemHerbs, kItemMushrooms}, {1, 1, 1}, "a fish, herbs and a mushroom"},
     {{kItemMushrooms, kItemBerries, kItemHerbs}, {1, 1, 1}, "a mushroom, berries and herbs"},
     {{kItemFish, kItemFlowers, -1}, {1, 2, 0}, "a fish and two wildflowers"},
-    {{kItemFirewood, kItemBerries, kItemHerbs}, {1, 1, 1}, "firewood, berries and herbs"}};
+    {{kItemFirewood, kItemBerries, kItemHerbs}, {1, 1, 1}, "firewood, berries and herbs"},
+    {{kItemPumpkin, kItemFlowers, kItemHerbs}, {1, 2, 1}, "a pumpkin, two wildflowers and herbs"},
+    {{kItemCarrots, kItemHerbs, -1}, {2, 1, 0}, "two carrots and herbs"},
+    {{kItemFlowers, kItemBerries, kItemFirewood}, {2, 1, 1}, "two wildflowers, berries and firewood"},
+    {{kItemHerbs, kItemTomatoes, -1}, {2, 1, 0}, "herbs and a tomato"},
+    {{kItemBerries, kItemFlowers, kItemTomatoes}, {1, 1, 1}, "berries, a wildflower and a tomato"},
+    {{kItemStone, kItemHerbs, kItemFlowers}, {1, 1, 1}, "a chunk of stone, herbs and a wildflower"}};
 [[maybe_unused]] static const char *kCharmWhat[kPotionCount] = {"ripens what grows in your garden", "clears the sky", "a gift: warms a heart",
                                                "a soft light about you until dawn", "the fish bite sooner and bigger, today",
                                                "all you forage comes in twos, today", "your power full, and one more, today",
-                                               "every joke and tease lands, today"};
+                                               "every joke and tease lands, today", "you, a year younger",
+                                               "you run like the wind, today", "you leap high and land like a leaf, today",
+                                               "a gift: they tell you their tastes, all of them", "a gift: mends a falling-out at once",
+                                               "every gift you give is just the thing, today"};
 // Who teaches each brew (a spirit, at full trust: its own brew; -1 known from the start)
-constexpr int kBrewTeacher[kPotionCount] = {-1, -1, -1, -1, -1, 0, 1, 2};  // (0-2: kSpiritForest, kSpiritLake, kSpiritHearth)
+constexpr int kBrewTeacher[kPotionCount] = {-1, -1, -1, -1, -1, 0, 1, 2, -1, -1, -1, -1, -1, -1};  // (0-2: kSpiritForest, kSpiritLake, kSpiritHearth)
+// How many brews you've made before you work out each (the hedge craft deepening; 0: from the start)
+constexpr int kBrewAfter[kPotionCount] = {0, 0, 0, 0, 0, 0, 0, 0, 12, 4, 5, 7, 9, 10};
 // Hedge magic, stage 2: spells cast with M (main.cpp does what each does). The magic wakes with
 // your first brew; each spell is learned after so many brews (kSpellLearn); casting spends power
 // (kSpellCost), which comes back overnight (Village::refill).
@@ -1114,6 +1135,8 @@ struct Village {
   std::string spiritWhere, lakeWhere;  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   int wildDay = -1, laughDay = -1;    // the day a wildwood draught / laughing charm was used (saved on the magic line)
+  int fleetDay = -1, featherDay = -1, luckDay = -1;  // the day a fleetfoot tonic / featherleaf draught / four-leaf tonic was used (the magic line)
+  int youthDrunk = 0;                 // elixirs of youth drunk (the magic line)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
@@ -1329,22 +1352,30 @@ struct Village {
     if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
     return res;
   }
-  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax); }
+  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r]; }
+  // The brew you work out with the brews made now (brewed: already counted), else -1
+  int brewLearnedNow() const { for (int r = 0; r < kPotionCount; ++r) if (kBrewAfter[r] > 0 && kBrewAfter[r] == brewed) return r; return -1; }
   bool canBrew(int r) const { return brewKnown(r) && canMake(kBrews[r]); }
-  int brew(int r) {  // 0 brewed, 1 missing something, 2 no room, 3 not yet taught
-    if (r >= 0 && r < kPotionCount && !brewKnown(r)) return 3;
-    const int res = r >= 0 && r < kPotionCount ? make(kBrews[r], kItemPotion + r) : 1;
+  int brew(int r) {  // 0 brewed, 1 missing something, 2 no room, 3 not yet taught (a spirit's), 4 not yet worked out (kBrewAfter)
+    if (r >= 0 && r < kPotionCount && !brewKnown(r)) return kBrewTeacher[r] >= 0 && spiritTrust[kBrewTeacher[r]] < kSpiritMax ? 3 : 4;
+    const int res = r >= 0 && r < kPotionCount ? make(kBrews[r], potionItem(r)) : 1;
     if (res == 0) ++brewed;
     return res;
   }
   static std::string brewText(int r) { return makeText(kBrews[r]); }
   // Using a charm from the bag (k: kPot...; not the friendship brew, a gift). 0 used, 1 none in
   // the bag, 2 it's a gift, 3 nothing for it to do (bloom: nothing planted; glow, angler: one is
-  // already working). The caller does the weather (fair: weather 0). day: today.
+  // already working). The caller does the weather (fair: weather 0) and your age (youth: it checks
+  // first that you're older than 18). day: today.
   int useCharm(int k, int day) {
     bag.resize(size_t(kItemKinds));
-    if (k < 0 || k >= kPotionCount || bag[size_t(kItemPotion + k)] <= 0) return 1;
-    if (k == kPotFriend) return 2;
+    if (k < 0 || k >= kPotionCount || bag[size_t(potionItem(k))] <= 0) return 1;
+    if (k == kPotFriend || k == kPotTruth || k == kPotMend) return 2;
+    if ((k == kPotFleet && fleetDay == day) || (k == kPotFeather && featherDay == day) || (k == kPotLuck && luckDay == day)) return 3;
+    if (k == kPotFleet) fleetDay = day;
+    if (k == kPotFeather) featherDay = day;
+    if (k == kPotLuck) luckDay = day;
+    if (k == kPotYouth) ++youthDrunk;
     if (k == kPotBloom) {
       bool any = false;
       for (GardenBed &g : garden) if (g.crop >= 0 && !g.ripe()) { g.grown = kGardenGrow; any = true; }
@@ -1359,7 +1390,7 @@ struct Village {
     if (k == kPotAngler) anglerDay = day;
     if (k == kPotWild) wildDay = day;
     if (k == kPotLaugh) laughDay = day;
-    --bag[size_t(kItemPotion + k)];
+    --bag[size_t(potionItem(k))];
     ++charmsUsed;
     return 0;
   }
@@ -1405,7 +1436,7 @@ struct Village {
     if (spiritTrust[k] >= kSpiritMax) { line = std::string("You leave the ") + kErrandItems[gift][1] + ". The light brightens, warm as an old friend."; return 2; }
     const int t = ++spiritTrust[k];
     line = kSpiritSays[k][t];
-    auto give = [&](int pot, int n) { bag[size_t(kItemPotion + pot)] = std::min(kBagMax, bag[size_t(kItemPotion + pot)] + n); };
+    auto give = [&](int pot, int n) { bag[size_t(potionItem(pot))] = std::min(kBagMax, bag[size_t(potionItem(pot))] + n); };
     if (t == 3 && k == kSpiritForest) { give(kPotBloom, 1); give(kPotFriend, 1); }
     if (t == 3 && k == kSpiritLake) give(kPotAngler, 2);
     if (t == 3 && k == kSpiritHearth) { give(kPotGlow, 2); give(kPotFriend, 1); }
@@ -2398,8 +2429,35 @@ struct Village {
       m.giftDay = c.day;
       return true;
     }
+    if (item == potionItem(kPotMend)) {  // heartmend: whatever stood between you melts away (and if nothing did, a warm glow)
+      const bool was = m.upsetDay >= 0 || m.hurt > 0;
+      const int mt = magicTaste(c.traitOf(i));
+      snprintf(w, sizeof w, "%s", !was ? "It tastes of honey and rain. I feel... lighter, somehow. Thank you."
+                                  : mt < 0 ? "I don't hold with brews... oh. Oh, I can't even remember why I was cross. Come here, you."
+                                           : "Oh... it's like a knot coming undone. I'm not cross any more. I'm glad you're here.");
+      snprintf(t, sizeof t, "%s", was ? "you were upset with the traveller; they give you heartmend, a brew, and the hurt melts away. Make up warmly."
+                                      : "the traveller gives you heartmend, a gentle brew; you feel lighter. Thank them.");
+      if (m.upsetDay >= 0) remember(i, kMemMadeUp, c.day);
+      m.upsetDay = -1; m.hurt = 0; m.amends = 0;
+      m.friendship = std::min(100, m.friendship + (was ? 6 : kFriendGift));
+      addLift(i, float(c.day) * 24.f + c.hour, 15, kMoodHappy);
+      s = {w, t, {"heartmend"}, -1}; s.writtenOnly = true;
+      m.giftDay = c.day;
+      return true;
+    }
+    if (item == potionItem(kPotTruth) && m.upsetDay < 0) {  // truth tea: they tell you all their tastes, things and doings alike
+      const int lv = loveAct(c, i), hv = hateAct(c, i);
+      snprintf(w, sizeof w, "Truth tea? Plainly, then: I love a %s; never give me a %s. I love %s, and I can't abide %s.",
+               kErrandItems[likes(c, i)][0], kErrandItems[dislikes(c, i)][0], kLoveWords[lv], kHateWords[hv]);
+      snprintf(t, sizeof t, "the traveller gives you truth tea; tell them frankly your favorite thing, the thing you dislike, what you love to do and what you can't abide.");
+      m.likeKnown = 1; m.tasteKnown |= 3;
+      m.friendship = std::min(100, m.friendship + kFriendGift);
+      s = {w, t, {"tea"}, -1}; s.writtenOnly = true;
+      m.giftDay = c.day;
+      return true;
+    }
     if (m.upsetDay >= 0) {  // upset with you: a gift they'd like is a start (they forgive sooner: sorry)
-      const bool nice = isDish(item) || isCraft(item) || isGrown(item) || item == likes(c, i) || item == kItemPotion + kPotFriend;
+      const bool nice = isDish(item) || isCraft(item) || isGrown(item) || item == likes(c, i) || item == potionItem(kPotFriend);
       if (item == dislikes(c, i)) { snprintf(w, sizeof w, "A %s? Is that meant to make it better?", what); hurtBy(c, i, 10, kWhyGift); }
       else if (nice) { snprintf(w, sizeof w, "A %s... Well. That's a start, I suppose. Thank you.", what); m.amends = 1; }
       else snprintf(w, sizeof w, "A %s. Thank you. I'm still a bit hurt, though.", what);
@@ -2422,7 +2480,7 @@ struct Village {
       df = kFriendGrown;
       snprintf(w, sizeof w, "From your own garden? Look at that %s! Thank you, I'll cook something good with it.", word);
       snprintf(t, sizeof t, "the traveller gives you a %s they grew in their own garden. Be pleased and thank them.", what);
-    } else if (item == kItemPotion + kPotFriend) {  // a friendship brew: warms anyone (the wary drink it too, warily)
+    } else if (item == potionItem(kPotFriend)) {  // a friendship brew: warms anyone (the wary drink it too, warily)
       const int mt = magicTaste(c.traitOf(i));
       df = kFriendBrew; addLift(i, float(c.day) * 24.f + c.hour, 12, kMoodHappy);
       snprintf(w, sizeof w, "%s", mt > 0 ? "A friendship brew? You made this? It's like drinking a summer evening. Oh, I do like you."
@@ -2450,6 +2508,10 @@ struct Village {
       df = kFriendDisliked; hurtBy(c, i, 14, kWhyGift);
       snprintf(w, sizeof w, "Oh... a %s. That's... thoughtful of you.", what);
       snprintf(t, sizeof t, "the traveller gives you a %s, which you do not like at all. Thank them politely but without warmth.", what);
+    } else if (luckDay == c.day) {  // the four-leaf tonic: whatever you give is just the thing
+      df = kFriendLiked;
+      snprintf(w, sizeof w, "A %s! You know, that's exactly what I wanted today. How lucky!", what);
+      snprintf(t, sizeof t, "the traveller gives you a %s, and somehow it's just what you wanted today. Be delighted.", what);
     } else {
       df = kFriendGift;
       snprintf(w, sizeof w, "A %s for me? Thank you, that's very kind.", what);

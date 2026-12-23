@@ -1,0 +1,19 @@
+# screenshot fixture (screenshots/render.sh 143_brews, goldens brews_more and charms_more): beside the village fire with 10 brews
+# made: the brew page runs to two pages (9 turns), the four-leaf tonic the next to work out; a bag of charms (PVC_CHARMS=1)
+pos -22.4 3.0 21.75
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view -2.55 -0.5
+discovered 0
+day 5
+bag 0 0 0 0 0 0 0 0 3 2 3 3 1 0 2 0 0 0 0 0 0 0 0 0 2 2 1 2 1 1 1 0 1 0 0 0 0 1 2 1 1 1 0
+magic 10 3 -1 -1 -1 -1 -1 -1 -1 0
+spiritjoin 5
+spirit 0 4 4
+spirit 1 1 4

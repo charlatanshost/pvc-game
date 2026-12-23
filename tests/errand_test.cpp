@@ -2238,21 +2238,21 @@ int main() {
       CHECK(!o.canBrew(kPotBloom) && o.brew(kPotBloom) == 1);
       o.bag[size_t(kItemHerbs)] = 5; o.bag[size_t(kItemFlowers)] = 3; o.bag[size_t(kItemBerries)] = 4; o.bag[size_t(kItemMushrooms)] = 3;
       o.bag[size_t(kItemFirewood)] = 1; o.bag[size_t(kItemFish)] = 1;
-      for (int r = 0; r < kPotWild; ++r) CHECK(o.brew(r) == 0 && o.have(kItemPotion + r) == 1);  // (the five known from the start)
+      for (int r = 0; r < kPotWild; ++r) CHECK(o.brew(r) == 0 && o.have(potionItem(r)) == 1);  // (the five known from the start)
       CHECK(o.brewed == kPotWild && o.have(kItemHerbs) == 1 && o.have(kItemFlowers) == 0 && o.have(kItemBerries) == 1);
       CHECK(Village::brewText(kPotGlow) == "2 MUSHROOMS, FIREWOOD");
       // charms: bloom ripens what's planted (nothing planted: nothing to do)
       for (GardenBed &g : o.garden) g = GardenBed{};
-      CHECK(o.useCharm(kPotBloom, pc2.day) == 3 && o.have(kItemPotion + kPotBloom) == 1);
+      CHECK(o.useCharm(kPotBloom, pc2.day) == 3 && o.have(potionItem(kPotBloom)) == 1);
       o.garden[0].crop = kItemCarrots; o.garden[0].grown = 1; o.garden[1].crop = kItemCarrots; o.garden[1].grown = kGardenGrow;
-      CHECK(o.useCharm(kPotBloom, pc2.day) == 0 && o.garden[0].ripe() && !o.garden[2].ripe() && o.have(kItemPotion + kPotBloom) == 0);
+      CHECK(o.useCharm(kPotBloom, pc2.day) == 0 && o.garden[0].ripe() && !o.garden[2].ripe() && o.have(potionItem(kPotBloom)) == 0);
       CHECK(o.useCharm(kPotBloom, pc2.day) == 1);
-      CHECK(o.useCharm(kPotFriend, pc2.day) == 2 && o.have(kItemPotion + kPotFriend) == 1);  // (a gift)
+      CHECK(o.useCharm(kPotFriend, pc2.day) == 2 && o.have(potionItem(kPotFriend)) == 1);  // (a gift)
       CHECK(o.useCharm(kPotFair, pc2.day) == 0);
       // glow: until dawn; angler: today only; one at a time
       CHECK(!o.glowing(pc2.day, 20.f) && o.useCharm(kPotGlow, pc2.day) == 0);
       CHECK(o.glowing(pc2.day, 23.f) && o.glowing(pc2.day + 1, 4.f) && !o.glowing(pc2.day + 1, 8.f) && !o.glowing(pc2.day + 2, 1.f));
-      o.bag[size_t(kItemPotion + kPotGlow)] = 1; CHECK(o.useCharm(kPotGlow, pc2.day) == 3);
+      o.bag[size_t(potionItem(kPotGlow))] = 1; CHECK(o.useCharm(kPotGlow, pc2.day) == 3);
       CHECK(o.useCharm(kPotAngler, pc2.day) == 0 && o.anglerOn(pc2.day) && !o.anglerOn(pc2.day + 1) && o.charmsUsed == 4);
       // given: a friendship brew warms anyone; a charm, by their nature
       CHECK(magicTaste(kTraitCurious) == 1 && magicTaste(kTraitPractical) == -1 && magicTaste(kTraitCheerful) == 0);
@@ -2261,11 +2261,11 @@ int main() {
       for (int who : {lover, wary}) {
         if (who < 0) continue;
         NpcMemory &m = o.mem[size_t(who)]; m.upsetDay = -1; m.giftDay = -1; m.friendship = 30;
-        o.bag[size_t(kItemPotion + kPotFriend)] = 1;
-        TalkSpecial ts; CHECK(o.giveOne(pc2, who, kItemPotion + kPotFriend, ts) && m.friendship == 30 + kFriendBrew && say(kNm[who], ts));
+        o.bag[size_t(potionItem(kPotFriend))] = 1;
+        TalkSpecial ts; CHECK(o.giveOne(pc2, who, potionItem(kPotFriend), ts) && m.friendship == 30 + kFriendBrew && say(kNm[who], ts));
         printf("  %-6s %s\n", kNm[who], ts.written.c_str());
-        m.giftDay = -1; m.friendship = 30; o.bag[size_t(kItemPotion + kPotFair)] = 1;
-        CHECK(o.giveOne(pc2, who, kItemPotion + kPotFair, ts) && m.friendship == (who == lover ? 30 + kFriendLiked : 30) && say(kNm[who], ts));
+        m.giftDay = -1; m.friendship = 30; o.bag[size_t(potionItem(kPotFair))] = 1;
+        CHECK(o.giveOne(pc2, who, potionItem(kPotFair), ts) && m.friendship == (who == lover ? 30 + kFriendLiked : 30) && say(kNm[who], ts));
         printf("  %-6s %s\n", kNm[who], ts.written.c_str());
       }
       CHECK(lover >= 0 && wary >= 0);
@@ -2325,6 +2325,46 @@ int main() {
       CHECK(u.upset(t) && !u.tinkerLine(tc, t, ts));  // (upset with you: not now)
       CHECK(isMined(kItemStone) && isMined(kItemOre) && !isMined(kItemFirewood));
     }
+    printf("more brews:\n");
+    {
+      for (int k = 0; k < kPotionCount; ++k) CHECK(potionOf(potionItem(k)) == k && isPotion(potionItem(k)) && potionItem(k) < kItemKinds);
+      CHECK(!isPotion(kItemStone) && !isPotion(kItemOre) && potionOf(kItemHerbs) < 0 && potionItem(kPotLaugh) == kItemPotion + 7 && potionItem(kPotYouth) == kItemPotion2);
+      Village o = v; VillageCtx bc = pc;
+      for (auto &n : o.needs) n = NpcNeed{};
+      o.errand = Errand{}; o.sweet = -1;
+      o.bag.assign(size_t(kItemKinds), 0);
+      o.brewed = 3;
+      CHECK(o.brewKnown(kPotBloom) && !o.brewKnown(kPotFleet) && !o.brewKnown(kPotYouth));
+      o.bag[size_t(kItemCarrots)] = 2; o.bag[size_t(kItemHerbs)] = 5;
+      CHECK(o.brew(kPotFleet) == 4 && o.have(kItemCarrots) == 2);  // (not worked out yet: nothing used)
+      o.bag[size_t(kItemFlowers)] = 1;
+      CHECK(o.brew(kPotBloom) == 0 && o.brewed == 4 && o.brewLearnedNow() == kPotFleet && o.brewKnown(kPotFleet));
+      CHECK(o.brew(kPotFleet) == 0 && o.have(potionItem(kPotFleet)) == 1 && o.brewLearnedNow() == kPotFeather);
+      CHECK(o.useCharm(kPotFleet, 40) == 0 && o.fleetDay == 40 && o.have(potionItem(kPotFleet)) == 0);
+      o.bag[size_t(potionItem(kPotFeather))] = 2; o.bag[size_t(potionItem(kPotLuck))] = 1; o.bag[size_t(potionItem(kPotYouth))] = 1;
+      CHECK(o.useCharm(kPotFeather, 40) == 0 && o.featherDay == 40 && o.useCharm(kPotFeather, 40) == 3 && o.have(potionItem(kPotFeather)) == 1);
+      CHECK(o.useCharm(kPotYouth, 40) == 0 && o.youthDrunk == 1);
+      o.bag[size_t(potionItem(kPotTruth))] = 1; o.bag[size_t(potionItem(kPotMend))] = 2;
+      CHECK(o.useCharm(kPotTruth, 40) == 2 && o.useCharm(kPotMend, 40) == 2);  // (gifts)
+      bc.day = 40; bc.hour = 12.f;
+      for (auto &m : o.mem) m = NpcMemory{};
+      TalkSpecial ts;
+      int i = 0; while (o.passed(i)) ++i;
+      CHECK(o.give(bc, i, potionItem(kPotTruth), ts) && o.mem[size_t(i)].likeKnown && (o.mem[size_t(i)].tasteKnown & 3) == 3 && ts.written.find(kErrandItems[o.likes(bc, i)][0]) != std::string::npos);
+      printf("  %s\n", ts.written.c_str());
+      int j = i + 1; while (o.passed(j)) ++j;
+      o.mem[size_t(j)].upsetDay = 38; o.mem[size_t(j)].hurt = 60; o.mem[size_t(j)].friendship = 30;
+      CHECK(o.upset(j) && o.give(bc, j, potionItem(kPotMend), ts) && !o.upset(j) && o.mem[size_t(j)].hurt == 0 && o.mem[size_t(j)].friendship > 30);
+      printf("  %s\n", ts.written.c_str());
+      // the four-leaf tonic: an ordinary gift lands like a favorite
+      int g = 0; while (g == o.likes(bc, j) || g == o.dislikes(bc, j)) ++g;
+      o.bag[size_t(g)] = 2;
+      { Village a = o; const int f0 = a.mem[size_t(j)].friendship; a.mem[size_t(j)].giftDay = -1;
+        CHECK(a.give(bc, j, g, ts) && a.mem[size_t(j)].friendship - f0 == kFriendGift); }
+      CHECK(o.useCharm(kPotLuck, 40) == 0 && o.luckDay == 40);
+      { const int f0 = o.mem[size_t(j)].friendship; o.mem[size_t(j)].giftDay = -1;
+        CHECK(o.give(bc, j, g, ts) && o.mem[size_t(j)].friendship - f0 == kFriendLiked && ts.written.find("lucky") != std::string::npos); }
+    }
     printf("the forest spirit:\n");
     {
       Village o = v; VillageCtx pc2 = pc;
@@ -2345,18 +2385,18 @@ int main() {
         CHECK(o.visitSpirit(kSpiritForest, 10 + n, l) == 0 && o.spiritTrust[0] == n);  // (once a night)
         if (n == 1) CHECK(!o.spellKnown(kSpellBeasts));
         if (n == 2) CHECK(o.spellKnown(kSpellBeasts) && !o.forestFriend());
-        if (n == 3) CHECK(o.have(kItemPotion + kPotBloom) == 1 && o.have(kItemPotion + kPotFriend) == 1 && !o.brewKnown(kPotWild));
+        if (n == 3) CHECK(o.have(potionItem(kPotBloom)) == 1 && o.have(potionItem(kPotFriend)) == 1 && !o.brewKnown(kPotWild));
         if (n == kSpiritMax) CHECK(o.brewKnown(kPotWild));
       }
       // the spirits' brews: wildwood (a day of twos), moonwater (power full and one more), laughing (jokes land)
       { Village b = o; b.bag.assign(size_t(kItemKinds), 0);
         b.bag[size_t(kItemMushrooms)] = 1; b.bag[size_t(kItemBerries)] = 1; b.bag[size_t(kItemHerbs)] = 1;
-        CHECK(b.brew(kPotWild) == 0 && b.have(kItemPotion + kPotWild) == 1 && b.have(kItemHerbs) == 0);
+        CHECK(b.brew(kPotWild) == 0 && b.have(potionItem(kPotWild)) == 1 && b.have(kItemHerbs) == 0);
         CHECK(b.useCharm(kPotWild, 30) == 0 && b.wildDay == 30 && b.useCharm(kPotWild, 30) == 1);
-        b.bag[size_t(kItemPotion + kPotMoon)] = 2;
+        b.bag[size_t(potionItem(kPotMoon))] = 2;
         CHECK(b.useCharm(kPotMoon, 30) == 0 && b.power == b.powerMax() + 1 && b.useCharm(kPotMoon, 30) == 3);
         b.refill(31); CHECK(b.power == b.powerMax());  // (a new day: back to the usual)
-        b.bag[size_t(kItemPotion + kPotLaugh)] = 1;
+        b.bag[size_t(potionItem(kPotLaugh))] = 1;
         CHECK(b.useCharm(kPotLaugh, 31) == 0 && b.laughDay == 31);
         VillageCtx lc = pc2; lc.day = 31; lc.hour = 12.f; lc.traits.assign(lc.names.size(), kTraitWorrier);  // (worriers: teasing hardly ever lands)
         for (auto &m : b.mem) { m = NpcMemory{}; m.talks = 3; m.friendship = 40; }
@@ -2390,7 +2430,7 @@ int main() {
         printf("  lake %d: %s\n", n, l.c_str());
         if (n == 1) CHECK(!o.spellKnown(kSpellSky));
         if (n == 2) CHECK(o.spellKnown(kSpellSky) && !o.lakeFriend());
-        if (n == 3) CHECK(o.have(kItemPotion + kPotAngler) == 2);
+        if (n == 3) CHECK(o.have(potionItem(kPotAngler)) == 2);
       }
       CHECK(o.lakeFriend() && o.have(kItemFish) == 0 && o.have(kItemFlowers) == 1);  // (fish first)
       // the hearth: firewood, else any dish; power up at 2 and 4
@@ -2403,7 +2443,7 @@ int main() {
         printf("  hearth %d: %s\n", n, l.c_str());
         if (n == 1) CHECK(o.have(kItemFirewood) == 0 && o.have(kItemDish + 1) == 1);  // (firewood first)
         if (n == 2) CHECK(o.powerMax() == kPowerMax + 1 && o.power == kPowerMax + 1);
-        if (n == 3) CHECK(o.have(kItemPotion + kPotGlow) == 2 && o.have(kItemPotion + kPotFriend) == 1);
+        if (n == 3) CHECK(o.have(potionItem(kPotGlow)) == 2 && o.have(potionItem(kPotFriend)) == 1);
       }
       CHECK(o.spiritTrust[kSpiritHearth] == 3);  // (night 14: nothing left it likes)
       o.bag[size_t(kItemFirewood)] = 1;

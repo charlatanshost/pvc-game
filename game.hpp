@@ -28,6 +28,7 @@ struct GameInput {
   float camYaw, camPitch, camDist;  // third-person orbit; camDist 0 = first person
   float speed;                      // walk (or fly) speed, m/s
   V3 spawn;                         // where a fall out of the world respawns the player
+  float jumpV = 7.f, gravity = 18.f;  // a jump's speed up (m/s), and the fall (m/s^2): the featherleaf draught's lighter
 };
 
 
@@ -105,8 +106,8 @@ static inline void stepPlayer(GameState &g, const GameInput &in) {
   if (in.fly) {
     g.vel.y = (in.up ? speed : 0.f) - (in.down ? speed : 0.f);
   } else {
-    g.vel.y -= 18.f * dt;
-    if (in.jump && g.onGround) g.vel.y = 7.f;
+    g.vel.y -= in.gravity * dt;
+    if (in.jump && g.onGround) g.vel.y = in.jumpV;
   }
   // substeps keep fast falls from tunnelling through thin geometry
   const int sub = 4;

@@ -858,6 +858,8 @@ int main(int argc, char **argv) {
   bool fireOn = false, nearFire = false, cookOpen = false; V3 fireP{};
   bool brewPage = false;   // the cook menu's other page: brews and charms (0 turns it)
   bool charmOpen = false;  // C: the charms in your bag, to use
+  int brewPg = 0, charmPg = 0;  // the brew and charm menus' pages (8 to a page; 9 turns)
+  int charmPick = -1;           // the charm chosen (a brew's number), to use this frame
   bool spellOpen = false;  // M: your spells
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
@@ -1394,6 +1396,19 @@ int main(int argc, char **argv) {
   int nearPet = -1, petOpen = -1, petDay = -1;          // the pet in reach; the one whose menu is open
   bool petLooks = false, naming = false; int namingPet = -1, namingKid = -1; std::string nameBuf;  // its looks page; typing a name (a pet's, or your baby's)
   // the village's view of the world, for errands and memories
+  // The brew menu's list: the brews you know; a spirit's own once you've met it (???); the next
+  // you'll work out as you brew (???). The charm menu's: the brews you know or have. 8 to a page.
+  auto brewList = [&]() {
+    std::vector<int> v; int next = -1;
+    for (int r = 0; r < kPotionCount; ++r) {
+      if (village.brewKnown(r)) v.push_back(r);
+      else if (kBrewTeacher[r] >= 0) { if (village.spiritTrust[kBrewTeacher[r]] >= 1) v.push_back(r); }
+      else if (next < 0 || kBrewAfter[r] < kBrewAfter[next]) next = r;
+    }
+    if (next >= 0) v.push_back(next);
+    return v;
+  };
+  auto charmList = [&]() { std::vector<int> v; for (int k = 0; k < kPotionCount; ++k) if (village.brewKnown(k) || village.have(potionItem(k)) > 0) v.push_back(k); return v; };
   auto villageCtx = [&]() {
     VillageCtx c;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.names.push_back(crowd->name(i)); c.ages.push_back(crowd->age(i)); }
@@ -3417,7 +3432,7 @@ int main(int argc, char **argv) {
           else craftYard = true;
         }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
-        if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; spellOpen = false; }
+        if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
         if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
@@ -3504,6 +3519,7 @@ int main(int argc, char **argv) {
     V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
     static const bool autoRun = getenv("PVC_AUTOWALK") && atoi(getenv("PVC_AUTOWALK")) == 2;  // test: hold Shift+W
     float moveSpeed = openWorld ? (shiftDown || autoRun ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
+    if (!fly && village.fleetDay == day) moveSpeed *= 1.4f;  // the fleetfoot tonic
     float sp = moveSpeed * dt;
     // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
     auto submitTick = [&](bool early) {
@@ -3526,6 +3542,7 @@ int main(int argc, char **argv) {
       GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0 && !bookOpen) ? 1 : 0, fly ? 1 : 0,
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
+      if (village.featherDay == day) { in.jumpV = 11.f; in.gravity = 9.f; }  // the featherleaf draught: high, and down like a leaf
       jumpPressed = false;
       gameTick(gameQ, gameDev, in);
       tickEv = gameQ.memcpy(gameNext, gameDev, sizeof(GameState));
@@ -4562,21 +4579,26 @@ int main(int argc, char **argv) {
           }
           giveKey = -1;
         }
-        if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; talkPressed = false; }
-        if (cookOpen && zeroKey) { brewPage = !brewPage; zeroKey = false; }
-        if (cookOpen && brewPage && giveKey >= 0) {  // brewing: hedge magic
-          if (giveKey < kPotionCount) {
-            const int r = giveKey, res = village.brew(r);
+        if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; brewPg = 0; talkPressed = false; }
+        if (cookOpen && zeroKey) { brewPage = !brewPage; brewPg = 0; zeroKey = false; }
+        if (cookOpen && brewPage && giveKey == 8 && int(brewList().size()) > 8) { brewPg = (brewPg + 1) % int((brewList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
+        if (cookOpen && brewPage && giveKey >= 0) {  // brewing: hedge magic (keys 1-8: this page of the list)
+          const std::vector<int> bl = brewList();
+          if (giveKey < 8 && brewPg * 8 + giveKey < int(bl.size())) {
+            const int r = bl[size_t(brewPg * 8 + giveKey)], res = village.brew(r);
             if (res == 0)
               for (WorkThing &w : workThings) if (w.shape == 18) w.amt = std::max(w.amt - 1.f, 0.f);
             int learned = -1;
             for (int k = 0; k < kSpells; ++k) if (res == 0 && village.brewed == kSpellLearn[k]) learned = k;
-            std::string m = learned == 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - THE MAGIC WAKES IN YOU: M FOR SPELLS"
-                          : learned > 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - YOU'VE LEARNED A SPELL: " + kSpellName[learned]
-                          : res == 0 ? std::string("YOU BREWED A ") + kErrandItems[kItemPotion + r][0] + " - C TO USE YOUR CHARMS"
+            const int newBrew = res == 0 ? village.brewLearnedNow() : -1;
+            std::string m = learned == 0 ? std::string("YOU BREWED A ") + kErrandItems[potionItem(r)][0] + " - THE MAGIC WAKES IN YOU: M FOR SPELLS"
+                          : newBrew >= 0 ? std::string("YOU BREWED A ") + kErrandItems[potionItem(r)][0] + " - AND WORKED OUT A NEW BREW: " + kErrandItems[potionItem(newBrew)][0]
+                          : learned > 0 ? std::string("YOU BREWED A ") + kErrandItems[potionItem(r)][0] + " - YOU'VE LEARNED A SPELL: " + kSpellName[learned]
+                          : res == 0 ? std::string("YOU BREWED A ") + kErrandItems[potionItem(r)][0] + " - C TO USE YOUR CHARMS"
                           : res == 1 ? "YOU NEED " + Village::brewText(r)
                           : res == 3 ? std::string("ONLY ") + kSpiritPerson[kBrewTeacher[r]] + " KNOWS HOW TO BREW THAT - BECOME " + (kBrewTeacher[r] == kSpiritLake ? "HIS" : "HER") + " FRIEND"
-                                     : std::string("NO ROOM FOR ANOTHER ") + kErrandItems[kItemPotion + r][1];
+                          : res == 4 ? "YOU HAVEN'T WORKED THAT ONE OUT YET - KEEP BREWING (" + std::to_string(village.brewed) + " OF " + std::to_string(kBrewAfter[r]) + ")"
+                                     : std::string("NO ROOM FOR ANOTHER ") + kErrandItems[potionItem(r)][1];
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
             if (talkLog) printf("brew %d: %s\n", r, m.c_str());
@@ -4588,32 +4610,48 @@ int main(int argc, char **argv) {
         {  // tests: PVC_CHARMS=1 opens the charms menu at the start; PVC_AUTOCHARM=k uses charm k (1-8) on frame 20;
           static int charmFrame = 0; ++charmFrame;
           static const int autoCharm = getenv("PVC_AUTOCHARM") ? atoi(getenv("PVC_AUTOCHARM")) : 0;
-          if (charmFrame == 2 && getenv("PVC_CHARMS")) charmOpen = true;
-          static const bool brewTest = getenv("PVC_BREWPAGE") != nullptr;  // PVC_BREWPAGE=1: the cook menu opens on the brew page
-          if (brewTest && cookOpen) brewPage = true;
-          if (charmFrame == 20 && autoCharm > 0) { charmOpen = true; giveKey = autoCharm - 1; }
+          if (charmFrame == 2 && getenv("PVC_CHARMS")) { charmOpen = true; charmPg = atoi(getenv("PVC_CHARMS")) - 1; }  // (2: its second page)
+          static const int brewTest = getenv("PVC_BREWPAGE") ? atoi(getenv("PVC_BREWPAGE")) : 0;  // PVC_BREWPAGE=1: the cook menu opens on the brew page (2: its second page)
+          if (brewTest && cookOpen && !brewPage) { brewPage = true; brewPg = brewTest - 1; }
+          if (charmFrame == 20 && autoCharm > 0) { charmOpen = true; charmPick = autoCharm - 1; }  // (k: the brew's number, not the menu's)
           // PVC_SPELLS=1 opens the spells menu on frame 30; PVC_AUTOCAST=k casts spell k (1-4) on frame 20
           static const int autoCast = getenv("PVC_AUTOCAST") ? atoi(getenv("PVC_AUTOCAST")) : 0;
           if (charmFrame == 30 && getenv("PVC_SPELLS")) spellOpen = true;  // (after any cast)
           if (charmFrame == 20 && autoCast > 0) { spellOpen = true; charmOpen = false; giveKey = autoCast - 1; }
         }
-        if (charmOpen && giveKey >= 0) {  // using a charm
-          const int k = giveKey;
+        if (charmOpen && giveKey == 8 && int(charmList().size()) > 8) { charmPg = (charmPg + 1) % int((charmList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
+        if (charmOpen && giveKey >= 0) {  // keys 1-8: this page of the list
+          const std::vector<int> cl = charmList();
+          if (giveKey < 8 && charmPg * 8 + giveKey < int(cl.size())) charmPick = cl[size_t(charmPg * 8 + giveKey)];
           giveKey = -1;
+        }
+        if (charmOpen && charmPick >= 0) {  // using a charm
+          const int k = charmPick;
+          charmPick = -1;
           if (k < kPotionCount) {
-            const int res = village.useCharm(k, day);
+            const bool tooYoung = k == kPotYouth && charParams.age <= 18.5f;
+            const int res = tooYoung ? -1 : village.useCharm(k, day);
             std::string m;
-            if (res == 0) {
+            if (res == 0 && k == kPotYouth) {  // a year younger (growing old: from the younger age on)
+              charParams.age = std::max(18.f, charParams.age - 1.f);
+              if (village.youGrow) village.youAge0 -= 1.f;
+            }
+            if (tooYoung) m = "YOU'RE AS YOUNG AS YOU CAN BE - SAVE IT FOR LATER";
+            else if (res == 0) {
               if (k == kPotBloom) m = "THE GARDEN STIRS - EVERYTHING YOU PLANTED IS RIPE";
               else if (k == kPotFair) { m = weather == 0 ? "THE SKY WAS CLEAR ALREADY - IT STAYS THAT WAY" : "YOU BREAK THE CHARM - THE CLOUDS BEGIN TO PART"; weather = 0; resetAccum = true; }
               else if (k == kPotGlow) m = "A SOFT LIGHT GATHERS ABOUT YOU - IT WILL LAST UNTIL DAWN";
               else if (k == kPotWild) m = "THE WOOD SMELLS GREENER - TODAY ALL YOU PICK COMES IN TWOS";
               else if (k == kPotMoon) m = "COOL AS A SPRING - YOUR POWER IS FULL, AND ONE MORE (" + std::to_string(village.power) + ")";
               else if (k == kPotLaugh) m = "YOU CAN'T STOP SMILING - TODAY EVERY JOKE AND TEASE WILL LAND";
+              else if (k == kPotYouth) m = "THE YEARS SLIP AWAY - YOU'RE A YEAR YOUNGER (" + std::to_string(int(charParams.age + 0.5f)) + ")";
+              else if (k == kPotFleet) m = "YOUR FEET FEEL LIGHT AS AIR - TODAY YOU RUN LIKE THE WIND";
+              else if (k == kPotFeather) m = "YOU FEEL AS LIGHT AS A LEAF - TODAY YOU LEAP HIGH AND FLOAT DOWN";
+              else if (k == kPotLuck) m = "A FOUR-LEAF FEELING - TODAY EVERY GIFT YOU GIVE WILL BE JUST THE THING";
               else m = "YOU TIE THE ANGLER'S CHARM TO YOUR LINE - THE FISH WILL BITE TODAY";
               charmOpen = false;
-            } else m = res == 1 ? std::string("YOU HAVE NO ") + kErrandItems[kItemPotion + k][0]
-                     : res == 2 ? "A FRIENDSHIP BREW IS A GIFT - GIVE IT TO SOMEONE"
+            } else m = res == 1 ? std::string("YOU HAVE NO ") + kErrandItems[potionItem(k)][0]
+                     : res == 2 ? std::string("A ") + kErrandItems[potionItem(k)][0] + " IS A GIFT - GIVE IT TO SOMEONE"
                      : k == kPotBloom ? "NOTHING IN YOUR GARDEN FOR IT TO RIPEN" : k == kPotMoon ? "YOUR POWER IS ALREADY BRIMMING" : "ONE IS ALREADY WORKING";
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
@@ -6573,7 +6611,7 @@ int main(int argc, char **argv) {
                                                : std::vector<Hint>{{"WASD", "Move"}, {"SPACE", "Jump"}, {"V", "View"}, {"TAB", "Character"}};
         std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}}
                                                : std::vector<Hint>{{"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}};
-        if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(kItemPotion + k) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); }
+        if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(potionItem(k)) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); }
         auto rowW = [&](const std::vector<Hint> &r, const char *lead) {
           int w = lead ? UiList::textWidth(lead, u, 1) + 4 * u : 0;
           for (size_t k = 0; k < r.size(); ++k) w += UiList::hintWidth(u, r[k].first, r[k].second) + (k + 1 < r.size() ? 5 * u : 0);
@@ -7238,21 +7276,25 @@ int main(int argc, char **argv) {
             else lines.push_back((k == kPieceChair || k == kPieceBench ? "Q  PICK UP THE " : "E  PICK UP THE ") + pieceWord(k));
             col = 0xc8ffe0;
           } else if (talkNpc < 0 && cookOpen && brewPage) {  // brews and charms: the ones the bag can make in green
-            lines.push_back("BREW - PRESS A NUMBER"); cols.push_back(0xd0a0ff);
-            for (int r = 0; r < kPotionCount; ++r) {
-              if (!village.brewKnown(r)) {  // (a spirit's own: its name only, once you've met it in its shape)
+            const std::vector<int> bl = brewList();
+            const int pages = int((bl.size() + 7) / 8), pg = std::min(brewPg, std::max(pages - 1, 0));
+            lines.push_back(pages > 1 ? "BREW - PRESS A NUMBER    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string("BREW - PRESS A NUMBER"));
+            cols.push_back(0xd0a0ff);
+            for (int q = pg * 8; q < std::min(int(bl.size()), pg * 8 + 8); ++q) {
+              const int r = bl[size_t(q)], key = q - pg * 8 + 1;
+              if (!village.brewKnown(r)) {  // (a spirit's own, once you've met it in its shape; the next you'll work out)
                 const int t = kBrewTeacher[r];
-                if (village.spiritTrust[t] < 1) continue;
-                lines.push_back(std::to_string(r + 1) + "  ???  - " + kSpiritPerson[t] + " MAY TEACH YOU ONE DAY");
+                lines.push_back(std::to_string(key) + "  ???  - " + (t >= 0 ? std::string(kSpiritPerson[t]) + " MAY TEACH YOU ONE DAY"
+                                                                            : "YOU'LL WORK IT OUT AFTER " + std::to_string(kBrewAfter[r]) + " BREWS (" + std::to_string(village.brewed) + " SO FAR)"));
                 for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
                 cols.push_back(0x8a8a8a);
                 continue;
               }
-              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemPotion + r][0] + "  - " + Village::brewText(r));
+              lines.push_back(std::to_string(key) + "  " + kErrandItems[potionItem(r)][0] + "  - " + Village::brewText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canBrew(r) ? 0xe0c8ff : 0x8a8a8a);
             }
-            lines.push_back("0  BACK TO COOKING"); cols.push_back(0xd8d8d8);
+            lines.push_back(pages > 1 ? "9  MORE    0  BACK TO COOKING" : "0  BACK TO COOKING"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && nearSpirit && !charmOpen && !spellOpen && !cookOpen &&
                      (spiritK != kSpiritHearth || village.spiritNight[kSpiritHearth] != nightOf(day, hour))) {  // a spirit, within reach (the hearth's: until you've been tonight, then the stove cooks)
             static const char *kNew[kSpirits] = {"E  APPROACH THE LIGHT", "E  APPROACH THE SHIMMER", "E  LOOK INTO THE FIRE"};
@@ -7275,18 +7317,25 @@ int main(int argc, char **argv) {
             if (creatures.calm > 0.f) { lines.push_back("THE ANIMALS ARE CALM BY YOU"); cols.push_back(0xa0e0ff); }
             lines.push_back("POWER COMES BACK OVERNIGHT    M  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && charmOpen) {  // your charms: what each does, and how many
-            lines.push_back("CHARMS - PRESS A NUMBER"); cols.push_back(0xd0a0ff);
-            for (int k = 0; k < kPotionCount; ++k) {
-              const int n = village.have(kItemPotion + k);
-              if (!village.brewKnown(k) && n == 0) continue;  // (a spirit's brew you don't know and haven't been given)
-              lines.push_back(std::to_string(k + 1) + "  " + std::to_string(n) + " " + kErrandItems[kItemPotion + k][0] + "  - " + kCharmWhat[k]);
+            const std::vector<int> cl = charmList();
+            const int pages = int((cl.size() + 7) / 8), pg = std::min(charmPg, std::max(pages - 1, 0));
+            lines.push_back(pages > 1 ? "CHARMS - PRESS A NUMBER    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string("CHARMS - PRESS A NUMBER"));
+            cols.push_back(0xd0a0ff);
+            for (int q = pg * 8; q < std::min(int(cl.size()), pg * 8 + 8); ++q) {
+              const int k = cl[size_t(q)], n = village.have(potionItem(k));
+              lines.push_back(std::to_string(q - pg * 8 + 1) + "  " + std::to_string(n) + " " + kErrandItems[potionItem(k)][0] + "  - " + kCharmWhat[k]);
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
-              cols.push_back(n > 0 && k != kPotFriend ? 0xe0c8ff : 0x8a8a8a);
+              const bool gift = k == kPotFriend || k == kPotTruth || k == kPotMend;
+              cols.push_back(n > 0 && !gift ? 0xe0c8ff : 0x8a8a8a);
             }
+            if (pages > 1) { lines.push_back("9  MORE CHARMS"); cols.push_back(0xd8d8d8); }
             if (village.glowing(day, hour)) { lines.push_back("YOU ARE GLOWING"); cols.push_back(0xa0e0ff); }
             if (village.anglerOn(day)) { lines.push_back("THE ANGLER'S CHARM IS ON YOUR LINE"); cols.push_back(0xa0e0ff); }
             if (village.wildDay == day) { lines.push_back("THE WILDWOOD DRAUGHT: ALL YOU PICK COMES IN TWOS"); cols.push_back(0xa0e0ff); }
             if (village.laughDay == day) { lines.push_back("THE LAUGHING CHARM: YOUR JOKES WILL LAND TODAY"); cols.push_back(0xa0e0ff); }
+            if (village.fleetDay == day) { lines.push_back("THE FLEETFOOT TONIC: YOU RUN LIKE THE WIND TODAY"); cols.push_back(0xa0e0ff); }
+            if (village.featherDay == day) { lines.push_back("FEATHERLEAF: YOU LEAP HIGH AND FLOAT DOWN TODAY"); cols.push_back(0xa0e0ff); }
+            if (village.luckDay == day) { lines.push_back("THE FOUR-LEAF TONIC: EVERY GIFT IS JUST THE THING TODAY"); cols.push_back(0xa0e0ff); }
             lines.push_back("C  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
             lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);

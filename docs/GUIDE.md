@@ -481,7 +481,24 @@ a big one, for the rest of the day. C opens your charms (what each does, how man
 one; C again closes. The key bar shows C CHARMS while you carry any. Given as a gift, a friendship brew
 warms anyone (more than a dish, and lifts their mood); any other charm goes by their nature: the curious,
 dreamers and the wise love magic, the practical, grumps and worriers are wary of it, and the rest find it
-pretty. `PVC_CHARMS=1` opens the charms menu, `PVC_AUTOCHARM=k` uses charm k on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (test aids).
+pretty. `PVC_CHARMS=1` opens the charms menu (`2`: its second page), `PVC_AUTOCHARM=k` uses brew k (its number in the table below, not the menu's) on frame 20 and `PVC_BREWPAGE=1` opens the cook menu on its brew page (`2`: the second) (test aids).
+
+The brew and charm menus show 8 to a page; 9 turns the page.
+
+**Brews you work out.** As you brew, the craft deepens: after so many brews of any kind you work out
+another (the brew page shows the next one as ???, with how many brews to go):
+
+| # | Brew | After | Made from | Does |
+|---|------|-------|-----------|------|
+| 10 | fleetfoot tonic | 4 brews | 2 carrots, herbs | you run 40% faster, today |
+| 11 | featherleaf draught | 5 | 2 wildflowers, berries, firewood | you jump half again as high and fall gently, today |
+| 12 | truth tea | 7 | 2 herbs, a tomato | a gift: they tell you their favorite and least favorite things, and what they love to do and can't abide |
+| 13 | heartmend | 9 | berries, a wildflower, a tomato | a gift: mends a falling-out at once (on a friend who isn't cross, a warm glow) |
+| 14 | four-leaf tonic | 10 | a chunk of stone, herbs, a wildflower | today every gift you give lands like their favorite (except what they can't abide) |
+| 9 | elixir of youth | 12 | a pumpkin, 2 wildflowers, herbs | you, a year younger (not below 18; growing old, you go on from there) |
+
+(Numbers 1-8 are the first five and the spirits' three.) The tomatoes, carrots and pumpkins come
+from your garden; the stone from an outcrop.
 
 **The spirits' brews.** Each spirit teaches its own brew the night it calls you friend (its fourth gift).
 Until then, once you've met it, the brew page lists it as ??? with who may teach it. Sylva's wildwood
