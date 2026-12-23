@@ -6849,7 +6849,21 @@ int main(int argc, char **argv) {
     float blend = 1.f / float(accumFrames + 1);
     if (!animPaused) blend = std::fmax(blend, 0.2f);
 
-    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rain, snowCover > 0.3f ? rain : 0.f, night,
+    // The rain and snow are streaks drawn over the picture: none while the camera's under a roof (in a house, or in
+    // the tinker's workshop), or it rained indoors.
+    auto underRoof = [&](V3 p) {
+      for (const HousePlaced &h : world.houses) {
+        const V3 d = p - h.center, side{h.out.z, 0.f, -h.out.x};
+        if (std::fabs(dot(d, side)) < h.info.w * 0.5f && std::fabs(dot(d, h.out)) < h.info.d * 0.5f && d.y > -0.5f && d.y < h.info.h + 1.f) return true;
+      }
+      if (shop.on && village.shopOpen()) {  // (scene.hpp shape 66: walls at x +-1.8, back at z -1.3, the roof's front edge past the posts at 1.15)
+        const V3 d = p - shop.c;
+        if (std::fabs(dot(d, shop.ax)) < 1.8f && dot(d, shop.az) > -1.3f && dot(d, shop.az) < 1.25f && d.y > -0.5f && d.y < 2.4f) return true;
+      }
+      return false;
+    };
+    const float rainHere = openWorld && rain > 0.f && underRoof(cam.pos) ? 0.f : rain;
+    FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rainHere, snowCover > 0.3f ? rainHere : 0.f, night,
                    scopeT > 0.f ? std::fmin(1.f, std::fmin(scopeT, kScopeTime - scopeT) * 4.f) : 0.f};
     uint32_t *out = dev[cur];
     V3 *acc = accum;
