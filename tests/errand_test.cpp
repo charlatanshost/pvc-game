@@ -2456,6 +2456,25 @@ int main() {
             lc.day = 34; y.newDay(lc); CHECK(y.lampsUp() && y.lampMorning && y.lampDay == 34);
             const int f0 = y.mem[size_t(t)].friendship;
             CHECK(y.tinkerLine(lc, t, s3) && y.lampTold && y.mem[size_t(t)].friendship == f0 + 3 && !y.tinkerLine(lc, t, s3));
+            printf("  the forge:\n");  // asked for once the lamps are up; built the morning after; iron tools at it
+            CHECK(y.forgeStage < 0 && y.nextIron() < 0 && y.forgeIron(kIronAxe) == 1);
+            lc.forge = true;
+            CHECK(y.tinkerLine(lc, t, s3) && y.forgeAsked() && s3.written.find("forge") != std::string::npos && y.forgeWants() == "6 stone and 2 ore");
+            printf("  %s\n", s3.written.c_str());
+            y.bag[size_t(kItemStone)] = 6; y.bag[size_t(kItemOre)] = 1; lc.day = 40;
+            CHECK(y.tinkerLine(lc, t, s3) && !y.forgeReady() && s3.written.find("1 ore") != std::string::npos && y.have(kItemStone) == 0);
+            y.bag[size_t(kItemOre)] = 9;
+            CHECK(y.forgeGive(40) == 1 && y.forgeReady() && y.forgeReadyDay == 40);
+            lc.day = 41; y.newDay(lc); CHECK(y.forgeUp() && y.forgeMorning && y.forgeDay == 41);
+            CHECK(y.tinkerLine(lc, t, s3) && y.forgeTold && s3.written.find("iron") != std::string::npos && !y.tinkerLine(lc, t, s3));
+            y.axe = false; y.pick = true; y.rod = true;
+            CHECK(y.nextIron() == kIronPick && y.forgeIron(kIronAxe) == 3);  // (no old axe: no iron one)
+            y.bag[size_t(kItemOre)] = 8; y.bag[size_t(kItemFirewood)] = 0;
+            CHECK(y.forgeIron(kIronPick) == 4 && y.have(kItemOre) == 8);  // (firewood for the fire)
+            y.bag[size_t(kItemFirewood)] = 1;
+            CHECK(y.forgeIron(kIronPick) == 0 && y.hasIron(kIronPick) && y.have(kItemOre) == 5 && y.have(kItemFirewood) == 0 && y.forgeIron(kIronPick) == 2);
+            CHECK(y.nextIron() == kIronHook && y.forgeIron(kIronHook) == 0 && y.have(kItemOre) == 3 && y.nextIron() < 0);
+            y.axe = true; CHECK(y.nextIron() == kIronAxe);
           }
           printf("  the miller:\n");  // someone with no trade, once the mill's done; hands you the flour, a fourth sack for a friend
           {

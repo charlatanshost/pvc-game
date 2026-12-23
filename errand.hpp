@@ -626,7 +626,16 @@ static const ProjStage kMill[kMillStages] = {{"the footings", {kItemStone, -1}, 
 // taught you the weathervane, they ask for what the lamps take, brought to the workshop (E there); the morning
 // after it's all in, kPathLampsMax lamp posts stand along the paths (main.cpp places them), lit at dusk.
 static const ProjStage kPathLamps = {"the lamp posts", {kItemOre, kItemFirewood}, {4, 4}};
-constexpr int kPathLampsMax = 8;  // wearing a friend's favorite color, or what they made you: once a day each
+constexpr int kPathLampsMax = 8;
+// The forge (tinkering, stage 3): once the path lamps are up and the tinker has thanked you, they want a forge
+// beside the workshop: what it takes, brought as for the lamps; it stands the next morning. At it (E) you forge
+// iron tools, one at a time, for the old tools you have: an iron axe and an iron pick (kIronSpeed times as
+// fast) and an iron hook for your rod (fish bite in kIronHookWait of the time).
+static const ProjStage kForge = {"the forge", {kItemStone, kItemOre}, {6, 2}};
+enum { kIronAxe = 0, kIronPick = 1, kIronHook = 2, kIronKinds = 3 };
+[[maybe_unused]] static const char *kIronName[kIronKinds] = {"iron axe", "iron pick", "iron fish hook"};
+static const int kIronCost[kIronKinds][2] = {{3, 1}, {3, 1}, {2, 0}};  // ore, firewood
+constexpr float kIronSpeed = 1.6f, kIronHookWait = 0.75f;  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house and your yard (main.cpp places it): not bag things,
 // made straight into your arms to be put down anywhere inside (chair, table, rug) or anywhere in
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
@@ -1091,6 +1100,7 @@ struct VillageCtx {
   bool mill = false;                 // there's a place on the lake shore for the tinker's water mill
   bool shop = false;                 // there's room beside the tinker's house for their workshop
   bool pathLamps = false;            // there are spots along the footpaths for the tinker's lamp posts
+  bool forge = false;                // there's room beside the tinker's workshop for a forge
   // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
@@ -1267,6 +1277,61 @@ struct Village {
       if (!t.empty()) t += " and ";
       t += std::to_string(n) + " " + kErrandItems[kPathLamps.item[k]][1];
     }
+    return t;
+  }
+  // the forge (kForge): -1 not asked for, 0 asked for, 1 built; what's been brought; the day the last of it came;
+  // the day it was built; the tinker's word on it said; the iron tools you've forged (bits by kIron*; saved: forge)
+  int forgeStage = -1, forgeGot[2] = {}, forgeReadyDay = -1, forgeDay = -1, forgeTold = 0, iron = 0;
+  bool forgeMorning = false;        // (transient: it was built this morning)
+  bool forgeAsked() const { return forgeStage == 0; }
+  bool forgeUp() const { return forgeStage >= 1; }
+  bool forgeReady() const {
+    if (!forgeAsked()) return false;
+    for (int k = 0; k < 2; ++k) if (forgeGot[k] < kForge.n[k]) return false;
+    return true;
+  }
+  int forgeGive(int day) {  // E at the workshop (or handed to the tinker): what's still wanted goes in from the bag
+    if (!forgeAsked() || forgeReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kForge.item[k], n = std::min(bag[size_t(it)], kForge.n[k] - forgeGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; forgeGot[k] += n; given += n; }
+    }
+    if (forgeReady()) forgeReadyDay = day;
+    return given;
+  }
+  std::string forgeWants() const {
+    std::string t;
+    if (!forgeAsked()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int n = kForge.n[k] - forgeGot[k];
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[kForge.item[k]][1];
+    }
+    return t;
+  }
+  bool hasIron(int k) const { return (iron >> k) & 1; }
+  bool ironBase(int k) const { return k == kIronAxe ? axe : k == kIronPick ? pick : rod; }  // (the old tool it's for)
+  int nextIron() const {  // the next iron tool the forge can make you (-1: none: all made, or no old tool for the rest)
+    if (!forgeUp()) return -1;
+    for (int k = 0; k < kIronKinds; ++k) if (!hasIron(k) && ironBase(k)) return k;
+    return -1;
+  }
+  int forgeIron(int k) {  // 0 forged; 1 not yet built, 2 already have it, 3 no old tool for it, 4 not enough ore or firewood
+    if (!forgeUp()) return 1;
+    if (hasIron(k)) return 2;
+    if (!ironBase(k)) return 3;
+    bag.resize(size_t(kItemKinds));
+    if (bag[size_t(kItemOre)] < kIronCost[k][0] || bag[size_t(kItemFirewood)] < kIronCost[k][1]) return 4;
+    bag[size_t(kItemOre)] -= kIronCost[k][0]; bag[size_t(kItemFirewood)] -= kIronCost[k][1];
+    iron |= 1 << k;
+    return 0;
+  }
+  static std::string ironCostText(int k) {
+    std::string t = std::to_string(kIronCost[k][0]) + " ore";
+    if (kIronCost[k][1]) t += ", " + std::to_string(kIronCost[k][1]) + " firewood";
     return t;
   }
   // the miller (main.cpp sets it: millerOf, once the mill's done): works at the mill by day and hands you the
@@ -1836,6 +1901,8 @@ struct Village {
     if (c.shop && !shopOpen() && millDone() && c.day > millDay && tinker >= 0 && !passed(tinker)) { shopDay = c.day; shopMorning = true; }  // the tinker's workshop: up the morning after the mill's done
     lampMorning = false;
     if (lampsReady() && c.day > lampReadyDay) { lampStage = 1; lampDay = c.day; lampReadyDay = -1; lampMorning = true; }  // the path lamps stand
+    forgeMorning = false;
+    if (forgeReady() && c.day > forgeReadyDay) { forgeStage = 1; forgeDay = c.day; forgeReadyDay = -1; forgeMorning = true; }  // the forge stands
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
@@ -5471,6 +5538,17 @@ struct Village {
         return true;
       }
     }
+    if (forgeAsked() && !forgeReady()) {  // the forge: you hand over what you've brought
+      const int n = forgeGive(c.day);
+      if (n > 0) {
+        char w[200];
+        if (forgeReady()) snprintf(w, sizeof w, "That's everything! I'll lay the hearth tonight - come morning, the forge will be lit.");
+        else snprintf(w, sizeof w, "Good stone, that. I still want %s for the forge.", forgeWants().c_str());
+        s = {w, "", {"forge"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+    }
     if (lampsUp() && !lampTold) {  // the path lamps: up
       lampTold = 1;
       m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, lampDay >= 0 ? lampDay : 0);
@@ -5478,6 +5556,24 @@ struct Village {
            "time in years. That's your ore in those posts, you know.",
            "you are the village tinker; you and the traveller lit the village paths with iron lamp posts, and the whole village is "
            "walking out after dark now. Thank them warmly.", {"lamp"}, -1};
+      return true;
+    }
+    if (c.forge && forgeStage < 0 && lampTold && shopOpen() && lv >= 2) {  // the forge: asked for
+      forgeStage = 0;
+      s = {"Those lamp posts set me thinking. Cold iron only bends so far - what I need is a forge, right beside the workshop. Six chunks of "
+           "stone for the hearth, two lumps of ore for the grate. Then I could make you proper tools: iron, not my old cast-offs.",
+           "you are the village tinker; after the lamp posts you want to build a forge beside your workshop to work iron properly. Ask the "
+           "traveller for six chunks of stone and two lumps of iron ore, and promise to help them make proper iron tools at it.", {"forge"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (forgeUp() && !forgeTold) {  // the forge: built
+      forgeTold = 1;
+      m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, forgeDay >= 0 ? forgeDay : 0);
+      s = {"Feel that heat! The forge is yours as much as mine. Bring ore and a bundle of firewood and work the bellows: an iron axe bites "
+           "deeper, an iron pick splits stone like bread, and an iron hook keeps the fish on.",
+           "you are the village tinker; the forge you and the traveller built is lit. Tell them they can forge iron tools at it from ore and "
+           "firewood: an iron axe, an iron pick, an iron fish hook, each better than the old ones.", {"forge"}, -1};
       return true;
     }
     return false;

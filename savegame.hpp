@@ -90,6 +90,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.pick || v.tinkerTold || v.shopDay >= 0 || v.wakeHour != 7) fprintf(f, "pick %d %d %d %d %d\n", int(v.pick), v.mined, v.tinkerTold, v.shopDay, v.wakeHour);  // the tinker's pick, chunks dug, what they've taught, their workshop's day, your clock's waking hour
   if (v.lampStage >= 0 || v.millerTold)  // the path lamps: stage, what's been brought, the day the last came, the day they went up, thanks said; the miller's
     fprintf(f, "lamps %d %d %d %d %d %d %d\n", v.lampStage, v.lampGot[0], v.lampGot[1], v.lampReadyDay, v.lampDay, v.lampTold, v.millerTold);
+  if (v.forgeStage >= 0 || v.iron)  // the forge: stage, what's been brought, the day the last came, the day it was built, the tinker's word said, iron tools
+    fprintf(f, "forge %d %d %d %d %d %d %d\n", v.forgeStage, v.forgeGot[0], v.forgeGot[1], v.forgeReadyDay, v.forgeDay, v.forgeTold, v.iron);
   if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);  // the day the spirits joined the villagers
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
@@ -485,6 +487,12 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "pick")) { int pk = 0; sscanf(v, "%d %d %d %d %d", &pk, &d.village.mined, &d.village.tinkerTold, &d.village.shopDay, &d.village.wakeHour); d.village.pick = pk != 0; d.village.tinkerTold &= 31;
       d.village.wakeHour = std::clamp(d.village.wakeHour, 5, 10); }
+    else if (!strcmp(key, "forge")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d", &vg.forgeStage, &vg.forgeGot[0], &vg.forgeGot[1], &vg.forgeReadyDay, &vg.forgeDay, &vg.forgeTold, &vg.iron);
+      vg.forgeStage = std::clamp(vg.forgeStage, -1, 1); vg.forgeTold = vg.forgeTold ? 1 : 0; vg.iron &= (1 << kIronKinds) - 1;
+      for (int &g : vg.forgeGot) g = std::clamp(g, 0, 20);
+    }
     else if (!strcmp(key, "lamps")) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %d %d %d %d", &vg.lampStage, &vg.lampGot[0], &vg.lampGot[1], &vg.lampReadyDay, &vg.lampDay, &vg.lampTold, &vg.millerTold);

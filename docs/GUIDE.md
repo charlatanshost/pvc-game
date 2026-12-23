@@ -217,6 +217,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
 | `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane) |
 | `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
+| `PVC_AUTOFORGE` | unset | test aid: press E at the forge on frame 30 (forges the next iron tool) |
 | `PVC_AUTOLAMPS` | unset | test aid: press E at the tinker's workshop on frame 30 (the path lamps asked for: hand over the ore and firewood) |
 | `PVC_WEATHER_FIXED` | unset | test aid: the weather stays as it is from day to day (no new day's weather each morning) |
 | `PVC_MILL` | unset | test aid: the mill at stage `n` (-1 to 3); `n.`: with that stage's materials in (it stands the next morning) |
@@ -1052,6 +1053,21 @@ morning after the last of it is in, up to 8 iron lamp posts stand along the path
 on the stretches the village's own lamps don't reach (the startup log prints `Path lamps:` with their
 spots). They come on at dusk like the rest. The tinker thanks you the next time you talk.
 `PVC_AUTOLAMPS` presses E at the workshop on frame 30 (test aid).
+
+**The forge.** Once the lamp posts are up and the tinker has thanked you, they want a forge beside the
+workshop: 6 chunks of stone and 2 lumps of iron ore, handed over in talk or with E at the workshop. It
+stands the next morning (the startup log's `Workshop:` line says where, or that there's no room), its
+coals roaring while the tinker works and banked low after. E at the forge makes you iron tools, one at
+a time, for the old tools you have:
+
+| Tool | Costs | Does |
+|------|-------|------|
+| iron axe (for the woodcutter's axe) | 3 ore, 1 firewood | chops deadwood 1.6 times as fast |
+| iron pick (for the tinker's pick) | 3 ore, 1 firewood | digs stone and ore 1.6 times as fast |
+| iron fish hook (for the fisher's rod) | 2 ore | fish bite in three quarters of the time |
+
+They add to an enchanted axe or pick (twice as fast) and to the angler's charm. `PVC_AUTOFORGE`
+presses E at the forge on frame 30 (test aid).
 
 **The miller.** Once the mill's finished, someone from the first village with no trade (and not the
 tinker; a practical or cheerful nature first) becomes its miller (the startup log prints `miller:`). By

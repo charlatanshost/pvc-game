@@ -216,6 +216,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/152_path_lamps.png"><img src="screenshots/thumbs/152_path_lamps.jpg" alt="A dirt footpath through long grass at night, iron lamp posts lit along it, the nearest throwing warm light on the path."></a><br><sub><b>Lamp posts along the paths</b>, put up by the tinker with your ore.</sub></td>
 <td><a href="screenshots/life_sim/153_miller.png"><img src="screenshots/thumbs/153_miller.jpg" alt="The miller in a yellow shirt sweeping with a broom beside the stone mill's door, its water wheel behind them in the lake."></a><br><sub><b>The miller</b> sweeps by the mill and hands you the flour.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/154_forge.png"><img src="screenshots/thumbs/154_forge.jpg" alt="A brick forge with a stone hood and chimney beside the tinker's timber workshop, its bed of coals glowing orange, leather bellows on one side and a quench tub on the other."></a><br><sub><b>The forge:</b> iron tools that chop, dig and fish better.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

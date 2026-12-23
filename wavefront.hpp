@@ -521,7 +521,14 @@ class WavefrontPT {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt || (hm[i] != 7 && hm[i] != 17)) return;
       V3 p = o[i] + d[i] * ht[i];
-      if (hm[i] == 17) { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; return; }  // an item (hmm: which): matte
+      if (hm[i] == 17) {  // an item (hmm: which): matte; a glow (the forge's coals) as a spirit's is: albedo squared times a negative metallic
+        const V3 g = itemGlow(p, hmm[i]);
+        const float k = sycl::fmax(g.x, sycl::fmax(g.y, g.z));
+        // (the coals' own colour dark: 0.3 of the glow's hue, so the sun on them doesn't wash them sandy; the glow scaled up to match)
+        if (k > 0.f) { ca[i] = V3{sycl::sqrt(g.x / k), sycl::sqrt(g.y / k), sycl::sqrt(g.z / k)} * 0.3f; huv[i] = {-k / 0.09f, 1.f}; }
+        else { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; }
+        return;
+      }
       if (marked && gWorld.get().humanN > 0 && ca[i].x >= 0.f) return;  // a MakeHuman body: npcHit shaded it (not what's in hand: those are marked -1)
       const CharacterSDF &ch = characterRef(hmm[i]);
 #ifndef PVC_NOREFINE
@@ -716,7 +723,7 @@ class WavefrontPT {
           sycl::float2 uv = mat == 4 ? huv[i] : sycl::float2{0.f, 0.f};
           SurfaceProps sp = mat == 7 || mat == 17 ? SurfaceProps{ca[i], {0, 0, 0}, huv[i].x(), huv[i].y()}  // from charSurface
                                      : surfaceOf<false>(mesh, mat, p, uv.x(), uv.y(), mat == 4 ? hmm[i] : 0);
-          if (mat == 7 && sp.metallic < 0.f) { sp.emissive = mul(sp.albedo, sp.albedo) * -sp.metallic; sp.metallic = 0.f; }  // a glowing body (a spirit's skin, hair: albedo squared keeps its hue)
+          if ((mat == 7 || mat == 17) && sp.metallic < 0.f) { sp.emissive = mul(sp.albedo, sp.albedo) * -sp.metallic; sp.metallic = 0.f; }  // a glowing body (a spirit's skin, hair: albedo squared keeps its hue)
           seasonSurface(sp, mat, p, nn);  // snow (winter)
           if (mat == 8) applyWater(sp, p, rd, nn, t);
           if (gWorld.get().sky.furnace) { sp.albedo = V3{1, 1, 1}; sp.metallic = 0.f; sp.emissive = V3{0, 0, 0}; }  // white furnace test

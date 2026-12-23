@@ -734,7 +734,7 @@ static inline float itemBound(int kind, float scale) {
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
        : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f
-       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -2041,6 +2041,41 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    case 67: { // the forge beside the tinker's workshop (main.cpp Shop::forge), in meters, stoked from the front (+z): a stone hearth with
+               // a bed of coals, a stone hood on two piers and a chimney, leather bellows on a stand at its +x side, a quench tub at -x.
+               // Parts: 0 stone, 1 wood, 2 leather, 3 coals (they glow: itemGlow), 4 iron
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.45f, -0.02f}, {1.15f, 1.5f, 0.52f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sycl::fmax(sdBox(p - V3{0.f, 0.38f, 0.f}, {0.53f, 0.38f, 0.43f}) - 0.02f, -sdBox(p - V3{0.f, 0.86f, 0.06f}, {0.36f, 0.14f, 0.28f})) * u, 0);  // the hearth, its top hollowed
+      {
+        const float lump = 0.012f * sycl::sin(p.x * 31.f + sycl::sin(p.z * 23.f) * 2.f) * sycl::sin(p.z * 29.f - p.x * 7.f);
+        add((sdBox(p - V3{0.f, 0.68f, 0.06f}, {0.35f, 0.05f, 0.27f}) + lump) * u, 3);  // the coals
+      }
+      if (sdBox(p - V3{0.f, 1.85f, -0.12f}, {0.56f, 1.06f, 0.46f}) * u < d) {
+        add(sdBox(V3{sycl::fabs(p.x) - 0.44f, p.y - 1.07f, p.z + 0.3f}, {0.07f, 0.3f, 0.09f}) * u, 0);  // the hood's piers
+        const float hy = sycl::clamp((p.y - 1.37f) / 0.5f, 0.f, 1.f);
+        const float hx = 0.54f - 0.36f * hy, hz = 0.44f - 0.28f * hy;
+        add(sycl::fmax(sycl::fmax(sycl::fabs(p.x) - hx, sycl::fabs(p.z + 0.12f) - hz), sycl::fabs(p.y - 1.62f) - 0.25f) * 0.8f * u, 0);  // the hood, narrowing
+        add(sdBox(p - V3{0.f, 2.35f, -0.12f}, {0.17f, 0.5f, 0.15f}) * u, 0);  // the chimney
+        add(sdBox(p - V3{0.f, 2.87f, -0.12f}, {0.21f, 0.04f, 0.19f}) * u, 0);  // its cap
+      }
+      if (sdBox(p - V3{0.84f, 0.42f, 0.04f}, {0.3f, 0.43f, 0.38f}) * u < d) {
+        add(sdBox(p - V3{0.86f, 0.24f, 0.04f}, {0.07f, 0.24f, 0.07f}) * u, 1);  // the bellows' stand
+        const float tz = sycl::clamp((p.z + 0.3f) / 0.62f, 0.f, 1.f);  // (wide at the back, narrowing to the nozzle at the front... toward the hearth)
+        add(sdEllipsoid(p - V3{0.86f, 0.58f, 0.f}, {0.2f, 0.07f + 0.03f * (1.f - tz), 0.3f}) * u, 2);  // the leather
+        add(sdBox(p - V3{0.86f, 0.66f, 0.f}, {0.21f, 0.015f, 0.32f}) * u, 1);  // the top board
+        add(sdBox(p - V3{0.86f, 0.5f, 0.f}, {0.21f, 0.015f, 0.32f}) * u, 1);   // the bottom board
+        add(sdRoundCone(p, V3{0.86f, 0.58f, 0.3f}, V3{0.56f, 0.6f, 0.3f}, 0.028f, 0.02f) * u, 4);  // the nozzle into the hearth's side
+        add(sdRoundCone(p, V3{0.86f, 0.67f, -0.32f}, V3{0.86f, 0.82f, -0.36f}, 0.02f, 0.02f) * u, 1);  // the handle
+      }
+      if (sdBox(p - V3{-0.86f, 0.24f, 0.08f}, {0.27f, 0.26f, 0.27f}) * u < d) {
+        add(sycl::fmax(sdCyl(p - V3{-0.86f, 0.f, 0.08f}, 0.24f, 0.f, 0.44f), -sdCyl(p - V3{-0.86f, 0.f, 0.08f}, 0.2f, 0.36f, 0.6f)) * u, 1);  // the quench tub
+        add(sdCyl(p - V3{-0.86f, 0.f, 0.08f}, 0.205f, 0.3f, 0.34f) * u, 4);  // the water in it (dark)
+        add(sdRoundCone(p, V3{-0.8f, 0.36f, 0.12f}, V3{-0.62f, 0.78f, 0.24f}, 0.012f, 0.012f) * u, 4);  // tongs left in it
+      }
+      break;
+    }
     case 61: { // an outcrop: three weathered boulders half sunk in the turf, run together (kPlantScale; amt 1: iron ore, rust veins)
       const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
       const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.82f, 0.4f, 0.66f});
@@ -2123,6 +2158,18 @@ static inline V3 itemAlbedo(V3 p, int which) {
   if (which < 0 || which >= is.n) return c;
   const ItemState &it = is.it[which];
   return ((it.kind >= 50 && it.kind <= 54) || it.kind == 25) && it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+}
+// What glows on an item: the forge's coals (shape 67, part 3), mottled and breathing, brighter as amt (0-1: banked to roaring)
+static inline V3 itemGlow(V3 p, int which) {
+  const ItemsState &is = gWorld.get().items;
+  if (which < 0 || which >= is.n || is.it[which].kind != 67) return {0.f, 0.f, 0.f};
+  const ItemState &it = is.it[which];
+  const V3 m = itemLocal(it, p) * kFurnScale;
+  if (m.y < 0.6f || m.y > 0.76f || sycl::fabs(m.x) > 0.37f || sycl::fabs(m.z - 0.06f) > 0.29f) return {0.f, 0.f, 0.f};
+  const float t = gWorld.get().sky.cloudTime;
+  const float n = 0.5f + 0.5f * sycl::sin(m.x * 37.f + sycl::sin(m.z * 29.f) * 2.f + t * 1.3f) * sycl::sin(m.z * 41.f - m.x * 11.f - t * 0.9f);
+  const float k = (0.35f + 0.65f * sycl::clamp(it.amt, 0.f, 1.f)) * (0.08f + 0.92f * n * n * n);
+  return V3{2.f, 0.36f, 0.05f} * k;
 }
 static inline V3 itemAlbedoOf(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
@@ -2218,6 +2265,18 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     const V3 c = it.kind == 64 ? (part == 0 ? V3{0.38f, 0.27f, 0.16f} : part == 1 ? V3{0.06f, 0.06f, 0.065f} : V3{0.8f, 0.6f, 0.18f})
                                : (part == 0 ? V3{0.52f, 0.37f, 0.2f} : part == 1 ? V3{0.07f, 0.07f, 0.075f} : V3{0.4f, 0.28f, 0.15f});
     return it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+  }
+  if (it.kind == 67) {  // the forge: soot-dark stone (blacker up the chimney), wood, leather, coals (dark: their glow is itemGlow), iron
+    if (part == 0) {  // laid in courses of blocks, each its own shade, with dark mortar between; soot up the hood and chimney
+      const V3 m = lq * kFurnScale;
+      const float row = sycl::floor(m.y / 0.19f), along = (sycl::fabs(m.z) > 0.42f ? m.x : m.x + m.z) / 0.27f + 0.5f * row;
+      const float fy = m.y / 0.19f - row, fa = along - sycl::floor(along);
+      const float h = sycl::sin(row * 12.9898f + sycl::floor(along) * 78.233f) * 43758.5453f, v = h - sycl::floor(h);
+      const bool mortar = sycl::fmin(fy, 1.f - fy) < 0.07f || sycl::fmin(fa, 1.f - fa) < 0.05f;
+      const V3 c = mortar ? V3{0.09f, 0.085f, 0.08f} : V3{0.2f, 0.17f, 0.15f} * (0.75f + 0.5f * v);
+      return c * (m.y > 1.35f ? 0.5f : 1.f);
+    }
+    return part == 1 ? V3{0.4f, 0.27f, 0.15f} : part == 2 ? V3{0.32f, 0.18f, 0.1f} : part == 3 ? V3{0.06f, 0.04f, 0.035f} : V3{0.07f, 0.07f, 0.075f};
   }
   if (it.kind == 66) {  // the workshop: stone, planks (each board its own shade), shingles, iron
     if (part == 1) {
@@ -3493,7 +3552,7 @@ template <bool kChars = true>
 static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float tu, float tv, int meshMat) {
   if (mat == 4) return evalMaterial(mesh.mats, meshMat, tu, tv);
   if (kChars && mat == 7) return characterSurface(characterRef(meshMat), p);
-  if (kChars && mat == 17) return {itemAlbedo(p, meshMat), {0, 0, 0}, 0.f, 1.f};  // an item (meshMat: which)
+  if (kChars && mat == 17) return {itemAlbedo(p, meshMat), itemGlow(p, meshMat), 0.f, 1.f};  // an item (meshMat: which)
   SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
   // rain: wet ground, rock and bark get darker with a faint glossy coat
   const float wet = gWorld.get().sky.wet;
