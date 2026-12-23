@@ -57,7 +57,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | V | third / first person |
 | Tab | character customizer (game pauses) |
 | K | random new look for the character |
-| R | new game: all orbs back, timer and discoveries reset |
+| R | new game: all orbs back, timer and discoveries reset (not in the open world, which has the game menu's New game) |
 | J | the villager book: your errands and everyone you've met down the left, the one chosen in full on the right (W/S or the arrows choose, E follows the one chosen on the compass, Q changes the order, J closes); A/D turn to your life goals (W/S choose, E pursues the one chosen) |
 | Q | beside a piece of furniture or a yard piece you made: pick it up (the only way to pick up a chair or garden bench, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
@@ -65,7 +65,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces, then to the inventions, 1-2); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
-| F5 / F9 | save / load the game (it is also saved when you quit and continued when you start) |
+| F5 / F9 | save / load the game (it is also saved when you quit, each morning, and when you sleep) |
 | P | path tracing / fast raymarch preview |
 | N | denoiser on/off |
 | U | temporal upscaling on/off (compare with native) |
@@ -77,9 +77,19 @@ Pick a window that fits your screen (the title bar needs some room too).
 | O | path tracer: wavefront / legacy megakernel |
 | T | pause/resume animation (paused + denoiser = converges to a clean image) |
 | = / - | more / fewer samples per pixel (default 1) |
-| Esc | quit (saves the game) |
+| Esc | the open world: closes what's open (the customizer, the book, a menu), else pauses with the game menu (below); elsewhere: quit (saves the game) |
 
-**HUD:** your life goal's next step top left (in the open world; the orb count and timer elsewhere), controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Saves go to `saves/game_<scene>.txt` (delete it to start over).
+**HUD:** your life goal's next step top left (in the open world; the orb count and timer elsewhere), controls bottom left. The compass at the top shows the half circle ahead: N/E/S/W, green ticks for orbs still out there (the nearest one larger, with its distance below), and squares for points of interest (grey, yellow once discovered). Face one to see its name and distance. Walk within 12 m of one to discover it. Elsewhere than the open world, saves go to `saves/game_<scene>.txt` (delete it to start over).
+
+**The game menu (open world):** the game starts at a title screen over the village green:
+- **Continue** plays your most recent save (its name, season and day are shown under it).
+- **New game** asks your name, then opens the customizer to make your character. Tab (or Esc) when you're done starts the game, and it is saved at once.
+- **Load game** lists your saves, the latest first, with the season, day and time in each, and when you last played it. W/S or the mouse choose, Enter loads, Del (or X) deletes after asking (Y deletes, N keeps it).
+- **Controls** lists the keys. **Quit** ends the game.
+
+Esc in play pauses the world with Resume, Save, Load game, Controls, Main menu (saves, then back to the title) and Quit (saves). The game also saves itself each morning, when you sleep and when you quit.
+
+Each save is a folder, `saves/<world>/<name>-<n>/` (for the island, `saves/open/`): `game.txt` (the world), `character.txt` (your look) and `game.txt.portraits` (the villagers' faces). The first time the menu runs, a save from before it (`saves/game_open.txt` and `saves/character.txt`) is copied in as "Your first game"; the old files are left where they were.
 
 **Character customizer (Tab):**
 Six tabs, in two rows:
@@ -180,6 +190,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CHARSET` | unset | `key value;key value` or `key:value,key:value`: set character-file keys (e.g. `weight:1,freckles:0.8,mole:1`); test views |
 | `PVC_CHAR_VOXEL` | `0.006` | character bake voxel size in meters |
 | `PVC_NEWGAME` | unset | `1`: don't continue the saved game at start |
+| `PVC_NOMENU` | unset | `1`: no game menu in the open world: straight into `saves/game_open.txt`, as before the menu (Esc quits) |
+| `PVC_MENU` | unset | test aid: show one of the game menu's screens in a test run: `title`, `load`, `name`, `pause` or `controls` (with `PVC_SAVE` set, and `PVC_SAVES` for the saves listed) |
+| `PVC_SAVES` | `saves/<world>` | the folder of the game menu's saves (tests: `tests/golden/menu_saves`) |
+| `PVC_NOW` | unset | test aid: the time (Unix seconds) the save list counts "today" and "yesterday" from |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
 | `PVC_DAY_MINUTES` | `20` | real minutes per game day (the golden tests and screenshots use 12, the old length) |

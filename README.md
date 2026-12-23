@@ -226,6 +226,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/158_magic_pieces.png"><img src="screenshots/thumbs/158_magic_pieces.jpg" alt="Inside your house: a standing oval mirror in a gilt frame beside the stove, and a violet crystal ball glowing on a wooden pedestal by the bed."></a><br><sub><b>A crystal ball and a magic mirror</b>, made at the workbench once you can enchant.</sub></td>
 <td><a href="screenshots/life_sim/159_magic_mirror.png"><img src="screenshots/thumbs/159_magic_mirror.jpg" alt="Standing at the magic mirror: 'The mirror shows Anton: counts you a friend - and wonders if you'll ever ask them out. They're content. They'd love a wool scarf.'"></a><br><sub><b>The magic mirror:</b> what a villager really thinks of you.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/160_title_menu.png"><img src="screenshots/thumbs/160_title_menu.jpg" alt="The title screen: Oakhollow, A village life, with Continue (Mara - Autumn 6, year 1), New game, Load game, Controls and Quit on a dark panel beside the village green."></a><br><sub><b>The title screen:</b> continue your latest save, or start a new life: name yourself, then make your character</sub></td>
+<td><a href="screenshots/life_sim/161_load_game.png"><img src="screenshots/thumbs/161_load_game.jpg" alt="The Load game list: Mara (Autumn 6, year 1, today), Tobias Fenwick (Spring 4) and Your first game (Summer 7, year 2), with Enter Load, Del Delete and Esc Back."></a><br><sub><b>Your saves:</b> as many as you like, each its own world and character; Esc in play pauses with Save, Load and Main menu</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
@@ -260,8 +264,9 @@ tools/get_makehuman.sh  # once (about 1 GB to fetch, 2 GB on disk; CC0 and CC-BY
 
 Without the MakeHuman data, people are drawn as the game's own rounded figures.
 
-Move with **W A S D**, look by dragging the mouse, **E** to talk or use things, **Tab** for the
-character customizer, **F5 / F9** to save / load. All keys and options are in the [guide](docs/GUIDE.md#controls).
+The open world starts at a title screen: continue your latest save, start a new game (name yourself and
+make your character), or load any of your saves. Move with **W A S D**, look by dragging the mouse, **E** to talk
+or use things, **Tab** for the character customizer, **Esc** for the game menu, **F5 / F9** to save / load. All keys and options are in the [guide](docs/GUIDE.md#controls).
 
 ## How it works
 

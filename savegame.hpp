@@ -2,6 +2,7 @@
 // Written on F5 and when the game exits; read on F9 and when the game starts
 // (PVC_NEWGAME=1 starts fresh). Test runs (PVC_DUMP) never read or write it.
 #pragma once
+#include <ctime>
 #include "game.hpp"
 #include "errand.hpp"
 #include "pet.hpp"
@@ -17,6 +18,7 @@ struct SaveData {
   float yaw = 0.f, pitch = 0.f;
   uint32_t discovered = 0;  // bit k: points of interest k found
   int day = 0;              // days since the game started
+  std::string player;       // your name (the game menu's new game asks it; "" in older saves)
   Village village;          // errand, favors, news, what each villager remembers
   std::vector<std::pair<int, int>> picked;  // forage spots picked (spot, day) that haven't grown back
   std::vector<std::pair<float, float>> work; // the work to see, in placing order (main.cpp WorkThing): amount, day sown
@@ -44,6 +46,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "hour %.3f\nweather %d\nfly %d\nthirdperson %d\nview %.4f %.4f\ndiscovered %u\n", d.hour, d.weather, d.fly,
           d.thirdPerson, d.yaw, d.pitch, d.discovered);
   fprintf(f, "day %d\n", d.day);
+  if (!d.player.empty()) fprintf(f, "player %s\n", d.player.c_str());
+  fprintf(f, "saved %lld\n", (long long)time(nullptr));  // (when: the game menu's list of saves)
   for (auto &[k, pd] : d.picked) fprintf(f, "picked %d %d\n", k, pd);
   for (auto &[amt, sown] : d.work) fprintf(f, "work %.2f %.4f\n", amt, sown);
   for (float a : d.piles) fprintf(f, "pile %.2f\n", a);
@@ -249,6 +253,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
     } else if (!strcmp(key, "needday")) sscanf(v, "%d", &d.village.needDay);
     else if (!strcmp(key, "meet")) sscanf(v, "%d %d %d", &d.village.meetA, &d.village.meetB, &d.village.meetDay);
     else if (!strcmp(key, "day")) sscanf(v, "%d", &d.day);
+    else if (!strcmp(key, "player")) {  // (the rest of the line: a name may have spaces)
+      std::string n = v; while (!n.empty() && (n[0] == ' ' || n[0] == '\t')) n.erase(0, 1);
+      while (!n.empty() && (n.back() == '\n' || n.back() == '\r' || n.back() == ' ')) n.pop_back();
+      d.player = n.substr(0, 24);
+    }
     else if (!strcmp(key, "pile")) { float a; if (sscanf(v, "%f", &a) == 1) d.piles.push_back(a); }
     else if (!strcmp(key, "work")) { float a, s; if (sscanf(v, "%f %f", &a, &s) == 2) d.work.push_back({a, s}); }
     else if (!strcmp(key, "picked")) { int k, pd; if (sscanf(v, "%d %d", &k, &pd) == 2) d.picked.push_back({k, pd}); }

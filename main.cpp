@@ -31,6 +31,7 @@ using namespace sycl;
 #include "portrait.hpp"
 #include "game.hpp"
 #include "savegame.hpp"
+#include "menu.hpp"
 #include "character.hpp"
 #include "npc.hpp"
 #include "lake.hpp"
@@ -1366,7 +1367,7 @@ int main(int argc, char **argv) {
   int custTab = kTabBody;   // open customizer tab
   float custZoom = 0.f;     // 0 whole body .. 1 face close-up (FACE and HAIR tabs)
   std::string custStatus = "TAB OR DONE: BACK TO THE GAME";
-  const std::string charPath = getenv("PVC_CHARACTER") ? getenv("PVC_CHARACTER") : "saves/character.txt";  // also where SAVE writes
+  std::string charPath = getenv("PVC_CHARACTER") ? getenv("PVC_CHARACTER") : "saves/character.txt";  // also where SAVE writes (a save of the game menu's: its own)
   // The player character: K randomizes it, V switches first/third person.
   CharacterParams charParams;
   if (loadCharacter(charParams, charPath)) printf("Character: loaded %s\n", charPath.c_str());
@@ -1496,7 +1497,22 @@ int main(int argc, char **argv) {
   // saved games (savegame.hpp): F5 saves, F9 loads; saved on exit, loaded at start (PVC_NEWGAME=1: fresh)
   // PVC_SAVE=path: use that file instead (also in test runs, which otherwise never touch saves)
   const bool saveOn = game && (!getenv("PVC_DUMP") || getenv("PVC_SAVE"));
-  const std::string savePath = getenv("PVC_SAVE") ? getenv("PVC_SAVE") : saveGamePath();
+  // The game menu (menu.hpp): a title screen at the start, a pause menu on Esc, named saves (a folder each: the
+  // world, your look, the portraits). Real play only: test runs keep PVC_SAVE's one file. PVC_MENU=title, load,
+  // name, pause or controls shows one in a test run (PVC_SAVES: the folder of saves it lists).
+  const char *menuTest = getenv("PVC_MENU");
+  const bool menusOn = saveOn && openWorld && ((!getenv("PVC_SAVE") && !getenv("PVC_DUMP") && !getenv("PVC_NOMENU")) || menuTest);
+  enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete };
+  int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
+  bool menuScenic = false;       // the title's own view (no game going behind it)
+  bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
+  bool inSlot = false;           // playing one of the menu's saves (its folder has your look too)
+  bool newGameChar = false;      // a new game: making your character (TAB or Esc: done, and saved)
+  std::string menuName;          // the name being typed for a new game
+  std::vector<SaveSlot> slots;   // the saves, most recently played first
+  std::string playerName;        // yours (in the save)
+  const std::string slotRoot = savesDir(getenv("PVC_SCENE") ? getenv("PVC_SCENE") : "");
+  std::string savePath = getenv("PVC_SAVE") ? getenv("PVC_SAVE") : menusOn ? std::string() : saveGamePath();  // ("": no game chosen yet)
   uint32_t discovered = 0;          // points of interest found (bit per poi)
   int day = 0;                      // days since the game started (the clock passing midnight)
   int weatherDay = 0;               // the day the weather was last chosen (errand.hpp dayWeather: a new day's each morning)
@@ -2856,8 +2872,11 @@ int main(int argc, char **argv) {
     }
   }
   auto saveGame = [&]() {
+    if (savePath.empty()) return false;  // (the game menu: no game chosen yet)
     if (crowd) village.base = crowd->baseCount();
     SaveData d;
+    d.player = playerName;
+    if (inSlot) saveCharacter(charParams, charPath);  // (a save of the menu's keeps your look with it)
     d.g = *gameHost; d.hour = hour; d.weather = weather; d.fly = fly; d.thirdPerson = thirdPerson;
     d.yaw = cam.yaw; d.pitch = cam.pitch; d.discovered = discovered; d.village = village; d.day = day;
     for (size_t k = 0; k < forage.picked.size(); ++k)
@@ -3331,8 +3350,8 @@ int main(int argc, char **argv) {
     gameQ.memcpy(gameDev, &d.g, sizeof(GameState)).wait();
     gameQ.memcpy(gWorld, &d.g.alive, sizeof(uint32_t), offsetof(WorldState, orbAlive)).wait();
     *gameHost = d.g;
-    hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson;
-    cam.yaw = std::remainder(d.yaw, 6.2831853f); cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day; weatherDay = day;
+    hour = d.hour; weather = d.weather; cover = kWeather[weather]; fly = d.fly; thirdPerson = d.thirdPerson; playerName = d.player;
+    cam.yaw = std::remainder(d.yaw, 6.2831853f); cam.pitch = d.pitch; discovered = d.discovered; day = d.day; workDay = day; weatherDay = day; autoSaveDay = day;
     std::fill(forage.picked.begin(), forage.picked.end(), -1);
     for (auto &[k, pd] : d.picked) if (k >= 0 && size_t(k) < forage.picked.size()) forage.picked[size_t(k)] = pd;
     if (d.work.size() == workThings.size())  // (placed the same way every run; a different count: a different island, start fresh)
@@ -3365,8 +3384,17 @@ int main(int argc, char **argv) {
     }
   jobs0 = village.jobs; jobPlace0 = jobPlace;
   syncKids(true);
-  if (saveOn && !getenv("PVC_NEWGAME") && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
+  if (saveOn && !getenv("PVC_NEWGAME") && !savePath.empty() && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   else settleAge(false);
+  if (menusOn) {  // the game menu: the save from before it becomes the first in the list; the title screen
+    if (!getenv("PVC_SAVES") && adoptOldSave(slotRoot, saveGamePath(), "saves/character.txt")) printf("Game: your save is now %s/first-1\n", slotRoot.c_str());
+    slots = listSlots(slotRoot);
+    const std::string mt = menuTest ? menuTest : "title";
+    menu = mt == "load" ? kMenuLoad : mt == "name" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : kMenuTitle;
+    menuScenic = savePath.empty() || (menuTest && mt != "pause");  // (test views: the title's, over its view)
+    menuBack = menuScenic ? kMenuTitle : kMenuPause;
+    if (menu == kMenuName) menuName = "Mara";
+  }
   if (openWorld && crowd) {  // the village's tinker (errand.hpp tinkerOf): who teaches the inventions
     village.tinker = village.tinkerOf(villageCtx());
     if (village.tinker >= 0) printf("tinker: %s (villager %d)\n", crowd->name(village.tinker), village.tinker);
@@ -3734,6 +3762,208 @@ int main(int argc, char **argv) {
   int cur = 0;
   bool running = true, first = true;
 
+  // ---- the game menu (menu.hpp): what its keys and buttons do ----
+  enum { kItContinue, kItNew, kItLoad, kItControls, kItQuit, kItResume, kItSave, kItMain };
+  auto menuItems = [&]() {
+    std::vector<int> v;
+    if (menu == kMenuTitle) { if (!slots.empty()) v.push_back(kItContinue); v.push_back(kItNew); if (!slots.empty()) v.push_back(kItLoad); v.push_back(kItControls); v.push_back(kItQuit); }
+    else if (menu == kMenuPause) v = {kItResume, kItSave, kItLoad, kItControls, kItMain, kItQuit};
+    return v;
+  };
+  auto openMenu = [&](int m) {
+    if (m == kMenuLoad || m == kMenuTitle) slots = listSlots(slotRoot);
+    if (m == kMenuLoad && menu != kMenuDelete) menuBack = menu;
+    if (m == kMenuControls) menuBack = menu;
+    menu = m; menuSel = 0;
+    std::fill(keys, keys + 256, false);
+    typing = naming = false; bookOpen = craftOpen = charmOpen = spellOpen = emoteMode = false;
+  };
+  auto endMagicNow = [&]() {  // (a load or new game: a body swap and a come hither end at once)
+    if (swapNpc >= 0 && crowd) crowd->setLook(swapNpc, swapTheirs);
+    if (callWho >= 0 && crowd) crowd->setApproach(callWho, false);
+    swapNpc = callWho = -1; lightT = sparkT = floatT = 0.f; talkNpc = -1;
+  };
+  auto useSlot = [&](const std::string &dir) { savePath = dir + "/game.txt"; charPath = dir + "/character.txt"; inSlot = true; };
+  auto upperName = [](std::string n) { for (char &c : n) c = char(toupper((unsigned char)c)); return n; };
+  auto loadSlot = [&](const SaveSlot &sl) {
+    endMagicNow();
+    useSlot(sl.dir);
+    loadCharacter(charParams, charPath);
+    if (!loadGame(false)) return false;
+    menu = kMenuNone; menuScenic = false; menuReset = true;
+    say(playerName.empty() ? std::string("WELCOME BACK") : "WELCOME BACK, " + upperName(playerName), 3.f);
+    return true;
+  };
+  auto startNew = [&](const std::string &name) {
+    endMagicNow();
+    const std::string dir = newSlotDir(slotRoot, name);
+    if (!makeDirs(dir)) { say("COULD NOT MAKE " + upperName(dir)); return; }
+    useSlot(dir); playerName = name;
+    restart = true; hour = 8.f; weather = 0; cover = kWeather[0]; autoSaveDay = 0;
+    charParams = randomCharacter(++charSeed * 2654435761u);
+    customizing = newGameChar = true; wardrobeOpen = false; custCamYaw = cam.yaw; previewSpin = 0.f;
+    custStatus = "MAKE YOUR CHARACTER - TAB WHEN YOU'RE DONE";
+    menu = kMenuNone; menuScenic = false; menuReset = true;
+  };
+  auto menuDo = [&](int item) {
+    switch (item) {
+      case kItContinue: if (!slots.empty()) loadSlot(slots[0]); break;
+      case kItNew: menu = kMenuName; menuName.clear(); break;
+      case kItLoad: openMenu(kMenuLoad); break;
+      case kItControls: openMenu(kMenuControls); break;
+      case kItQuit: running = false; break;
+      case kItResume: menu = kMenuNone; break;
+      case kItSave: if (saveGame()) menu = kMenuNone; break;
+      case kItMain: saveGame(); endMagicNow(); savePath.clear(); menuScenic = true; menuReset = true; openMenu(kMenuTitle); break;
+    }
+  };
+  auto menuKey = [&](KeySym ks, char ch) {  // a key while a menu is open
+    const bool up = ks == XK_w || ks == XK_Up, dn = ks == XK_s || ks == XK_Down;
+    const bool ok = ks == XK_Return || ks == XK_KP_Enter || ks == XK_space || ks == XK_e;
+    if (menu == kMenuName) {
+      if (ks == XK_Escape) menu = menuScenic ? kMenuTitle : kMenuPause;
+      else if (ks == XK_Return || ks == XK_KP_Enter) { std::string n = menuName; while (!n.empty() && n.back() == ' ') n.pop_back(); if (!n.empty()) startNew(n); }
+      else if (ks == XK_BackSpace) { if (!menuName.empty()) menuName.pop_back(); }
+      else if (menuName.size() < 20 && (isalpha((unsigned char)ch) || (!menuName.empty() && (ch == ' ' || ch == '-' || ch == '\'')))) menuName += menuName.empty() ? char(toupper((unsigned char)ch)) : ch;
+      return;
+    }
+    if (menu == kMenuDelete) {
+      if (ks == XK_y && size_t(menuSel) < slots.size()) { deleteSlot(slots[size_t(menuSel)]); slots = listSlots(slotRoot); menuSel = std::min(menuSel, std::max(0, int(slots.size()) - 1)); }
+      if (ks == XK_y || ks == XK_n || ks == XK_Escape) menu = slots.empty() ? menuBack : kMenuLoad;
+      return;
+    }
+    if (menu == kMenuControls) { if (ks == XK_Escape || ok) menu = menuBack; return; }
+    if (menu == kMenuLoad) {
+      const int n = int(slots.size());
+      if (ks == XK_Escape) menu = menuBack;
+      else if (n == 0) return;
+      else if (up) menuSel = (menuSel + n - 1) % n;
+      else if (dn) menuSel = (menuSel + 1) % n;
+      else if (ok) loadSlot(slots[size_t(menuSel)]);
+      else if (ks == XK_Delete || ks == XK_x) menu = kMenuDelete;
+      return;
+    }
+    const std::vector<int> it = menuItems();
+    const int n = int(it.size());
+    if (ks == XK_Escape) { if (menu == kMenuPause) menu = kMenuNone; return; }
+    if (up) menuSel = (menuSel + n - 1) % n;
+    else if (dn) menuSel = (menuSel + 1) % n;
+    else if (ok) menuDo(it[size_t(menuSel)]);
+  };
+  int menuClick = -1;  // a menu row clicked (drawn after the frame's input: done at the next)
+  auto drawMenu = [&](UiList &L, UiBuilder &ui) {
+    const int u = uiUnit;
+    // one row: highlighted when chosen (the mouse over it chooses it), clicked: done next frame
+    auto row = [&](int i, int x, int y, int w, int h, const char *label, const char *sub, const char *right = nullptr) {
+      if (ui.hover(x, y, w, h)) { menuSel = i; if (mouse.pressed) menuClick = i; }
+      const bool sel = i == menuSel;
+      if (sel) { L.round(x, y, w, h, 2 * u, 0x34567a, 0x24405e, 235, std::max(1, u / 2), 0x7aa8d8, 200); L.rect(x + 2 * u, y + 3 * u, std::max(2, u), h - 6 * u, uicol::kGold); }
+      const int ty = sub ? y + (h - 17 * u) / 2 : y + (h - 7 * u) / 2;
+      L.bold(x + 6 * u, ty, u, label, sel ? 0xffffff : uicol::kText);
+      if (sub) L.text(x + 6 * u, ty + 10 * u, u, sub, sel ? 0xc8d4e4 : uicol::kMuted);
+      if (right) L.text(x + w - 5 * u - UiList::textWidth(right, u), ty, u, right, uicol::kMuted);
+    };
+    auto footer = [&](int x, int y, std::initializer_list<std::pair<const char *, const char *>> hs, bool backed = true) {
+      int w = 0; for (auto &h : hs) w += UiList::hintWidth(u, h.first, h.second) + 6 * u;
+      if (backed) L.panel(x, y - 3 * u, w + 2 * u, 14 * u, 200);  // (over a bright view: readable)
+      x += 4 * u;
+      for (auto &h : hs) x += L.hint(x, y, h.first, h.second, 0xc8d0dc) + 6 * u;
+    };
+    auto slotName = [](const SaveSlot &sl) { return sl.player.empty() ? std::string("Your first game") : sl.player; };
+    auto slotSub = [](const SaveSlot &sl) {
+      char t[16]; snprintf(t, sizeof t, "  %02d:%02d", int(sl.hour), int(std::fmod(sl.hour, 1.f) * 60.f));
+      return slotWhen(sl.day, kSeasonDays) + t;
+    };
+    const std::string village0 = crowd && crowd->groups() > 0 && !crowd->group(0).name.empty() ? crowd->group(0).name : std::string("The Village");
+    if (!menuScenic || menu == kMenuPause) L.rect(0, 0, W, H, 0x05070c, 120);  // (the game behind: dimmed)
+    if (menu == kMenuTitle) {
+      const int pw = 150 * u, x = std::max(12, W / 14), ts = std::min(2 * u, UiFont::kScales);
+      L.shadow(0, 0, x + pw, H, 0, 24 * u, 90);
+      L.round(0, 0, x + pw, H, 0, 0x101622, 0x0a0e16, 185);
+      int y = std::min(H / 5, H - 200 * u);  // (a small window: higher up, room for the rows)
+      y = std::max(y, 12 * u);
+      L.bold(x + 6 * u, y, ts, village0.c_str(), 0xffffff);
+      y += 7 * ts + 5 * u;
+      L.text(x + 6 * u, y, u, "A village life", uicol::kGold);
+      y += 14 * u; L.rule(x + 6 * u, y, pw - 16 * u); y += 8 * u;
+      const std::vector<int> it = menuItems();
+      for (size_t k = 0; k < it.size(); ++k) {
+        static const char *kLabel[] = {"Continue", "New game", "Load game", "Controls", "Quit"};
+        std::string sub;
+        if (it[k] == kItContinue && !slots.empty()) sub = slotName(slots[0]) + "  -  " + slotWhen(slots[0].day, kSeasonDays);
+        const int h = sub.empty() ? 16 * u : 24 * u;
+        row(int(k), x, y, pw - 10 * u, h, kLabel[it[k]], sub.empty() ? nullptr : sub.c_str());
+        y += h + 3 * u;
+      }
+      footer(x + 2 * u, std::max(H - 22 * u, y + 8 * u), {{"W S", "Choose"}, {"ENTER", "Select"}}, false);
+    } else if (menu == kMenuPause) {
+      const int pw = 130 * u, ph = 30 * u + 6 * 19 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+      L.panel(x, y0, pw, ph, 235);
+      L.bold(x + 8 * u, y0 + 7 * u, u, "Paused", uicol::kGold);
+      if (!playerName.empty()) L.text(x + pw - 8 * u - UiList::textWidth(playerName.c_str(), u), y0 + 7 * u, u, playerName.c_str(), uicol::kMuted);
+      int y = y0 + 22 * u;
+      static const char *kLabel[] = {"", "", "Load game", "Controls", "Quit", "Resume", "Save", "Main menu"};
+      const std::vector<int> it = menuItems();
+      for (size_t k = 0; k < it.size(); ++k) { row(int(k), x + 4 * u, y, pw - 8 * u, 16 * u, kLabel[it[k]], nullptr); y += 19 * u; }
+      footer(x, y0 + ph + 8 * u, {{"ESC", "Resume"}});
+    } else if (menu == kMenuLoad || menu == kMenuDelete) {
+      const int pw = 240 * u, rows = std::min<int>(7, std::max<int>(1, int(slots.size()))), rh = 24 * u;
+      const int ph = 32 * u + rows * (rh + 3 * u), x = (W - pw) / 2, y0 = (H - ph) / 2;
+      L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+      L.panel(x, y0, pw, ph, 235);
+      L.bold(x + 8 * u, y0 + 7 * u, u, "Load game", uicol::kGold);
+      char cnt[32]; snprintf(cnt, sizeof cnt, slots.size() == 1 ? "%zu save" : "%zu saves", slots.size());
+      L.text(x + pw - 8 * u - UiList::textWidth(cnt, u), y0 + 7 * u, u, cnt, uicol::kMuted);
+      int y = y0 + 22 * u;
+      if (slots.empty()) L.text(x + 8 * u, y + 8 * u, u, "No saved games yet.", uicol::kMuted);
+      const int first = std::clamp(menuSel - rows + 1, 0, std::max(0, int(slots.size()) - rows));
+      for (int k = first; k < std::min<int>(int(slots.size()), first + rows); ++k) {
+        const SaveSlot &sl = slots[size_t(k)];
+        const std::string nm = slotName(sl), sb = slotSub(sl), pl = slotPlayed(sl.played);
+        if (menu == kMenuDelete && k != menuSel) { y += rh + 3 * u; continue; }
+        row(k, x + 4 * u, y, pw - 8 * u, rh, nm.c_str(), sb.c_str(), pl.c_str());
+        y += rh + 3 * u;
+      }
+      if (int(slots.size()) > rows) {  // (more above or below: a thin bar at the right)
+        const int bh = std::max(6 * u, (ph - 30 * u) * rows / int(slots.size())), by = y0 + 22 * u + (ph - 30 * u - bh) * first / std::max(1, int(slots.size()) - rows);
+        L.round(x + pw - 3 * u, by, u, bh, u / 2 + 1, uicol::kPanelEdge, uicol::kPanelEdge, 220);
+      }
+      if (menu == kMenuDelete && size_t(menuSel) < slots.size()) {
+        const std::string q = "Delete " + slotName(slots[size_t(menuSel)]) + "'s save for good?";
+        const int qw = std::max(UiList::textWidth(q.c_str(), u, 1), UiList::hintWidth(u, "Y", "Delete") * 2 + 6 * u) + 16 * u, qh = 34 * u;
+        const int qx = (W - qw) / 2, qy = y0 + ph / 2 - qh / 2;
+        L.shadow(qx, qy + 2 * u, qw, qh, 4 * u, 10 * u, 160);
+        L.panel(qx, qy, qw, qh, 245, 0x3a2230, 0x22141c);
+        L.bold(qx + 8 * u, qy + 7 * u, u, q.c_str(), 0xffffff);
+        footer(qx + 8 * u, qy + 20 * u, {{"Y", "Delete"}, {"N", "Keep it"}});
+      } else footer(x, y0 + ph + 8 * u, {{"ENTER", "Load"}, {"DEL", "Delete"}, {"ESC", "Back"}});
+    } else if (menu == kMenuName) {
+      const int pw = 180 * u, ph = 62 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+      L.panel(x, y0, pw, ph, 235);
+      L.bold(x + 8 * u, y0 + 7 * u, u, "A new life", uicol::kGold);
+      L.text(x + 8 * u, y0 + 20 * u, u, "What's your name?", uicol::kText);
+      L.round(x + 8 * u, y0 + 32 * u, pw - 16 * u, 18 * u, 2 * u, 0x0c1018, 0x141a26, 240, std::max(1, u / 2), 0x7aa8d8, 200);
+      const int nw = L.bold(x + 13 * u, y0 + 37 * u, u, menuName.empty() ? " " : menuName.c_str(), 0xffffff);
+      if ((frames / 20) % 2 == 0) L.rect(x + 13 * u + (menuName.empty() ? 0 : nw) + u, y0 + 36 * u, std::max(1, u / 2) + 1, 9 * u, 0xffffff);
+      footer(x, y0 + ph + 8 * u, {{"ENTER", "Begin"}, {"ESC", "Back"}});
+    } else if (menu == kMenuControls) {
+      static const std::pair<const char *, const char *> kKeys[] = {
+          {"WASD", "Move"}, {"MOUSE", "Look (drag)"}, {"SHIFT", "Run"}, {"SPACE", "Jump"}, {"F", "Fly"}, {"V", "First / third person"},
+          {"E", "Talk, use, sit"}, {"Q", "Pick up, gather"}, {"1-9", "Choose (talking, menus)"}, {"J", "Your book"}, {"Z", "Emotes"}, {"TAB", "Your character"},
+          {"C", "Charms"}, {"M", "Magic (once awake)"}, {"[ ]", "Time of day"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load last save"}, {"ESC", "Menu"}};
+      const int n = int(sizeof kKeys / sizeof kKeys[0]), half = (n + 1) / 2, colW = 125 * u;
+      const int pw = 2 * colW + 16 * u, ph = 26 * u + half * 13 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+      L.panel(x, y0, pw, ph, 235);
+      L.bold(x + 8 * u, y0 + 7 * u, u, "Controls", uicol::kGold);
+      for (int k = 0; k < n; ++k) L.hint(x + 8 * u + (k / half) * colW, y0 + 22 * u + (k % half) * 13 * u, kKeys[k].first, kKeys[k].second, uicol::kText);
+      if (mouse.pressed) menuClick = 0;
+      footer(x, y0 + ph + 8 * u, {{"ESC", "Back"}});
+    }
+  };
+
   while (running) {
     bool resetAccum = false, resetHistory = false;
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
@@ -3745,6 +3975,11 @@ int main(int argc, char **argv) {
       if (e.type == KeyPress || e.type == KeyRelease) {
         KeySym ks = XLookupKeysym(&e.xkey, 0);
         bool down = e.type == KeyPress;
+        if (menu != kMenuNone) {  // the game menu has the keys
+          if (down) { char cb[8] = {}; const int n = XLookupString(&e.xkey, cb, sizeof cb - 1, nullptr, nullptr); menuKey(ks, n == 1 ? cb[0] : 0); }
+          if (ks < 256) keys[ks] = false;
+          continue;
+        }
         if (typing) {  // typing to a villager: printable keys, Backspace, Enter says it, Escape goes back
           if (!down) { if (ks < 256) keys[ks] = false; continue; }
           char cb[8] = {};
@@ -3761,7 +3996,13 @@ int main(int argc, char **argv) {
           else if (ks == XK_Return || ks == XK_KP_Enter || ks == XK_Escape) finishName();
           continue;
         }
-        if (ks == XK_Escape) running = false;
+        if (ks == XK_Escape && down && menusOn) {  // Esc: closes what's open, else the pause menu
+          if (customizing) { customizing = wardrobeOpen = false; resetAccum = true; }
+          else if (bookOpen || craftOpen || charmOpen || spellOpen || emoteMode || cookOpen || chestOpen || shelfOpen) bookOpen = craftOpen = charmOpen = spellOpen = emoteMode = cookOpen = chestOpen = shelfOpen = false;
+          else openMenu(kMenuPause);
+          continue;
+        }
+        if (ks == XK_Escape && !menusOn) running = false;
         if (ks == XK_Shift_L || ks == XK_Shift_R) shiftDown = down;
         if (down && ks == XK_bracketleft) { hour -= 0.5f; resetAccum = true; }
         if (down && ks == XK_bracketright) { hour += 0.5f; resetAccum = true; }
@@ -3791,7 +4032,7 @@ int main(int argc, char **argv) {
           resetAccum = true;
         }
         if (down && ks == XK_k) charParams = randomCharacter(++charSeed * 2654435761u);  // (in the open world: your clothes stay, applyWorn)
-        if (down && ks == XK_r) restart = true;
+        if (down && ks == XK_r && !menusOn) restart = true;  // (with the game menu: New game there)
         if (down && ks == XK_F3) showGraph = !showGraph;
         if (down && ks == XK_F5 && saveOn) saveGame();
         if (down && ks == XK_F9 && saveOn) { loadGame(false); resetAccum = resetHistory = true; }
@@ -3825,7 +4066,7 @@ int main(int argc, char **argv) {
       } else if (e.type == ButtonPress && e.xbutton.button == Button1) {
         mouse.x = e.xbutton.x; mouse.y = e.xbutton.y; mouse.down = mouse.pressed = true;
         bool overUi = customizing && mouse.x >= lastUi.x0 && mouse.x < lastUi.x1 && mouse.y >= lastUi.y0 && mouse.y < lastUi.y1;
-        if (!overUi) { dragging = true; lastX = e.xbutton.x; lastY = e.xbutton.y; }
+        if (!overUi && menu == kMenuNone) { dragging = true; lastX = e.xbutton.x; lastY = e.xbutton.y; }
       } else if (e.type == ButtonRelease && e.xbutton.button == Button1) {
         dragging = false; mouse.down = false;
       } else if (e.type == MotionNotify) {
@@ -3845,6 +4086,18 @@ int main(int argc, char **argv) {
     float dt = std::chrono::duration<float>(now - tPrev).count(); tPrev = now;
     frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
+    if (menuClick >= 0) {  // a menu row clicked last frame
+      const int c = menuClick; menuClick = -1;
+      if (menu == kMenuLoad && size_t(c) < slots.size()) { menuSel = c; loadSlot(slots[size_t(c)]); }
+      else if (menu == kMenuTitle || menu == kMenuPause) { const std::vector<int> it = menuItems(); if (size_t(c) < it.size()) menuDo(it[size_t(c)]); }
+      else if (menu == kMenuControls) menu = menuBack;
+    }
+    if (newGameChar && !customizing) {  // a new game: your character made, the game saved
+      newGameChar = false;
+      if (saveGame()) say("WELCOME TO " + upperName(crowd && crowd->groups() > 0 ? crowd->group(0).name : std::string("THE VILLAGE")) + ", " + upperName(playerName), 4.f);
+    }
+    if (menu != kMenuNone && !menuScenic) dt = 0.f;  // (paused: the world waits)
+    if (menuReset) { menuReset = false; resetAccum = resetHistory = true; }
     if (!animPaused) tAnim += dt;
     if (openWorld && dayCycle && !animPaused && !customizing) {
       hour += dt * 24.f / dayLength;
@@ -3858,6 +4111,7 @@ int main(int argc, char **argv) {
     }
     if (hour >= 24.f) ++day;  // (also when [ ] skip past midnight)
     hour = std::fmod(hour + 24.f, 24.f);
+    if (menusOn && menu == kMenuNone && !newGameChar && day != autoSaveDay && hour >= 6.f && hour < 12.f && saveGame()) autoSaveDay = day;  // (each morning)
     // lantern night (errand.hpp): which part of it, and the lanterns: hung in a ring over the fire,
     // then let go one by one to rise and drift away, fading out high up
     static const bool festEveryDay = getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL"));  // test aid: every day
@@ -4206,6 +4460,7 @@ int main(int argc, char **argv) {
         cam.pos = target - f * dist - rgt * side;
         cam.yaw = custCamYaw; cam.pitch = pitch;
       }
+      if (menuScenic && menu != kMenuNone) cam = {{-3.f, 8.5f, 6.f}, -48.f * 0.0174533f, -11.f * 0.0174533f};  // the title's view: the village green
       uint32_t slot = poseSlot++ & 7;
       // your clothes: in winter (snow lying, last frame's season) wrapped up over them; the customizer
       // shows them as they are (and saves those)
@@ -7351,9 +7606,9 @@ int main(int argc, char **argv) {
         if (cr.wearSlot >= 0 || cr.dye >= 0 || cr.sewStyle >= 0) { applyWorn(charParams); resetAccum = true; printf("wardrobe: %s\n", custStatus.c_str()); }
         if (cr.randomize) { charParams = randomCharacter(++charSeed * 2654435761u); if (openWorld) applyWorn(charParams); }
         if (cr.save || cr.done)
-          custStatus = saveCharacter(charParams, charPath) ? "SAVED TO SAVES/CHARACTER.TXT" : "COULD NOT SAVE!";
+          custStatus = saveCharacter(charParams, charPath) ? "SAVED" : "COULD NOT SAVE!";
         if (cr.done) { customizing = wardrobeOpen = false; resetAccum = true; }
-      } else {
+      } else if (menu == kMenuNone) {
         char l0[200], l1[96], l2[96];
         char clock[48] = "";
         if (openWorld && game) snprintf(clock, sizeof clock, "   %s %d  %02d:%02d  %s", kSeasonName[seasonOf(day)], day % kSeasonDays + 1, int(hour), int(std::fmod(hour, 1.f) * 60.f), rain > 0.f && snowCover > 0.3f ? "SNOW" : kWeatherName[weather]);
@@ -7410,7 +7665,7 @@ int main(int argc, char **argv) {
         const std::vector<Hint> r1 = g.won ? std::vector<Hint>{{"R", "Play again"}}
                                    : openWorld ? std::vector<Hint>{{"WASD", "Move"}, {"SHIFT", "Run"}, {"SPACE", "Jump"}, {"F", "Fly"}, {"V", "View"}, {"TAB", "Character"}}
                                                : std::vector<Hint>{{"WASD", "Move"}, {"SPACE", "Jump"}, {"V", "View"}, {"TAB", "Character"}};
-        std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}}
+        std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, menusOn ? Hint{"ESC", "Menu"} : Hint{"R", "New game"}}
                                                : std::vector<Hint>{{"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}};
         if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(potionItem(k)) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); }
         auto rowW = [&](const std::vector<Hint> &r, const char *lead) {
@@ -8538,6 +8793,7 @@ int main(int argc, char **argv) {
           L.rect(cx - 1, cy - 9, 2, 6, 0xffffff); L.rect(cx - 1, cy + 3, 2, 6, 0xffffff);
         }
       }
+      if (menu != kMenuNone) drawMenu(L, ui);
       lastUi.x0 = L.x0; lastUi.y0 = L.y0; lastUi.x1 = L.x1; lastUi.y1 = L.y1;
       renderEv[0] = uiRenderer.draw(dev[cur], W, H);
       if (profile) {  // the UI pass's GPU time (read 4 frames later: no wait)
@@ -8667,7 +8923,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  if (saveOn) { saveGame(); printf("Game: saved %s\n", savePath.c_str()); }
+  if (saveOn && saveGame()) printf("Game: saved %s\n", savePath.c_str());
   q.wait();
   copyQ.wait();
   display.reset();  // join the display thread before tearing down Vulkan
