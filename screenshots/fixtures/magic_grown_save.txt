@@ -1,0 +1,18 @@
+# screenshot fixture (screenshots/render.sh 144_spells, goldens spells_more, spell_prank, spell_home): by Anton on the green, your magic
+# grown: 12 brews, 10 spells cast (every spell learned but the spirits' two), power for the day not yet spent
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+
+day 5
+home 1
+magic 12 0 -1 -1 -1 -1 -1 -1 -1 0
+spells 3 -1 10

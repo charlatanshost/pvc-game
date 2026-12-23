@@ -199,6 +199,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/142_telescope.png"><img src="screenshots/thumbs/142_telescope.jpg" alt="A round eyepiece view of the night sky full of stars, a cloud and a mountain peak at its edge."></a><br><sub><b>Through the telescope:</b> stars, a far galaxy and the moon by night, clouds and a hawk by day.</sub></td>
 <td><a href="screenshots/life_sim/143_brews.png"><img src="screenshots/thumbs/143_brews.jpg" alt="By the village fire, the brew menu's second page lists the featherleaf draught, truth tea, heartmend, the four-leaf tonic, and a ??? to be worked out after 12 brews."></a><br><sub><b>More brews</b> worked out as you brew: run like the wind, leap like a leaf, truth tea, heartmend, a lucky day, the elixir of youth.</sub></td>
+<td><a href="screenshots/life_sim/144_spells.png"><img src="screenshots/thumbs/144_spells.jpg" alt="On the village green by day, the spells menu lists light, growth, homeward, blossom, charm and prank, with a second page."></a><br><sub><b>More spells:</b> homeward, blossom, and with practice charm, prank, sparks and float.</sub></td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/145_sparks.png"><img src="screenshots/thumbs/145_sparks.jpg" alt="The village green at night: villagers raise their arms and cheer as colored light from the sparks spell falls across the path."></a><br><sub><b>Sparks</b> on the green at night, and the neighbours cheer.</sub></td>
 </tr>
 </table>
 

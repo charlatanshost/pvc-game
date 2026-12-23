@@ -396,12 +396,18 @@ constexpr int kBrewAfter[kPotionCount] = {0, 0, 0, 0, 0, 0, 0, 0, 12, 4, 5, 7, 9
 // Hedge magic, stage 2: spells cast with M (main.cpp does what each does). The magic wakes with
 // your first brew; each spell is learned after so many brews (kSpellLearn); casting spends power
 // (kSpellCost), which comes back overnight (Village::refill).
-enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpells };
-[[maybe_unused]] static const char *kSpellName[kSpells] = {"light", "growth", "call the weather", "speak with animals"};
+enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpellHome, kSpellBlossom, kSpellCharm, kSpellPrank, kSpellSpark, kSpellFloat, kSpells };
+[[maybe_unused]] static const char *kSpellName[kSpells] = {"light", "growth", "call the weather", "speak with animals", "homeward", "blossom",
+                                                           "charm", "prank", "sparks", "float"};
 [[maybe_unused]] static const char *kSpellWhat[kSpells] = {"an orb of light ahead of you, for a few minutes", "what's been picked near you grows back",
-                                          "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk"};
-constexpr int kSpellCost[kSpells] = {1, 1, 2, 1};
-constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1};  // brews made (-1: taught by a spirit)
+                                          "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk",
+                                          "home to your door in a whirl of leaves", "wildflowers spring up at your feet, whatever the season",
+                                          "the villager nearest you brightens, and warms to you", "a harmless trick on the villager nearest you",
+                                          "a fountain of colored sparks over your head", "you leap, and drift down slow as thistledown, for a while"};
+constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2};
+constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
+constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10};  // spells cast before you learn it (the craft growing with use)
+constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f;  // how long the sparks and the float last (seconds)
 constexpr int kPowerMax = 3;
 constexpr float kLightSecs = 150.f, kCalmSecs = 180.f;  // how long the light orb and calm animals last (seconds)
 // Magic, stage 3: the spirits. Each is out at night in its own place (main.cpp finds it and
@@ -1399,7 +1405,44 @@ struct Village {
   bool spellKnown(int k) const {
     if (k == kSpellBeasts) return spiritTrust[kSpiritForest] >= 2;
     if (k == kSpellSky) return spiritTrust[kSpiritLake] >= 2;
+    if (k >= 0 && k < kSpells && kSpellCasts[k] >= 0) return magicAwake() && casts >= kSpellCasts[k];
     return k >= 0 && k < kSpells && kSpellLearn[k] >= 0 && brewed >= kSpellLearn[k];
+  }
+  // The spell you've just learned by casting (casts: already counted), else -1
+  int spellLearnedNow() const { for (int k = 0; k < kSpells; ++k) if (kSpellCasts[k] > 0 && kSpellCasts[k] == casts) return k; return -1; }
+  // The charm spell on villager i: 0 they brighten and warm to you (friendship by their taste for
+  // magic), 1 charmed already today. line: how they take it (for the message).
+  std::vector<int> spellOn;  // the day each villager last had a charm or prank cast on them (not saved)
+  int charmSpell(const VillageCtx &c, int i, std::string &line) {
+    if (size_t(i) >= mem.size()) return 1;
+    spellOn.resize(mem.size(), -1);
+    if (spellOn[size_t(i)] == c.day) { line = "already charmed today"; return 1; }
+    spellOn[size_t(i)] = c.day;
+    NpcMemory &m = mem[size_t(i)];
+    const int mt = magicTaste(c.traitOf(i));
+    m.friendship = std::min(100, m.friendship + (mt > 0 ? 4 : mt < 0 ? 1 : 3));
+    addLift(i, float(c.day) * 24.f + c.hour, mt < 0 ? 6 : 12, kMoodHappy);
+    line = mt > 0 ? "beams at you - they felt that, and loved it" : mt < 0 ? "brightens, then frowns, as if they're not sure why" : "brightens, humming to themselves";
+    return 0;
+  }
+  // The prank spell on villager i: 0 they laugh (friendship up), 1 they shrug it off, 2 they're
+  // cross (hurt: kWhyRude), 3 pranked already today. kind: the trick (0-3). line: their reaction.
+  int prankSpell(const VillageCtx &c, int i, int kind, std::string &line) {
+    if (size_t(i) >= mem.size()) return 3;
+    spellOn.resize(mem.size(), -1);
+    if (spellOn[size_t(i)] == c.day) { line = "has had enough magic for one day"; return 3; }
+    spellOn[size_t(i)] = c.day;
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10;
+    const bool laughs = laughDay == c.day || tr == kTraitJoker || tr == kTraitCheerful || tr == kTraitCurious || tr == kTraitDreamy;
+    const bool cross = !laughs && (upset(i) || tr == kTraitGrumpy || tr == kTraitWorrier || tr == kTraitShy);
+    static const char *kLaugh[4] = {"chases their hat, laughing", "squeaks along, giggling", "shakes the petals out of their hair, laughing", "fishes out the frog and laughs till they cry"};
+    static const char *kCross[4] = {"snatches their hat back, scowling", "stops dead, red-faced", "brushes the petals off, not amused", "drops the frog with a shriek - and glares at you"};
+    static const char *kShrug[4] = {"retrieves their hat with a wry smile", "rolls their eyes and squeaks on", "brushes off the petals with a smile", "sets the frog down gently and shakes their head"};
+    if (laughs) { m.friendship = std::min(100, m.friendship + 3); addLift(i, float(c.day) * 24.f + c.hour, 10, kMoodHappy); line = kLaugh[kind & 3]; return 0; }
+    if (cross) { hurtBy(c, i, 9, kWhyRude); line = kCross[kind & 3]; return 2; }
+    line = kShrug[kind & 3];
+    return 1;
   }
   // Which spirit villager i is (-1: a villager); spiritNpc is set by main.cpp as they join.
   int spiritAt(int i) const { for (int k = 0; k < kSpirits; ++k) if (i >= 0 && spiritNpc[k] == i) return k; return -1; }

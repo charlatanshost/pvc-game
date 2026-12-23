@@ -517,7 +517,19 @@ it's in season. Call the weather brings rain on a clear or fair day and the sun 
 with animals keeps deer, foxes and rabbits calm by you for three minutes (they watch you but don't
 run), and the nearest pet within 15 m says what it's thinking. The nearest villager within 14 m
 reacts by nature: those who love magic clap, the wary look uneasy, the rest stare. `PVC_SPELLS=1` opens
-the spells menu on frame 30 and `PVC_AUTOCAST=k` casts spell k on frame 20 (test aids).
+the spells menu on frame 30 (`2`: its second page) and `PVC_AUTOCAST=k` casts spell k (its number below) on frame 20 (test aids).
+
+The spells menu shows 8 to a page; 9 turns it. More spells come with more brews, and the rest with
+practice (spells cast of any kind):
+
+| # | Spell | Learned | Power | Does |
+|---|-------|---------|-------|------|
+| 5 | homeward | 3 brews | 2 | home to just outside your door (once you have a home) |
+| 6 | blossom | 5 brews | 1 | 3 wildflowers into your bag, whatever the season |
+| 7 | charm | 4 spells cast | 1 | the villager nearest you (within 8 m) brightens: friendship up (4 if they love magic, 3, or 1 if they're wary), mood up; once a day each |
+| 8 | prank | 6 spells cast | 1 | a harmless trick on the nearest villager (a gust takes their hat, squeaky shoes, a shower of petals, a frog in their pocket): jokers, the cheerful, the curious and dreamers laugh (friendship up); grumps, worriers, the shy and anyone upset with you are hurt; the rest shrug; with the laughing charm, everyone laughs; once a day each |
+| 9 | sparks | 8 spells cast | 1 | a burst of colored light 3 m ahead of you for 7 s; villagers within 25 m cheer (the wary stare) |
+| 10 | float | 10 spells cast | 2 | you leap, then for 25 s you jump high and fall as slowly as thistledown: glide off a hilltop |
 
 **The forest spirit.** Once your magic wakes, villagers who like magic (or don't mind it) and know you
 tell you the old story: a light walks in the woods by night, which way from the village, and what it

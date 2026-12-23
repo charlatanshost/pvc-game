@@ -862,6 +862,10 @@ int main(int argc, char **argv) {
   int charmPick = -1;           // the charm chosen (a brew's number), to use this frame
   bool spellOpen = false;  // M: your spells
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
+  float sparkT = 0.f; V3 sparkAt{};  // the sparks spell: seconds left, where they rise from
+  float floatT = 0.f;                // the float spell: seconds left
+  bool warp = false; V3 warpTo{};    // homeward: the player moved there before the next game step
+  int spellPg = 0, spellPick = -1;   // the spells menu's page; the spell chosen (its number), to cast this frame
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
   // gone for the night (you ran at it); the one out by you now (spiritK), where it is, within reach of E
   bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99};
@@ -3433,7 +3437,7 @@ int main(int argc, char **argv) {
         }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
-        if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
+        if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; spellPg = 0; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -3543,12 +3547,22 @@ int main(int argc, char **argv) {
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
       if (village.featherDay == day) { in.jumpV = 11.f; in.gravity = 9.f; }  // the featherleaf draught: high, and down like a leaf
+      if (floatT > 0.f) { in.jumpV = 9.f; in.gravity = 2.2f; floatT = std::max(0.f, floatT - in.dt); }  // the float spell: up, and down slow as thistledown
       jumpPressed = false;
       gameTick(gameQ, gameDev, in);
       tickEv = gameQ.memcpy(gameNext, gameDev, sizeof(GameState));
       tickPending = true;
     };
     if (game) {
+      if (warp && gameHost) {  // homeward: move the player (the game state on the device, between steps)
+        warp = false;
+        dropTick();
+        GameState g = *gameHost;
+        g.pos = warpTo; g.vel = V3{0.f, 0.f, 0.f}; g.camPos = warpTo;
+        gameQ.memcpy(gameDev, &g, sizeof(GameState)).wait();
+        *gameHost = g;
+        cam.yaw = std::atan2(homeOut.x, homeOut.z) + 3.14159265f;  // (the view from behind you, facing your door)
+      }
       if (restart) {
         restart = false;
         dropTick();
@@ -4616,8 +4630,8 @@ int main(int argc, char **argv) {
           if (charmFrame == 20 && autoCharm > 0) { charmOpen = true; charmPick = autoCharm - 1; }  // (k: the brew's number, not the menu's)
           // PVC_SPELLS=1 opens the spells menu on frame 30; PVC_AUTOCAST=k casts spell k (1-4) on frame 20
           static const int autoCast = getenv("PVC_AUTOCAST") ? atoi(getenv("PVC_AUTOCAST")) : 0;
-          if (charmFrame == 30 && getenv("PVC_SPELLS")) spellOpen = true;  // (after any cast)
-          if (charmFrame == 20 && autoCast > 0) { spellOpen = true; charmOpen = false; giveKey = autoCast - 1; }
+          if (charmFrame == 30 && getenv("PVC_SPELLS")) { spellOpen = true; spellPg = atoi(getenv("PVC_SPELLS")) - 1; }  // (after any cast; 2: the second page)
+          if (charmFrame == 20 && autoCast > 0) { spellOpen = true; charmOpen = false; spellPick = autoCast - 1; }  // (k: the spell's number)
         }
         if (charmOpen && giveKey == 8 && int(charmList().size()) > 8) { charmPg = (charmPg + 1) % int((charmList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
         if (charmOpen && giveKey >= 0) {  // keys 1-8: this page of the list
@@ -4658,15 +4672,31 @@ int main(int argc, char **argv) {
             if (talkLog) printf("charm %d: %d %s\n", k, res, m.c_str());
           }
         }
-        if (spellOpen && giveKey >= 0) {  // casting a spell
-          const int k = giveKey;
-          giveKey = -1;
+        if (spellOpen && giveKey == 8 && kSpells > 8) { spellPg = (spellPg + 1) % ((kSpells + 7) / 8); giveKey = -1; }  // 9: the next page
+        if (spellOpen && giveKey >= 0) { if (giveKey < 8 && spellPg * 8 + giveKey < kSpells) spellPick = spellPg * 8 + giveKey; giveKey = -1; }
+        if (spellOpen && spellPick >= 0) {  // casting a spell
+          const int k = spellPick;
+          spellPick = -1;
           if (k < kSpells) {
             const V3 me = gameHost->pos;
             int res = village.canCast(k, day);
             int regrown = 0;
             if (res == 0 && k == kSpellGrow && !(regrown = forage.regrowNear(me.x, me.z, 30.f, day))) res = 3;
+            int target = -1;  // charm, prank: the nearest villager within 8 m
+            if (res == 0 && (k == kSpellCharm || k == kSpellPrank) && crowd) {
+              float bd = 8.f;
+              for (int i = 0; i < crowd->count(); ++i) {
+                if (village.passed(i) || crowd->body(i).hidden) continue;
+                const V3 b = crowd->body(i).pos;
+                const float d = std::hypot(b.x - me.x, b.z - me.z);
+                if (d < bd) { bd = d; target = i; }
+              }
+              if (target < 0) res = 4;
+            }
+            if (res == 0 && k == kSpellHome && !(village.homeOwned() && homeIdx >= 0)) res = 5;
+            if (res == 0 && k == kSpellBlossom && village.bag[size_t(kItemFlowers)] >= kBagMax) res = 6;
             std::string m;
+            bool reacted = false;  // (the spell's own target reacts: no bystander)
             if (res == 0) {
               village.spend(k);
               if (k == kSpellLight) {  // an orb 4 m ahead, above head height
@@ -4679,6 +4709,49 @@ int main(int argc, char **argv) {
                 const bool sun = weather >= 2;
                 weather = sun ? 0 : 3; resetAccum = true;
                 m = sun ? "YOU CALL THE SUN - THE CLOUDS BEGIN TO PART" : "YOU CALL THE RAIN - CLOUDS GATHER OVERHEAD";
+              } else if (k == kSpellHome) {  // to your door, outside it, facing out
+                warp = true; warpTo = homeDoor + homeOut * 1.5f; warpTo.y = terrain ? terrain->heightAt(warpTo.x, warpTo.z) + 0.05f : homeDoor.y;
+                m = "LEAVES WHIRL ABOUT YOU - AND YOU'RE HOME";
+              } else if (k == kSpellBlossom) {
+                const int n = std::min(3, kBagMax - village.bag[size_t(kItemFlowers)]);
+                village.bag[size_t(kItemFlowers)] += n;
+                m = "WILDFLOWERS SPRING UP AT YOUR FEET - YOU GATHER " + std::to_string(n);
+              } else if (k == kSpellCharm || k == kSpellPrank) {
+                std::string how;
+                const VillageCtx vc = villageCtx();
+                const int kind = int(pcg(uint32_t(day) * 977u + uint32_t(village.casts) * 31u) & 3u);
+                const int r = k == kSpellCharm ? village.charmSpell(vc, target, how) : village.prankSpell(vc, target, kind, how);
+                static const char *kTrick[4] = {"A GUST WHISKS OFF ", "WITH EVERY STEP, THE SHOES SQUEAK - ", "A SHOWER OF PETALS FALLS ON ", "A FROG CROAKS FROM THE POCKET OF "};
+                const std::string nm = crowd->name(target);
+                if (k == kSpellCharm) {
+                  m = r == 1 ? nm + " HAS BEEN CHARMED ALREADY TODAY" : "A WARM GLIMMER - " + nm + " " + how;
+                  if (r == 0) crowd->react(target, kExprHappy, magicTaste(vc.traitOf(target)) > 0 ? kGestClap : kGestNone, 2.5f);
+                } else {
+                  m = r == 3 ? nm + " " + how : std::string(kTrick[kind]) + (kind == 0 ? nm + "'S HAT - " + nm + " " : kind == 1 ? nm + " " : nm + " - " + nm + " ") + how;
+                  if (kind == 3 && r != 3) m = std::string(kTrick[3]) + nm + " - " + nm + " " + how;
+                  if (r != 3) crowd->react(target, r == 0 ? kExprLaugh : r == 2 ? kExprCross : kExprSurprised, r == 0 ? kGestLaugh : r == 2 ? kGestNone : kGestShrug, 3.f);
+                }
+                if (talkLog) printf("spell on %s: %d %s\n", nm.c_str(), r, how.c_str());
+                reacted = true;
+              } else if (k == kSpellSpark) {
+                sparkT = kSparkSecs; sparkAt = me + V3{std::sin(cam.yaw) * 3.f, 1.4f, std::cos(cam.yaw) * 3.f};  // (ahead of you, where you'd see them)
+                m = "SPARKS FOUNTAIN FROM YOUR HANDS - RED, GOLD, GREEN AND BLUE";
+                if (crowd) {  // those near enough to see cheer, by their nature
+                  int n = 0;
+                  for (int i = 0; i < crowd->count(); ++i) {
+                    if (village.passed(i) || crowd->body(i).hidden) continue;
+                    const V3 b = crowd->body(i).pos;
+                    if (std::hypot(b.x - me.x, b.z - me.z) > 25.f) continue;
+                    const int mt = magicTaste(villageCtx().traitOf(i));
+                    crowd->react(i, mt < 0 ? kExprSurprised : kExprLaugh, mt < 0 ? kGestNone : kGestCheer, 3.f);
+                    ++n;
+                  }
+                  if (n) m += " - " + std::to_string(n) + (n == 1 ? " WATCHES" : " WATCH");
+                  reacted = n > 0;
+                }
+              } else if (k == kSpellFloat) {
+                floatT = kFloatSecs; jumpPressed = true;
+                m = "YOU FEEL LIGHT AS THISTLEDOWN - JUMP, AND DRIFT";
               } else {
                 creatures.calm = kCalmSecs;
                 m = "THE ANIMALS HEAR YOU - THEY WON'T RUN FROM YOU FOR A WHILE";
@@ -4696,7 +4769,7 @@ int main(int argc, char **argv) {
                   }
                 }
               }
-              if (crowd) {  // the nearest villager who saw it reacts, by their nature
+              if (crowd && !reacted && k != kSpellHome) {  // the nearest villager who saw it reacts, by their nature
                 int w = -1; float wd = 14.f;
                 for (int i = 0; i < crowd->count(); ++i) {
                   const V3 b = crowd->body(i).pos;
@@ -4710,9 +4783,11 @@ int main(int argc, char **argv) {
                     m += std::string(" - ") + crowd->name(w) + (mt > 0 ? " CLAPS, DELIGHTED" : mt < 0 ? " LOOKS UNEASY" : " STARES");
                 }
               }
+              if (const int nl = village.spellLearnedNow(); nl >= 0) m += std::string(" - AND YOU'VE LEARNED A NEW SPELL: ") + kSpellName[nl];
               spellOpen = false;
             } else m = res == 1 ? std::string("YOU HAVEN'T LEARNED THAT SPELL YET")
-                     : res == 2 ? "NOT ENOUGH POWER - IT COMES BACK OVERNIGHT" : "NOTHING PICKED NEAR HERE TO GROW BACK";
+                     : res == 2 ? "NOT ENOUGH POWER - IT COMES BACK OVERNIGHT" : res == 4 ? "NOBODY NEAR ENOUGH TO CAST IT ON"
+                     : res == 5 ? "YOU HAVE NO HOME TO GO TO YET" : res == 6 ? "YOUR BAG IS FULL OF FLOWERS ALREADY" : "NOTHING PICKED NEAR HERE TO GROW BACK";
             if (m.find(" says: \"") == std::string::npos) for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.5f);
             if (talkLog) printf("spell %d: %d power %d %s\n", k, res, village.power, m.c_str());
@@ -6148,6 +6223,15 @@ int main(int argc, char **argv) {
           L.pos = lightAt + V3{0.f, 0.12f * std::sin(tAnim * 1.3f), 0.f}; L.postY = L.pos.y; L.radius = 0.12f;
           L.emit = V3{1.f, 0.93f, 0.8f} * (160.f * std::min(1.f, lightT / 10.f));
         }
+        if (sparkT > 0.f && kNpcLanterns >= 4) {  // the sparks spell: a burst rising and changing color (in place of the nearest lantern)
+          sparkT = std::max(0.f, sparkT - (animPaused ? 0.f : dt));
+          PointLight &L = now[kNpcLanterns - 4];
+          const float t = kSparkSecs - sparkT, ph = std::fmod(t * 1.6f, 4.f);
+          static const V3 kCol[4] = {V3{1.f, 0.25f, 0.15f}, V3{1.f, 0.8f, 0.2f}, V3{0.3f, 1.f, 0.35f}, V3{0.35f, 0.5f, 1.f}};
+          const int ci = int(ph);
+          L.pos = sparkAt + V3{0.4f * std::sin(t * 5.f), 0.5f + 1.2f * std::fmod(t * 1.6f, 1.f), 0.4f * std::cos(t * 4.f)}; L.postY = L.pos.y; L.radius = 0.14f;  // (big enough to see as a burst)
+          L.emit = kCol[ci] * (70.f * (1.f - 0.6f * std::fmod(t * 1.6f, 1.f)) * std::min(1.f, sparkT));
+        }
         if (spiritOut && kNpcLanterns >= 3) {  // a spirit: a soft light, brighter as it trusts you, breathing (forest green-gold, lake moon-blue, hearth ember)
           PointLight &L = now[kNpcLanterns - 3];
           const float tr = float(village.spiritTrust[spiritK]) / float(kSpiritMax);
@@ -6159,7 +6243,7 @@ int main(int argc, char **argv) {
           std::memcpy(&world.state.lights[npcLight0], now, sizeof now);
           q.memcpy(gWorld, stage(now, sizeof now), sizeof now, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(npcLight0));
         }
-        npcLit = !ls.empty() || (openWorld && village.glowing(day, hour)) || lightT > 0.f || spiritOut;
+        npcLit = !ls.empty() || (openWorld && village.glowing(day, hour)) || lightT > 0.f || spiritOut || sparkT > 0.f;
         setLamp0();
       }
       if (prof && crowd->drawn()) {  // the batched bake, timed from 4 frames back
@@ -7303,19 +7387,23 @@ int main(int argc, char **argv) {
             lines.push_back(village.spiritTrust[spiritK] == 0 ? kNew[spiritK] : kKnown[spiritK]); cols.push_back(kCol[spiritK]);
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
-            lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax())); cols.push_back(0xd0a0ff);
-            for (int k = 0; k < kSpells; ++k) {
+            const int pages = (kSpells + 7) / 8, pg = std::min(spellPg, pages - 1);
+            lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax()) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
+            cols.push_back(0xd0a0ff);
+            for (int k = pg * 8; k < std::min(int(kSpells), pg * 8 + 8); ++k) {
               const bool known = village.spellKnown(k);
-              lines.push_back(std::to_string(k + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +
+              lines.push_back(std::to_string(k - pg * 8 + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +
                                                                     "  (" + std::to_string(kSpellCost[k]) + ")"
+                                                              : kSpellCasts[k] >= 0 ? std::string("not yet learned - after ") + std::to_string(kSpellCasts[k]) + " spells cast (" + std::to_string(village.casts) + " so far)"
                                                               : kSpellLearn[k] < 0 ? std::string("not yet learned - a spirit may teach it")
                                                               : std::string("not yet learned - after ") + std::to_string(kSpellLearn[k]) + " brews"));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(known && village.power >= kSpellCost[k] ? 0xe0c8ff : 0x8a8a8a);
             }
             if (lightT > 0.f) { lines.push_back("YOUR LIGHT IS SHINING"); cols.push_back(0xa0e0ff); }
+            if (floatT > 0.f) { lines.push_back("YOU'RE LIGHT AS THISTLEDOWN"); cols.push_back(0xa0e0ff); }
             if (creatures.calm > 0.f) { lines.push_back("THE ANIMALS ARE CALM BY YOU"); cols.push_back(0xa0e0ff); }
-            lines.push_back("POWER COMES BACK OVERNIGHT    M  CLOSE"); cols.push_back(0xd8d8d8);
+            lines.push_back(pages > 1 ? "9  MORE SPELLS    M  CLOSE" : "POWER COMES BACK OVERNIGHT    M  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && charmOpen) {  // your charms: what each does, and how many
             const std::vector<int> cl = charmList();
             const int pages = int((cl.size() + 7) / 8), pg = std::min(charmPg, std::max(pages - 1, 0));

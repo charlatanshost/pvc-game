@@ -2276,11 +2276,36 @@ int main() {
       o.brewed = 0; o.power = kPowerMax; o.powerDay = -1; o.casts = 0;
       CHECK(!o.magicAwake() && o.canCast(kSpellLight, 10) == 1);
       o.brewed = 1; CHECK(o.magicAwake() && o.spellKnown(kSpellLight) && !o.spellKnown(kSpellGrow) && o.canCast(kSpellLight, 10) == 0);
-      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k) == (k == kSpellLight || k == kSpellGrow));  // (the weather and animals: spirits teach)
+      o.brewed = 6; for (int k = 0; k < kSpells; ++k) CHECK(o.spellKnown(k) == (k == kSpellLight || k == kSpellGrow || k == kSpellHome || k == kSpellBlossom));  // (the weather and animals: spirits teach; the rest by casting)
       o.spiritTrust[kSpiritLake] = 2; CHECK(o.spellKnown(kSpellSky));
       CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
       CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
       CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
+      // learned by casting: charm after 4, prank 6, sparks 8, float 10
+      CHECK(!o.spellKnown(kSpellCharm)); o.casts = 3; o.spend(kSpellLight);
+      CHECK(o.casts == 4 && o.spellLearnedNow() == kSpellCharm && o.spellKnown(kSpellCharm) && !o.spellKnown(kSpellPrank));
+      o.casts = 10; CHECK(o.spellKnown(kSpellPrank) && o.spellKnown(kSpellSpark) && o.spellKnown(kSpellFloat) && o.spellLearnedNow() == kSpellFloat);
+      { Village z = o; z.brewed = 0; CHECK(!z.spellKnown(kSpellCharm)); }  // (the magic must be awake)
+      // charm and prank on villagers: by their nature, once a day each
+      VillageCtx sc = pc; sc.day = 50; sc.hour = 12.f;
+      const int n = int(sc.names.size());
+      sc.traits.assign(size_t(n), kTraitCheerful);
+      for (auto &m : o.mem) { m = NpcMemory{}; m.talks = 2; m.friendship = 30; }
+      int a = 0; while (o.passed(a)) ++a;
+      int b = a + 1; while (o.passed(b)) ++b;
+      sc.traits[size_t(a)] = kTraitDreamy; sc.traits[size_t(b)] = kTraitGrumpy;
+      std::string how;
+      CHECK(o.charmSpell(sc, a, how) == 0 && o.mem[size_t(a)].friendship == 34 && o.charmSpell(sc, a, how) == 1);
+      printf("  charm: %s\n", how.c_str());
+      CHECK(o.charmSpell(sc, b, how) == 0 && o.mem[size_t(b)].friendship == 31);  // (wary of magic: hardly)
+      sc.day = 51;
+      CHECK(o.prankSpell(sc, a, 2, how) == 0 && o.mem[size_t(a)].friendship == 37 && o.prankSpell(sc, a, 2, how) == 3);
+      printf("  prank: %s\n", how.c_str());
+      const int h0 = o.mem[size_t(b)].hurt;
+      CHECK(o.prankSpell(sc, b, 0, how) == 2 && o.mem[size_t(b)].hurt > h0);
+      printf("  prank: %s\n", how.c_str());
+      sc.day = 52; o.laughDay = 52;  // (the laughing charm: even a grump laughs)
+      CHECK(o.prankSpell(sc, b, 1, how) == 0);
     }
     printf("the tinker:\n");
     {

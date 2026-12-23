@@ -138,6 +138,8 @@ SHOTS=(
   "141_inventions|SAVE=tests/golden/inventions_save.txt"
   "142_telescope|SAVE=tests/golden/telescope_save.txt NOPAUSE=1 PVC_AUTOINVENT=1 PVC_DUMP_FRAMES=130"
   "143_brews|SAVE=screenshots/fixtures/brews_more_save.txt PVC_AUTOTALK=1 PVC_BREWPAGE=2 PVC_DUMP_FRAMES=60"
+  "144_spells|SAVE=screenshots/fixtures/magic_grown_save.txt PVC_SPELLS=1 PVC_DUMP_FRAMES=40"
+  "145_sparks|SAVE=screenshots/fixtures/magic_grown_night_save.txt PVC_AUTOCAST=9 PVC_DUMP_FRAMES=50"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

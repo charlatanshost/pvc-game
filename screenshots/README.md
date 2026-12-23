@@ -159,6 +159,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 141_inventions.png | Your house with two inventions from the workbench: a brass telescope on a tripod aimed at the window, and a music box with a gramophone horn. |
 | 142_telescope.png | Looking through the telescope at night: stars inside the round eyepiece. |
 | 143_brews.png | The brew page's second page by the village fire: brews worked out as you brew (featherleaf, truth tea, heartmend), the elixir of youth still a ??? after 12 brews. |
+| 144_spells.png | The spells menu by Anton on the green, magic grown: homeward and blossom (learned with brews), charm and prank (learned by casting), a second page for sparks and float. |
+| 145_sparks.png | Casting sparks on the green at night: a burst of colored light ahead, and the villagers round about cheer. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

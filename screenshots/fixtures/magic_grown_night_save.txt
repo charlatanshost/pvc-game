@@ -1,0 +1,17 @@
+# screenshot fixture (screenshots/render.sh 145_sparks, golden spell_sparks): the green at night, your magic grown (see magic_grown_save.txt)
+pos -15.9 3.0 19.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 21.5
+weather 1
+fly 0
+thirdperson 1
+view 0.3 -0.1
+discovered 0
+
+day 5
+home 1
+magic 12 0 -1 -1 -1 -1 -1 -1 -1 0
+spells 3 -1 10
