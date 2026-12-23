@@ -886,12 +886,25 @@ bear sits on its stump by the woodpile, a carved fish in its paws.
 **Cooking.** The village has a cooking fire by the green: a ring of stones with a pot
 on a tripod over flickering flames (sparks rising, a thread of smoke above) that light
 the green after dark (after dark you also carry a lantern). Stand beside it and press E to see the recipes (the
-ones you have the ingredients for are green), then press 1-5 to cook one into your bag:
+ones you have the ingredients for are green), then press a number to cook one into your bag:
 - mushroom soup: mushrooms and vegetables
 - berry pie: 2 berries and eggs
 - grilled fish: a fish and herbs
 - herb tea: herbs and wildflowers
 - vegetable stew: 2 vegetables and firewood
+
+Once the tinker's mill is grinding (or you have flour), five more come into the menu (8 to a page;
+9 turns it). E at the finished mill's door gives you 3 sacks of flour a day:
+- griddle cakes: flour, eggs and honey
+- pumpkin pie: flour, a pumpkin and eggs
+- apple turnover: flour and apples
+- fish pie: flour, a fish and vegetables
+- herb flatbread: 2 flour and herbs
+
+They're dishes like the rest: everyone loves them, you can share them at your table, and once there's a
+mill villagers sometimes ask you to cook one. The life goal's "Cook every recipe" counts the first
+five. `PVC_COOKPAGE=2` turns the cook menu to its second page and `PVC_AUTOFLOUR` presses E at the
+mill's door on frame 30 (test aids).
 
 Everyone loves a dish you cooked yourself, nearly as much as their favorite thing. Some
 days a villager is too worn out to cook and asks you to make them one: the compass
@@ -1013,7 +1026,8 @@ from your bag; when the last of a stage is in, it stands the next morning:
 | the millhouse | 8 stone, 2 iron ore | stone walls and a slate roof; the wheel turns, the village has flour, and a fresh loaf waits in your bag each morning (once you have a home) |
 
 The tinker remarks on each stage, and the villager book's notes show how far it's got. `PVC_MILL=n`
-sets the stage (-1 to 3; `n.` with its materials in, standing the next morning) and `PVC_AUTOMILL`
+sets the stage (-1 to 3; `n.` with its materials in, standing the next morning; done, E at its door gives
+you the day's flour: see Cooking) and `PVC_AUTOMILL`
 presses E at the site on frame 30 (test aids).
 
 **Pets.** Two strays live in the village: a golden dog that hangs about near the green and a

@@ -151,6 +151,8 @@ VIEWS=(
   "enchanted_lamps|GOLDEN_SAVE=screenshots/fixtures/enchanted_lamps_save.txt"
   "mill|GOLDEN_SAVE=screenshots/fixtures/mill_save.txt"
   "mill_site|GOLDEN_SAVE=screenshots/fixtures/mill_site_save.txt"
+  "cook_flour|GOLDEN_SAVE=screenshots/fixtures/flour_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60 PVC_COOKPAGE=2"
+  "meal_flour|GOLDEN_SAVE=tests/golden/meal_save.txt PVC_GUEST=1 PVC_SIT=1 PVC_MEAL=6 PVC_MEAL_EATEN=0.3"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

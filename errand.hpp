@@ -322,11 +322,14 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"wildwood draught", "draught"}, {"moonwater", "moonwater"}, {"laughing charm", "laughing"},
     {"chunk of stone", "stone"}, {"lump of iron ore", "ore"},
     {"elixir of youth", "elixir"}, {"fleetfoot tonic", "fleetfoot"}, {"featherleaf draught", "featherleaf"}, {"cup of truth tea", "tea"},
-    {"heartmend", "heartmend"}, {"four-leaf tonic", "four-leaf"}};
+    {"heartmend", "heartmend"}, {"four-leaf tonic", "four-leaf"},
+    {"sack of flour", "flour"},
+    {"plate of griddle cakes", "cakes"}, {"pumpkin pie", "pumpkin pie"}, {"apple turnover", "turnover"}, {"fish pie", "fish pie"},
+    {"herb flatbread", "flatbread"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
-constexpr int kItemDish = 15, kDishCount = 5;                            // 15-19 cooked at the fire
+constexpr int kItemDish = 15, kDishBase = 5, kDishCount = 10;            // 15-19 cooked at the fire; the rest at kItemDish2 (dishItem)
 constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
 constexpr int kItemPotion = 27, kPotionCount = 14;                        // 27-34 brewed at the fire (hedge magic; 5-7 a spirit teaches), then 37-42
@@ -334,7 +337,9 @@ enum { kPotBloom = 0, kPotFair, kPotFriend, kPotGlow, kPotAngler, kPotWild, kPot
        kPotYouth, kPotFleet, kPotFeather, kPotTruth, kPotMend, kPotLuck };  // (8-13: learned as you brew, kBrewAfter)
 constexpr int kItemStone = 35, kItemOre = 36;                             // 35-36 mined with the tinker's pick (forage.hpp outcrops)
 constexpr int kItemPotion2 = 37;                                          // 37-42: the brews from kPotYouth on
-constexpr int kItemKinds = 43;
+constexpr int kItemFlour = 43;                                            // 43 ground at the tinker's mill (E at its door, once a day)
+constexpr int kItemDish2 = 44;                                            // 44-48: the dishes made with flour (recipes kDishBase on)
+constexpr int kItemKinds = 49;
 // Brew k's item, and the brew an item is (-1: not one): the first 8 at kItemPotion, the rest at kItemPotion2.
 static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : kItemPotion2 + (k - kPotYouth); }
 static inline int potionOf(int item) {
@@ -343,7 +348,12 @@ static inline int potionOf(int item) {
 }
 static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
-static inline bool isDish(int item) { return item >= kItemDish && item < kItemDish + kDishCount; }
+static inline int dishItem(int r) { return r < kDishBase ? kItemDish + r : kItemDish2 + (r - kDishBase); }  // recipe r's dish
+static inline int dishOf(int item) {  // the recipe of a dish (-1: not a dish)
+  return item >= kItemDish && item < kItemDish + kDishBase ? item - kItemDish
+       : item >= kItemDish2 && item < kItemDish2 + (kDishCount - kDishBase) ? kDishBase + (item - kItemDish2) : -1;
+}
+static inline bool isDish(int item) { return dishOf(item) >= 0; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
 static inline bool isPotion(int item) { return potionOf(item) >= 0; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
@@ -353,7 +363,14 @@ static const Recipe kRecipes[kDishCount] = {
     {{kItemBerries, 2, -1}, {2, 1, 0}, "berries and eggs"},
     {{kItemFish, kItemHerbs, -1}, {1, 1, 0}, "a fish and some herbs"},
     {{kItemHerbs, kItemFlowers, -1}, {1, 1, 0}, "herbs and wildflowers"},
-    {{kItemVegetables, kItemFirewood, -1}, {2, 1, 0}, "vegetables and firewood"}};
+    {{kItemVegetables, kItemFirewood, -1}, {2, 1, 0}, "vegetables and firewood"},
+    // (with flour from the mill: kDishBase on)
+    {{kItemFlour, 2, 0}, {1, 1, 1}, "flour, eggs and honey"},
+    {{kItemFlour, kItemPumpkin, 2}, {1, 1, 1}, "flour, a pumpkin and eggs"},
+    {{kItemFlour, 5, -1}, {1, 1, 0}, "flour and apples"},
+    {{kItemFlour, kItemFish, kItemVegetables}, {1, 1, 1}, "flour, a fish and vegetables"},
+    {{kItemFlour, kItemHerbs, -1}, {2, 1, 0}, "flour and herbs"}};
+static inline bool recipeFlour(int r) { for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] == kItemFlour) return true; return false; }
 constexpr int kFriendDish = 9;  // a dish you cooked: liked by everyone, nearly as much as their favorite thing
 constexpr int kFriendWalk = 4;  // a walk with a close friend (a minute or more), once a day
 constexpr int kFriendMeal = 14;  // a dish shared with a guest at your table, eaten together: more than handing it over
@@ -549,7 +566,7 @@ static const GoalStep kGoals[kGoalKinds][kGoalSteps] = {
      {"Put 3 things you made on show", kMetShow, 3, 10, 3}, {"Have a friend call on you", kMetGuests, 1, 3, 2},
      {"Share a meal at your table", kMetMeals, 1, 0, 3}},
     {{"Cook a dish", kMetCooked, 1, 13, 2}, {"Give someone a dish you cooked", kMetDishGifts, 1, 8, 3},
-     {"Cook 10 dishes", kMetCooked, 10, 9, 3}, {"Cook every recipe", kMetRecipes, kDishCount, 12, 2},
+     {"Cook 10 dishes", kMetCooked, 10, 9, 3}, {"Cook every recipe", kMetRecipes, kDishBase, 12, 2},
      {"Bring a dish to the harvest feast", kMetFeast, 1, 6, 3}},
     {{"Gather 4 kinds of wild plants", kMetGathered, 4, 8, 3}, {"Catch a fish", kMetFish, 1, 11, 3},
      {"Harvest your garden", kMetHarvests, 1, 10, 3}, {"Catch 10 fish", kMetFish, 10, 9, 4},
@@ -1213,6 +1230,16 @@ struct Village {
   // day it was finished
   int millStage = -1, millGot[2] = {}, millReadyDay = -1, millTold = 0, millDay = -1;
   int millMorning = 0;  // (not saved: what newDay did, for main.cpp to say: 1 a stage stood, 2 a loaf left you)
+  int flourDay = -1;    // the day you last took flour at the mill's door
+  static constexpr int kFlourADay = 3;
+  int takeFlour(int day) {  // E at the finished mill's door: the day's flour (how many; 0: had it today, or no room)
+    if (!millDone() || flourDay == day) return 0;
+    bag.resize(size_t(kItemKinds));
+    const int n = std::min(kFlourADay, kBagMax - bag[size_t(kItemFlour)]);
+    if (n <= 0) return 0;
+    bag[size_t(kItemFlour)] += n; flourDay = day;
+    return n;
+  }
   bool millBuilding() const { return millStage >= 0 && millStage < kMillStages; }
   bool millDone() const { return millStage >= kMillStages; }
   bool millReady() const {
@@ -1436,9 +1463,9 @@ struct Village {
   }
   bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
   int cook(int r, bool stove = false) {  // stove: at your own (enchanted: a second dish, room permitting)
-    const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1;
+    const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], dishItem(r)) : 1;
     if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
-    if (res == 0 && stove && isEnchanted(kEnchStove) && bag[size_t(kItemDish + r)] < kBagMax) ++bag[size_t(kItemDish + r)];
+    if (res == 0 && stove && isEnchanted(kEnchStove) && bag[size_t(dishItem(r))] < kBagMax) ++bag[size_t(dishItem(r))];
     return res;
   }
   // Enchanting: known after kEnchantAfter brews; what can be enchanted (you own one: the caller says
@@ -1559,7 +1586,7 @@ struct Village {
   int spiritGift(int k) const {
     for (int it : kSpiritLikes[k]) {
       if (it >= 0 && size_t(it) < bag.size() && bag[size_t(it)] > 0) return it;
-      if (it < 0) for (int d = kItemDish; d < kItemDish + kDishCount; ++d) if (size_t(d) < bag.size() && bag[size_t(d)] > 0) return d;
+      if (it < 0) for (int r = 0; r < kDishCount; ++r) if (size_t(dishItem(r)) < bag.size() && bag[size_t(dishItem(r))] > 0) return dishItem(r);
     }
     return -1;
   }
@@ -1784,7 +1811,7 @@ struct Village {
       if (nd.kind == kNeedMend) nd.item = (h >> 20) % 7u < 4u ? kItemOre : kItemStone;  // (4 of the 7 jobs want ore)
       if (nd.kind == kNeedMeal) {  // a dish that can be cooked from what's growing now
         int dish[kDishCount], nd2 = 0;
-        for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day)) dish[nd2++] = kItemDish + k;
+        for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day) && (!recipeFlour(k) || millDone())) dish[nd2++] = dishItem(k);  // (flour: once there's a mill)
         if (!nd2) continue;
         nd.item = dish[(h >> 20) % uint32_t(nd2)];
       }
@@ -1992,7 +2019,7 @@ struct Village {
       }
       case kErrMeal:
         if (meal) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
-        else snprintf(b, sizeof b, "ERRAND: COOK %s FOR %s - %s", kErrandItems[e.item][1], c.names[e.giver], recipeText(e.item - kItemDish).c_str());
+        else snprintf(b, sizeof b, "ERRAND: COOK %s FOR %s - %s", kErrandItems[e.item][1], c.names[e.giver], recipeText(dishOf(e.item)).c_str());
         break;
       case kErrBorrow:
         if (e.reached) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
@@ -2130,10 +2157,15 @@ struct Village {
                                       "A berry pie, for me? It smells like summer. Thank you!",
                                       "Grilled fish with herbs! I couldn't have made it better myself. Thank you!",
                                       "A cup of herb tea. Just what I needed after today. Thank you!",
-                                      "A whole pot of stew! That'll keep me going for days. Thank you!"};
+                                      "A whole pot of stew! That'll keep me going for days. Thank you!",
+                                      "Griddle cakes with honey! I haven't had those since I was small. Thank you!",
+                                      "A whole pumpkin pie! The house smells of autumn already. Thank you!",
+                                      "An apple turnover, still flaky! You'll spoil me. Thank you!",
+                                      "Fish pie! Now that's a proper supper. Thank you!",
+                                      "Warm flatbread with herbs. Simple and perfect. Thank you!"};
       const char *word = kErrandItems[errand.item][1];
       snprintf(t, sizeof t, "thank the traveller warmly: you were too tired to cook, and they cooked you some %s.", word);
-      s = {kThanks[errand.item - kItemDish], t, {word}, -1};
+      s = {kThanks[dishOf(errand.item)], t, {word}, -1};
       s.writtenOnly = true;
       finish(i);
       return true;
@@ -2208,7 +2240,7 @@ struct Village {
     // the harvest feast, now: the first villager you greet takes a dish of yours for the table (once a feast)
     if (c.feast == 3 && feastShared != c.day) {
       int dish = -1;
-      for (int k = 0; k < kDishCount && dish < 0; ++k) if (bag[size_t(kItemDish + k)] > 0) dish = kItemDish + k;
+      for (int k = 0; k < kDishCount && dish < 0; ++k) if (bag[size_t(dishItem(k))] > 0) dish = dishItem(k);
       for (int k = kItemPumpkin; k >= kItemCarrots && dish < 0; --k) if (bag[size_t(k)] > 0) dish = k;  // (or from your garden)
       if (dish >= 0) {  // shared with everyone: a little more friendship all round
         --bag[size_t(dish)]; feastShared = c.day; m.feastDay = c.day; ++life.feasts;
@@ -2773,7 +2805,7 @@ struct Village {
         return !c.forage ? 0 : inSeasonAhead(st.item, c.day) ? 1 : 2;
       case kErrMeal:
         if (!c.cooking) return 0;
-        return !isDish(st.item) || recipeInSeason(kRecipes[st.item - kItemDish], c.day) ? 1 : 2;
+        return !isDish(st.item) || recipeInSeason(kRecipes[dishOf(st.item)], c.day) ? 1 : 2;
       case kErrVisit: return c.pois.empty() ? 0 : 1;
       default: return storyOther(c, i, st.woodcutter) >= 0 ? 1 : 0;
     }
@@ -2898,7 +2930,7 @@ struct Village {
       }
       case kErrMeal: {
         const char *word = kErrandItems[errand.item][1];
-        snprintf(w, sizeof w, "Any luck with that %s? It takes %s, cooked on the village fire.", kErrandItems[errand.item][0], kRecipes[errand.item - kItemDish].words);
+        snprintf(w, sizeof w, "Any luck with that %s? It takes %s, cooked on the village fire.", kErrandItems[errand.item][0], kRecipes[dishOf(errand.item)].words);
         snprintf(t, sizeof t, "remind the traveller of the %s you asked them to cook for you on the village fire.", word);
         s = {w, t, {word}, -1};
         s.writtenOnly = true;
@@ -5159,7 +5191,7 @@ struct Village {
     if (size_t(i) >= partyCame.size() || partyCame[size_t(i)]) return -2;
     partyCame[size_t(i)] = 1;
     for (int d = 0; d < kDishCount; ++d)
-      if (bag[size_t(kItemDish + d)] > 0) { --bag[size_t(kItemDish + d)]; partyFed[size_t(i)] = 1; return kItemDish + d; }
+      if (bag[size_t(dishItem(d))] > 0) { --bag[size_t(dishItem(d))]; partyFed[size_t(i)] = 1; return dishItem(d); }
     return -1;
   }
   // The party's over: how it went for each guest (came, fed, you danced, enough company), friendship and a shared memory.
@@ -6484,7 +6516,7 @@ struct Village {
       case kMetMeals: return life.meals;
       case kMetCooked: return life.cooked;
       case kMetDishGifts: return life.dishGifts;
-      case kMetRecipes: return __builtin_popcount(unsigned(life.dishes));
+      case kMetRecipes: return __builtin_popcount(unsigned(life.dishes) & ((1u << kDishBase) - 1u));  // (the village's own recipes: no mill needed)
       case kMetFeast: return life.feasts;
       case kMetGathered: return __builtin_popcount(unsigned(life.gathered) & (0xfu << kItemHerbs));
       case kMetFish: return fishCaught;
@@ -6744,7 +6776,7 @@ struct Village {
       const char *dish = kErrandItems[e.item][0];
       snprintf(w, sizeof w, (h >> 13) & 1u ? "I've been on my feet all day and I've nothing left for cooking. Would you make me a %s? It takes %s."
                                            : "I'm too worn out to cook tonight. Could you make me a %s on the village fire? You'll need %s.",
-               dish, kRecipes[e.item - kItemDish].words);
+               dish, kRecipes[dishOf(e.item)].words);
       snprintf(t, sizeof t, "ask the traveller a favor: you are too tired to cook; would they cook you a %s on the village fire.", dish);
       s = {w, t, {kErrandItems[e.item][1]}, -1};
     } else if (e.kind == kErrGather && e.need == kNeedMend) {

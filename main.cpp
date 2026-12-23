@@ -858,7 +858,7 @@ int main(int argc, char **argv) {
   bool fireOn = false, nearFire = false, cookOpen = false; V3 fireP{};
   bool brewPage = false;   // the cook menu's other page: brews and charms (0 turns it)
   bool charmOpen = false;  // C: the charms in your bag, to use
-  int brewPg = 0, charmPg = 0;  // the brew and charm menus' pages (8 to a page; 9 turns)
+  int brewPg = 0, charmPg = 0, cookPg = 0;  // the brew, charm and cook menus' pages (8 to a page; 9 turns)
   int charmPick = -1;           // the charm chosen (a brew's number), to use this frame
   bool spellOpen = false;  // M: your spells
   float lightT = 0.f; V3 lightAt{};  // the light spell's orb: seconds left, where it hangs
@@ -944,6 +944,7 @@ int main(int argc, char **argv) {
   struct Mill { bool on = false; V3 o{}, n{}, side{}, site{}; float yaw = 0.f, siteYaw = 0.f; };
   Mill mill;
   bool nearMill = false;              // by the mill's site: E brings it what it wants
+  bool nearMillDoor = false;          // by the finished mill's door: E takes the day's flour
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -1409,6 +1410,19 @@ int main(int argc, char **argv) {
   // the village's view of the world, for errands and memories
   // The brew menu's list: the brews you know; a spirit's own once you've met it (???); the next
   // you'll work out as you brew (???). The charm menu's: the brews you know or have. 8 to a page.
+  // The recipes the cook menu shows (8 to a page; 9 turns): the village's own, then those made with flour once
+  // there's a mill (or flour in the bag); the dishes the meal at your table offers: the village's, and any you have
+  auto cookList = [&]() {
+    std::vector<int> l;
+    for (int r = 0; r < kDishCount; ++r) if (!recipeFlour(r) || village.millDone() || village.have(kItemFlour) > 0) l.push_back(r);
+    return l;
+  };
+  auto mealList = [&]() {
+    std::vector<int> l;
+    for (int r = 0; r < kDishCount; ++r) if (r < kDishBase || village.have(dishItem(r)) > 0) l.push_back(r);
+    if (l.size() > 9) l.resize(9);
+    return l;
+  };
   auto brewList = [&]() {
     std::vector<int> v; int next = -1;
     for (int r = 0; r < kPotionCount; ++r) {
@@ -1673,7 +1687,7 @@ int main(int argc, char **argv) {
           if (std::fabs(lz) / 0.35f > std::fabs(lx) / 0.55f) { lz = std::copysign(0.23f, lz); lx = std::clamp(lx, -0.4f, 0.4f); }
           else { lx = std::copysign(0.42f, lx); lz = std::clamp(lz, -0.2f, 0.2f); }
           const V3 pp = tc + ax * lx + az * lz;
-          push(pp.x, top, pp.z, ty, 34, -3, 10.f + float(mealDish) + e);
+          push(pp.x, top, pp.z, ty, 34, -3, 20.f + float(mealDish) + e);  // (+20: a plate; scene.hpp shape 34)
           plx[np] = lx; plz[np++] = lz;
         }
         const float cand[3][2] = {{-0.25f, 0.f}, {0.33f, 0.06f}, {-0.02f, 0.05f}};  // the dish: where it's clearest of the plates (the jar's at 0.12 -0.05)
@@ -4246,7 +4260,7 @@ int main(int argc, char **argv) {
           const int k = giveKey + 1;
           std::string m;
           auto word = [&](int it) {  // (a dish by its full name: the grilled fish, not the fish)
-            std::string w = kErrandItems[it][it >= kItemDish && it < kItemDish + kDishCount ? 0 : 1];
+            std::string w = kErrandItems[it][isDish(it) ? 0 : 1];
             if (w.find(" of ") != std::string::npos) w = w.substr(w.find(" of ") + 4);
             for (char &ch : w) ch = char(std::toupper((unsigned char)ch)); return w; };
           if (petLooks) {  // its looks: coat, markings, the dog's ears
@@ -4441,17 +4455,17 @@ int main(int argc, char **argv) {
             if (t.placed && t.kind == kPieceTable && std::hypot(t.x - me0.x, t.z - me0.z) < 1.2f && std::hypot(t.x - gc.x, t.z - gc.z) < 1.2f) table = k;
           }
           mealOpen = table >= 0;
-          if (mealOpen && giveKey >= 0 && giveKey < kDishCount) {
-            const int r = giveKey; giveKey = -1;
-            if (village.bag[size_t(kItemDish + r)] > 0) {
-              --village.bag[size_t(kItemDish + r)];
+          if (mealOpen && giveKey >= 0 && giveKey < int(mealList().size())) {
+            const int r = mealList()[size_t(giveKey)]; giveKey = -1;
+            if (village.bag[size_t(dishItem(r))] > 0) {
+              --village.bag[size_t(dishItem(r))];
               mealDish = r; mealTable = table; mealChair = sitPiece; mealEaten = 0.f; mealDone = false; mealDay = day; mealOpen = false;
-              std::string m = std::string(crowd->name(guestWho)) + ": " + (r == 3 ? "TEA? HOW LOVELY. I'LL POUR." : std::string("YOU COOKED ") + kErrandItems[kItemDish + r][0] + "? IT SMELLS WONDERFUL. LET'S EAT!");
+              std::string m = std::string(crowd->name(guestWho)) + ": " + (r == 3 ? "TEA? HOW LOVELY. I'LL POUR." : std::string("YOU COOKED ") + kErrandItems[dishItem(r)][0] + "? IT SMELLS WONDERFUL. LET'S EAT!");
               for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
               say(m, 4.f);
-              if (talkLog) printf("meal: %s with %s\n", kErrandItems[kItemDish + r][0], crowd->name(guestWho));
+              if (talkLog) printf("meal: %s with %s\n", kErrandItems[dishItem(r)][0], crowd->name(guestWho));
             } else {
-              std::string m = std::string("NO ") + kErrandItems[kItemDish + r][1] + " IN YOUR BAG - COOK IT AT THE STOVE";
+              std::string m = std::string("NO ") + kErrandItems[dishItem(r)][1] + " IN YOUR BAG - COOK IT AT THE STOVE";
               for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
               say(m, 2.5f);
             }
@@ -4583,6 +4597,22 @@ int main(int argc, char **argv) {
                 : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE MILL STILL WANTS " + upperS(village.millWants())
                         : "FOR " + upperS(kMill[st].name) + " THE MILL WANTS " + upperS(before), 3.5f);
             if (talkLog) printf("mill: gave %d, stage %d got %d %d\n", n, st, village.millGot[0], village.millGot[1]);
+          }
+        }
+        {  // the finished mill's door (on its land end): E takes the day's flour
+          nearMillDoor = false;
+          if (mill.on && village.millDone() && noTalk && carry < 0 && nearPiece < 0 && !fly && !nearMill) {
+            const V3 door = mill.o - mill.n * 2.3f;
+            nearMillDoor = std::hypot(me.x - door.x, me.z - door.z) < 1.8f;
+          }
+          static const bool autoFlour = getenv("PVC_AUTOFLOUR") != nullptr;  // test: press E at the mill's door on frame 30
+          { static int f = 0; if (autoFlour && nearMillDoor && ++f == 30) talkPressed = true; }
+          if (nearMillDoor && talkPressed) {
+            talkPressed = false;
+            const int n = village.takeFlour(day);
+            say(n > 0 ? "THE MILLER GIVES YOU " + std::to_string(n) + " SACKS OF FLOUR - BAKE WITH IT AT THE FIRE"
+                : village.flourDay == day ? std::string("YOU'VE HAD TODAY'S FLOUR - COME BACK TOMORROW") : std::string("NO ROOM IN YOUR BAG FOR FLOUR"), 3.5f);
+            if (talkLog) printf("flour: %d, bag %d\n", n, village.have(kItemFlour));
           }
         }
         {  // the bridge's building site: E puts in what it wants from the bag; when it's all there, lends a hand
@@ -4745,7 +4775,7 @@ int main(int argc, char **argv) {
           }
           giveKey = -1;
         }
-        if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; brewPg = 0; talkPressed = false; }
+        if (talkPressed && nearFire && noTalk) { cookOpen = !cookOpen; brewPage = false; brewPg = 0; cookPg = 0; talkPressed = false; }
         if (cookOpen && zeroKey) { brewPage = !brewPage; brewPg = 0; zeroKey = false; }
         if (cookOpen && brewPage && giveKey == 8 && int(brewList().size()) > 8) { brewPg = (brewPg + 1) % int((brewList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
         if (cookOpen && brewPage && giveKey >= 0) {  // brewing: hedge magic (keys 1-8: this page of the list)
@@ -4779,6 +4809,8 @@ int main(int argc, char **argv) {
           if (charmFrame == 2 && getenv("PVC_CHARMS")) { charmOpen = true; charmPg = atoi(getenv("PVC_CHARMS")) - 1; }  // (2: its second page)
           static const int brewTest = getenv("PVC_BREWPAGE") ? atoi(getenv("PVC_BREWPAGE")) : 0;  // PVC_BREWPAGE=1: the cook menu opens on the brew page (2: its second page)
           if (brewTest && cookOpen && !brewPage) { brewPage = true; brewPg = brewTest - 1; }
+          static const int cookTest = getenv("PVC_COOKPAGE") ? atoi(getenv("PVC_COOKPAGE")) : 0;  // PVC_COOKPAGE=2: the cook menu, once open, on its second page
+          if (cookTest > 0 && cookOpen && !brewPage && charmFrame < 400) cookPg = cookTest - 1;
           if (charmFrame == 20 && autoCharm > 0) { charmOpen = true; charmPick = autoCharm - 1; }  // (k: the brew's number, not the menu's)
           // PVC_SPELLS=1 opens the spells menu on frame 30; PVC_AUTOCAST=k casts spell k (1-4) on frame 20
           static const int autoCast = getenv("PVC_AUTOCAST") ? atoi(getenv("PVC_AUTOCAST")) : 0;
@@ -4967,13 +4999,15 @@ int main(int argc, char **argv) {
             if (talkLog) printf("spell %d: %d power %d %s\n", k, res, village.power, m.c_str());
           }
         }
+        if (cookOpen && !brewPage && giveKey == 8 && int(cookList().size()) > 8) { cookPg = (cookPg + 1) % int((cookList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
         if (cookOpen && !brewPage && giveKey >= 0) {
-          if (giveKey < kDishCount) {
-            const int r = giveKey, res = village.cook(r, nearFurn == kFurnStove);
+          const std::vector<int> cl = cookList();
+          if (giveKey < 8 && cookPg * 8 + giveKey < int(cl.size())) {
+            const int r = cl[size_t(cookPg * 8 + giveKey)], res = village.cook(r, nearFurn == kFurnStove);
             if (res == 0)
               for (WorkThing &w : workThings) if (w.shape == 18) w.amt = std::max(w.amt - 1.f, 0.f);  // a log on the fire
-            std::string m = res == 0 ? std::string("COOKED A ") + kErrandItems[kItemDish + r][0]
-                          : res == 1 ? "YOU NEED " + Village::recipeText(r) : std::string("NO ROOM FOR MORE ") + kErrandItems[kItemDish + r][1];
+            std::string m = res == 0 ? std::string("COOKED A ") + kErrandItems[dishItem(r)][0]
+                          : res == 1 ? "YOU NEED " + Village::recipeText(r) : std::string("NO ROOM FOR MORE ") + kErrandItems[dishItem(r)][1];
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
             if (talkLog) printf("cook %d: %s\n", r, m.c_str());
@@ -7464,7 +7498,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearMill || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
+        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearMill || nearMillDoor || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
@@ -7519,9 +7553,10 @@ int main(int argc, char **argv) {
             std::string h = "SHARE A MEAL WITH " + std::string(crowd->name(guestWho)) + " - PRESS A NUMBER";
             for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(h); cols.push_back(0xffd040);
-            for (int r = 0; r < kDishCount; ++r) {
-              const int n = village.bag[size_t(kItemDish + r)];
-              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemDish + r][0] + (n ? "  - HAVE " + std::to_string(n) : "  - COOK IT AT THE STOVE"));
+            const std::vector<int> ml = mealList();
+            for (size_t q = 0; q < ml.size(); ++q) {
+              const int r = ml[q], n = village.bag[size_t(dishItem(r))];
+              lines.push_back(std::to_string(q + 1) + "  " + kErrandItems[dishItem(r)][0] + (n ? "  - HAVE " + std::to_string(n) : "  - COOK IT AT THE STOVE"));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(n ? 0xc8ffe0 : 0x8a8a8a);
             }
@@ -7616,12 +7651,17 @@ int main(int argc, char **argv) {
             if (village.luckDay == day) { lines.push_back("THE FOUR-LEAF TONIC: EVERY GIFT IS JUST THE THING TODAY"); cols.push_back(0xa0e0ff); }
             lines.push_back("C  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && cookOpen) {  // the recipes: the ones the bag can make in green
-            lines.push_back("COOK - PRESS A NUMBER"); cols.push_back(0xffd040);
-            for (int r = 0; r < kDishCount; ++r) {
-              lines.push_back(std::to_string(r + 1) + "  " + kErrandItems[kItemDish + r][0] + "  - " + Village::recipeText(r));
+            const std::vector<int> cl = cookList();
+            const int pages = int((cl.size() + 7) / 8), pg = std::min(cookPg, std::max(pages - 1, 0));
+            lines.push_back(pages > 1 ? "COOK - PRESS A NUMBER    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string("COOK - PRESS A NUMBER"));
+            cols.push_back(0xffd040);
+            for (int q = pg * 8; q < std::min(int(cl.size()), pg * 8 + 8); ++q) {
+              const int r = cl[size_t(q)];
+              lines.push_back(std::to_string(q - pg * 8 + 1) + "  " + kErrandItems[dishItem(r)][0] + "  - " + Village::recipeText(r));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canCook(r) ? 0xc8ffe0 : 0x8a8a8a);
             }
+            if (pages > 1) { lines.push_back("9  MORE RECIPES"); cols.push_back(0xd8d8d8); }
             lines.push_back("0  BREW CHARMS AND POTIONS"); cols.push_back(0xd0a0ff);
           } else if (talkNpc < 0 && shelfOpen) {  // the shelf: each thing you can make, on show or not
             lines.push_back("ON SHOW - PRESS A NUMBER"); cols.push_back(0xffd040);
@@ -7672,6 +7712,9 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearMillDoor) {  // the finished mill's door
+            lines.push_back(village.flourDay == day ? std::string("THE MILL - YOU'VE HAD TODAY'S FLOUR") : std::string("E  TAKE TODAY'S FLOUR FROM THE MILL"));
+            col = village.flourDay == day ? 0x8a8a8a : 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearMill) {  // the mill's site
             lines.push_back(village.millReady() ? "THE MILL - " + upperS(kMill[village.millStage].name) + " WILL STAND BY MORNING"
                                                 : "E  THE MILL - " + upperS(kMill[village.millStage].name) + " WANTS " + upperS(village.millWants()));

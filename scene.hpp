@@ -1641,13 +1641,34 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
-    case 34: { // a meal on your table (pushed at the top's height): amt = dish (0-4: errand.hpp kItemDish + k)
-               // + 10 for a plate (else the serving dish) + how much is eaten (0..0.99). Parts: 0 crockery, 1 food, 2 crust/garnish
+    case 34: { // a meal on your table (pushed at the top's height): amt = dish (0-9: errand.hpp recipe r, dishItem(r))
+               // + 20 for a plate (else the serving dish) + how much is eaten (0..0.99). Parts: 0 crockery, 1 food, 2 crust/garnish
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
-      const bool plate = amt >= 9.5f; const float a = plate ? amt - 10.f : amt;
-      const int dish = sycl::min(int(a), 4); const float left = 1.f - (a - float(dish));
+      const bool plate = amt >= 19.5f; const float a = plate ? amt - 20.f : amt;
+      const int dish0 = sycl::min(int(a), 9); const float left = 1.f - (a - float(dish0));
+      // (the flour dishes: the pies drawn as the berry pie; cakes, turnovers and flatbread their own way)
+      const bool baked = dish0 == 5 || dish0 == 7 || dish0 == 9;
+      const int dish = dish0 == 6 || dish0 == 8 ? 1 : dish0;
       if (len(p - V3{0.f, 0.06f, 0.f}) > 0.2f) { d = (len(p - V3{0.f, 0.06f, 0.f}) - 0.18f) * u; break; }
-      if (plate && dish == 3) {  // a cup of tea on a saucer
+      if (baked) {  // griddle cakes in a stack, turnovers (half moons) or a round of flatbread: on a plate, or a board
+        add(sycl::fmax(sdCyl(p, plate ? 0.11f : 0.15f, 0.f, 0.012f), -sdCyl(p, plate ? 0.085f : 0.13f, 0.006f, 1.f)) * u, 0);
+        add(sdCyl(p, plate ? 0.09f : 0.135f, 0.f, 0.006f) * u, 0);
+        if (left > 0.05f) {
+          if (dish0 == 5) {  // cakes: a stack, a drizzle of honey on top
+            const int n = plate ? sycl::max(1, int(3.f * left + 0.5f)) : sycl::max(1, int(6.f * left + 0.5f));
+            add(sdCyl(p, 0.06f, 0.006f, 0.006f + 0.013f * float(n)) * u, 1);
+            add(sdCyl(p, 0.035f, 0.006f + 0.013f * float(n), 0.009f + 0.013f * float(n)) * u, 2);
+          } else if (dish0 == 7) {  // turnovers: one, or three on the board
+            const int n = plate ? 1 : sycl::max(1, int(3.f * left + 0.5f));
+            for (int k = 0; k < n; ++k) {
+              const V3 c = plate ? V3{0.f, 0.006f, 0.f} : V3{0.07f * sycl::cos(2.094f * float(k)), 0.006f, 0.07f * sycl::sin(2.094f * float(k))};
+              add(sycl::fmax(sdEllipsoid(p - c, V3{0.055f, 0.025f, 0.055f}), c.z - p.z) * u, 1);
+            }
+          } else {  // flatbread: a round, flecked with herbs, eaten from one side
+            add(sycl::fmax(sdEllipsoid(p - V3{0.f, 0.008f, 0.f}, V3{plate ? 0.07f : 0.12f, 0.016f, plate ? 0.07f : 0.12f}), p.x - (plate ? 0.07f : 0.12f) * (2.f * left - 1.f)) * u, 1);
+          }
+        }
+      } else if (plate && dish == 3) {  // a cup of tea on a saucer
         add(sdCyl(p, 0.065f, 0.f, 0.008f) * u, 0);
         add(sycl::fmax(sdCyl(p, 0.04f, 0.008f, 0.07f), -sdCyl(p, 0.034f, 0.014f, 1.f)) * u, 0);
         add(sdTorusY(V3{p.x - 0.045f, p.z, 0.04f - p.y}, 0.016f, 0.005f) * u, 0);
@@ -2124,10 +2145,16 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
   }
   if (it.kind == 35) return part == 0 ? V3{0.4f, 0.27f, 0.15f} : part == 1 ? V3{0.2f, 0.42f, 0.3f} : V3{0.3f, 0.2f, 0.12f};  // the signpost: wood, green paint, roof
   if (it.kind == 34) {  // a meal: glazed crockery (the teapot blue), and the food
-    const float a = it.amt >= 9.5f ? it.amt - 10.f : it.amt; const int dish = sycl::min(int(a), 4);
-    if (part == 0) return dish == 3 && it.amt < 9.5f ? V3{0.2f, 0.35f, 0.6f} : V3{0.86f, 0.84f, 0.78f};
-    if (part == 2) return dish == 1 ? V3{0.78f, 0.52f, 0.22f} : dish == 3 ? V3{0.2f, 0.35f, 0.6f} : V3{0.15f, 0.4f, 0.08f};
-    const V3 food[5] = {{0.45f, 0.3f, 0.16f}, {0.4f, 0.05f, 0.14f}, {0.72f, 0.5f, 0.28f}, {0.55f, 0.42f, 0.12f}, {0.55f, 0.25f, 0.08f}};
+    const float a = it.amt >= 19.5f ? it.amt - 20.f : it.amt; const int dish = sycl::min(int(a), 9);
+    if (part == 0) return dish == 3 && it.amt < 19.5f ? V3{0.2f, 0.35f, 0.6f} : V3{0.86f, 0.84f, 0.78f};
+    if (part == 2) return dish == 1 ? V3{0.78f, 0.52f, 0.22f} : dish == 6 ? V3{0.85f, 0.45f, 0.1f} : dish == 8 ? V3{0.82f, 0.6f, 0.28f}
+                        : dish == 5 ? V3{0.85f, 0.55f, 0.08f} : dish == 3 ? V3{0.2f, 0.35f, 0.6f} : V3{0.15f, 0.4f, 0.08f};
+    const V3 food[10] = {{0.45f, 0.3f, 0.16f}, {0.4f, 0.05f, 0.14f}, {0.72f, 0.5f, 0.28f}, {0.55f, 0.42f, 0.12f}, {0.55f, 0.25f, 0.08f},
+                         {0.78f, 0.56f, 0.28f}, {0.85f, 0.45f, 0.1f}, {0.85f, 0.62f, 0.3f}, {0.82f, 0.6f, 0.28f}, {0.82f, 0.68f, 0.42f}};
+    if (dish == 9) {  // the flatbread's herbs
+      const V3 m = lq * kFurnScale;
+      if (sycl::sin(m.x * 160.f) * sycl::sin(m.z * 150.f) > 0.82f) return {0.15f, 0.4f, 0.08f};
+    }
     return food[dish];
   }
   if (it.kind == 33) {  // a heap of leaves (each its own color) or of snow

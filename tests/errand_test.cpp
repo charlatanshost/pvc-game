@@ -65,7 +65,7 @@ int main() {
       v.needDay = 0;  // no daily roll in this part
       NpcNeed nd; nd.kind = need; nd.other = 1 + int(seed % 3u);
       nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : need == kNeedGather ? kItemHerbs + int(seed % 4u)
-              : need == kNeedMeal ? kItemDish + int(seed % uint32_t(kDishCount)) : need == kNeedMend ? (seed % 2u ? kItemStone : kItemOre) : int(seed % 8u);
+              : need == kNeedMeal ? dishItem(int(seed % uint32_t(kDishBase))) : need == kNeedMend ? (seed % 2u ? kItemStone : kItemOre) : int(seed % 8u);
       v.needs[0] = nd;
       TalkSpecial s;
       printf("seed %u, need %s\n", seed, kNeedName[need]);
@@ -124,7 +124,7 @@ int main() {
         CHECK(e.item == nd.item);
         v.goal(c, npc, poi, item); CHECK(item && npc < 0 && e.ix == c.fireX && e.iz == c.fireZ);  // (the compass: the fire)
         CHECK(v.hudLine(c).find("COOK") != std::string::npos);
-        const int r = e.item - kItemDish;
+        const int r = dishOf(e.item);
         CHECK(!v.canCook(r) && v.cook(r) == 1);
         CHECK(!v.greeting(c, 0, s) || s.written.find("Thank") == std::string::npos);  // nothing cooked yet
         for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] >= 0) v.bag[size_t(kRecipes[r].in[k])] = kRecipes[r].n[k];
@@ -201,6 +201,7 @@ int main() {
           if (n.day == d) { ++kinds[n.kind]; ++total; }
           if (n.kind == kNeedGift || n.kind == kNeedBorrow || n.kind == kNeedLonely) CHECK(n.other >= 0 && n.other < 4 && n.other != i);
           if (n.kind == kNeedMend) CHECK(v.pick && (n.item == kItemStone || n.item == kItemOre));
+          if (n.kind == kNeedMeal) CHECK(!recipeFlour(dishOf(n.item)));  // (no mill here: nothing made with flour)
         }
         CHECK(sick <= 1);
         v.newDay(c);  // the same day again: nothing changes
@@ -2387,6 +2388,26 @@ int main() {
         w.homeDay = 5;
         mc.day = 15; w.newDay(mc); CHECK(w.bag[3] == 1 && w.millMorning == 2);
         mc.day = 16; w.newDay(mc); CHECK(w.bag[3] == 2);
+        printf("  flour:\n");  // the day's flour at its door; the dishes made with it
+        CHECK(w.takeFlour(16) == Village::kFlourADay && w.takeFlour(16) == 0 && w.have(kItemFlour) == 3 && w.flourDay == 16);
+        CHECK(w.takeFlour(17) == 3 && w.have(kItemFlour) == 6);
+        { Village x = o; CHECK(x.takeFlour(16) == 0 && x.have(kItemFlour) == 0); }  // (no mill: none)
+        for (int r = 0; r < kDishCount; ++r) CHECK(dishOf(dishItem(r)) == r && isDish(dishItem(r)) && dishItem(r) < kItemKinds && recipeFlour(r) == (r >= kDishBase));
+        CHECK(!isDish(kItemFlour) && !isDish(kItemCraft) && !isDish(kItemPotion2) && dishItem(kDishBase) == kItemDish2);
+        w.bag[2] = 2; w.bag[0] = 1; w.bag[5] = 1; w.bag[size_t(kItemHerbs)] = 1; w.bag[size_t(kItemPumpkin)] = 0;
+        const int cooked0 = w.life.cooked, dishes0 = w.life.dishes;
+        CHECK(w.cook(5) == 0 && w.have(dishItem(5)) == 1 && w.have(kItemFlour) == 5 && w.bag[0] == 0);  // griddle cakes
+        CHECK(w.cook(7) == 0 && w.cook(9) == 0 && w.have(kItemFlour) == 2 && w.have(dishItem(7)) == 1 && w.have(dishItem(9)) == 1);
+        CHECK(w.cook(6) == 1 && w.life.cooked == cooked0 + 3);  // (no pumpkin)
+        CHECK(w.life.dishes != dishes0 && w.goalMetric(mc, kMetRecipes) == __builtin_popcount(unsigned(dishes0) & 31u));  // (the life goal: the village's own five)
+        printf("  %s\n", kErrandItems[dishItem(9)][0]);
+        int flourMeals = 0;  // with the mill: the flour dishes come up among the meals asked for
+        for (uint32_t seed = 1; seed <= 40; ++seed) {
+          Village y; y.resize(4); y.millStage = kMillStages; VillageCtx yc = c; yc.seed = seed; yc.forage = true; yc.cooking = true;
+          for (int d = 0; d < 12; ++d) { yc.day = d; y.newDay(yc); for (const NpcNeed &n : y.needs) flourMeals += n.kind == kNeedMeal && n.day == d && recipeFlour(dishOf(n.item)); }
+        }
+        printf("  flour dishes asked for: %d\n", flourMeals);
+        CHECK(flourMeals > 0);
       }
     }
     printf("more brews:\n");

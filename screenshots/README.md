@@ -164,6 +164,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 146_enchanting.png | The enchanting page of the spells menu: bind a charm into everything of a kind you own (lamp posts, the music box, the telescope, your tools, planters, garden beds, bed and stove). |
 | 147_enchanted_lamps.png | Your yard after dark with its lamp posts enchanted: lit violet, day and night. |
 | 148_mill.png | The tinker's water mill on the lake shore by the first village: stone walls on footings in the lake, a slate roof, and the wheel turning in the shallows. |
+| 149_griddle_cakes.png | Griddle cakes with honey, made with flour from the mill, shared with a guest at your table. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
