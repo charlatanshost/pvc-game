@@ -217,6 +217,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
 | `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane) |
 | `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
+| `PVC_AUTOPUMP` | unset | test aid: press E at the village pump on frame 30 (waters your garden) |
+| `PVC_ATPUMP` | unset | test aid: three of the first green's villagers round the pump at once, once it's up |
 | `PVC_AUTOFORGE` | unset | test aid: press E at the forge on frame 30 (forges the next iron tool) |
 | `PVC_AUTOLAMPS` | unset | test aid: press E at the tinker's workshop on frame 30 (the path lamps asked for: hand over the ore and firewood) |
 | `PVC_WEATHER_FIXED` | unset | test aid: the weather stays as it is from day to day (no new day's weather each morning) |
@@ -1068,6 +1070,15 @@ a time, for the old tools you have:
 
 They add to an enchanted axe or pick (twice as fast) and to the angler's charm. `PVC_AUTOFORGE`
 presses E at the forge on frame 30 (test aid).
+
+**The village pump.** Once the forge is built and the tinker has shown it you, they want to cast an iron
+hand pump for the green: 4 chunks of stone and 3 lumps of iron ore, handed over in talk or with E at
+the workshop. The next morning it stands on the first village's green over a stone trough (the startup
+log prints `Pump:`). By day (7 to 7) villagers stroll over to it and linger, so it becomes a place to
+find people together. Once a day, E at the pump fills buckets enough to water every planted bed in your
+garden that isn't watered yet (and isn't ripe); with nothing to water, you just have a drink.
+`PVC_AUTOPUMP` presses E at the pump on frame 30, and `PVC_ATPUMP` puts three villagers round it at
+once (test aids).
 
 **The miller.** Once the mill's finished, someone from the first village with no trade (and not the
 tinker; a practical or cheerful nature first) becomes its miller (the startup log prints `miller:`). By

@@ -734,7 +734,7 @@ static inline float itemBound(int kind, float scale) {
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
        : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f
-       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kind == 68 ? 1.25f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -2041,6 +2041,22 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    case 68: { // the village pump (main.cpp Pump), in meters: a cast-iron pump on a stone block, its spout over a stone trough to
+               // +z, the handle swept back to -z. Parts: 0 stone, 1 iron (painted dark green), 2 water
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.68f, 0.14f}, {0.64f, 0.7f, 0.66f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, 0.12f, -0.16f}, {0.2f, 0.12f, 0.18f}) - 0.015f) * u, 0);  // the block
+      add(sycl::fmax(sdBox(p - V3{0.f, 0.22f, 0.42f}, {0.6f, 0.22f, 0.26f}) - 0.02f, -sdBox(p - V3{0.f, 0.36f, 0.42f}, {0.52f, 0.16f, 0.18f})) * u, 0);  // the trough
+      add(sdBox(p - V3{0.f, 0.37f, 0.42f}, {0.52f, 0.01f, 0.18f}) * u, 2);  // its water
+      add(sdCyl(p - V3{0.f, 0.f, -0.16f}, 0.075f, 0.22f, 1.02f) * u, 1);   // the barrel
+      add(sdCyl(p - V3{0.f, 0.f, -0.16f}, 0.1f, 0.22f, 0.3f) * u, 1);      // its foot
+      add(sdEllipsoid(p - V3{0.f, 1.06f, -0.16f}, {0.1f, 0.08f, 0.1f}) * u, 1);  // its cap
+      add(sdRoundCone(p, V3{0.f, 0.86f, -0.12f}, V3{0.f, 0.8f, 0.2f}, 0.034f, 0.026f) * u, 1);  // the spout
+      add(sdRoundCone(p, V3{0.f, 1.1f, -0.2f}, V3{0.f, 1.24f, -0.62f}, 0.022f, 0.018f) * u, 1);  // the handle
+      add(sdEllipsoid(p - V3{0.f, 1.25f, -0.64f}, {0.035f, 0.035f, 0.05f}) * u, 1);  // its knob
+      break;
+    }
     case 67: { // the forge beside the tinker's workshop (main.cpp Shop::forge), in meters, stoked from the front (+z): a stone hearth with
                // a bed of coals, a stone hood on two piers and a chimney, leather bellows on a stand at its +x side, a quench tub at -x.
                // Parts: 0 stone, 1 wood, 2 leather, 3 coals (they glow: itemGlow), 4 iron
@@ -2265,6 +2281,14 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     const V3 c = it.kind == 64 ? (part == 0 ? V3{0.38f, 0.27f, 0.16f} : part == 1 ? V3{0.06f, 0.06f, 0.065f} : V3{0.8f, 0.6f, 0.18f})
                                : (part == 0 ? V3{0.52f, 0.37f, 0.2f} : part == 1 ? V3{0.07f, 0.07f, 0.075f} : V3{0.4f, 0.28f, 0.15f});
     return it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
+  }
+  if (it.kind == 68) {  // the pump: weathered stone, iron painted dark green, dark water
+    if (part == 0) {
+      const V3 m = lq * kFurnScale;
+      const float n = 0.5f + 0.5f * sycl::sin(m.x * 13.f + m.y * 7.f) * sycl::sin(m.z * 11.f - m.y * 9.f);
+      return V3{0.42f, 0.4f, 0.37f} * (0.8f + 0.25f * n);
+    }
+    return part == 1 ? V3{0.07f, 0.13f, 0.09f} : V3{0.05f, 0.09f, 0.11f};
   }
   if (it.kind == 67) {  // the forge: soot-dark stone (blacker up the chimney), wood, leather, coals (dark: their glow is itemGlow), iron
     if (part == 0) {  // laid in courses of blocks, each its own shade, with dark mortar between; soot up the hood and chimney

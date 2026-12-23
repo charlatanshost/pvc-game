@@ -635,7 +635,12 @@ static const ProjStage kForge = {"the forge", {kItemStone, kItemOre}, {6, 2}};
 enum { kIronAxe = 0, kIronPick = 1, kIronHook = 2, kIronKinds = 3 };
 [[maybe_unused]] static const char *kIronName[kIronKinds] = {"iron axe", "iron pick", "iron fish hook"};
 static const int kIronCost[kIronKinds][2] = {{3, 1}, {3, 1}, {2, 0}};  // ore, firewood
-constexpr float kIronSpeed = 1.6f, kIronHookWait = 0.75f;  // wearing a friend's favorite color, or what they made you: once a day each
+constexpr float kIronSpeed = 1.6f, kIronHookWait = 0.75f;
+// The village pump (tinkering, stage 3): once the forge is built and the tinker has shown it you, they want a
+// hand pump on the green (main.cpp finds the spot): what it takes, brought as for the lamps; it stands the next
+// morning. Villagers stroll over to it by day and linger (npc.hpp Crowd::setPump), and once a day E at it fills
+// buckets enough to water every planted bed in your garden.
+static const ProjStage kPump = {"the pump", {kItemStone, kItemOre}, {4, 3}};  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house and your yard (main.cpp places it): not bag things,
 // made straight into your arms to be put down anywhere inside (chair, table, rug) or anywhere in
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
@@ -1101,6 +1106,7 @@ struct VillageCtx {
   bool shop = false;                 // there's room beside the tinker's house for their workshop
   bool pathLamps = false;            // there are spots along the footpaths for the tinker's lamp posts
   bool forge = false;                // there's room beside the tinker's workshop for a forge
+  bool pump = false;                 // there's a spot on the first village's green for a pump
   // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
@@ -1311,6 +1317,48 @@ struct Village {
       t += std::to_string(n) + " " + kErrandItems[kForge.item[k]][1];
     }
     return t;
+  }
+  // the pump (kPump): -1 not asked for, 0 asked for, 1 up; what's been brought; the day the last came; the day it
+  // went up; the tinker's word said; the day you last watered your garden from it (saved: pump)
+  int pumpStage = -1, pumpGot[2] = {}, pumpReadyDay = -1, pumpDay = -1, pumpTold = 0, pumpWaterDay = -1;
+  bool pumpMorning = false;         // (transient: it went up this morning)
+  bool pumpAsked() const { return pumpStage == 0; }
+  bool pumpUp() const { return pumpStage >= 1; }
+  bool pumpReady() const {
+    if (!pumpAsked()) return false;
+    for (int k = 0; k < 2; ++k) if (pumpGot[k] < kPump.n[k]) return false;
+    return true;
+  }
+  int pumpGive(int day) {
+    if (!pumpAsked() || pumpReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kPump.item[k], n = std::min(bag[size_t(it)], kPump.n[k] - pumpGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; pumpGot[k] += n; given += n; }
+    }
+    if (pumpReady()) pumpReadyDay = day;
+    return given;
+  }
+  std::string pumpWants() const {
+    std::string t;
+    if (!pumpAsked()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int n = kPump.n[k] - pumpGot[k];
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[kPump.item[k]][1];
+    }
+    return t;
+  }
+  // E at the pump: water every planted bed in your garden today (how many; 0: none planted, -1 done today, -2 no pump)
+  int pumpWater(int day) {
+    if (!pumpUp()) return -2;
+    if (pumpWaterDay == day) return -1;
+    int n = 0;
+    for (GardenBed &g : garden) if (g.crop >= 0 && !g.ripe() && g.watered != day) { g.watered = day; ++n; }
+    if (n > 0) pumpWaterDay = day;
+    return n;
   }
   bool hasIron(int k) const { return (iron >> k) & 1; }
   bool ironBase(int k) const { return k == kIronAxe ? axe : k == kIronPick ? pick : rod; }  // (the old tool it's for)
@@ -1903,6 +1951,8 @@ struct Village {
     if (lampsReady() && c.day > lampReadyDay) { lampStage = 1; lampDay = c.day; lampReadyDay = -1; lampMorning = true; }  // the path lamps stand
     forgeMorning = false;
     if (forgeReady() && c.day > forgeReadyDay) { forgeStage = 1; forgeDay = c.day; forgeReadyDay = -1; forgeMorning = true; }  // the forge stands
+    pumpMorning = false;
+    if (pumpReady() && c.day > pumpReadyDay) { pumpStage = 1; pumpDay = c.day; pumpReadyDay = -1; pumpMorning = true; }  // the pump stands
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
@@ -5538,6 +5588,17 @@ struct Village {
         return true;
       }
     }
+    if (pumpAsked() && !pumpReady()) {  // the pump: you hand over what you've brought
+      const int n = pumpGive(c.day);
+      if (n > 0) {
+        char w[200];
+        if (pumpReady()) snprintf(w, sizeof w, "That's all of it! I'll sink the pipe tonight - by morning the green will have its pump.");
+        else snprintf(w, sizeof w, "That'll do for a start. I still want %s for the pump.", pumpWants().c_str());
+        s = {w, "", {"pump"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+    }
     if (forgeAsked() && !forgeReady()) {  // the forge: you hand over what you've brought
       const int n = forgeGive(c.day);
       if (n > 0) {
@@ -5574,6 +5635,24 @@ struct Village {
            "deeper, an iron pick splits stone like bread, and an iron hook keeps the fish on.",
            "you are the village tinker; the forge you and the traveller built is lit. Tell them they can forge iron tools at it from ore and "
            "firewood: an iron axe, an iron pick, an iron fish hook, each better than the old ones.", {"forge"}, -1};
+      return true;
+    }
+    if (c.pump && pumpStage < 0 && forgeTold && lv >= 2) {  // the pump: asked for
+      pumpStage = 0;
+      s = {"Every bucket in this village comes up from the lake by hand. With the forge I can cast a proper pump - set it on the green, a stone "
+           "trough under it, and everyone gets their water there. Four chunks of stone and three lumps of ore, if you'd fetch them.",
+           "you are the village tinker; now you have a forge, you want to cast an iron hand pump with a stone trough for the village green, so "
+           "nobody has to carry water up from the lake. Ask the traveller for four chunks of stone and three lumps of iron ore.", {"pump"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (pumpUp() && !pumpTold) {  // the pump: up
+      pumpTold = 1;
+      m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, pumpDay >= 0 ? pumpDay : 0);
+      s = {"Have you seen the green this morning? Half the village round the pump, filling buckets and swapping news. Fill yours there too - "
+           "a couple of buckets will water your whole garden.",
+           "you are the village tinker; the pump you and the traveller built is up on the green, and the villagers gather round it to fetch "
+           "water and talk. Tell the traveller they can fill buckets there to water their whole garden.", {"pump"}, -1};
       return true;
     }
     return false;

@@ -157,6 +157,7 @@ struct NpcBrain {
   V3 workSpot[4], workFace[4]; int nWork = 0, workK = 0;
   bool workNow = false;       // working hours, and free to work (not ill, nobody to visit)
   bool toWork = false;        // the target is a work spot
+  bool toPump = false;        // the target is a spot by their green's pump (setPump): they linger there, facing it
   bool atWork = false;        // standing at it, working
   bool gatherSpot = false;    // the target is a spot in a gathering's ring
   V3 dateSpot, dateFace; float dateUntil = -1.f;  // a time and place to be (setDate: a sweetheart by the fire, a wedding)
@@ -1101,6 +1102,28 @@ class NpcCrowd {
   bool atStall(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].atStall; }
   // The market in village `at` (-1: none) from..to: those out on its green look over the stalls,
   // standing at a front (fronts[k]) facing its stall (stalls[k]).
+  // A pump on group g's green (on: built): by day, some of the time, they stroll over to it and linger
+  void setPump(int g, V3 at, bool on, V3 fwd = V3{0.f, 0.f, 1.f}) {
+    if (g < 0) return;
+    if (size_t(g) >= pumps_.size()) pumps_.resize(size_t(g) + 1, V3{0.f, -1e9f, 0.f});
+    pumps_[size_t(g)] = on ? at : V3{0.f, -1e9f, 0.f};
+    if (!on || !getenv("PVC_ATPUMP")) return;
+    // (test aid, PVC_ATPUMP) three of the green's grown-ups there at once: by the trough's corners and at one side, facing it
+    const V3 sd{fwd.z, 0.f, -fwd.x};
+    const float spots[3][2] = {{1.15f, 1.0f}, {-1.2f, 0.95f}, {-1.45f, -0.35f}};  // (side, forward)
+    int k = 0;
+    for (int i = 0; i < n_ && k < 3; ++i) {
+      NpcBrain &b = brains_[size_t(i)];
+      if (b.group != g || b.phase != kNpcOut || b.atWork || b.follow >= 0 || b.spirit || b.ailing) continue;
+      V3 c = at + sd * spots[k][0] + fwd * spots[k][1];
+      c.y = groundAt(c.x, c.z, at.y);
+      setTarget(b, c, false);
+      b.toPump = b.appear = true; b.wait = 60.f;
+      cmdHost_[i] = NpcCmd{b.target, kNpcAppear, at, 1, b.walkSpeed, b.serial, {0, 0}};
+      ++k;
+    }
+  }
+  bool pumpOn(int g) const { return g >= 0 && size_t(g) < pumps_.size() && pumps_[size_t(g)].y > -1e8f; }
   void setMarket(int at, const std::vector<V3> &fronts, const std::vector<V3> &stalls, float from, float to) {
     marketAt_ = at; marketFronts_ = fronts; marketStalls_ = stalls; marketFrom_ = from; marketTo_ = to;
   }
@@ -1227,7 +1250,7 @@ class NpcCrowd {
   void setTarget(NpcBrain &b, V3 p, bool route = true) {
     if (route) routeTo(b, p);
     else { b.target = b.finalTarget = p; b.viaLeg = b.noRoute = false; b.path.clear(); b.pathK = 0; ++b.serial; b.progBest = 1e30f; b.progT = 0.f; }
-    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = b.toBoat = b.takeHome = b.toDate = false; b.detours = 0;
+    b.toWork = b.atWork = b.gatherSpot = b.toStall = b.atStall = b.browse = b.toBoat = b.takeHome = b.toDate = b.toPump = false; b.detours = 0;
   }
   // The way to p from where they stand (keeps why they're going: work, home...).
   void routeTo(NpcBrain &b, V3 p) {
@@ -1393,6 +1416,21 @@ class NpcCrowd {
       b.browse = true; b.browseAt = marketStalls_[k];
       return;
     }
+    if (here == b.group && !evening && pumpOn(here) && !b.ailing && hour_ >= 7.f && hour_ < 19.f && npcRand(b.rng) < 0.4f) {  // to the pump
+      const V3 pc = pumps_[size_t(here)];
+      for (int t = 0; t < 6; ++t) {  // (round its front and sides, not behind the handle)
+        const float a = 6.2831853f * npcRand(b.rng), r = 1.3f + 0.6f * npcRand(b.rng);
+        V3 c = pc + V3{std::cos(a) * r, 0.f, std::sin(a) * r};
+        bool clear = true;
+        for (const V3 &v : avoid_) clear = clear && std::hypot(c.x - v.x, c.z - v.y) > v.z;
+        if (!clear) continue;
+        c.y = groundAt(c.x, c.z, pc.y);
+        setTarget(b, c);
+        b.toPump = true;
+        if (getenv("PVC_NPCLOG")) printf("pump: %s goes to the pump\n", name(int(&b - brains_.data())));
+        return;
+      }
+    }
     if (here == b.group && !gathers(b) && tryMeet(b)) return;  // over to a friend for a chat
     V3 c;
     for (int t = 0; t < 6; ++t) {  // (not into the fire)
@@ -1419,7 +1457,7 @@ class NpcCrowd {
   void startRoad(NpcBrain &b, const std::vector<V3> &road) {
     b.road = road; b.roadK = 0; b.onRoad = true; b.at = -1; b.hopT = 0.f;
     routeTo(b, road.back());
-    b.toWork = b.atWork = b.gatherSpot = false; b.detours = 0;
+    b.toWork = b.atWork = b.gatherSpot = b.toPump = false; b.detours = 0;
   }
   // The trip's next leg, if one is due or under way (false: an ordinary target).
   bool tripTarget(NpcBrain &b) {
@@ -1878,6 +1916,7 @@ class NpcCrowd {
     if (b.toDate && b.wait > 0.f) { c.face = b.dateFace; c.faceOn = 1; }  // (facing their sweetheart, over the reaction's look)
     if (!c.faceOn && b.atStall && b.wait > 0.f) { c.face = b.stallFace; c.faceOn = 1; }  // behind the stall, facing out
     if (!c.faceOn && b.browse && b.wait > 0.f) { c.face = b.browseAt; c.faceOn = 1; }  // looking over a stall
+    if (!c.faceOn && b.toPump && b.wait > 0.f && pumpOn(b.group)) { c.face = pumps_[size_t(b.group)]; c.faceOn = 1; }  // by the pump, facing it
     if (b.wait > 0.f) {
       b.wait -= dt;
       if (b.wait <= 0.f) {
@@ -1953,6 +1992,7 @@ class NpcCrowd {
         } else if (b.browse) b.wait = 5.f + 9.f * npcRand(b.rng);  // looking over the goods
         else if (b.gatherSpot && gathers(b)) b.wait = 8.f + 14.f * npcRand(b.rng);  // in the ring: a good while, then another spot
         else if (b.toDate) b.wait = dating(b) ? 20.f : 1.f;                         // where they're to be: there till it's over
+        else if (b.toPump) b.wait = 10.f + 16.f * npcRand(b.rng);                   // by the pump: filling a bucket, a word with whoever's there
         else b.wait = (b.ailing ? 6.f : 1.5f) + (b.ailing ? 10.f : 6.f) * npcRand(b.rng);  // arrived: stand around (the ill, longer)
         c.mode = b.phase == kNpcIndoors ? kNpcHidden : kNpcStand;
       } else if (s.blocked) {
@@ -2030,6 +2070,7 @@ class NpcCrowd {
   std::vector<std::vector<std::vector<V3>>> roads_;  // roads_[from][to]: footpath nodes from one green to the other
   float hour_ = 12.f; V3 camFwd_{0, 0, 1};
   int marketAt_ = -1; std::vector<V3> marketFronts_, marketStalls_; float marketFrom_ = 0.f, marketTo_ = 0.f;
+  std::vector<V3> pumps_;  // (per group: its green's pump, y -1e9: none)
   bool stallNow(const NpcBrain &b) const {  // at their stall's village, in its hours, free
     return b.stallAt >= 0 && hour_ >= b.stallFrom && hour_ < b.stallTo && b.phase == kNpcOut && !b.ailing && !b.calling && !b.guest &&
            !b.companion && b.at == b.stallAt && (b.trip == 0 || b.trip == 3);

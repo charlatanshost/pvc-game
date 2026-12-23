@@ -218,6 +218,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/154_forge.png"><img src="screenshots/thumbs/154_forge.jpg" alt="A brick forge with a stone hood and chimney beside the tinker's timber workshop, its bed of coals glowing orange, leather bellows on one side and a quench tub on the other."></a><br><sub><b>The forge:</b> iron tools that chop, dig and fish better.</sub></td>
+<td><a href="screenshots/life_sim/155_pump.png"><img src="screenshots/thumbs/155_pump.jpg" alt="Three villagers standing round a dark green cast-iron pump and its stone trough on the village green, beside a footpath."></a><br><sub><b>The village pump:</b> where the village meets, and your garden's water.</sub></td>
 </tr>
 </table>
 

@@ -1027,11 +1027,15 @@ int main(int argc, char **argv) {
   bool nearMillDoor = false;          // by the finished mill's door: E takes the day's flour
   bool nearShopGive = false;          // at the tinker's workshop with the path lamps or the forge asked for: E brings what they want
   bool nearForge = false;             // at the forge: E forges an iron tool
+  bool nearPump = false;              // at the village pump: E waters your garden
   // The tinker's workshop (scene.hpp shape 66): an open-fronted timber shop beside their house, its front
   // (local +z) the way the house's door faces; up the morning after the mill's done (Village::shopDay). By
   // day the tinker hammers at its bench (kWorkHammer, at `work`, facing `face`).
   struct Shop { bool on = false; int house = -1, who = -1; V3 c{}, ax{}, az{}, work{}, face{}; float yaw = 0.f;
                 bool forgeOk = false; V3 forge{}; };  // (the forge's spot: beside the workshop, away from the house; scene.hpp shape 67)
+  struct Pump { bool on = false; V3 p{}; float yaw = 0.f; V3 fwd{}; };  // the village pump's spot on the first green (scene.hpp shape 68; trough to +z)
+  Pump pump;
+  bool pumpCrowdOn = false;  // (what the crowd's been told: Crowd::setPump)
   Shop shop;
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
@@ -1570,7 +1574,7 @@ int main(int argc, char **argv) {
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
     c.bridge = bridge.on;
-    c.mill = mill.on; c.shop = shop.on; c.pathLamps = pathLight0 >= 0; c.forge = shop.on && shop.forgeOk;
+    c.mill = mill.on; c.shop = shop.on; c.pathLamps = pathLight0 >= 0; c.forge = shop.on && shop.forgeOk; c.pump = pump.on;
     if (crowd) c.fam = &families;
     if (petsOn) {  // your pets: the one with you, the strays still about, what the Animal friend goal counts
       float bd = 6.f;
@@ -1669,6 +1673,7 @@ int main(int argc, char **argv) {
     now.push_back(mill.on ? float(std::min(village.millStage, kMillStages)) : -1.f);  // (and the mill, as far as it stands: solid too)
     now.push_back(shop.on && village.shopOpen() ? float(shop.house) : -1.f);           // (and the tinker's workshop)
     now.push_back(shop.on && shop.forgeOk && village.forgeUp() ? 1.f : 0.f);          // (and its forge)
+    now.push_back(pump.on && village.pumpUp() ? 1.f : 0.f);                           // (and the village pump)
     if (now == last || !terrain) return false;
     last = now;
     Solids ss{}; std::vector<WalkGrid::Block> blocks; int lamps = 0;
@@ -1710,6 +1715,12 @@ int main(int argc, char **argv) {
       box(shop.c + shop.ax * 1.15f + shop.az * 0.35f + V3{0.f, 0.4f, 0.f}, shop.ax, 0.25f, 0.4f, 0.25f, 0.3f);  // (the anvil on its stump)
       if (shop.forgeOk && village.forgeUp())  // the forge, its bellows and its tub (scene.hpp shape 67)
         box(shop.forge + V3{0.f, 0.45f, 0.f}, shop.ax, 1.1f, 0.45f, 0.45f, 0.3f);
+    }
+    if (pump.on && village.pumpUp()) {  // the village pump and its trough (scene.hpp shape 68's measures)
+      const V3 side{pump.fwd.z, 0.f, -pump.fwd.x};
+      const V3 c = pump.p + pump.fwd * 0.15f + V3{0.f, 0.4f, 0.f};
+      if (ss.n < kMaxSolids) ss.s[ss.n++] = Solid{c, side.x, side.z, 0.62f, 0.4f, 0.55f};
+      blocks.push_back({c - side * 0.62f, c + side * 0.62f, 0.55f});
     }
     if (mill.on && village.millStage >= 1) {  // the mill: its footings (later its walls), the wheel and its pier (scene.hpp shape 62's measures)
       const int st = std::min(village.millStage, kMillStages);
@@ -1913,6 +1924,7 @@ int main(int argc, char **argv) {
       }
     }
     if (shop.on && village.shopOpen() && std::hypot(at.x - shop.c.x, at.z - shop.c.z) < 160.f) push(shop.c.x, shop.c.y, shop.c.z, shop.yaw, 66, -4);  // the tinker's workshop
+    if (pump.on && village.pumpUp() && std::hypot(at.x - pump.p.x, at.z - pump.p.z) < 160.f) push(pump.p.x, pump.p.y, pump.p.z, pump.yaw, 68, -4);  // the village pump
     if (shop.on && shop.forgeOk && village.forgeUp() && std::hypot(at.x - shop.forge.x, at.z - shop.forge.z) < 160.f)  // its forge: roaring while
       push(shop.forge.x, shop.forge.y, shop.forge.z, shop.yaw, 67, -4, hour > 9.5f && hour < 16.f ? 1.f : 0.f);          // the tinker works, banked after
     if (mill.on && village.millStage >= 0 && std::hypot(at.x - mill.o.x, at.z - mill.o.z) < 160.f) {  // the tinker's mill, as far as it stands
@@ -3428,6 +3440,37 @@ int main(int argc, char **argv) {
     else printf("Workshop: no room beside the tinker's house\n");
   };
   if (openWorld && crowd) placeShop();  // (its tinker set to work below: applySeason)
+  // The village pump: on the first green, 5-10 m from its middle, clear of the fire, the paths, the houses, the lamps, the
+  // props and the story and work things, its trough toward the middle.
+  if (openWorld && crowd && terrain) {
+    V3 green{}; bool haveGreen = false;
+    for (const SceneEntry &e : entries) if (e.npc && !haveGreen) { green = e.pos; haveGreen = true; }
+    for (float r = 5.f; r <= 10.f && haveGreen && !pump.on; r += 1.f)
+      for (int a = 0; a < 24 && !pump.on; ++a) {
+        const float an = 6.2831853f * (float(a) + 0.5f) / 24.f, x = green.x + r * std::cos(an), z = green.z + r * std::sin(an);
+        if (!terrain->clearSpot(x, z, 1.f, 0.3f) || !terrain->trunkClear(x, z, 1.3f) || nearFireAt(x, z, 4.f) || terrain->heightAt(x, z) < terrain->waterLevel() + 0.3f) continue;
+        bool ok = true;
+        for (const auto &pl : shopPaths)
+          for (size_t k = 0; ok && k + 1 < pl.size(); ++k) {
+            const V3 a0 = pl[k], b0 = pl[k + 1];
+            const float bx = b0.x - a0.x, bz = b0.z - a0.z, l2 = std::max(bx * bx + bz * bz, 1e-4f);
+            const float t = std::clamp(((x - a0.x) * bx + (z - a0.z) * bz) / l2, 0.f, 1.f);
+            if (std::hypot(x - a0.x - bx * t, z - a0.z - bz * t) < 1.8f) ok = false;
+          }
+        for (const HousePlaced &o : world.houses) if (std::hypot(x - o.center.x, z - o.center.z) < std::hypot(o.info.w, o.info.d) * 0.5f + 2.f) ok = false;
+        for (int k = 0; k < world.state.nProps; ++k) { const PropInstance &pr = world.state.props[k]; if (std::hypot(x - pr.pos.x, z - pr.pos.z) < pr.radius + 1.2f) ok = false; }
+        for (const StoryThing &t : storyThings) if (std::hypot(x - t.p.x, z - t.p.z) < 3.f) ok = false;
+        for (const WorkThing &t : workThings) if (std::hypot(x - t.p.x, z - t.p.z) < 2.5f) ok = false;
+        for (const SceneEntry &e : entries) if (e.lamp && std::hypot(x - e.pos.x, z - e.pos.z) < 2.f) ok = false;
+        for (const V3 &q : pathLampAt) if (std::hypot(x - q.x, z - q.z) < 2.f) ok = false;
+        if (shop.on && std::hypot(x - shop.c.x, z - shop.c.z) < 5.f) ok = false;
+        if (!ok) continue;
+        pump.on = true; pump.p = {x, terrain->heightAt(x, z), z};
+        pump.fwd = norm(V3{green.x - x, 0.f, green.z - z}); pump.yaw = std::atan2(pump.fwd.x, pump.fwd.z);
+      }
+    if (pump.on) printf("Pump: on the green at %.1f %.1f (ground %.2f), facing %.2f %.2f\n", pump.p.x, pump.p.z, pump.p.y, pump.fwd.x, pump.fwd.z);
+    else printf("Pump: no room on the green\n");
+  }
   if (getenv("PVC_PICK")) { village.pick = true; village.tinkerTold |= atoi(getenv("PVC_PICK")) & 31; }  // test aid: the pick (and what's taught: 1, 3; 4 the clock, 8 the weathervane, 16 the cart)
   if (getenv("PVC_SHOP") && shop.on && !village.shopOpen()) village.shopDay = day;  // test aid: the tinker's workshop up already
   if (crowd && openWorld && getenv("PVC_NEWCOMERS")) {  // test aid: newcomers today, to the first empty house of village n (1, 2...)
@@ -3981,6 +4024,11 @@ int main(int argc, char **argv) {
         if (crowd) {  // the miller (once the mill's done; someone else if they've taken up other work)
           const int mw = village.millerOf(vc);
           if (mw != village.miller) { village.miller = mw; applySeason(seasonOf(day), false); if (getenv("PVC_TALKLOG")) printf("miller: %s\n", mw >= 0 ? crowd->name(mw) : "none"); }
+        }
+        if (village.pumpMorning) {  // the pump went up overnight
+          village.pumpMorning = false;
+          say(village.tinker >= 0 ? upperS(crowd->name(village.tinker)) + " HAS PUT UP A PUMP ON THE GREEN" : std::string("A PUMP STANDS ON THE GREEN"), 4.5f);
+          if (getenv("PVC_TALKLOG")) printf("pump: up day %d\n", day);
         }
         if (village.forgeMorning) {  // the forge was built overnight
           village.forgeMorning = false;
@@ -4853,6 +4901,21 @@ int main(int argc, char **argv) {
             if (talkLog) printf("mill: gave %d, stage %d got %d %d\n", n, st, village.millGot[0], village.millGot[1]);
           }
         }
+        {  // the village pump: E fills buckets enough to water every planted bed in your garden, once a day
+          nearPump = false;
+          if (pump.on && village.pumpUp() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0)
+            nearPump = std::hypot(me.x - pump.p.x, me.z - pump.p.z) < 1.7f && std::fabs(me.y - pump.p.y) < 1.5f;
+          static const bool autoPump = getenv("PVC_AUTOPUMP") != nullptr;  // test: press E at the pump on frame 30
+          { static int f = 0; if (autoPump && nearPump && ++f == 30) talkPressed = true; }
+          if (nearPump && talkPressed) {
+            talkPressed = false;
+            const int n = village.pumpWater(day);
+            say(n > 0 ? "YOU FILL BUCKETS AT THE PUMP AND WATER YOUR GARDEN - " + std::to_string(n) + (n == 1 ? " BED" : " BEDS")
+                : n == -1 ? std::string("YOU'VE WATERED YOUR GARDEN FROM THE PUMP TODAY")
+                          : std::string("YOU DRINK FROM THE PUMP - COLD AND CLEAR. NOTHING IN YOUR GARDEN NEEDS WATER"), 3.5f);
+            if (talkLog) printf("pump: watered %d, day %d\n", n, day);
+          }
+        }
         {  // the forge: E forges the next iron tool you've the old one for, from ore and firewood
           nearForge = false;
           if (shop.on && shop.forgeOk && village.forgeUp() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0)
@@ -4871,10 +4934,19 @@ int main(int argc, char **argv) {
         }
         {  // the tinker's workshop, the path lamps or the forge asked for: E puts in what they want from the bag (up the next morning)
           nearShopGive = false;
-          if (shop.on && (village.lampsAsked() || village.forgeAsked()) && !nearForge && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0 && !nearMill)
+          if (shop.on && (village.lampsAsked() || village.forgeAsked() || village.pumpAsked()) && !nearForge && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0 && !nearMill)
             nearShopGive = std::hypot(me.x - shop.c.x, me.z - shop.c.z) < 3.2f && std::fabs(me.y - shop.c.y) < 1.5f;
           static const bool autoLamps = getenv("PVC_AUTOLAMPS") != nullptr;  // test: press E at the workshop on frame 30
           { static int f = 0; if (autoLamps && nearShopGive && ++f == 30) talkPressed = true; }
+          if (nearShopGive && talkPressed && village.pumpAsked() && !village.lampsAsked() && !village.forgeAsked()) {  // (the pump)
+            talkPressed = false;
+            const std::string before = village.pumpWants();
+            const int n = village.pumpGive(day);
+            say(village.pumpReady() ? (n > 0 ? std::string("YOU BROUGHT THE LAST OF IT - ") : std::string()) + "THE PUMP WILL STAND BY MORNING"
+                : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE PUMP STILL WANTS " + upperS(village.pumpWants())
+                        : "FOR THE PUMP THE TINKER WANTS " + upperS(before), 3.5f);
+            if (talkLog) printf("pump: gave %d, got %d %d\n", n, village.pumpGot[0], village.pumpGot[1]);
+          }
           if (nearShopGive && talkPressed && !village.lampsAsked()) {  // (the forge)
             talkPressed = false;
             const std::string before = village.forgeWants();
@@ -6904,6 +6976,7 @@ int main(int argc, char **argv) {
     if (!(cam == lastCam)) resetAccum = true;
     lastCam = cam;
     applyPathLamps(village.lampsUp());
+    if (crowd && pump.on && (village.pumpUp() != pumpCrowdOn)) { pumpCrowdOn = village.pumpUp(); crowd->setPump(0, pump.p, pumpCrowdOn, pump.fwd); }  // (villagers stroll to it)
     lightMask(cam.pos, lampsNow);
     if (resetAccum) accumFrames = 0;
 
@@ -7810,7 +7883,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearMill || nearMillDoor || nearShopGive || nearForge || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
+        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearMill || nearMillDoor || nearShopGive || nearForge || nearPump || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
@@ -8030,6 +8103,12 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearPump) {  // the village pump
+            int need = 0;
+            for (const GardenBed &g : village.garden) need += g.crop >= 0 && !g.ripe() && g.watered != day;
+            if (village.pumpWaterDay == day) { lines.push_back("THE PUMP - YOUR GARDEN'S WATERED TODAY"); col = 0x8a8a8a; }
+            else if (need > 0) { lines.push_back("E  FILL BUCKETS - WATER YOUR GARDEN"); col = 0xc8ffe0; }
+            else { lines.push_back("E  DRINK FROM THE PUMP"); col = 0xc8ffe0; }
           } else if (talkNpc < 0 && nearNpc < 0 && nearForge) {  // the forge
             const int k = village.nextIron();
             if (k < 0) { lines.push_back(village.iron ? std::string("THE FORGE - ALL YOUR TOOLS ARE IRON") : std::string("THE FORGE - NO OLD TOOL TO MAKE NEW")); col = 0x8a8a8a; }
@@ -8039,10 +8118,12 @@ int main(int argc, char **argv) {
               col = can ? 0xc8ffe0 : 0x8a8a8a;
             }
           } else if (talkNpc < 0 && nearNpc < 0 && nearShopGive) {  // the workshop: the lamps or the forge want things brought
-            const bool lamps = village.lampsAsked();
-            if (lamps ? village.lampsReady() : village.forgeReady())
-              lines.push_back(lamps ? "THE LAMP POSTS WILL STAND BY MORNING" : "THE FORGE WILL STAND BY MORNING");
-            else lines.push_back(std::string("E  ") + (lamps ? "THE LAMP POSTS WANT " + upperS(village.lampsWants()) : "THE FORGE WANTS " + upperS(village.forgeWants())));
+            const int what = village.lampsAsked() ? 0 : village.forgeAsked() ? 1 : 2;
+            static const char *kWhat[3] = {"THE LAMP POSTS", "THE FORGE", "THE PUMP"};
+            const bool ready = what == 0 ? village.lampsReady() : what == 1 ? village.forgeReady() : village.pumpReady();
+            const std::string wants = what == 0 ? village.lampsWants() : what == 1 ? village.forgeWants() : village.pumpWants();
+            if (ready) lines.push_back(std::string(kWhat[what]) + " WILL STAND BY MORNING");
+            else lines.push_back(std::string("E  ") + kWhat[what] + (what == 0 ? " WANT " : " WANTS ") + upperS(wants));
             col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearMillDoor) {  // the finished mill's door
             lines.push_back(village.flourDay == day ? std::string("THE MILL - YOU'VE HAD TODAY'S FLOUR") : std::string("E  TAKE TODAY'S FLOUR FROM THE MILL"));

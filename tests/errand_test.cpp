@@ -2475,6 +2475,23 @@ int main() {
             CHECK(y.forgeIron(kIronPick) == 0 && y.hasIron(kIronPick) && y.have(kItemOre) == 5 && y.have(kItemFirewood) == 0 && y.forgeIron(kIronPick) == 2);
             CHECK(y.nextIron() == kIronHook && y.forgeIron(kIronHook) == 0 && y.have(kItemOre) == 3 && y.nextIron() < 0);
             y.axe = true; CHECK(y.nextIron() == kIronAxe);
+            printf("  the pump:\n");  // asked for once the forge is shown you; up the morning after; waters your garden once a day
+            CHECK(!y.tinkerLine(lc, t, s3) && y.pumpStage < 0 && y.pumpWater(42) == -2);  // (no spot on the green)
+            lc.pump = true;
+            CHECK(y.tinkerLine(lc, t, s3) && y.pumpAsked() && s3.written.find("pump") != std::string::npos && y.pumpWants() == "4 stone and 3 ore");
+            printf("  %s\n", s3.written.c_str());
+            y.bag[size_t(kItemStone)] = 4; y.bag[size_t(kItemOre)] = 5; lc.day = 42;
+            CHECK(y.tinkerLine(lc, t, s3) && y.pumpReady() && y.pumpReadyDay == 42 && y.have(kItemOre) == 2 && s3.written.find("morning") != std::string::npos);
+            y.newDay(lc); CHECK(!y.pumpUp());
+            lc.day = 43; y.newDay(lc); CHECK(y.pumpUp() && y.pumpMorning && y.pumpDay == 43);
+            CHECK(y.tinkerLine(lc, t, s3) && y.pumpTold && s3.written.find("garden") != std::string::npos && !y.tinkerLine(lc, t, s3));
+            for (GardenBed &g : y.garden) g = GardenBed{};
+            CHECK(y.pumpWater(43) == 0 && y.pumpWaterDay < 0);  // (nothing planted: just a drink)
+            y.garden[0].crop = kItemCarrots; y.garden[1].crop = kItemTomatoes; y.garden[2].crop = kItemPumpkin; y.garden[2].grown = kGardenGrow;  // (ripe: no water)
+            y.garden[1].watered = 43;
+            CHECK(y.pumpWater(43) == 1 && y.garden[0].watered == 43 && y.garden[2].watered != 43 && y.pumpWater(43) == -1);
+            y.garden[1].watered = 40;
+            CHECK(y.pumpWater(44) == 2 && y.garden[0].watered == 44 && y.garden[1].watered == 44);
           }
           printf("  the miller:\n");  // someone with no trade, once the mill's done; hands you the flour, a fourth sack for a friend
           {
