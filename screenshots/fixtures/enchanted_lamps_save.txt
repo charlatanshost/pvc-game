@@ -1,0 +1,39 @@
+# screenshot fixture (screenshots/render.sh 147_enchanted_lamps, golden enchanted_lamps): your yard after dark, every enchantment done; the lamp posts glow violet-gold
+pos -16.0 3.0 28.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 21.5
+weather 1
+fly 0
+thirdperson 0
+view 0.785 0.0
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 2 2 2 2 2 2 0 0 0 2 2 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+piece 3 -1.430 7.000 0.0000 1
+piece 3 -3.350 7.000 0.0000 1
+piece 3 -5.270 7.000 0.0000 1
+piece 3 1.790 7.000 0.0000 1
+piece 3 3.710 7.000 0.0000 1
+piece 3 5.630 7.000 0.0000 1
+piece 4 0.180 7.000 0.0000 1
+piece 3 -6.230 6.040 -1.5708 1
+piece 3 6.590 6.040 -1.5708 1
+piece 3 -6.230 4.120 -1.5708 1
+piece 3 6.590 4.120 -1.5708 1
+piece 6 -0.950 7.700 0.0000 1
+piece 6 1.310 7.700 0.0000 1
+piece 7 -4.000 6.300 0.0000 1
+piece 7 4.800 6.300 0.0000 1
+piece 5 -2.400 3.100 0.0000 1
+piece 8 0.180 5.900 0.0000 1
+magic 12 0 -1 -1 -1 -1 -1 -1 -1 0 1023
+spells 3 -1 10
+pick 1 0 3
+axe 0
+piece 9 -1.250 -0.900 0.0000 1
+piece 10 1.100 -1.000 -2.3562 1

@@ -161,6 +161,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 143_brews.png | The brew page's second page by the village fire: brews worked out as you brew (featherleaf, truth tea, heartmend), the elixir of youth still a ??? after 12 brews. |
 | 144_spells.png | The spells menu by Anton on the green, magic grown: homeward and blossom (learned with brews), charm and prank (learned by casting), a second page for sparks and float. |
 | 145_sparks.png | Casting sparks on the green at night: a burst of colored light ahead, and the villagers round about cheer. |
+| 146_enchanting.png | The enchanting page of the spells menu: bind a charm into everything of a kind you own (lamp posts, the music box, the telescope, your tools, planters, garden beds, bed and stove). |
+| 147_enchanted_lamps.png | Your yard after dark with its lamp posts enchanted: lit violet, day and night. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

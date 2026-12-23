@@ -531,6 +531,25 @@ practice (spells cast of any kind):
 | 9 | sparks | 8 spells cast | 1 | a burst of colored light 3 m ahead of you for 7 s; villagers within 25 m cheer (the wary stare) |
 | 10 | float | 10 spells cast | 2 | you leap, then for 25 s you jump high and fall as slowly as thistledown: glide off a hilltop |
 
+**Enchanting.** After 6 brews, 0 in the spells menu opens its enchanting page (0 again goes back; 9
+turns it). Enchanting binds a charm into everything of a kind you own, for good: it uses one charm from
+your bag and 2 power. You need to own the thing (a placed lamp post or planter, a made music box or
+telescope, the tool, or a home for the last three). `PVC_ENCHANT=0` opens the page on frame 30 and
+`PVC_ENCHANT=k` enchants thing k on frame 20 (test aids).
+
+| # | Enchant | Charm | Then |
+|---|---------|-------|------|
+| 1 | lamp posts | glow charm | lit day and night, a soft violet |
+| 2 | music box | laughing charm | villagers within 40 m dance along (12 m before) |
+| 3 | telescope | moonwater | at night it swings round to the forest and lake spirits' lights: how far, and which way |
+| 4 | pick | fleetfoot tonic | digs twice as fast |
+| 5 | axe | fleetfoot tonic | chops twice as fast |
+| 6 | fishing rod | angler's charm | the fish bite sooner (the wait ×0.55) |
+| 7 | planters | bloom tonic | a wildflower into your bag from each, every morning |
+| 8 | garden beds | wildwood draught | what you plant grows two days for each day watered |
+| 9 | bed | featherleaf draught | you wake with one more power than your most |
+| 10 | stove | friendship brew | every dish cooked at it makes two |
+
 **The forest spirit.** Once your magic wakes, villagers who like magic (or don't mind it) and know you
 tell you the old story: a light walks in the woods by night, which way from the village, and what it
 likes. It's out from half past eight in the evening until half past four, in a glade ringed by trees

@@ -899,12 +899,12 @@ class NpcCrowd {
   }
   // You did something (an emote, expr.hpp kGest) where the villagers can see: those near look over,
   // and those who know you join in or answer it (festive: a gathering on, everyone's game). How many did.
-  int playerEmote(int gest, V3 at, bool festive) {
+  int playerEmote(int gest, V3 at, bool festive, float reach = 12.f) {  // reach: how far off they see (or hear) it
     int n = 0;
     for (int i = 0; i < n_; ++i) {
       NpcBrain &b = brains_[size_t(i)];
       V3 d = host_[i].pos - at; d.y = 0.f;
-      if (b.phase != kNpcOut || host_[i].hidden || len(d) > 12.f || b.talking || b.boatK >= 2 || b.act || b.companion) continue;
+      if (b.phase != kNpcOut || host_[i].hidden || len(d) > reach || b.talking || b.boatK >= 2 || b.act || b.companion) continue;
       const float r = npcRand(b.reactRng), dl = 0.25f + 0.6f * npcRand(b.reactRng);
       const bool cross = b.moodExpr == kExprCross, fond = b.fond >= 1 && !cross;
       int e = kExprNeutral, g = kGestNone; float t = 2.f;

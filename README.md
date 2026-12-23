@@ -203,6 +203,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/145_sparks.png"><img src="screenshots/thumbs/145_sparks.jpg" alt="The village green at night: villagers raise their arms and cheer as colored light from the sparks spell falls across the path."></a><br><sub><b>Sparks</b> on the green at night, and the neighbours cheer.</sub></td>
+<td><a href="screenshots/life_sim/146_enchanting.png"><img src="screenshots/thumbs/146_enchanting.jpg" alt="Your yard at night with the enchanting menu open: ten things to enchant, each with the charm it takes."></a><br><sub><b>Enchanting</b> binds a charm into your lamps, tools, bed or stove.</sub></td>
+<td><a href="screenshots/life_sim/147_enchanted_lamps.png"><img src="screenshots/thumbs/147_enchanted_lamps.jpg" alt="A cottage at night behind a picket fence, its two lamp posts glowing pale violet."></a><br><sub><b>Enchanted lamps</b> glow violet, day and night.</sub></td>
 </tr>
 </table>
 

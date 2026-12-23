@@ -89,7 +89,8 @@ constexpr int kOrbGrid = 5, kOrbs = kOrbGrid * kOrbGrid;
 // gone when collected); -2: the gallery's orbiting red sphere; -1: a lamp (a bulb,
 // on a post when postY < pos.y), drawn analytically and lit by sky.lamps; -3: lit on its
 // own schedule (lantern night, your home); -4: the cooking fire (flickers, drawn as flames,
-// burns by day too: fireFlicker).
+// burns by day too: fireFlicker); -5: an enchanted lamp (always lit, like -3, its bulb dimmed to
+// kEnchGlowMax so its colour shows).
 struct PointLight { V3 pos; float radius; V3 emit; int orb; float postY, _p[3]; };
 #ifndef PVC_MAX_LIGHTS
 #define PVC_MAX_LIGHTS 160
@@ -2205,12 +2206,13 @@ static inline bool lightAt(const WorldState &w, int k, float t, V3 &c, float &ra
   } else if (L.orb == -4) {
     c = c + fireWander(t);
     e = e * (w.sky.lamps * fireFlicker(t));  // (its light only after dark: by day it would cost every pixel's light pick for nothing)
-  } else if (L.orb != -3) {  // (-3: indoors, always lit)
+  } else if (L.orb != -3 && L.orb != -5) {  // (-3: indoors, always lit; -5 too)
     e = e * w.sky.lamps;
   }
   return e.x + e.y + e.z > 0.f;
 }
 constexpr float kLightCutoff = 1.0e-3f;
+constexpr float kEnchGlowMax = 1.4f;  // (an enchanted lamp's bulb: its brightest channel)
 static inline float lightLum(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
 
 // Lamps: a glowing bulb, optionally on a thin post. Tested analytically per ray
@@ -3286,7 +3288,11 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
   if (mat == 6) { s.albedo = {0.3f, 1.f, 0.5f}; s.emissive = kOrbEmit; }
   if (mat == 14) {
     const WorldState &w = gWorld.get(); const PointLight &L = w.lights[nearestLamp(w, p)];
-    s.emissive = L.orb == -3 ? L.emit : L.emit * w.sky.lamps;
+    s.emissive = L.orb == -3 || L.orb == -5 ? L.emit : L.emit * w.sky.lamps;
+    if (L.orb == -5) {  // an enchanted lamp: its bulb dimmed to where its colour still shows (at the light's own strength it washes white)
+      const float m5 = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z));
+      if (m5 > kEnchGlowMax) s.emissive = L.emit * (kEnchGlowMax / m5);
+    }
     if (L.orb == -4) {  // a flame: white-yellow at its foot, orange, then red at the tips
       const float t = w.sky.cloudTime, hy = sycl::clamp((p.y - L.pos.y + 0.08f) / 0.45f, 0.f, 1.f);
       const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z)) * sycl::fmax(w.sky.lamps, kFireDay) * fireFlicker(t);
@@ -3300,7 +3306,7 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
     // Paper lanterns (orb -3, lit on their own): the shade takes the paper's colour, dimmed,
     // so the light falling on it from the fire and the other lanterns doesn't wash it white.
     const float m = sycl::fmax(L.emit.x, sycl::fmax(L.emit.y, L.emit.z));
-    if (L.orb == -3 && m > 0.f) s.albedo = L.emit * (0.25f / m);
+    if ((L.orb == -3 || L.orb == -5) && m > 0.f) s.albedo = L.emit * (0.25f / m);
   }
   if (mat == 15) { s.metallic = 0.6f; s.roughness = 0.35f; }
   return s;

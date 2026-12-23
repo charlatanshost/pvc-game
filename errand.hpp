@@ -408,6 +408,17 @@ constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2};
 constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
 constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10};  // spells cast before you learn it (the craft growing with use)
 constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f;  // how long the sparks and the float last (seconds)
+// Enchanting (learned after kEnchantAfter brews): a charm and kEnchantPower power bound into one kind
+// of thing you own, for good (every one of that kind: all your lamp posts). The spells menu's 0 page.
+enum { kEnchLamp = 0, kEnchMusic, kEnchScope, kEnchPick, kEnchAxe, kEnchRod, kEnchPlanter, kEnchGarden, kEnchBed, kEnchStove, kEnchKinds };
+[[maybe_unused]] static const char *kEnchName[kEnchKinds] = {"lamp posts", "music box", "telescope", "pick", "axe", "fishing rod", "planters",
+                                                             "garden beds", "bed", "stove"};
+[[maybe_unused]] static const char *kEnchWhat[kEnchKinds] = {"lit day and night, a soft violet", "the whole village hears it, and comes to dance",
+                                                             "by night it finds the spirits", "digs twice as fast", "chops twice as fast",
+                                                             "the fish always bite sooner", "a wildflower from each, every morning",
+                                                             "what you plant grows twice as fast", "you wake with one more power", "every dish cooked there makes two"};
+constexpr int kEnchCharm[kEnchKinds] = {kPotGlow, kPotLaugh, kPotMoon, kPotFleet, kPotFleet, kPotAngler, kPotBloom, kPotWild, kPotFeather, kPotFriend};
+constexpr int kEnchantAfter = 6, kEnchantPower = 2;
 constexpr int kPowerMax = 3;
 constexpr float kLightSecs = 150.f, kCalmSecs = 180.f;  // how long the light orb and calm animals last (seconds)
 // Magic, stage 3: the spirits. Each is out at night in its own place (main.cpp finds it and
@@ -1143,6 +1154,7 @@ struct Village {
   int wildDay = -1, laughDay = -1;    // the day a wildwood draught / laughing charm was used (saved on the magic line)
   int fleetDay = -1, featherDay = -1, luckDay = -1;  // the day a fleetfoot tonic / featherleaf draught / four-leaf tonic was used (the magic line)
   int youthDrunk = 0;                 // elixirs of youth drunk (the magic line)
+  int enchanted = 0;                  // what you've enchanted (bits by kEnch...; the magic line)
   std::vector<GardenBed> garden = std::vector<GardenBed>(kGardenBeds);  // yours once the house is
   bool rod = false;                 // the fisher's old rod, given to you (fishing)
   int fishCaught = 0, bigFish = 0;  // your catch so far (big ones count once in each)
@@ -1241,7 +1253,7 @@ struct Village {
     int withered = 0;
     for (GardenBed &g : garden) {
       if (g.crop < 0) continue;
-      if (!g.ripe() && (g.watered == ended || rained)) ++g.grown;
+      if (!g.ripe() && (g.watered == ended || rained)) g.grown = std::min(kGardenGrow, g.grown + (isEnchanted(kEnchGarden) ? 2 : 1));
       if (!g.ripe() && gardenCrop(ended + 1) != g.crop) { g = GardenBed{}; ++withered; }
     }
     return withered;
@@ -1353,10 +1365,34 @@ struct Village {
     }
   }
   bool canCook(int r) const { return r >= 0 && r < kDishCount && canMake(kRecipes[r]); }
-  int cook(int r) {
+  int cook(int r, bool stove = false) {  // stove: at your own (enchanted: a second dish, room permitting)
     const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], kItemDish + r) : 1;
     if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
+    if (res == 0 && stove && isEnchanted(kEnchStove) && bag[size_t(kItemDish + r)] < kBagMax) ++bag[size_t(kItemDish + r)];
     return res;
+  }
+  // Enchanting: known after kEnchantAfter brews; what can be enchanted (you own one: the caller says
+  // which you own, `owns`), and doing it: 0 done, 1 not known, 2 none to enchant, 3 done already,
+  // 4 no such charm in the bag, 5 not enough power. day: today (power comes back first).
+  bool enchantKnown() const { return brewed >= kEnchantAfter; }
+  bool isEnchanted(int k) const { return k >= 0 && k < kEnchKinds && (enchanted >> k) & 1; }
+  int canEnchant(int k, bool owns, int day) {
+    refill(day);
+    if (!enchantKnown()) return 1;
+    if (k < 0 || k >= kEnchKinds || !owns) return 2;
+    if (isEnchanted(k)) return 3;
+    bag.resize(size_t(kItemKinds));
+    if (bag[size_t(potionItem(kEnchCharm[k]))] <= 0) return 4;
+    if (power < kEnchantPower) return 5;
+    return 0;
+  }
+  int enchant(int k, bool owns, int day) {
+    const int r = canEnchant(k, owns, day);
+    if (r) return r;
+    --bag[size_t(potionItem(kEnchCharm[k]))];
+    power -= kEnchantPower;
+    enchanted |= 1 << k;
+    return 0;
   }
   bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r]; }
   // The brew you work out with the brews made now (brewed: already counted), else -1
@@ -1610,6 +1646,10 @@ struct Village {
   void newDay(const VillageCtx &c) {
     if (needDay == c.day) return;
     needDay = c.day;
+    if (isEnchanted(kEnchPlanter) && c.day > 0) {  // the enchanted planters: a wildflower from each, every morning
+      bag.resize(size_t(kItemKinds));
+      bag[size_t(kItemFlowers)] = std::min(kBagMax, bag[size_t(kItemFlowers)] + yardPlaced(kPiecePlanter));
+    }
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);

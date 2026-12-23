@@ -866,6 +866,7 @@ int main(int argc, char **argv) {
   float floatT = 0.f;                // the float spell: seconds left
   bool warp = false; V3 warpTo{};    // homeward: the player moved there before the next game step
   int spellPg = 0, spellPick = -1;   // the spells menu's page; the spell chosen (its number), to cast this frame
+  bool enchPage = false; int enchPg = 0, enchPick = -1;  // the spells menu's 0 page: enchanting (its page; the enchantment chosen, this frame)
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
   // gone for the night (you ran at it); the one out by you now (spiritK), where it is, within reach of E
   bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99};
@@ -1412,6 +1413,19 @@ int main(int argc, char **argv) {
     if (next >= 0) v.push_back(next);
     return v;
   };
+  auto enchOwns = [&](int k) {  // do you own one of what enchantment k binds into?
+    switch (k) {
+      case kEnchLamp: return village.yardPlaced(kPieceLamp) > 0;
+      case kEnchMusic: return village.pieceCount(kPieceMusicBox) > 0;
+      case kEnchScope: return village.pieceCount(kPieceTelescope) > 0;
+      case kEnchPick: return village.pick;
+      case kEnchAxe: return village.axe;
+      case kEnchRod: return village.rod;
+      case kEnchPlanter: return village.yardPlaced(kPiecePlanter) > 0;
+      case kEnchGarden: case kEnchBed: case kEnchStove: return village.homeOwned();
+      default: return false;
+    }
+  };
   auto charmList = [&]() { std::vector<int> v; for (int k = 0; k < kPotionCount; ++k) if (village.brewKnown(k) || village.have(potionItem(k)) > 0) v.push_back(k); return v; };
   auto villageCtx = [&]() {
     VillageCtx c;
@@ -1539,6 +1553,7 @@ int main(int argc, char **argv) {
     std::vector<float> now;
     for (const HomePiece &pc : village.pieces)
       if (pc.placed && pieceYard(pc.kind)) now.insert(now.end(), {float(pc.kind), pc.x, pc.z, pc.yaw});
+    now.push_back(village.isEnchanted(kEnchLamp) ? 1.f : 0.f);  // (enchanted lamps: lit again, their way)
     if (now == last || homeIdx < 0 || !terrain) return false;
     last = now;
     Solids ss{}; std::vector<WalkGrid::Block> blocks; int lamps = 0;
@@ -1561,6 +1576,7 @@ int main(int argc, char **argv) {
         if (lamps < kYardLamps && yardLight0 >= 0) {
           PointLight &L = lt[lamps++];
           L.pos = V3{w.x, gy + 2.27f, w.z}; L.radius = 0.06f; L.emit = V3{1.f, 0.64f, 0.3f} * (60.f * 0.8f); L.postY = L.pos.y;
+          if (village.isEnchanted(kEnchLamp)) { L.orb = -5; L.emit = V3{0.62f, 0.26f, 1.f} * 52.f; }  // enchanted: lit day and night (orb -5: always, its bulb showing its colour), violet
         }
       } else if (pc.kind == kPieceArbor)
         for (float sg : {-1.f, 1.f}) box(w + ux * (0.7f * sg) + V3{0.f, gy - w.y + 1.f, 0.f}, uz, 0.35f, 1.05f, 0.05f, 0.3f);
@@ -3604,7 +3620,21 @@ int main(int argc, char **argv) {
                                           "A FAINT SMUDGE OF LIGHT - ANOTHER WORLD OF STARS, VERY FAR AWAY", "THE MOON'S FACE: MOUNTAINS, AND GREY SEAS OF DUST"};
           static const char *kDay[3] = {"THROUGH THE TELESCOPE: CLOUDS, CLOSE ENOUGH TO TOUCH", "A HAWK, CIRCLING HIGH OVER THE HILLS", "COME BACK AT NIGHT FOR THE STARS"};
           const int ln = std::min(2, int((kScopeTime - scopeT) / 4.5f));
-          if (ln != scopeLine || scopeT > kScopeTime - 0.1f) { scopeLine = ln; say(night ? kNight[ln] : kDay[ln], 4.6f); }
+          if (ln != scopeLine || scopeT > kScopeTime - 0.1f) {
+            scopeLine = ln;
+            std::string l = night ? kNight[ln] : kDay[ln];
+            if (night && ln >= 1 && village.isEnchanted(kEnchScope) && village.magicAwake()) {  // enchanted: it swings round on its own to a spirit's light
+              const int sk = ln == 1 ? kSpiritForest : kSpiritLake;
+              if (spiritOk[sk]) {
+                const V3 me = gameHost->pos, d = spiritHome[sk] - me;
+                static const char *kSeen[kSpirits] = {"A GREEN-GOLD LIGHT AMONG THE TREES", "A MOON-BLUE SHIMMER ON THE WATER", ""};
+                l = std::string("THE TELESCOPE TURNS ON ITS OWN - ") + kSeen[sk] + ", " + std::to_string(int(std::hypot(d.x, d.z) / 10.f + 0.5f) * 10) + " M " + compassWord(d.x, d.z);
+                for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+              }
+            }
+            say(l, 4.6f);
+            if (getenv("PVC_TALKLOG")) printf("telescope: %s\n", l.c_str());
+          }
         }
       }
       if (musicT > 0.f) musicT = std::max(0.f, musicT - dt);
@@ -4247,9 +4277,10 @@ int main(int argc, char **argv) {
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
             if (pc.kind == kPieceMusicBox) {  // a tune: anyone about dances, or claps along
               musicT = 25.f;
-              const int n = crowd ? crowd->playerEmote(kGestDance, me, true) : 0;
+              const int n = crowd ? crowd->playerEmote(kGestDance, me, true, village.isEnchanted(kEnchMusic) ? 40.f : 12.f) : 0;
               playerExpr = kExprHappy; playerGest = kGestDance; playerReactT = 6.f; socialWho = -1;
-              say(n > 0 ? "THE MUSIC BOX PLAYS A WALTZ - " + std::to_string(n) + (n == 1 ? " DANCES ALONG" : " DANCE ALONG") : "THE MUSIC BOX PLAYS A WALTZ", 4.f);
+              const std::string tune = village.isEnchanted(kEnchMusic) ? "THE MUSIC BOX'S WALTZ CARRIES ACROSS THE VILLAGE" : "THE MUSIC BOX PLAYS A WALTZ";
+              say(n > 0 ? tune + " - " + std::to_string(n) + (n == 1 ? " DANCES ALONG" : " DANCE ALONG") : tune, 4.f);
               if (talkLog) printf("music box: %d dance\n", n);
             } else {  // the telescope: the view through it (up past the roof, at the sky it points to)
               scopeT = kScopeTime; scopeLine = 0;
@@ -4356,8 +4387,9 @@ int main(int argc, char **argv) {
           if (hour >= 20.f || hour < 5.f) {
             if (hour >= 20.f) ++day;
             hour = 7.f; resetAccum = resetHistory = true;
+            if (village.isEnchanted(kEnchBed)) { village.refill(day); village.power = village.powerMax() + 1; }  // the enchanted bed: a power more today
             const bool saved = saveOn && saveGame();
-            say(saved ? "YOU SLEPT TILL MORNING - GAME SAVED" : "YOU SLEPT TILL MORNING", 3.5f);
+            say(std::string(saved ? "YOU SLEPT TILL MORNING - GAME SAVED" : "YOU SLEPT TILL MORNING") + (village.isEnchanted(kEnchBed) ? " - YOU WAKE BRIMMING WITH MAGIC" : ""), 3.5f);
             if (talkLog) printf("slept: day %d hour %.1f%s\n", day, hour, saved ? " (saved)" : "");
           } else say("NOT TIRED YET - BEDTIME IS AFTER 8 PM", 3.f);
         }
@@ -4398,7 +4430,7 @@ int main(int argc, char **argv) {
                 say(done ? projDoneSaid(st) : "YOU LENT A HAND AT THE BRIDGE", 3.5f);
                 if (talkLog) printf("bridge: lent a hand, stage %d work %.2f, helped %d\n", village.projStage, village.projWork, village.life.projHelp);
               }
-            } else if ((chopT += dt) >= kChopTime && isMined(forage.spots[size_t(chopSpot)].kind)) {  // an outcrop: a chunk of stone, a lump of ore
+            } else if ((chopT += dt * (village.isEnchanted(isMined(forage.spots[size_t(chopSpot)].kind) ? kEnchPick : kEnchAxe) ? 2.f : 1.f)) >= kChopTime && isMined(forage.spots[size_t(chopSpot)].kind)) {  // (an enchanted pick or axe: twice as fast)  // an outcrop: a chunk of stone, a lump of ore
               const int it = forage.spots[size_t(chopSpot)].kind;
               forage.picked[size_t(chopSpot)] = day;
               ++village.bag[size_t(it)]; ++village.mined;
@@ -4502,7 +4534,7 @@ int main(int argc, char **argv) {
           } else if (fishState == kFishCast) {
             if ((fishT += dtF) >= kCastTime) {
               fishState = kFishWait; fishT = 0.f;
-              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.anglerOn(day) ? 0.4f : 1.f) * (village.lakeFriend() ? 0.7f : 1.f);  // (the lake spirit's friend: sooner)
+              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.anglerOn(day) ? 0.4f : village.isEnchanted(kEnchRod) ? 0.55f : 1.f) * (village.lakeFriend() ? 0.7f : 1.f);  // (the lake spirit's friend: sooner)
             }
           } else if (fishState == kFishWait) {
             fishT += dtF;
@@ -4632,6 +4664,10 @@ int main(int argc, char **argv) {
           static const int autoCast = getenv("PVC_AUTOCAST") ? atoi(getenv("PVC_AUTOCAST")) : 0;
           if (charmFrame == 30 && getenv("PVC_SPELLS")) { spellOpen = true; spellPg = atoi(getenv("PVC_SPELLS")) - 1; }  // (after any cast; 2: the second page)
           if (charmFrame == 20 && autoCast > 0) { spellOpen = true; charmOpen = false; spellPick = autoCast - 1; }  // (k: the spell's number)
+          // PVC_ENCHANT=0 opens the enchanting page on frame 30; k (1-10) enchants k on frame 20
+          static const int autoEnch = getenv("PVC_ENCHANT") ? atoi(getenv("PVC_ENCHANT")) : -1;
+          if (charmFrame == 20 && autoEnch > 0) { spellOpen = true; charmOpen = false; enchPick = autoEnch - 1; }
+          if (charmFrame == 30 && autoEnch == 0) { spellOpen = true; enchPage = true; }
         }
         if (charmOpen && giveKey == 8 && int(charmList().size()) > 8) { charmPg = (charmPg + 1) % int((charmList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
         if (charmOpen && giveKey >= 0) {  // keys 1-8: this page of the list
@@ -4672,8 +4708,26 @@ int main(int argc, char **argv) {
             if (talkLog) printf("charm %d: %d %s\n", k, res, m.c_str());
           }
         }
-        if (spellOpen && giveKey == 8 && kSpells > 8) { spellPg = (spellPg + 1) % ((kSpells + 7) / 8); giveKey = -1; }  // 9: the next page
-        if (spellOpen && giveKey >= 0) { if (giveKey < 8 && spellPg * 8 + giveKey < kSpells) spellPick = spellPg * 8 + giveKey; giveKey = -1; }
+        if (spellOpen && zeroKey && village.enchantKnown()) { enchPage = !enchPage; enchPg = 0; zeroKey = false; }  // 0: enchanting, and back
+        if (!spellOpen) enchPage = false;
+        if (spellOpen && enchPage && giveKey == 8) { enchPg = (enchPg + 1) % ((kEnchKinds + 7) / 8); giveKey = -1; }
+        if (spellOpen && enchPage && giveKey >= 0) { if (giveKey < 8 && enchPg * 8 + giveKey < kEnchKinds) enchPick = enchPg * 8 + giveKey; giveKey = -1; }
+        if (spellOpen && enchPick >= 0) {  // enchanting something
+          const int k = enchPick; enchPick = -1;
+          const int r = village.enchant(k, enchOwns(k), day);
+          std::string m = r == 0 ? std::string("YOU BIND THE ") + kErrandItems[potionItem(kEnchCharm[k])][0] + " INTO YOUR " + kEnchName[k] + " - " + kEnchWhat[k]
+                        : r == 1 ? std::string("YOU DON'T KNOW HOW TO ENCHANT YET - AFTER ") + std::to_string(kEnchantAfter) + " BREWS"
+                        : r == 2 ? std::string("YOU HAVE NO ") + kEnchName[k] + " TO ENCHANT"
+                        : r == 3 ? std::string("YOUR ") + kEnchName[k] + (k == kEnchLamp || k == kEnchPlanter || k == kEnchGarden ? " ARE" : " IS") + " ENCHANTED ALREADY"
+                        : r == 4 ? std::string("IT TAKES A ") + kErrandItems[potionItem(kEnchCharm[k])][0]
+                                 : "NOT ENOUGH POWER - IT TAKES " + std::to_string(kEnchantPower) + ", AND COMES BACK OVERNIGHT";
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          say(m, 4.f);
+          if (talkLog) printf("enchant %d: %d %s\n", k, r, m.c_str());
+          if (r == 0) spellOpen = false;  // (the yard's lamps follow: applyYard)
+        }
+        if (spellOpen && !enchPage && giveKey == 8 && kSpells > 8) { spellPg = (spellPg + 1) % ((kSpells + 7) / 8); giveKey = -1; }  // 9: the next page
+        if (spellOpen && !enchPage && giveKey >= 0) { if (giveKey < 8 && spellPg * 8 + giveKey < kSpells) spellPick = spellPg * 8 + giveKey; giveKey = -1; }
         if (spellOpen && spellPick >= 0) {  // casting a spell
           const int k = spellPick;
           spellPick = -1;
@@ -4795,7 +4849,7 @@ int main(int argc, char **argv) {
         }
         if (cookOpen && !brewPage && giveKey >= 0) {
           if (giveKey < kDishCount) {
-            const int r = giveKey, res = village.cook(r);
+            const int r = giveKey, res = village.cook(r, nearFurn == kFurnStove);
             if (res == 0)
               for (WorkThing &w : workThings) if (w.shape == 18) w.amt = std::max(w.amt - 1.f, 0.f);  // a log on the fire
             std::string m = res == 0 ? std::string("COOKED A ") + kErrandItems[kItemDish + r][0]
@@ -7385,6 +7439,19 @@ int main(int argc, char **argv) {
             static const char *kKnown[kSpirits] = {"E  SPEAK WITH THE FOREST SPIRIT", "E  SPEAK WITH THE LAKE SPIRIT", "E  SPEAK WITH THE HEARTH SPIRIT"};
             static const unsigned kCol[kSpirits] = {0xc8ffb0, 0xb0d8ff, 0xffc890};
             lines.push_back(village.spiritTrust[spiritK] == 0 ? kNew[spiritK] : kKnown[spiritK]); cols.push_back(kCol[spiritK]);
+          } else if (talkNpc < 0 && spellOpen && enchPage) {  // enchanting: what each binds into what, and the charm it takes
+            village.refill(day);
+            const int pages = (kEnchKinds + 7) / 8, pg = std::min(enchPg, pages - 1);
+            lines.push_back("ENCHANT - " + std::to_string(kEnchantPower) + " POWER AND A CHARM    POWER " + std::to_string(village.power) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
+            cols.push_back(0xd0a0ff);
+            for (int k = pg * 8; k < std::min(int(kEnchKinds), pg * 8 + 8); ++k) {
+              const bool done = village.isEnchanted(k), owns = enchOwns(k);
+              lines.push_back(std::to_string(k - pg * 8 + 1) + "  " + kEnchName[k] + "  - " + (done ? std::string("enchanted: ") + kEnchWhat[k]
+                                                                                        : std::string(kEnchWhat[k]) + "  (" + kErrandItems[potionItem(kEnchCharm[k])][0] + ")" + (owns ? "" : " - you have none")));
+              for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
+              cols.push_back(done ? 0xa0e0ff : owns && village.canEnchant(k, true, day) == 0 ? 0xe0c8ff : 0x8a8a8a);
+            }
+            lines.push_back(pages > 1 ? "9  MORE    0  BACK TO SPELLS" : "0  BACK TO SPELLS"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
             const int pages = (kSpells + 7) / 8, pg = std::min(spellPg, pages - 1);
@@ -7403,7 +7470,7 @@ int main(int argc, char **argv) {
             if (lightT > 0.f) { lines.push_back("YOUR LIGHT IS SHINING"); cols.push_back(0xa0e0ff); }
             if (floatT > 0.f) { lines.push_back("YOU'RE LIGHT AS THISTLEDOWN"); cols.push_back(0xa0e0ff); }
             if (creatures.calm > 0.f) { lines.push_back("THE ANIMALS ARE CALM BY YOU"); cols.push_back(0xa0e0ff); }
-            lines.push_back(pages > 1 ? "9  MORE SPELLS    M  CLOSE" : "POWER COMES BACK OVERNIGHT    M  CLOSE"); cols.push_back(0xd8d8d8);
+            lines.push_back(std::string(pages > 1 ? "9  MORE SPELLS    " : "") + (village.enchantKnown() ? "0  ENCHANT    " : "") + "M  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && charmOpen) {  // your charms: what each does, and how many
             const std::vector<int> cl = charmList();
             const int pages = int((cl.size() + 7) / 8), pg = std::min(charmPg, std::max(pages - 1, 0));

@@ -93,7 +93,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);  // spells: power left, the day it came back, cast
   if (v.brewed || v.charmsUsed || v.glowDay >= 0 || v.anglerDay >= 0)
-    fprintf(f, "magic %d %d %d %d %d %d %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay, v.wildDay, v.laughDay, v.fleetDay, v.featherDay, v.luckDay, v.youthDrunk);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
+    fprintf(f, "magic %d %d %d %d %d %d %d %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay, v.wildDay, v.laughDay, v.fleetDay, v.featherDay, v.luckDay, v.youthDrunk, v.enchanted);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
   {  // what you've done of each interest (villagers see it)
     bool any = false;
     for (int k = 0; k < kInterests; ++k) any = any || v.did[k];
@@ -469,8 +469,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &k, &t, &n) >= 2 && k >= 0 && k < kSpirits) { d.village.spiritTrust[k] = std::clamp(t, 0, kSpiritMax); d.village.spiritNight[k] = n; }
     }
     else if (!strcmp(key, "spells")) sscanf(v, "%d %d %d", &d.village.power, &d.village.powerDay, &d.village.casts);
-    else if (!strcmp(key, "magic")) sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay, &d.village.wildDay, &d.village.laughDay,
-                                                &d.village.fleetDay, &d.village.featherDay, &d.village.luckDay, &d.village.youthDrunk);  // (older saves: the first 6)
+    else if (!strcmp(key, "magic")) { sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay, &d.village.wildDay, &d.village.laughDay,
+                                                &d.village.fleetDay, &d.village.featherDay, &d.village.luckDay, &d.village.youthDrunk, &d.village.enchanted);
+      d.village.enchanted &= (1 << kEnchKinds) - 1; }  // (older saves: the first 6)
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "pick")) { int pk = 0; sscanf(v, "%d %d %d", &pk, &d.village.mined, &d.village.tinkerTold); d.village.pick = pk != 0; d.village.tinkerTold &= 3; }
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);

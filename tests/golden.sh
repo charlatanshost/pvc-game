@@ -147,6 +147,8 @@ VIEWS=(
   "spell_prank|GOLDEN_SAVE=screenshots/fixtures/magic_grown_save.txt PVC_AUTOCAST=8 PVC_DUMP_FRAMES=60"
   "spell_home|GOLDEN_SAVE=screenshots/fixtures/magic_grown_save.txt PVC_AUTOCAST=5 PVC_DUMP_FRAMES=60"
   "spell_sparks|GOLDEN_SAVE=screenshots/fixtures/magic_grown_night_save.txt PVC_AUTOCAST=9 PVC_DUMP_FRAMES=50"
+  "enchant_menu|GOLDEN_SAVE=screenshots/fixtures/enchant_save.txt PVC_ENCHANT=0 PVC_DUMP_FRAMES=40"
+  "enchanted_lamps|GOLDEN_SAVE=screenshots/fixtures/enchanted_lamps_save.txt"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

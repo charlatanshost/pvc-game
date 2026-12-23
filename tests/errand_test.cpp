@@ -2390,6 +2390,28 @@ int main() {
       { const int f0 = o.mem[size_t(j)].friendship; o.mem[size_t(j)].giftDay = -1;
         CHECK(o.give(bc, j, g, ts) && o.mem[size_t(j)].friendship - f0 == kFriendLiked && ts.written.find("lucky") != std::string::npos); }
     }
+    printf("enchanting:\n");
+    {
+      Village o = v; o.bag.assign(size_t(kItemKinds), 0); o.power = kPowerMax; o.powerDay = 60; o.enchanted = 0;
+      o.brewed = kEnchantAfter - 1;
+      CHECK(!o.enchantKnown() && o.canEnchant(kEnchLamp, true, 60) == 1);
+      o.brewed = kEnchantAfter;
+      CHECK(o.enchantKnown() && o.canEnchant(kEnchLamp, false, 60) == 2 && o.canEnchant(kEnchLamp, true, 60) == 4);
+      o.bag[size_t(potionItem(kPotGlow))] = 1; o.bag[size_t(potionItem(kPotFriend))] = 1; o.bag[size_t(potionItem(kPotWild))] = 1;
+      CHECK(o.enchant(kEnchLamp, true, 60) == 0 && o.isEnchanted(kEnchLamp) && o.power == kPowerMax - kEnchantPower && o.have(potionItem(kPotGlow)) == 0);
+      CHECK(o.enchant(kEnchLamp, true, 60) == 3);
+      CHECK(o.enchant(kEnchStove, true, 60) == 5 && o.have(potionItem(kPotFriend)) == 1);  // (not enough power: nothing used)
+      CHECK(o.enchant(kEnchStove, true, 61) == 0 && o.isEnchanted(kEnchStove));  // (power back overnight)
+      // the stove: a second dish at home, not at the village fire
+      o.bag[size_t(kItemHerbs)] = 4; o.bag[size_t(kItemFlowers)] = 4;
+      CHECK(o.cook(3, true) == 0 && o.have(kItemDish + 3) == 2 && o.cook(3, false) == 0 && o.have(kItemDish + 3) == 3);
+      // the garden: twice as fast
+      { Village g = o; g.garden.assign(1, GardenBed{}); g.garden[0].crop = gardenCrop(71); g.garden[0].grown = 0; g.garden[0].watered = 70;
+        g.gardenDayEnd(70, false); CHECK(g.garden[0].grown == 1);
+        g.power = kPowerMax; g.powerDay = 70; CHECK(g.enchant(kEnchGarden, true, 70) == 0);
+        g.garden[0].watered = 71; g.gardenDayEnd(71, false); CHECK(g.garden[0].grown == std::min(3, kGardenGrow)); }
+      CHECK(kEnchCharm[kEnchPick] == kPotFleet && kEnchCharm[kEnchScope] == kPotMoon);
+    }
     printf("the forest spirit:\n");
     {
       Village o = v; VillageCtx pc2 = pc;
