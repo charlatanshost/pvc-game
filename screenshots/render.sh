@@ -142,6 +142,7 @@ SHOTS=(
   "145_sparks|SAVE=screenshots/fixtures/magic_grown_night_save.txt PVC_AUTOCAST=9 PVC_DUMP_FRAMES=50"
   "146_enchanting|SAVE=screenshots/fixtures/enchant_save.txt PVC_ENCHANT=0 PVC_DUMP_FRAMES=40"
   "147_enchanted_lamps|SAVE=screenshots/fixtures/enchanted_lamps_save.txt"
+  "148_mill|SAVE=screenshots/fixtures/mill_save.txt"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

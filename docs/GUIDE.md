@@ -216,6 +216,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught (1 the music box, 3 the telescope too) |
 | `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope) |
+| `PVC_MILL` | unset | test aid: the mill at stage `n` (-1 to 3); `n.`: with that stage's materials in (it stands the next morning) |
+| `PVC_AUTOMILL` | off | test aid: press E at the mill's site on frame 30 |
+| `PVC_ENCHANT` | unset | test aid: `0` opens the enchanting page on frame 30; `k` enchants thing k on frame 20 |
 | `PVC_PETS` | `1` | `0`: no pets or strays (open world) |
 | `PVC_PET` | unset | test aid: `dog`, `cat` or `both` yours at the start (named REX and MILO), following you; `PVC_PETMODE=2` staying, `3` sent home; `PVC_PETFRONT=1` puts them in front of you, facing you |
 | `PVC_PETLOOK` | unset | `coat,marks,ears,catcoat,catmarks`: your pets' looks (test views) |
@@ -991,6 +994,27 @@ the tinker has taught you) to the inventions, then back:
 | 2 | a telescope on a tripod: E looks up through it for 14 s (a move key stops): stars, a galaxy and the moon by night, clouds and a hawk by day | 2 iron ore, stone, firewood | 1 |
 
 They go in the house like furniture (carried, E to put down, Q to pick up).
+
+**Mending.** Once you have the pick, villagers sometimes need something of theirs mended (a
+weathervane, a garden wall, a kettle, a clock, a hearthstone, a cart wheel, a doorstep) and ask you
+for 2-3 chunks of stone or lumps of iron ore. It works like a gathering errand: the compass points to
+the nearest outcrop of that kind, and you bring them back. Others tell you who needs mending done, and
+word gets round when you've done it.
+
+**The mill.** Once the tinker has taught you both inventions, you've made one and you're FRIENDS,
+they dream aloud of a water mill on the lake shore (the nearest gentle shore 25-160 m from the first
+village; the startup log prints `Mill:`). A notice board marks its site. E there puts in what it wants
+from your bag; when the last of a stage is in, it stands the next morning:
+
+| Stage | Wants | Then |
+|-------|-------|------|
+| the footings | 8 stone | stone footings in the lake, and a pier for the wheel |
+| the wheel | 6 firewood, 3 iron ore | the wheel up on its axle |
+| the millhouse | 8 stone, 2 iron ore | stone walls and a slate roof; the wheel turns, the village has flour, and a fresh loaf waits in your bag each morning (once you have a home) |
+
+The tinker remarks on each stage, and the villager book's notes show how far it's got. `PVC_MILL=n`
+sets the stage (-1 to 3; `n.` with its materials in, standing the next morning) and `PVC_AUTOMILL`
+presses E at the site on frame 30 (test aids).
 
 **Pets.** Two strays live in the village: a golden dog that hangs about near the green and a
 grey striped cat by the door of the house nearest the fire. A villager who's talked to you twice

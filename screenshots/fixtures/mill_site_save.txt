@@ -1,0 +1,17 @@
+# test fixture (golden mill_site): at the mill's building site, its footings set, the wheel under way
+pos -51.4 3.0 61.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view -1.2 -0.05
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+mill 1 3 1 -1 1 -1

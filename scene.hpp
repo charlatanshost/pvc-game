@@ -733,7 +733,7 @@ static inline float itemBound(int kind, float scale) {
        : kind == 42 ? 1.8f : kind == 43 ? 0.98f : kind == 44 ? 0.56f : kind == 45 ? 2.25f : kind == 47 ? 1.7f : kind == 48 ? 5.f : kind == 49 ? 2.4f
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
-       : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -1858,6 +1858,45 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sdRoundCone(p, back, back + V3{0.f, -0.04f, 0.1f}, 0.022f, 0.018f) * u, 2);            // the eyepiece
       break;
     }
+    case 62: { // the tinker's water mill (main.cpp Mill), in meters: y 0 the water level, local +z out over the lake. amt: the stage
+               // standing: 1 the footings (stone, from the lake bed) and the wheel's pier, 2 the wheel on its axle (+x side),
+               // 3 the millhouse (stone walls, a slate roof); then the wheel turns. Parts: 0 stone, 1 wood, 2 slate, 3 dark (iron, glass)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const int st = int(amt + 0.5f);
+      const float far = sdBox(p - V3{0.6f, 0.75f, 0.05f}, {2.95f, 3.4f, 2.35f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdBox(p - V3{0.f, -1.1f, -0.1f}, {1.75f, 1.5f, 1.85f}) - 0.04f) * u, 0);  // the footings, up 0.4 m out of the water
+      add((sdBox(p - V3{3.05f, -0.9f, 0.9f}, {0.18f, 1.6f, 0.28f}) - 0.03f) * u, 0);  // the pier for the axle's far end
+      if (st >= 2 && sdBox(p - V3{2.2f, 0.8f, 0.9f}, {0.68f, 1.42f, 1.42f}) * u < d) {  // (the wheel and axle, only when its box is nearer than
+        const V3 c{2.45f, 0.8f, 0.9f};                                                        //  what's found: it's the costly part, and no nearer than its box)
+        const float rot = st >= 3 ? -0.6f * gWorld.get().sky.cloudTime : 0.f;  // (turned by the water running under it, toward the lake)
+        const float wx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, wr = sycl::sqrt(dy * dy + dz * dz);
+        const float a = sycl::atan2(dz, dy) + rot;
+        add(sdCyl(V3{dy, wx, dz}, 0.07f, -0.85f, 0.62f) * u, 3);  // the axle (along x: from the wall, x 1.6, to the pier)
+        add(sdCyl(V3{dy, wx, dz}, 0.17f, -0.3f, 0.3f) * u, 1);  // the hub
+        const float rimD = len(V3{wr - 1.3f, sycl::fabs(wx) - 0.24f, 0.f}) - 0.05f;  // two rims
+        add(rimD * u, 1);
+        {  // (no early out round these alone: one let the march step into the paddles)
+          const float s6 = 1.0471976f, a6 = a - s6 * sycl::round(a / s6);  // six spokes, each side
+          const float sp = sdBox(V3{wr * sycl::cos(a6) - 0.7f, wr * sycl::sin(a6), sycl::fabs(wx) - 0.24f}, {0.6f, 0.035f, 0.035f});
+          add(sp * u, 1);
+          const float s12 = 0.5235988f, a12 = a - s12 * sycl::round(a / s12);  // twelve paddles across
+          const float pd = sdBox(V3{wr * sycl::cos(a12) - 1.18f, wr * sycl::sin(a12), wx}, {0.2f, 0.025f, 0.27f});
+          add(pd * u, 1);
+        }
+      }
+      if (st >= 3) {
+        add((sdBox(p - V3{0.f, 1.6f, -0.1f}, {1.6f, 1.2f, 1.75f}) - 0.02f) * u, 0);  // the walls
+        const float ax = sycl::fabs(p.x), ay = p.y - 2.8f;
+        const float roof = sycl::fmax(sycl::fmax(0.575f * ax + 0.818f * ay - 1.064f, -ay - 0.12f), sycl::fabs(p.z + 0.1f) - 2.f);  // a slate gable, ridge along z
+        add(sycl::fmax(roof, 0.96f - (0.575f * ax + 0.818f * ay)) * u, 2);  // (a slab 0.1 m thick)
+        add(sycl::fmax(sycl::fmax(0.575f * ax + 0.818f * ay - 0.97f, -ay), sycl::fabs(p.z + 0.1f) - 1.75f) * u, 0);  // the gable ends under it, stone
+        add(sdBox(p - V3{0.f, 1.2f, -1.87f}, {0.42f, 0.8f, 0.04f}) * u, 1);  // the door, on the land end
+        add(sdBox(p - V3{-1.62f, 1.9f, -0.4f}, {0.04f, 0.32f, 0.3f}) * u, 3);  // a window on the far side
+        add(sdBox(p - V3{0.f, 3.05f, 1.67f}, {0.25f, 0.25f, 0.04f}) * u, 3);   // and one up in the lake end's gable
+      }
+      break;
+    }
     case 61: { // an outcrop: three weathered boulders half sunk in the turf, run together (kPlantScale; amt 1: iron ore, rust veins)
       const V3 p = q * kPlantScale; const float u = 1.f / kPlantScale;
       const float far = sdBox(p - V3{0.f, 0.2f, 0.f}, {0.82f, 0.4f, 0.66f});
@@ -1970,6 +2009,14 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     const V3 m = lq * kFurnScale;
     if (m.x > 0.3f) return V3{0.85f, 0.38f, 0.05f} * (0.8f + 0.2f * sycl::cos(sycl::atan2(m.z - (m.y < 0.4f ? 0.05f : m.z > -0.06f ? 0.1f : -0.22f), m.x - (m.y < 0.4f ? 0.4f : 0.66f)) * 10.f));
     return {0.7f, 0.08f, 0.06f};
+  }
+  if (it.kind == 62 && part == 0) {  // the mill's stone: coursed blocks, each its own shade, in pale mortar
+    const V3 m = lq * kFurnScale;
+    const float row = sycl::floor(m.y / 0.32f), along = m.x + m.z + (sycl::fmod(sycl::fabs(row), 2.f) > 0.5f ? 0.27f : 0.f);
+    const float col = sycl::floor(along / 0.54f), fy = m.y / 0.32f - row, fx = along / 0.54f - col;
+    const float hv = sycl::sin(row * 12.9898f + col * 78.233f) * 43758.547f, hsh = hv - sycl::floor(hv);
+    const bool mortar = fy < 0.08f || fx < 0.05f;
+    return mortar ? V3{0.55f, 0.53f, 0.49f} : V3{0.42f, 0.4f, 0.36f} * (0.72f + 0.5f * hsh) + V3{0.03f, 0.02f, 0.f} * hsh;
   }
   if (it.kind == 57) return {0.32f, 0.22f, 0.12f};  // the stick
   if (it.kind == 58) return part == 0 ? V3{0.34f, 0.34f, 0.33f} : part == 1 ? V3{0.24f, 0.24f, 0.23f} : part == 2 ? V3{0.1f, 0.3f, 0.07f}
@@ -2127,6 +2174,8 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
     case 212: return {0.1f, 0.12f, 0.1f}; case 213: return {0.08f, 0.08f, 0.07f}; case 215: return {0.95f, 0.92f, 0.8f}; // lamp post: post, iron, candle
     case 216: return {0.62f, 0.5f, 0.34f}; case 217: return {0.55f, 0.43f, 0.28f}; case 218: return {0.15f, 0.36f, 0.1f};  // arbor: posts and ribs, slats, leaves
     case 199: return {0.9f, 0.88f, 0.8f};                                                                                 // its notices
+    case 248: return {0.5f, 0.48f, 0.44f}; case 249: return {0.28f, 0.18f, 0.1f}; case 250: return {0.2f, 0.22f, 0.25f};  // mill: stone, wood, slate
+    case 251: return {0.05f, 0.05f, 0.06f};                                                                               // iron, glass
     case 188: return {0.4f, 0.24f, 0.12f}; case 189: return {0.3f, 0.17f, 0.08f}; case 190: return {0.72f, 0.55f, 0.2f}; // wardrobe: wood, trim, brass
     case 184: return {0.62f, 0.08f, 0.06f}; case 185: return {0.9f, 0.86f, 0.74f};                                // ball
     case 48: return {0.07f, 0.2f, 0.05f}; case 50: return {0.62f, 0.38f, 0.85f};                                   // herbs, growing

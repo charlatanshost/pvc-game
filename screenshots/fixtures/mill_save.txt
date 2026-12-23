@@ -1,0 +1,17 @@
+# screenshot fixture (screenshots/render.sh 148_mill, golden mill): the tinker's water mill on the lake shore by the first village, finished, morning
+pos -50.3 3.0 66.2
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 9.5
+weather 1
+fly 0
+thirdperson 0
+view -1.78 -0.07
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+mill 3 0 0 -1 3 0

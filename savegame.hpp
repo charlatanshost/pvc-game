@@ -110,6 +110,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   fprintf(f, "\n");
   if (v.projStage >= 0)  // the village project: stage, what's been brought, the work, the day it was finished
     fprintf(f, "project %d %d %d %.3f %d\n", v.projStage, v.projGot[0], v.projGot[1], v.projWork, v.projDay);
+  if (v.millStage >= 0)  // the tinker's mill: stage, what's been brought, the day the last of it came, stages remarked on, the day it was done
+    fprintf(f, "mill %d %d %d %d %d %d\n", v.millStage, v.millGot[0], v.millGot[1], v.millReadyDay, v.millTold, v.millDay);
   {
     const LifeStats &l = v.life;
     fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
@@ -287,6 +289,12 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "project")) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %f %d", &vg.projStage, &vg.projGot[0], &vg.projGot[1], &vg.projWork, &vg.projDay);
+    }
+    else if (!strcmp(key, "mill")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d", &vg.millStage, &vg.millGot[0], &vg.millGot[1], &vg.millReadyDay, &vg.millTold, &vg.millDay);
+      vg.millStage = std::clamp(vg.millStage, -1, kMillStages); vg.millTold = std::clamp(vg.millTold, 0, kMillStages);
+      for (int &g : vg.millGot) g = std::clamp(g, 0, 20);
     }
     else if (!strcmp(key, "life")) {
       LifeStats &l = d.village.life;

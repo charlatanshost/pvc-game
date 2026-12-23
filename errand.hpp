@@ -53,7 +53,7 @@ enum { kErrNone = 0, kErrDeliver = 1, kErrVisit = 2, kErrOrbs = 3, kErrFetch = 4
        kErrAsk = 9,     // a story chapter: ask the target for something (kStory thing), bring it to the giver
        kErrStory = 10 };  // (news only: a story finished)
 enum { kNeedNone = 0, kNeedGift = 1, kNeedBorrow = 2, kNeedLost = 3, kNeedSick = 4, kNeedLonely = 5, kNeedCurious = 6, kNeedOrbs = 7,
-       kNeedGather = 8, kNeedMeal = 9, kNeedKinds = 10 };
+       kNeedGather = 8, kNeedMeal = 9, kNeedMend = 10, kNeedKinds = 11 };  // (mend: once you have the tinker's pick)
 constexpr int kNeedDays = 3;  // an unmet need fades after this many days (the sick get better on their own)
 
 // What a villager needs (kind kNeedNone: nothing).
@@ -596,7 +596,15 @@ struct ProjStage { const char *name; int item[2], n[2]; };
 static const ProjStage kProj[kProjStages] = {{"the posts", {kItemFirewood, -1}, {6, 0}},
                                             {"the deck", {kItemFirewood, -1}, {8, 0}},
                                             {"the railings", {kItemFirewood, kItemHerbs}, {4, 4}}};
-constexpr float kProjHours = 8.f, kProjLend = 0.3f;  // wearing a friend's favorite color, or what they made you: once a day each
+constexpr float kProjHours = 8.f, kProjLend = 0.3f;
+// The mill (tinkering, stage 3): once the tinker has taught you both inventions and you've made one, they
+// want a water wheel on the lake shore by the first village (main.cpp finds the spot) to grind the village's
+// flour. Built in kMillStages stages of what you bring to its site (E there); each stands the morning after
+// the last of it is in. Done, the wheel turns, and the miller leaves you a fresh loaf each morning.
+constexpr int kMillStages = 3;
+static const ProjStage kMill[kMillStages] = {{"the footings", {kItemStone, -1}, {8, 0}},
+                                            {"the wheel", {kItemFirewood, kItemOre}, {6, 3}},
+                                            {"the millhouse", {kItemStone, kItemOre}, {8, 2}}};  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house and your yard (main.cpp places it): not bag things,
 // made straight into your arms to be put down anywhere inside (chair, table, rug) or anywhere in
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
@@ -628,6 +636,30 @@ static const Recipe kPieceRecipe[kPieceKinds] = {
 struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
 constexpr int kFriendGrown = 6;  // something from your garden
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
+static inline const char *itemPlural(int item) {  // (what a gather errand asks for: wild things, or stone and ore)
+  return item == kItemStone ? "chunks of stone" : item == kItemOre ? "lumps of iron ore" : kItemPlural[item - 8];
+}
+// Mending (kNeedMend): once you have the tinker's pick, villagers ask you to mend something of theirs
+// with stone or iron ore you dig (a gather errand: the thing in Errand::start, picked by mendThing).
+struct MendJob { const char *thing; int item; const char *ask, *thanks; };
+static const MendJob kMend[] = {
+    {"weathervane", kItemOre, "The storm bent my weathervane right over, and it's rusted through besides. Dig me %d lumps of iron ore, and we'll mend it together?",
+     "There - the rooster's turning in the wind again! You've a tinker's hands. Thank you!"},
+    {"garden wall", kItemStone, "A stretch of my garden wall came down in the rain. Would you bring me %d chunks of stone to set it right?",
+     "Good as new, and straighter than it ever was! Thank you."},
+    {"kettle", kItemOre, "My old kettle's sprung a leak. Would you dig me %d lumps of iron ore to patch it?", "Not a drop leaking! I'll put the tea on. Thank you."},
+    {"clock", kItemOre, "The clock on my mantel stopped, and the tinker says it wants a new spring. Would you dig me %d lumps of iron ore for it?",
+     "Tick, tock! I'd forgotten how much I missed that sound. Thank you!"},
+    {"hearthstone", kItemStone, "My hearthstone cracked right across. Would you bring me %d chunks of stone for a new one?", "A new hearth! The house feels warm already. Thank you."},
+    {"cart wheel", kItemOre, "My cart's lost the iron rim off a wheel. Would you dig me %d lumps of iron ore to make a new one?", "It rolls! No more carrying everything by hand. Thank you!"},
+    {"doorstep", kItemStone, "My doorstep's worn right through. Would you bring me %d chunks of stone to lay a new one?",
+     "A fine new step. I'll think of you every time I come home! Thank you."}};
+constexpr int kMendJobs = int(sizeof kMend / sizeof kMend[0]);
+static inline int mendThing(int i, int day, int item) {  // which of kMend (of that material) villager i's need is, the same each time it's asked
+  int of[kMendJobs], n = 0;
+  for (int k = 0; k < kMendJobs; ++k) if (kMend[k].item == item) of[n++] = k;
+  return n ? of[talkHash(uint32_t(i) * 2246822519u + uint32_t(day) * 3266489917u) % uint32_t(n)] : 0;
+}
 static const int kFoodItems[] = {0, 2, 3, 5, 6};  // what a neighbor lends (honey, eggs, bread, apples, jam)
 static const int kGiftItems[] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};  // what can be liked and given as presents (not letters)
 constexpr int kGiftCount = 11;  // (work products are not in it: they come from the workers)
@@ -1020,6 +1052,7 @@ struct VillageCtx {
   float fireX = 0.f, fireZ = 0.f;
   bool home = false;                 // there's a house that can be the player's, at homeX, homeZ (its door)
   bool bridge = false;               // there's a bridge to be built (the village project; a `bridge` line)
+  bool mill = false;                 // there's a place on the lake shore for the tinker's water mill
   // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
@@ -1175,6 +1208,43 @@ struct Village {
   int projGot[2] = {};
   float projWork = 0.f;
   int projDay = -1;
+  // the mill (kMill): the stage under way (-1: not begun; kMillStages: done), what's been brought for it, the
+  // day the last of it came (the stage stands the next morning), the stages the tinker has remarked on, the
+  // day it was finished
+  int millStage = -1, millGot[2] = {}, millReadyDay = -1, millTold = 0, millDay = -1;
+  int millMorning = 0;  // (not saved: what newDay did, for main.cpp to say: 1 a stage stood, 2 a loaf left you)
+  bool millBuilding() const { return millStage >= 0 && millStage < kMillStages; }
+  bool millDone() const { return millStage >= kMillStages; }
+  bool millReady() const {
+    if (!millBuilding()) return false;
+    for (int k = 0; k < 2; ++k) if (kMill[millStage].item[k] >= 0 && millGot[k] < kMill[millStage].n[k]) return false;
+    return true;
+  }
+  int millGive(int day) {  // E at its site: what's still wanted goes in from the bag (how many; 0: nothing to give)
+    if (!millBuilding() || millReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kMill[millStage].item[k];
+      if (it < 0) continue;
+      const int n = std::min(bag[size_t(it)], kMill[millStage].n[k] - millGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; millGot[k] += n; given += n; }
+    }
+    if (millReady()) millReadyDay = day;
+    return given;
+  }
+  std::string millWants() const {  // "8 stone" / "6 firewood and 3 ore"; empty when it's all there
+    std::string t;
+    if (!millBuilding()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kMill[millStage].item[k], n = it >= 0 ? kMill[millStage].n[k] - millGot[k] : 0;
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[it][1];
+    }
+    return t;
+  }
+  bool madeInvention() const { for (const HomePiece &p : pieces) if (p.kind >= kPieceInvent0) return true; return false; }
   bool projBuilding() const { return projStage >= 0 && projStage < kProjStages; }
   bool projReady() const {  // everything for this stage is there: the work's going on
     if (!projBuilding()) return false;
@@ -1650,6 +1720,14 @@ struct Village {
       bag.resize(size_t(kItemKinds));
       bag[size_t(kItemFlowers)] = std::min(kBagMax, bag[size_t(kItemFlowers)] + yardPlaced(kPiecePlanter));
     }
+    millMorning = 0;
+    if (millReady() && c.day > millReadyDay) {  // the mill: the stage everything came for stands this morning
+      ++millStage; millGot[0] = millGot[1] = 0; millReadyDay = -1; millMorning |= 1;
+      if (millDone()) millDay = c.day;
+    } else if (millDone() && c.day > millDay && homeOwned()) {  // the miller's loaf at your door
+      bag.resize(size_t(kItemKinds));
+      if (bag[3] < kBagMax) { ++bag[3]; millMorning |= 2; }
+    }
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
@@ -1685,6 +1763,7 @@ struct Village {
       if (c.orbsLeft > 0) kinds[nk++] = kNeedOrbs;
       if (c.forage) { kinds[nk++] = kNeedGather; kinds[nk++] = kNeedGather; }  // (twice as likely: the island is full of it)
       if (c.cooking && c.forage) kinds[nk++] = kNeedMeal;
+      if (pick && c.forage) kinds[nk++] = kNeedMend;  // (the tinker's pick: stone and ore to dig)
       if (!nk) continue;
       NpcNeed nd; nd.kind = kinds[(h >> 8) % uint32_t(nk)]; nd.day = c.day;
       if (nd.kind == kNeedGift || nd.kind == kNeedBorrow || nd.kind == kNeedLonely) {
@@ -1702,6 +1781,7 @@ struct Village {
         for (int k = kItemHerbs; k <= kItemBerries; ++k) if (inSeasonAhead(k, c.day)) wild[nw++] = k;
         nd.item = wild[(h >> 20) % uint32_t(nw)];
       }
+      if (nd.kind == kNeedMend) nd.item = (h >> 20) % 7u < 4u ? kItemOre : kItemStone;  // (4 of the 7 jobs want ore)
       if (nd.kind == kNeedMeal) {  // a dish that can be cooked from what's growing now
         int dish[kDishCount], nd2 = 0;
         for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day)) dish[nd2++] = kItemDish + k;
@@ -1903,7 +1983,10 @@ struct Village {
         break;
       case kErrGather: {
         const int have = size_t(e.item) < bag.size() ? bag[size_t(e.item)] : 0;
-        if (have >= e.count) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
+        if (e.need == kNeedMend && e.start >= 0 && e.start < kMendJobs) {
+          if (have >= e.count) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s - MEND THEIR %s", kErrandItems[e.item][1], c.names[e.giver], kMend[e.start].thing);
+          else snprintf(b, sizeof b, "ERRAND: MEND %s'S %s - DIG %d %s, HAVE %d", c.names[e.giver], kMend[e.start].thing, e.count, kErrandItems[e.item][1], have);
+        } else if (have >= e.count) snprintf(b, sizeof b, "ERRAND: BRING THE %s TO %s", kErrandItems[e.item][1], c.names[e.giver]);
         else snprintf(b, sizeof b, "ERRAND: GATHER %d %s FOR %s - HAVE %d", e.count, kErrandItems[e.item][1], c.names[e.giver], have);
         break;
       }
@@ -2030,8 +2113,13 @@ struct Village {
                                       "What lovely flowers! They'll brighten up the whole house. Thank you!",
                                       "Berries! I'll have that pie baked by tonight. Thank you!"};
       const char *word = kErrandItems[errand.item][1];
-      snprintf(t, sizeof t, "thank the traveller warmly: they gathered the %s you asked for.", word);
-      s = {kThanks[errand.item - kItemHerbs], t, {word}, -1};
+      if (errand.need == kNeedMend && errand.start >= 0 && errand.start < kMendJobs) {
+        snprintf(t, sizeof t, "thank the traveller warmly: with the %s they dug, the two of you mended your %s.", word, kMend[errand.start].thing);
+        s = {kMend[errand.start].thanks, t, {"thank"}, -1};
+      } else {
+        snprintf(t, sizeof t, "thank the traveller warmly: they gathered the %s you asked for.", word);
+        s = {kThanks[errand.item - kItemHerbs], t, {word}, -1};
+      }
       s.writtenOnly = true;
       finish(i);
       return true;
@@ -2803,8 +2891,8 @@ struct Village {
       }
       case kErrGather: {
         const char *word = kErrandItems[errand.item][1];
-        snprintf(w, sizeof w, "Any luck with the %s? I need %d %s.", word, errand.count, kItemPlural[errand.item - kItemHerbs]);
-        snprintf(t, sizeof t, "remind the traveller you need %d %s.", errand.count, kItemPlural[errand.item - kItemHerbs]);
+        snprintf(w, sizeof w, "Any luck with the %s? I need %d %s.", word, errand.count, itemPlural(errand.item));
+        snprintf(t, sizeof t, "remind the traveller you need %d %s.", errand.count, itemPlural(errand.item));
         s = {w, t, {word}, errand.count};
         break;
       }
@@ -2927,7 +3015,7 @@ struct Village {
       case kErrGather: {
         const int have = size_t(e.item) < bag.size() ? bag[size_t(e.item)] : 0;
         if (have >= e.count) snprintf(b, sizeof b, "bring them the %s", word);
-        else { snprintf(b, sizeof b, "gather %d %s for them", e.count, kItemPlural[e.item - kItemHerbs]); if (num) *num = e.count; }
+        else { snprintf(b, sizeof b, e.need == kNeedMend ? "dig %d %s for them" : "gather %d %s for them", e.count, itemPlural(e.item)); if (num) *num = e.count; }
         break;
       }
       case kErrMeal:
@@ -3008,6 +3096,11 @@ struct Village {
         snprintf(w, sizeof w, "I saw %s and %s together, catching up. That was your doing, I hear.", f, g);
         snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you saw %s visiting %s, and heard it was thanks to the traveller's letter.", f, g);
         s = {w, t, {f, g}, -1};
+      } else if (news.kind == kErrGather && news.need == kNeedMend && news.start >= 0 && news.start < kMendJobs) {
+        const char *thing = kMend[news.start].thing;
+        snprintf(w, sizeof w, "%s says you mended their %s. Handy as the tinker, they say!", g, thing);
+        snprintf(t, sizeof t, "tell the traveller (speak to them as you) that you heard from %s that the traveller mended their %s.", g, thing);
+        s = {w, t, {g, thing}, -1};
       } else if (news.kind == kErrGather) {
         const char *word = kErrandItems[news.item][1];
         snprintf(w, sizeof w, "%s says you gathered %s for them. Nobody knows the woods like you!", g, word);
@@ -3079,6 +3172,12 @@ struct Village {
           snprintf(w, sizeof w, "%s was hoping someone would gather some %s.", who, kErrandItems[d.item][1]);
           snprintf(t, sizeof t, "tell the traveller that %s was hoping someone would gather some %s.", who, kErrandItems[d.item][1]);
           break;
+        case kNeedMend: {
+          const char *thing = kMend[mendThing(j, d.day, d.item)].thing;
+          snprintf(w, sizeof w, "%s's %s wants mending. They were wondering who's handy with stone and iron.", who, thing);
+          snprintf(t, sizeof t, "tell the traveller that %s's %s needs mending, and %s was wondering who is handy with stone and iron.", who, thing, who);
+          break;
+        }
         case kNeedMeal:
           snprintf(w, sizeof w, "%s looked worn out today. I doubt they'll have the energy to cook.", who);
           snprintf(t, sizeof t, "tell the traveller that %s looked worn out today and probably has no energy to cook.", who);
@@ -5183,6 +5282,29 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
+    if (c.mill && millStage < 0 && (tinkerTold & 3) == 3 && lv >= 2 && madeInvention()) {  // the mill: brought up
+      millStage = 0; millTold = 0;
+      s = {"Your inventions got me thinking. We grind our flour by hand here - it near breaks your back. A water wheel on the lake shore "
+           "could turn a millstone for the whole village! Stone for the footings first: eight chunks, brought to the site by the water.",
+           "you are the village tinker; tell the traveller your dream: a water mill on the lake shore to grind the village's flour, instead of "
+           "grinding by hand. Ask them to bring stone to the building site by the water for the footings.", {"mill"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (millStage >= 1 && millTold < millStage) {  // the mill: a stage stood
+      const int st = std::min(millStage, kMillStages);
+      millTold = st;
+      static const char *kSaid[kMillStages][2] = {
+          {"The footings are set in the lake! Now the wheel: six bundles of firewood for the paddles, three lumps of ore for the rims and axle.",
+           "the mill's stone footings are set in the lake. The wheel is next: firewood for its paddles, iron ore for its rims and axle."},
+          {"The wheel's on its axle - give it a push and it turns! Last, the millhouse: stone for the walls, ore for the millstone's spindle.",
+           "the mill's wheel is up on its axle. Last comes the millhouse: stone for its walls, and iron ore for the millstone's spindle."},
+          {"Listen - hear the wheel? The mill's grinding! Fresh flour for every oven in the village, and bread at your door each morning. Thank you.",
+           "the water mill is finished and grinding. Celebrate; the whole village will have flour, and promise the traveller a fresh loaf every morning."}};
+      s = {kSaid[st - 1][0], kSaid[st - 1][1], {"mill"}, -1};
+      if (st >= kMillStages) { m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, millDay >= 0 ? millDay : 0); }
+      return true;
+    }
     return false;
   }
   bool partyFedAny(int i) const { return size_t(i) < partyFed.size() && partyFed[size_t(i)]; }
@@ -6610,6 +6732,10 @@ struct Village {
         if (nd.item < kItemHerbs || nd.item >= kItemKinds) return false;
         e.kind = kErrGather; e.item = nd.item; e.count = 2 + int((h >> 6) % 2u);
         break;
+      case kNeedMend:
+        if (nd.item != kItemStone && nd.item != kItemOre) return false;
+        e.kind = kErrGather; e.item = nd.item; e.count = 2 + int((h >> 6) % 2u); e.start = mendThing(i, nd.day, nd.item);
+        break;
       default: return false;
     }
     if ((e.kind == kErrDeliver || e.kind == kErrBorrow) && (n < 2 || e.target < 0 || e.target >= n || e.target == i)) return false;
@@ -6621,6 +6747,11 @@ struct Village {
                dish, kRecipes[e.item - kItemDish].words);
       snprintf(t, sizeof t, "ask the traveller a favor: you are too tired to cook; would they cook you a %s on the village fire.", dish);
       s = {w, t, {kErrandItems[e.item][1]}, -1};
+    } else if (e.kind == kErrGather && e.need == kNeedMend) {
+      const MendJob &mj = kMend[e.start];
+      snprintf(w, sizeof w, mj.ask, e.count);
+      snprintf(t, sizeof t, "ask the traveller, who is handy, to help mend your %s: they would need to dig %d %s.", mj.thing, e.count, itemPlural(e.item));
+      s = {w, t, {kErrandItems[e.item][1]}, e.count};
     } else if (e.kind == kErrGather) {
       static const char *kAsk[] = {"My herb jar is empty. Would you gather me %d %s? They grow on the hillsides.",
                                    "I'm making soup tonight. Could you find me %d %s? Look under the trees.",

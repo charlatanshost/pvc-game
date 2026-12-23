@@ -55,7 +55,7 @@ int main() {
   c.npcX = {10.f, 20.f, 30.f, 40.f}; c.npcZ = {0.f, 0.f, 5.f, 5.f};
   int spots = 0;
   c.clearSpot = [&](float x, float z) { ++spots; return (int(std::floor(x)) + int(std::floor(z))) % 3 == 0; };  // most spots blocked
-  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs", "gather", "meal"};
+  static const char *kNeedName[] = {"none", "gift", "borrow", "lost", "sick", "lonely", "curious", "orbs", "gather", "meal", "mend"};
   c.forage = true; c.cooking = true; c.fireX = -23.f; c.fireZ = 19.5f;
   // every need, played through: offer, reminder, the steps, thanks, gossip
   int done[kNeedKinds] = {};
@@ -65,7 +65,7 @@ int main() {
       v.needDay = 0;  // no daily roll in this part
       NpcNeed nd; nd.kind = need; nd.other = 1 + int(seed % 3u);
       nd.item = need == kNeedBorrow ? kFoodItems[seed % 5u] : need == kNeedLonely ? 1 : need == kNeedGather ? kItemHerbs + int(seed % 4u)
-              : need == kNeedMeal ? kItemDish + int(seed % uint32_t(kDishCount)) : int(seed % 8u);
+              : need == kNeedMeal ? kItemDish + int(seed % uint32_t(kDishCount)) : need == kNeedMend ? (seed % 2u ? kItemStone : kItemOre) : int(seed % 8u);
       v.needs[0] = nd;
       TalkSpecial s;
       printf("seed %u, need %s\n", seed, kNeedName[need]);
@@ -75,7 +75,7 @@ int main() {
       CHECK(v.secondLine(c, 0, s)); CHECK(say("Rosa", s));  // the errand
       const Errand e = v.errand;
       CHECK(e.giver == 0 && e.need == need);
-      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs, kErrGather, kErrMeal};
+      static const int kKind[] = {0, kErrDeliver, kErrBorrow, kErrFetch, kErrFetch, kErrDeliver, kErrVisit, kErrOrbs, kErrGather, kErrMeal, kErrGather};
       CHECK(e.kind == kKind[need]);
       CHECK(!v.hudLine(c).empty());
       TalkSpecial r; CHECK(v.secondLine(c, 0, r)); CHECK(say("Rosa", r));  // asked again: a reminder
@@ -105,6 +105,10 @@ int main() {
       } else if (e.kind == kErrGather) {
         CHECK(e.item == nd.item && e.count >= 2 && e.count <= 3);
         CHECK(v.gatherKind() == e.item);
+        if (need == kNeedMend) {  // a thing of that material, named the same way as the hint names it
+          CHECK(e.start == mendThing(0, nd.day, nd.item) && kMend[e.start].item == e.item);
+          CHECK(v.hudLine(c).find("MEND") != std::string::npos);
+        }
         v.goal(c, npc, poi, item); CHECK(npc < 0 && poi < 0 && !item);  // (main.cpp points to the nearest)
         v.bag[size_t(e.item)] = e.count - 1;
         CHECK(v.update(c, -1) == "");
@@ -185,7 +189,7 @@ int main() {
   {  // the daily roll: about half get a need, every kind comes up, at most one ill, needs fade
     int kinds[kNeedKinds] = {}, total = 0, days = 0;
     for (uint32_t seed = 1; seed <= 30; ++seed) {
-      Village v; v.resize(4); c.seed = seed;
+      Village v; v.resize(4); c.seed = seed; v.pick = seed > 1;  // (mending: only with the tinker's pick)
       for (int d = 0; d < 12; ++d) {
         c.day = d; v.newDay(c); ++days;
         int sick = 0;
@@ -196,6 +200,7 @@ int main() {
           CHECK(d - n.day < kNeedDays);
           if (n.day == d) { ++kinds[n.kind]; ++total; }
           if (n.kind == kNeedGift || n.kind == kNeedBorrow || n.kind == kNeedLonely) CHECK(n.other >= 0 && n.other < 4 && n.other != i);
+          if (n.kind == kNeedMend) CHECK(v.pick && (n.item == kItemStone || n.item == kItemOre));
         }
         CHECK(sick <= 1);
         v.newDay(c);  // the same day again: nothing changes
@@ -2349,6 +2354,40 @@ int main() {
       Village u = v; u.tinker = t; for (auto &m : u.mem) m = NpcMemory{}; u.mem[size_t(t)].friendship = 60; u.mem[size_t(t)].upsetDay = 1;
       CHECK(u.upset(t) && !u.tinkerLine(tc, t, ts));  // (upset with you: not now)
       CHECK(isMined(kItemStone) && isMined(kItemOre) && !isMined(kItemFirewood));
+      printf("  the mill:\n");
+      {  // the tinker's mill: brought up once you're friends, have both inventions and have made one; three stages, each the morning after
+        Village w = o; VillageCtx mc = tc; mc.day = 10; w.needDay = 10;
+        TalkSpecial ms;
+        CHECK(!w.tinkerLine(mc, t, ms));  // (no shore for it)
+        mc.mill = true;
+        w.mem[size_t(t)].friendship = 20; CHECK(!w.tinkerLine(mc, t, ms));  // (friends first)
+        w.mem[size_t(t)].friendship = 55;
+        { Village x = w; x.pieces.clear(); CHECK(!x.tinkerLine(mc, t, ms)); }  // (nothing made yet)
+        CHECK(w.tinkerLine(mc, t, ms) && w.millStage == 0 && ms.written.find("water wheel") != std::string::npos && !w.tinkerLine(mc, t, ms));
+        printf("  %s\n", ms.written.c_str());
+        w.bag.assign(size_t(kItemKinds), 0); w.bag[size_t(kItemStone)] = 5;
+        CHECK(w.millGive(10) == 5 && !w.millReady() && w.millWants() == "3 stone" && w.millGive(10) == 0);
+        w.bag[size_t(kItemStone)] = 4;
+        CHECK(w.millGive(10) == 3 && w.millReady() && w.bag[size_t(kItemStone)] == 1 && w.millReadyDay == 10 && w.millWants().empty() && w.millGive(10) == 0);
+        w.newDay(mc); CHECK(w.millStage == 0);  // (the same day: not yet)
+        mc.day = 11; w.newDay(mc); CHECK(w.millStage == 1 && (w.millMorning & 1) && w.millGot[0] == 0 && !w.millReady());
+        CHECK(w.tinkerLine(mc, t, ms) && w.millTold == 1 && ms.written.find("wheel") != std::string::npos && !w.tinkerLine(mc, t, ms));
+        w.bag[size_t(kItemFirewood)] = 6; w.bag[size_t(kItemOre)] = 3;
+        CHECK(w.millWants() == "6 firewood and 3 ore" && w.millGive(11) == 9 && w.millReady());
+        mc.day = 12; w.newDay(mc); CHECK(w.millStage == 2);
+        w.bag[size_t(kItemStone)] = 8; w.bag[size_t(kItemOre)] = 2; CHECK(w.millGive(12) == 10 && w.millReady());
+        w.homeDay = -1;
+        mc.day = 13; w.newDay(mc); CHECK(w.millDone() && w.millDay == 13 && !w.millBuilding() && w.millGive(13) == 0);
+        const int f0 = w.mem[size_t(t)].friendship;
+        CHECK(w.tinkerLine(mc, t, ms) && !w.tinkerLine(mc, t, ms));  // (the stage-2 remark missed: straight to the finished mill's)
+        CHECK(w.millTold == kMillStages && w.mem[size_t(t)].friendship >= f0 + 3 && ms.written.find("mill") != std::string::npos);
+        printf("  %s\n", ms.written.c_str());
+        w.bag[3] = 0;
+        mc.day = 14; w.newDay(mc); CHECK(w.bag[3] == 0 && w.millMorning == 0);  // (no home: no loaf at its door)
+        w.homeDay = 5;
+        mc.day = 15; w.newDay(mc); CHECK(w.bag[3] == 1 && w.millMorning == 2);
+        mc.day = 16; w.newDay(mc); CHECK(w.bag[3] == 2);
+      }
     }
     printf("more brews:\n");
     {

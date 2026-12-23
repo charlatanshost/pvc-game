@@ -938,6 +938,12 @@ int main(int argc, char **argv) {
   int nearWood = -1, chopSpot = -1; float chopT = 0.f;
   constexpr int kSiteSpot = 1 << 20;  // chopSpot while you lend a hand at the village project (the bridge)
   bool nearSite = false;              // by the bridge's building site: E brings it what it wants, or lends a hand
+  // The tinker's water mill (errand.hpp kMill): on the lake shore by the first village, found at the start. o: the
+  // item's origin, at the water level on the shore line; n: out over the water (its local +z); side: its local +x
+  // (the wheel's side); site: the notice board on the land behind it, where you bring what it wants.
+  struct Mill { bool on = false; V3 o{}, n{}, side{}, site{}; float yaw = 0.f, siteYaw = 0.f; };
+  Mill mill;
+  bool nearMill = false;              // by the mill's site: E brings it what it wants
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -1460,6 +1466,7 @@ int main(int argc, char **argv) {
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
     c.bridge = bridge.on;
+    c.mill = mill.on;
     if (crowd) c.fam = &families;
     if (petsOn) {  // your pets: the one with you, the strays still about, what the Animal friend goal counts
       float bd = 6.f;
@@ -1553,14 +1560,16 @@ int main(int argc, char **argv) {
     std::vector<float> now;
     for (const HomePiece &pc : village.pieces)
       if (pc.placed && pieceYard(pc.kind)) now.insert(now.end(), {float(pc.kind), pc.x, pc.z, pc.yaw});
+    const size_t nPieces = now.size() / 4;
     now.push_back(village.isEnchanted(kEnchLamp) ? 1.f : 0.f);  // (enchanted lamps: lit again, their way)
-    if (now == last || homeIdx < 0 || !terrain) return false;
+    now.push_back(mill.on ? float(std::min(village.millStage, kMillStages)) : -1.f);  // (and the mill, as far as it stands: solid too)
+    if (now == last || !terrain) return false;
     last = now;
     Solids ss{}; std::vector<WalkGrid::Block> blocks; int lamps = 0;
     PointLight lt[kYardLamps];
     for (PointLight &L : lt) { L = PointLight{}; L.orb = -1; L.radius = 0.03f; L.pos = {0.f, -1000.f, 0.f}; L.postY = L.pos.y; }
     for (const HomePiece &pc : village.pieces) {
-      if (!pc.placed || !pieceYard(pc.kind)) continue;
+      if (!pc.placed || !pieceYard(pc.kind) || homeIdx < 0) continue;  // (no house: no yard; the mill below even so)
       const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
       const float gy = terrain->heightAt(w.x, w.z), Y = homeYaw + pc.yaw;
       const V3 ux{std::cos(Y), 0.f, -std::sin(Y)}, uz{std::sin(Y), 0.f, std::cos(Y)};
@@ -1581,6 +1590,16 @@ int main(int argc, char **argv) {
       } else if (pc.kind == kPieceArbor)
         for (float sg : {-1.f, 1.f}) box(w + ux * (0.7f * sg) + V3{0.f, gy - w.y + 1.f, 0.f}, uz, 0.35f, 1.05f, 0.05f, 0.3f);
     }
+    if (mill.on && village.millStage >= 1) {  // the mill: its footings (later its walls), the wheel and its pier (scene.hpp shape 62's measures)
+      const int st = std::min(village.millStage, kMillStages);
+      auto box = [&](V3 c, V3 ax, float hx, float hy, float hz, float r) {
+        if (ss.n < kMaxSolids) ss.s[ss.n++] = Solid{c, ax.x, ax.z, hx, hy, hz};
+        blocks.push_back({c - ax * hx, c + ax * hx, r});
+      };
+      box(mill.o + mill.n * -0.1f + V3{0.f, st >= 3 ? 1.4f : 0.2f, 0.f}, mill.n, 1.85f, st >= 3 ? 1.4f : 0.2f, 1.75f, 1.9f);
+      box(mill.o + mill.side * 3.05f + mill.n * 0.9f + V3{0.f, 0.4f, 0.f}, mill.n, 0.3f, 0.4f, 0.2f, 0.4f);
+      if (st >= 2) box(mill.o + mill.side * 2.45f + mill.n * 0.9f + V3{0.f, 0.8f, 0.f}, mill.n, 1.35f, 1.35f, 0.3f, 0.5f);
+    }
     world.state.solids = ss;
     q.memcpy(gWorld, stage(&world.state.solids, sizeof ss), sizeof ss, offsetof(WorldState, solids));
     if (crowd) crowd->setYard(blocks);
@@ -1590,7 +1609,7 @@ int main(int argc, char **argv) {
       yardLit = lamps > 0;
       setLamp0();
     }
-    if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG")) printf("yard: %zu pieces, %d solids, %d lamps\n", now.size() / 4, ss.n, lamps);
+    if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG")) printf("yard: %zu pieces, %d solids, %d lamps\n", nPieces, ss.n, lamps);
     return true;
   };
   V3 wedAt{0.f, -1e9f, 0.f}; float wedYaw = 0.f;  // the wedding's arbor on the green (y -1e9: none today)
@@ -1769,6 +1788,15 @@ int main(int argc, char **argv) {
           for (int k = 0; k < 2; ++k) if (kProj[village.projStage].item[k] >= 0) { want += float(kProj[village.projStage].n[k]); got += float(village.projGot[k]); }
           push(bridge.site.x, bridge.site.y, bridge.site.z, bridge.siteYaw, 49, -4, want > 0.f ? got / want : 0.f);
         }
+      }
+    }
+    if (mill.on && village.millStage >= 0 && std::hypot(at.x - mill.o.x, at.z - mill.o.z) < 160.f) {  // the tinker's mill, as far as it stands
+      const int built = std::min(village.millStage, kMillStages);
+      if (built >= 1) push(mill.o.x, mill.o.y, mill.o.z, mill.yaw, 62, -4, float(built));
+      if (village.millBuilding()) {
+        float want = 0.f, got = 0.f;
+        for (int k = 0; k < 2; ++k) if (kMill[village.millStage].item[k] >= 0) { want += float(kMill[village.millStage].n[k]); got += float(village.millGot[k]); }
+        push(mill.site.x, mill.site.y, mill.site.z, mill.siteYaw, 49, -4, want > 0.f ? got / want : 0.f);
       }
     }
     for (StoryThing &t : storyThings) {  // the boat, scarecrow, bench, flowers...: once their story is done
@@ -2469,6 +2497,64 @@ int main(int argc, char **argv) {
       village.lakeWhere = std::string(compassWord(at.x - hm.x, at.z - hm.z)) + " of the village";
       printf("Lake spirit: water at %.0f %.0f, %.0f m from the green, %s\n", at.x, at.z, best, village.lakeWhere.c_str());
     }
+  }
+  if (crowd && terrain && crowd->groups() > 0 && openWorld) {  // the tinker's mill: a gentle shore 25-160 m from the first village, the nearest
+    const V3 hm = crowd->group(0).home;
+    const float water = terrain->waterLevel();
+    auto H = [&](float x, float z) { return terrain->heightAt(x, z); };
+    std::vector<std::vector<V3>> paths;
+    for (const SceneEntry &e : entries) if (e.path) paths.push_back(e.points);
+    auto offPaths = [&](V3 p, float r) {  // (no path through it: the villagers walk them)
+      for (const auto &pl : paths)
+        for (size_t k = 0; k + 1 < pl.size(); ++k) {
+          const V3 a = pl[k], b = pl[k + 1];
+          const float bx = b.x - a.x, bz = b.z - a.z, l2 = std::max(bx * bx + bz * bz, 1e-4f);
+          const float t = std::clamp(((p.x - a.x) * bx + (p.z - a.z) * bz) / l2, 0.f, 1.f);
+          if (std::hypot(p.x - a.x - bx * t, p.z - a.z - bz * t) < r) return false;
+        }
+      return true;
+    };
+    auto clearOfAll = [&](V3 p, float r) {
+      if (nearFireAt(p.x, p.z, r + 2.f)) return false;
+      for (int k = 0; k < world.state.nProps; ++k) {
+        const PropInstance &pr = world.state.props[k];
+        if (std::hypot(p.x - pr.pos.x, p.z - pr.pos.z) < pr.radius + r) return false;
+      }
+      for (const HousePlaced &h : world.houses)
+        if (std::hypot(p.x - h.center.x, p.z - h.center.z) < std::hypot(h.info.w, h.info.d) * 0.5f + r + 1.f) return false;
+      for (const StoryThing &t : storyThings) if (std::hypot(p.x - t.p.x, p.z - t.p.z) < r + 4.f) return false;
+      if (bridge.on && std::hypot(p.x - bridge.mid.x, p.z - bridge.mid.z) < bridge.half + r + 6.f) return false;
+      if (spiritOk[kSpiritLake] && std::hypot(p.x - spiritHome[kSpiritLake].x, p.z - spiritHome[kSpiritLake].z) < r + 15.f) return false;
+      return true;
+    };
+    float best = 1e9f;
+    for (float z = hm.z - 160.f; z <= hm.z + 160.f; z += 1.f)
+      for (float x = hm.x - 160.f; x <= hm.x + 160.f; x += 1.f) {
+        const float d = std::hypot(x - hm.x, z - hm.z), h0 = H(x, z);
+        if (d < 25.f || d > 160.f || d >= best || std::fabs(h0 - water) > 0.12f) continue;  // (on the shore line)
+        const float gx = H(x + 2.f, z) - H(x - 2.f, z), gz = H(x, z + 2.f) - H(x, z - 2.f), gl = std::hypot(gx, gz);
+        if (gl < 0.05f) continue;
+        const V3 n{-gx / gl, 0.f, -gz / gl}, sd{n.z, 0.f, -n.x}, o{x, water, z};  // (n: downhill, out over the water)
+        auto at = [&](float s, float f) { return o + sd * s + n * f; };
+        auto h = [&](V3 p) { return H(p.x, p.z) - water; };
+        bool ok = h(at(0.f, -2.f)) > 0.1f && h(at(0.f, -2.f)) < 0.6f && h(at(0.f, -3.6f)) < 1.f;  // the land end: low, so its door meets the ground
+        ok = ok && h(at(-1.6f, -1.9f)) > 0.05f && h(at(1.6f, -1.9f)) > 0.05f && h(at(-1.6f, -1.9f)) < 0.8f && h(at(1.6f, -1.9f)) < 0.8f;
+        ok = ok && h(at(0.f, 1.6f)) < -0.12f && h(at(2.45f, 0.9f)) < -0.08f && h(at(2.45f, 1.8f)) < -0.15f && h(at(2.45f, 0.f)) < 0.1f;  // the wheel in water (the lakes shelve: shallow)
+        if (!ok) continue;
+        const V3 mid = at(0.6f, -0.5f);
+        if (!clearOfAll(mid, 3.6f) || !terrain->trunkClear(mid.x, mid.z, 3.6f) || !offPaths(mid, 4.f)) continue;
+        V3 site{}; bool siteOk = false;
+        for (float s : {2.6f, -2.6f, 3.6f, -3.6f}) {
+          const V3 c = at(s, -5.2f);
+          if (terrain->clearSpot(c.x, c.z, 1.f, 0.6f) && offPaths(c, 1.5f) && clearOfAll(c, 1.f)) { site = c; siteOk = true; break; }
+        }
+        if (!siteOk) continue;
+        best = d;
+        mill.on = true; mill.o = o; mill.n = n; mill.side = sd; mill.yaw = std::atan2(n.x, n.z);
+        mill.site = site; mill.site.y = H(site.x, site.z); mill.siteYaw = std::atan2(-n.x, -n.z);  // (the board faces the land: local +z = -n)
+      }
+    if (mill.on) printf("Mill: on the shore at %.1f %.1f (out %.2f %.2f), %.0f m from the green, site %.1f %.1f\n", mill.o.x, mill.o.z, mill.n.x, mill.n.z, best, mill.site.x, mill.site.z);
+    else printf("Mill: no shore for it near the first village\n");
   }
   if (crowd && terrain && !forage.spots.empty() && crowd->groups() > 0) {  // the forest spirit's glade: open, gentle ground (flowers or herbs) 70-170 m from the first village, ringed by trees (5-20 m off, none closer)
     const V3 hm = crowd->group(0).home;
@@ -3245,6 +3331,15 @@ int main(int argc, char **argv) {
       village.projWork = std::min(0.999f, float(atof(strchr(pj, '.')) ));
     }
   }
+  if (const char *ml = getenv("PVC_MILL")) {  // test aid: the mill at stage n (-1..3), "n." with its materials in (it stands the next morning)
+    village.millStage = std::min(std::max(atoi(ml), -1), kMillStages); village.millTold = std::max(0, std::min(village.millStage, kMillStages));
+    village.millGot[0] = village.millGot[1] = 0; village.millReadyDay = -1;
+    if (strchr(ml, '.') && village.millBuilding()) {
+      for (int k = 0; k < 2; ++k) village.millGot[k] = kMill[village.millStage].item[k] >= 0 ? kMill[village.millStage].n[k] : 0;
+      village.millReadyDay = day;
+    }
+    if (village.millDone() && village.millDay < 0) village.millDay = day;
+  }
   if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
   if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; syncKids(false); settleAge(false); }  // test aid: start on this day (the season, the feast)
@@ -3657,6 +3752,14 @@ int main(int argc, char **argv) {
         }
         VillageCtx vc = villageCtx();
         village.newDay(vc);  // needs fade and come up once a day
+        if (village.millMorning) {  // the mill overnight: a stage stood, or the miller's loaf
+          static const char *kStood[kMillStages] = {"THE MILL'S FOOTINGS ARE SET IN THE LAKE", "THE MILL'S WHEEL IS UP ON ITS AXLE",
+                                                    "THE MILL IS FINISHED - ITS WHEEL TURNS, AND THE VILLAGE HAS FLOUR"};
+          if (village.millMorning & 1) say(kStood[std::clamp(village.millStage - 1, 0, kMillStages - 1)], 4.5f);
+          else if (village.millMorning & 2) say("THE MILLER LEFT A FRESH LOAF AT YOUR DOOR", 3.5f);
+          if (getenv("PVC_TALKLOG")) printf("mill: morning %d, stage %d\n", village.millMorning, village.millStage);
+          village.millMorning = 0;
+        }
         for (const int k : village.takeBirths()) {  // babies born overnight: a house, and word of it
           Child &c = village.children[size_t(k)];
           c.house = c.pb == kYou ? homeIdx : c.pa >= 0 && size_t(c.pa) < npcHouse0.size() ? npcHouse0[size_t(c.pa)] : -1;
@@ -4463,6 +4566,23 @@ int main(int argc, char **argv) {
               chopSpot = nearWood; chopT = 0.f;
               if (talkLog) printf("chop: spot %d at %.2f %.2f %.2f\n", chopSpot, f.x, f.y, f.z);
             }
+          }
+        }
+        {  // the mill's site: E puts in what it wants from the bag (the stage stands the next morning)
+          nearMill = false;
+          if (mill.on && village.millBuilding() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0)
+            nearMill = std::hypot(me.x - mill.site.x, me.z - mill.site.z) < 3.f && std::fabs(me.y - mill.site.y) < 1.5f;
+          static const bool autoMill = getenv("PVC_AUTOMILL") != nullptr;  // test: press E at the mill's site on frame 30
+          { static int f = 0; if (autoMill && nearMill && ++f == 30) talkPressed = true; }
+          if (nearMill && talkPressed) {
+            talkPressed = false;
+            const int st = village.millStage;
+            const std::string before = village.millWants();
+            const int n = village.millGive(day);
+            say(village.millReady() ? (n > 0 ? "YOU BROUGHT THE LAST OF IT - " : std::string()) + upperS(kMill[st].name) + " WILL STAND BY MORNING"
+                : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE MILL STILL WANTS " + upperS(village.millWants())
+                        : "FOR " + upperS(kMill[st].name) + " THE MILL WANTS " + upperS(before), 3.5f);
+            if (talkLog) printf("mill: gave %d, stage %d got %d %d\n", n, st, village.millGot[0], village.millGot[1]);
           }
         }
         {  // the bridge's building site: E puts in what it wants from the bag; when it's all there, lends a hand
@@ -7074,6 +7194,9 @@ int main(int argc, char **argv) {
               notes.push_back({"The bridge: " + (!village.projBuilding() ? std::string("finished")
                                                  : nice(kProj[village.projStage].name) + (village.projReady() ? ", " + std::to_string(int(village.projWork * 10.f)) + "/10 built"
                                                                                                              : ", wants " + village.projWants())), 0xffe0a0});
+            if (mill.on && village.millStage >= 0)
+              notes.push_back({"The mill: " + (village.millDone() ? std::string("grinding the village's flour")
+                                               : nice(kMill[village.millStage].name) + (village.millReady() ? ", standing by morning" : ", wants " + village.millWants())), 0xffe0a0});
             for (const auto &nt : notes) {
               for (const std::string &l : wrapPx(nt.first, listW, u)) { L.text(listX, y, u, l.c_str(), nt.second); y += lineH; }
               y += u;
@@ -7341,7 +7464,7 @@ int main(int argc, char **argv) {
         }
         // talking: what they said in a box low in the middle; otherwise a prompt when someone's in reach
         const bool carrying = homeIdx >= 0 && village.homeOwned() && village.carried() >= 0;
-        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
+        if (crowd && !bookOpen && scopeT <= 0.f && (talkNpc >= 0 || nearNpc >= 0 || (nearWood >= 0 && chopSpot < 0) || nearSite || nearMill || nearFire || nearFurn >= 0 || nearBed >= 0 || fishCan || fishState != kFishOff || carrying || nearPiece >= 0 || sitPiece >= 0 || seatFirst || emoteMode || together.act >= 0 || nearPet >= 0 || petOpen >= 0 || naming || charmOpen || spellOpen || nearSpirit)) {
           std::vector<std::string> lines;
           std::vector<uint32_t> cols;  // per line (else col)
           size_t talkHead = 0;         // talking: the line with their name (drawn larger, with talkTag: how they seem)
@@ -7549,6 +7672,10 @@ int main(int argc, char **argv) {
                           : gardenCrop(day) >= 0 ? std::string("E  PLANT ") + crop : std::string("NOTHING GROWS IN WINTER");
             for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(l); col = 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearMill) {  // the mill's site
+            lines.push_back(village.millReady() ? "THE MILL - " + upperS(kMill[village.millStage].name) + " WILL STAND BY MORNING"
+                                                : "E  THE MILL - " + upperS(kMill[village.millStage].name) + " WANTS " + upperS(village.millWants()));
+            col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearSite) {  // the bridge's building site
             lines.push_back(village.projReady() ? "E  LEND A HAND WITH " + upperS(kProj[village.projStage].name)
                                                 : "E  THE BRIDGE SITE - WANTS " + upperS(village.projWants()));

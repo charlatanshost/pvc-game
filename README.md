@@ -206,6 +206,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/146_enchanting.png"><img src="screenshots/thumbs/146_enchanting.jpg" alt="Your yard at night with the enchanting menu open: ten things to enchant, each with the charm it takes."></a><br><sub><b>Enchanting</b> binds a charm into your lamps, tools, bed or stove.</sub></td>
 <td><a href="screenshots/life_sim/147_enchanted_lamps.png"><img src="screenshots/thumbs/147_enchanted_lamps.jpg" alt="A cottage at night behind a picket fence, its two lamp posts glowing pale violet."></a><br><sub><b>Enchanted lamps</b> glow violet, day and night.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/148_mill.png"><img src="screenshots/thumbs/148_mill.jpg" alt="A small stone mill with a slate roof on a sandy lake shore, a wooden water wheel turning beside it in the shallows."></a><br><sub><b>The mill</b> you build with the tinker grinds the village's flour.</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
