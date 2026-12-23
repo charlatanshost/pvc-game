@@ -654,15 +654,18 @@ static const ProjStage kPump = {"the pump", {kItemStone, kItemOre}, {4, 3}};  //
 // Up to kPieceMax of a kind; kPiecesMax in the house, kYardMax in the yard.
 enum { kPieceChair = 0, kPieceTable = 1, kPieceRug = 2, kPieceFence = 3, kPieceGate = 4, kPieceBench = 5, kPieceLamp = 6,
        kPiecePlanter = 7, kPieceArbor = 8, kPieceMusicBox = 9, kPieceTelescope = 10, kPieceClock = 11, kPieceVane = 12, kPieceCart = 13,
-       kPieceKinds = 14, kPieceYard0 = 3, kPieceYardEnd = 9,
-       kPieceInvent0 = 9 };  // (yard pieces: kPieceYard0..kPieceYardEnd-1, and the weathervane and the cart; inventions from kPieceInvent0, made from the workbench's tinker page)
+       kPieceBall = 14, kPieceMirror = 15,
+       kPieceKinds = 16, kPieceYard0 = 3, kPieceYardEnd = 9,
+       kPieceInvent0 = 9, kPieceMagic0 = 14 };  // (yard pieces: kPieceYard0..kPieceYardEnd-1, and the weathervane and the cart; inventions from kPieceInvent0,
+                                                //  made from the workbench's tinker page; from kPieceMagic0 enchanted ones, known once you can enchant)
 [[maybe_unused]] static const char *kPieceName[] = {"chair", "table", "rug", "fence", "gate", "garden bench", "lamp post", "planter", "arbor",
-                                                    "music box", "telescope", "clock", "weathervane", "cart"};
-[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54, 59, 60, 63, 64, 65};  // scene.hpp itemShape (the bench: the story bench's)
-static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1, 1, 1, 1, 1, 1};
+                                                    "music box", "telescope", "clock", "weathervane", "cart", "crystal ball", "magic mirror"};
+[[maybe_unused]] static const int kPieceShape[] = {30, 31, 32, 50, 51, 25, 53, 52, 54, 59, 60, 63, 64, 65, 69, 70};  // scene.hpp itemShape (the bench: the story bench's)
+static const int kPieceMax[] = {4, 2, 2, 16, 2, 2, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1};
 constexpr int kPiecesMax = 8, kYardMax = 28;
 static inline bool pieceYard(int k) { return (k >= kPieceYard0 && k < kPieceYardEnd) || k == kPieceVane || k == kPieceCart; }
 static inline bool pieceInvention(int k) { return k >= kPieceInvent0 && k < kPieceKinds; }
+static inline bool pieceMagic(int k) { return k >= kPieceMagic0 && k < kPieceKinds; }
 constexpr int kYardSeenBits = ((1 << (kPieceYardEnd - kPieceYard0)) - 1) | (1 << (kPieceVane - kPieceYard0)) | (1 << (kPieceCart - kPieceYard0));  // (NpcMemory::yardSeen: the yard's kinds)
 static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemFirewood, -1, -1}, {2, 0, 0}, "firewood"},
@@ -678,7 +681,10 @@ static const Recipe kPieceRecipe[kPieceKinds] = {
     {{kItemOre, kItemStone, kItemFirewood}, {2, 1, 1}, "iron ore, stone and firewood"},       // a telescope: an iron tube, a polished-stone mirror, a wooden stand
     {{kItemOre, kItemFirewood, -1}, {2, 3, 0}, "iron ore and firewood"},                      // a clock: iron wheels and a pendulum in a tall wooden case
     {{kItemOre, kItemFirewood, -1}, {2, 1, 0}, "iron ore and firewood"},                      // a weathervane: an iron rooster and arrow on a post
-    {{kItemFirewood, kItemOre, -1}, {6, 2, 0}, "firewood and iron ore"}};                     // a cart: a wooden bed, iron-rimmed wheels
+    {{kItemFirewood, kItemOre, -1}, {6, 2, 0}, "firewood and iron ore"},                      // a cart: a wooden bed, iron-rimmed wheels
+    {{kItemStone, 30, kItemFirewood}, {2, 1, 1}, "two chunks of stone, a glow charm and firewood"},  // a crystal ball: a stone ground clear, its glow bound in; a wooden stand
+    {{kItemOre, 40, kItemFirewood}, {2, 1, 2}, "iron ore, truth tea and firewood"}};               // a magic mirror: iron silvered, truth tea in the glass; a wooden frame
+static_assert(30 == kItemPotion + kPotGlow && 40 == kItemPotion2 + (kPotTruth - kPotYouth), "the enchanted pieces' charms");
 // The weather (main.cpp): each morning a new day's, from the world seed and the day: 0 clear, 1 fair,
 // 2 cloudy, 3 overcast (rain; snow in winter). Spring and autumn are wetter; summer's drier.
 static inline int dayWeather(uint32_t seed, int day, int season) {
@@ -1876,7 +1882,7 @@ struct Village {
   }
   bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && inventKnown(k) && canMake(kPieceRecipe[k]); }
   // The inventions the tinker has taught you (other pieces: always)
-  bool inventKnown(int k) const { return !pieceInvention(k) || (tinkerTold & (1 << (k - kPieceInvent0))) != 0; }
+  bool inventKnown(int k) const { return !pieceInvention(k) || (pieceMagic(k) ? enchantKnown() : (tinkerTold & (1 << (k - kPieceInvent0))) != 0); }
   bool hasCart() const { for (const HomePiece &p : pieces) if (p.kind == kPieceCart && p.placed) return true; return false; }  // (firewood, stone and ore come two at a time)
   bool shopOpen() const { return shopDay >= 0; }
   // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the
@@ -5725,6 +5731,36 @@ struct Village {
     return false;
   }
   // The miller (once the mill's done): their hello, then at FRIEND a fourth sack of flour a day for you
+  // The magic mirror: what villager i thinks of you, their heart and mood, and what they'd love to be given
+  // (now known: likeKnown). As shown on screen.
+  std::string mirrorLine(const VillageCtx &c, int i) {
+    if (size_t(i) >= mem.size() || size_t(i) >= c.names.size()) return "";
+    NpcMemory &m = mem[size_t(i)];
+    std::string r = std::string("The mirror shows ") + c.names[size_t(i)] + ": ";
+    static const char *kLv[4] = {"hardly knows you", "likes you well enough", "counts you a friend", "holds you dear"};
+    if (sweet == i) r += sweetStage >= kMarried ? "loves you with all their heart" : "is head over heels for you";
+    else if (upset(i)) r += "is still cross with you";
+    else if (smitten(c, i)) r += "is giddy over you today";
+    else if (m.hurt > 0) r += std::string(kLv[level(i)]) + ", but is a little hurt";
+    else r += kLv[level(i)];
+    if (sweet < 0 && sweet != i && canCourtYou(c, i) && heartOf(c, i) != kHeartFriends && m.friendship >= 65 && !upset(i)) r += " - and wonders if you'll ever ask them out";
+    r += std::string(". They're ") + kMoodWords[mood(c, i).kind];
+    const int pt = partnerOf(c, i), cr = pt < 0 && !smitten(c, i) ? crushOf(c, i) : -1;  // (a love potion today: nobody else in their head)
+    if (pt >= 0 && size_t(pt) < c.names.size()) r += std::string(", devoted to ") + c.names[size_t(pt)];
+    else if (cr >= 0 && size_t(cr) < c.names.size()) r += std::string(", and secretly sweet on ") + c.names[size_t(cr)];
+    else if (heartOf(c, i) == kHeartFriends && ageOf(c, i) >= 20.f) r += ", and not the courting kind";
+    r += std::string(". They'd love a ") + kErrandItems[likes(c, i)][0] + ".";
+    m.likeKnown = 1;
+    return r;
+  }
+  // Who the crystal ball and the mirror show, in turn: the villagers you've met (not spirits), fondest first.
+  std::vector<int> gazeList(const VillageCtx &c) const {
+    std::vector<int> v;
+    for (int i = 0; i < int(mem.size()) && i < int(c.names.size()); ++i)
+      if (mem[size_t(i)].talks > 0 && !passed(i) && spiritAt(i) < 0 && c.spiritOf(i) < 0) v.push_back(i);
+    std::stable_sort(v.begin(), v.end(), [&](int a, int b) { return mem[size_t(a)].friendship > mem[size_t(b)].friendship; });
+    return v;
+  }
   // What villager i says, come over at your call (the come hither spell): by their taste for magic and how well they know you.
   std::string calledLine(const VillageCtx &c, int i) const {
     if (size_t(i) >= mem.size()) return "You called?";
@@ -7178,8 +7214,9 @@ struct Village {
         {"A weathervane in your yard! I'll look to your rooster before I hang my washing out.",
          "the traveller has put up a weathervane in their yard. Say you'll look to it before hanging your washing out."},
         {"Is that your own cart in the yard? Well, look at you! You'll be hauling for the whole village next.",
-         "the traveller has a cart of their own in their yard. Tease them that they'll be hauling for the whole village next."}};
-    static const char *kWord[kPieceKinds - kPieceYard0] = {"fence", "gate", "bench", "lamp", "flowers", "arbor", "", "", "", "weathervane", "cart"};
+         "the traveller has a cart of their own in their yard. Tease them that they'll be hauling for the whole village next."},
+        {nullptr, nullptr}, {nullptr, nullptr}};  // (the crystal ball and the mirror: indoors)
+    static const char *kWord[kPieceKinds - kPieceYard0] = {"fence", "gate", "bench", "lamp", "flowers", "arbor", "", "", "", "weathervane", "cart", "", ""};
     s = {kSaid[k - kPieceYard0][0], kSaid[k - kPieceYard0][1], {kWord[k - kPieceYard0]}, -1};
     return true;
   }

@@ -947,7 +947,8 @@ int main(int argc, char **argv) {
   // The body swap spell: the villager wearing your looks (you theirs) until dawn after swapDay, else -1.
   // Neither look is saved: charParams stays yours (the save, the customizer), swapTheirs is what you show.
   int swapNpc = -1, swapDay = -1; CharacterParams swapTheirs{}, swapSet{}, youWear{};  // swapSet: the look last given them; youWear: yours as worn now
-  int callWho = -1; float callT = 0.f;  // the come hither spell: who's on their way to you, and for how long
+  int callWho = -1; float callT = 0.f;
+  int ballAt = -1, mirrorAt = -1;  // the crystal ball and the magic mirror: who they showed last (gazeList's order)  // the come hither spell: who's on their way to you, and for how long
   bool warp = false; V3 warpTo{};    // homeward: the player moved there before the next game step
   int spellPg = 0, spellPick = -1;   // the spells menu's page; the spell chosen (its number), to cast this frame
   bool enchPage = false; int enchPg = 0, enchPick = -1;  // the spells menu's 0 page: enchanting (its page; the enchantment chosen, this frame)
@@ -1100,7 +1101,8 @@ int main(int argc, char **argv) {
     furn[kFurnBench] = {at(W - 0.34f, 0.5f), std::atan2(-side.x, -side.z), 20, 1.3f};         // the workbench by the side window (towards the door, clear of the chest), facing in
     if (getenv("PVC_LIST_OBJ"))
       for (int k = 0; k < kFurnN; ++k) printf("furniture %d (shape %d) at %.2f %.2f %.2f yaw %.2f\n", k, furn[k].shape, furn[k].p.x, furn[k].p.y, furn[k].p.z, furn[k].yaw);
-    if (getenv("PVC_LIST_OBJ")) printf("wreath at %.2f %.2f %.2f, door out %.2f %.2f\n", wreathP.x, wreathP.y, wreathP.z, hp.out.x, hp.out.z);
+    if (getenv("PVC_LIST_OBJ")) printf("wreath at %.2f %.2f %.2f, door out %.2f %.2f, house middle %.2f %.2f, side %.2f %.2f\n", wreathP.x, wreathP.y, wreathP.z, hp.out.x, hp.out.z,
+                                       hp.center.x, hp.center.z, side.x, side.z);
     porch = hp.door + hp.out * 1.8f;
     porch.y = terrain->heightAt(porch.x, porch.z);
     homeC = hp.center; homeSide = side; homeOut = hp.out; homeDoor = hp.door; homeW = W; homeD = D; homeYaw = hp.yaw;
@@ -1200,7 +1202,8 @@ int main(int argc, char **argv) {
   auto pieceHalf = [](int kind, float &hx, float &hz) {  // (a fence's or gate's to just short of its end posts' middles: they meet end to end)
     static const float kHalf[kPieceKinds][2] = {{0.24f, 0.24f}, {0.58f, 0.38f}, {0.9f, 0.55f}, {0.93f, 0.03f}, {0.62f, 0.03f},
                                                 {0.78f, 0.28f}, {0.12f, 0.12f}, {0.46f, 0.19f}, {0.78f, 0.38f}, {0.26f, 0.2f}, {0.34f, 0.34f},
-                                                {0.26f, 0.17f}, {0.2f, 0.2f}, {0.62f, 0.98f}};  // (the clock, the weathervane, the cart: handles and all)
+                                                {0.26f, 0.17f}, {0.2f, 0.2f}, {0.62f, 0.98f},  // (the clock, the weathervane, the cart: handles and all)
+                                                {0.22f, 0.22f}, {0.42f, 0.24f}};               // (the crystal ball, the magic mirror)
     hx = kHalf[kind][0]; hz = kHalf[kind][1];
   };
   // Do two footprints overlap? (separating axes; a little gap allowed)
@@ -3810,7 +3813,7 @@ int main(int argc, char **argv) {
         if (down && ks >= XK_1 && ks <= XK_9) giveKey = int(ks - XK_1);
         if (down && ks == XK_0 && craftOpen) {  // house -> yard -> inventions (once taught) -> house
           if (craftTinker) craftTinker = false;
-          else if (craftYard) { craftYard = false; craftTinker = (village.tinkerTold & 1) != 0; }
+          else if (craftYard) { craftYard = false; craftTinker = (village.tinkerTold & 1) != 0 || village.enchantKnown(); }  // (the enchanted pieces: once you can enchant)
           else craftYard = true;
         }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
@@ -4706,6 +4709,38 @@ int main(int argc, char **argv) {
               if (talkLog) printf("weathervane: tomorrow %d (%s)\n", tw, f.c_str());
             } else if (pc.kind == kPieceCart) {  // the cart: what it does for you
               say("YOUR CART - FIREWOOD, STONE AND ORE COME HOME TWO AT A TIME", 3.5f);
+            } else if (pc.kind == kPieceBall || pc.kind == kPieceMirror) {  // the enchanted pieces: each E the next villager you know, fondest first
+              const VillageCtx vc = villageCtx();
+              const std::vector<int> who = village.gazeList(vc);
+              int &at = pc.kind == kPieceBall ? ballAt : mirrorAt;
+              std::string m;
+              if (who.empty()) m = pc.kind == kPieceBall ? "THE BALL CLOUDS OVER - THERE'S NOBODY YOU KNOW TO LOOK FOR YET" : "THE MIRROR SHOWS ONLY YOU - TALK TO SOMEONE FIRST";
+              else {
+                at = (at + 1) % int(who.size());
+                const int i = who[size_t(at)];
+                if (pc.kind == kPieceMirror) m = village.mirrorLine(vc, i);
+                else {  // where they are and what they're doing; and on your compass
+                  const V3 b = crowd->body(i).pos;
+                  const bool night = hour >= 21.f || hour < 6.f;
+                  std::string doing;
+                  if (crowd->body(i).hidden) doing = night ? "asleep indoors" : "indoors";
+                  else if (crowd->atStall(i)) doing = "at the market stall";
+                  else if (crowd->atWork(i) && village.job(i) != kJobNone) doing = std::string("at work, the ") + kJobName[village.job(i)];
+                  else if (pump.on && village.pumpUp() && std::hypot(b.x - pump.p.x, b.z - pump.p.z) < 4.f) doing = "chatting by the pump";
+                  else if (fireOn && nearFireAt(b.x, b.z, 10.f)) doing = "by the fire";
+                  else {
+                    const int g = crowd->groupOf(i);
+                    const V3 gh = crowd->group(g).home;
+                    doing = std::hypot(b.x - gh.x, b.z - gh.z) < 30.f ? "out on the green at " + titleCase(crowd->group(g).name) : "out walking";
+                  }
+                  const float dx = b.x - me.x, dz = b.z - me.z;
+                  m = std::string("In the ball: ") + crowd->name(i) + ", " + doing + " - " + std::to_string(int(std::hypot(dx, dz) / 10.f + 0.5f) * 10) + " m " +
+                      compassWord(dx, dz) + ". On your compass now";
+                  trackNpc = i;
+                }
+              }
+              say(caps(m), pc.kind == kPieceMirror ? 7.f : 5.f);
+              if (talkLog) printf("%s: %s\n", pc.kind == kPieceBall ? "crystal ball" : "mirror", m.c_str());
             } else {  // the telescope: the view through it (up past the roof, at the sky it points to)
               scopeT = kScopeTime; scopeLine = 0;
               scopeAt = w + V3{0.f, 6.5f, 0.f};
@@ -8044,7 +8079,8 @@ int main(int argc, char **argv) {
             const int k = village.pieces[size_t(nearPiece)].kind;
             if (pieceInvention(k)) {
               static const char *kUse[kPieceKinds - kPieceInvent0] = {"E  PLAY THE MUSIC BOX", "E  LOOK THROUGH THE TELESCOPE", "E  SET THE CLOCK",
-                                                                      "E  READ THE WEATHERVANE", "E  LOOK AT THE CART"};
+                                                                      "E  READ THE WEATHERVANE", "E  LOOK AT THE CART",
+                                                                      "E  GAZE INTO THE CRYSTAL BALL", "E  ASK THE MIRROR"};
               std::string u = kUse[k - kPieceInvent0];
               if (k == kPieceClock) u += " (WAKES YOU AT " + std::to_string(village.wakeHour) + ")";
               lines.push_back(u + "    Q  PICK IT UP");
@@ -8157,7 +8193,8 @@ int main(int argc, char **argv) {
             for (int k = kPieceInvent0; k < kPieceKinds && craftTinker; ++k) {  // the tinker's inventions (one each), the ones not yet taught as ???
               const bool known = village.inventKnown(k);
               lines.push_back(std::to_string(k - kPieceInvent0 + 1) + "  " + (known ? std::string(kPieceName[k]) + "  - " + Village::pieceText(k) + (village.pieceCount(k) ? "  (made)" : "")
-                                                                             : std::string("???  - the tinker may teach you")));
+                                                                             : pieceMagic(k) ? "???  - once you can enchant (after " + std::to_string(kEnchantAfter) + " brews)"
+                                                                                             : std::string("???  - the tinker may teach you")));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(known && village.canMakePiece(k) && !village.pieceCount(k) ? 0xc8ffe0 : 0x8a8a8a);
             }
@@ -8172,7 +8209,7 @@ int main(int argc, char **argv) {
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
               cols.push_back(village.canMakePiece(k) && village.pieceCount(k) < kPieceMax[k] ? 0xc8ffe0 : 0x8a8a8a);
             }
-            lines.push_back(craftTinker || (craftYard && !(village.tinkerTold & 1)) ? "0  BACK TO THINGS FOR THE HOUSE" : craftYard ? "0  INVENTIONS" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
+            lines.push_back(craftTinker || (craftYard && !(village.tinkerTold & 1) && !village.enchantKnown()) ? "0  BACK TO THINGS FOR THE HOUSE" : craftYard ? "0  INVENTIONS" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;

@@ -526,7 +526,7 @@ class WavefrontPT {
         const float k = sycl::fmax(g.x, sycl::fmax(g.y, g.z));
         // (the coals' own colour dark: 0.3 of the glow's hue, so the sun on them doesn't wash them sandy; the glow scaled up to match)
         if (k > 0.f) { ca[i] = V3{sycl::sqrt(g.x / k), sycl::sqrt(g.y / k), sycl::sqrt(g.z / k)} * 0.3f; huv[i] = {-k / 0.09f, 1.f}; }
-        else { ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {0.f, 1.f}; }
+        else { const float sh = itemShine(p, hmm[i]); ca[i] = itemAlbedo(p, hmm[i]); huv[i] = {sh, sh > 0.f ? 0.03f : 1.f}; }  // (the magic mirror's glass: a true mirror)
         return;
       }
       if (marked && gWorld.get().humanN > 0 && ca[i].x >= 0.f) return;  // a MakeHuman body: npcHit shaded it (not what's in hand: those are marked -1)

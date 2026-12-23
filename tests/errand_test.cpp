@@ -1592,6 +1592,20 @@ int main() {
       CHECK(o.loveHow(sc, 3) == 4 && o.give(sc, 3, potionItem(kPotLove), t) && say(kNm[3], t) && !o.smitten(sc, 3));
       CHECK(o.loveHow(sc, 12) == 1 && o.give(sc, 12, potionItem(kPotLove), t) && say(kNm[12], t) && !o.smitten(sc, 12));
       CHECK(!o.calledLine(sc, 2).empty());
+      // the magic mirror: what they think of you; their heart; what they'd love (now known)
+      { std::string mr = o.mirrorLine(sc, 2);
+        CHECK(mr.find("Elin") != std::string::npos && mr.find("giddy") != std::string::npos && o.mem[2].likeKnown == 1);
+        printf("  mirror: %s\n", mr.c_str());
+        mr = o.mirrorLine(sc, 12); CHECK(mr.find("hardly knows you") == std::string::npos && mr.find("They'd love a") != std::string::npos);
+        printf("  mirror: %s\n", mr.c_str());
+        o.mem[5].friendship = 70; o.mem[5].talks = 3; o.sweet = -1;
+        CHECK(o.mirrorLine(sc, 5).find("ask them out") != std::string::npos);  // (fond, free, the courting kind: they hope you'll ask)
+        o.mem[5].upsetDay = sc.day; CHECK(o.mirrorLine(sc, 5).find("cross with you") != std::string::npos); o.mem[5].upsetDay = -1;
+        // the crystal ball's and the mirror's order: those you've met, fondest first
+        for (auto &m : o.mem) m.talks = 0;
+        o.mem[2].talks = 1; o.mem[5].talks = 1; o.mem[12].talks = 1;
+        const std::vector<int> g = o.gazeList(sc);
+        CHECK(g.size() == 3 && g[0] == 2 && g[1] == 5 && g[2] == 12); }
       printf("  smitten: %s\n  called: %s\n", o.calledLine(sc, 2).c_str(), o.calledLine(sc, 5).c_str());
     }
     v.mem[2].friendship = 85;

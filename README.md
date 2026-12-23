@@ -223,6 +223,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/157_love_potion.png"><img src="screenshots/thumbs/157_love_potion.jpg" alt="A talk with the villager Anton after giving him a love potion: 'It tastes of roses... oh. Oh my. Have you always had such lovely eyes?'"></a><br><sub><b>A love potion:</b> sweet on you for the day, if their heart is free.</sub></td>
+<td><a href="screenshots/life_sim/158_magic_pieces.png"><img src="screenshots/thumbs/158_magic_pieces.jpg" alt="Inside your house: a standing oval mirror in a gilt frame beside the stove, and a violet crystal ball glowing on a wooden pedestal by the bed."></a><br><sub><b>A crystal ball and a magic mirror</b>, made at the workbench once you can enchant.</sub></td>
+<td><a href="screenshots/life_sim/159_magic_mirror.png"><img src="screenshots/thumbs/159_magic_mirror.jpg" alt="Standing at the magic mirror: 'The mirror shows Anton: counts you a friend - and wonders if you'll ever ask them out. They're content. They'd love a wool scarf.'"></a><br><sub><b>The magic mirror:</b> what a villager really thinks of you.</sub></td>
 </tr>
 </table>
 

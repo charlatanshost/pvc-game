@@ -215,7 +215,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
-| `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane) |
+| `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane, gazes into the crystal ball, asks the mirror) |
 | `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
 | `PVC_AUTOPUMP` | unset | test aid: press E at the village pump on frame 30 (waters your garden) |
 | `PVC_ATPUMP` | unset | test aid: three of the first green's villagers round the pump at once, once it's up |
@@ -561,6 +561,14 @@ telescope, the tool, or a home for the last three). `PVC_ENCHANT=0` opens the pa
 | 8 | garden beds | wildwood draught | what you plant grows two days for each day watered |
 | 9 | bed | featherleaf draught | you wake with one more power than your most |
 | 10 | stove | friendship brew | every dish cooked at it makes two |
+
+**Enchanted pieces.** Once you can enchant, the workbench's inventions page (0 from the yard's page) has
+two magic pieces as well, made with a charm and set down in the house like the music box:
+
+| Key | Piece | Made from | E |
+|-----|-------|-----------|---|
+| 6 | a crystal ball on a turned wooden pedestal, its violet mist slowly turning | 2 chunks of stone, a glow charm, firewood | shows where a villager you know is and what they're doing (at work, at the market stall, chatting by the pump, by the fire, out on their village's green or out walking, indoors or asleep), how far and which way, and puts them on your compass; each E the next, fondest first |
+| 7 | a magic mirror: an oval glass (a true mirror) in a gilt frame between two posts | 2 iron ore, truth tea, 2 firewood | what a villager you know thinks of you (from "hardly knows you" to "holds you dear"; cross, a little hurt, giddy from a love potion, head over heels as your sweetheart; and whether they hope you'll ask them out), their mood, who their heart is set on (devoted to their partner, secretly sweet on someone, or not the courting kind) and the gift they'd love most (now known, as if they'd told you); each E the next, fondest first |
 
 **The forest spirit.** Once your magic wakes, villagers who like magic (or don't mind it) and know you
 tell you the old story: a light walks in the woods by night, which way from the village, and what it
@@ -1008,7 +1016,8 @@ deadwood: grey rock gives a chunk of stone; rust-veined rock, up high, a lump of
 outcrop is spent for four days.
 
 **Inventions.** At the open workbench, 0 turns from the house's page to the yard's, then (once
-the tinker has taught you) to the inventions, then back:
+the tinker has taught you, or you can enchant: the crystal ball and the magic mirror, under "Enchanted
+pieces") to the inventions, then back:
 
 | Key | Invention | Made from | Up to |
 |-----|-----------|-----------|-------|

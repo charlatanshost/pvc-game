@@ -152,6 +152,8 @@ SHOTS=(
   "155_pump|SAVE=screenshots/fixtures/pump_save.txt PVC_ATPUMP=1"
   "156_body_swap|SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_DUMP_FRAMES=60"
   "157_love_potion|SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
+  "158_magic_pieces|SAVE=tests/golden/magic_pieces_save.txt"
+  "159_magic_mirror|SAVE=tests/golden/magic_mirror_save.txt PVC_AUTOINVENT=1 PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

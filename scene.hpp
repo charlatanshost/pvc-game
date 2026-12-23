@@ -734,7 +734,8 @@ static inline float itemBound(int kind, float scale) {
        : kind == 50 ? 1.35f : kind == 51 ? 1.65f : kind == 52 ? 0.75f : kind == 53 ? 2.2f : kind == 54 ? 2.55f
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
        : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f
-       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kind == 68 ? 1.25f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kind == 68 ? 1.25f
+       : kind == 69 ? 0.75f : kind == 70 ? 1.45f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -2041,6 +2042,42 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       }
       break;
     }
+    case 69: { // a crystal ball (an enchanted piece) on a turned wooden pedestal: the ball in a brass cradle on top, 0.92 m up.
+               // Parts: 0 wood, 1 brass, 2 the ball (it glows: itemGlow)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.53f, 0.f}, {0.26f, 0.55f, 0.26f});
+      if (far > 0.05f) { d = far * u; break; }
+      add((sdCyl(p, 0.2f, 0.f, 0.035f) - 0.008f) * u, 0);                                   // the foot
+      add(sdRoundCone(p, V3{0.f, 0.03f, 0.f}, V3{0.f, 0.72f, 0.f}, 0.06f, 0.035f) * u, 0);  // the turned stem
+      add(sdEllipsoid(p - V3{0.f, 0.36f, 0.f}, {0.07f, 0.05f, 0.07f}) * u, 0);              // its knop
+      add((sdCyl(p, 0.17f, 0.72f, 0.75f) - 0.006f) * u, 0);                                 // the top
+      add(sdTorusY(p - V3{0.f, 0.8f, 0.f}, 0.085f, 0.014f) * u, 1);                         // the cradle ring
+      for (int k = 0; k < 3; ++k) {
+        const float a = 6.2831853f * float(k) / 3.f;
+        add(sdRoundCone(p, V3{0.07f * sycl::cos(a), 0.75f, 0.07f * sycl::sin(a)}, V3{0.085f * sycl::cos(a), 0.8f, 0.085f * sycl::sin(a)}, 0.01f, 0.01f) * u, 1);
+      }
+      add((len(p - V3{0.f, 0.92f, 0.f}) - 0.13f) * u, 2);                                   // the ball
+      break;
+    }
+    case 70: { // a magic mirror (an enchanted piece): a standing oval glass in a gilt frame between two posts, facing +z, its middle 1 m up.
+               // Parts: 0 wood, 1 gilt, 2 the glass (a true mirror: itemShine)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 0.78f, 0.f}, {0.44f, 0.8f, 0.26f});
+      if (far > 0.05f) { d = far * u; break; }
+      for (int sd = -1; sd <= 1; sd += 2) {
+        const float x = 0.38f * float(sd);
+        add((sdBox(p - V3{x, 0.74f, 0.f}, {0.022f, 0.74f, 0.022f}) - 0.006f) * u, 0);       // a post
+        add((sdBox(p - V3{x, 0.025f, 0.f}, {0.03f, 0.025f, 0.22f}) - 0.006f) * u, 0);       // its foot
+        add(sdEllipsoid(p - V3{x, 1.5f, 0.f}, {0.035f, 0.035f, 0.035f}) * u, 1);           // a finial
+        add(sdRoundCone(p, V3{x, 1.f, 0.f}, V3{0.3f * float(sd), 1.f, 0.f}, 0.014f, 0.014f) * u, 1);  // the pivot
+      }
+      const float ex = p.x / 0.32f, ey = (p.y - 1.f) / 0.56f, e = (sycl::sqrt(ex * ex + ey * ey) - 1.f) * 0.32f;  // the oval (about a distance)
+      const float slab = sycl::fabs(p.z + 0.005f) - 0.026f;
+      add((sycl::fmax(sycl::fmax(e, -(e + 0.05f)), slab) - 0.004f) * u, 1);  // the gilt frame
+      add(sycl::fmax(e + 0.04f, sycl::fabs(p.z + 0.001f) - 0.005f) * u, 2);   // the glass
+      add(sycl::fmax(e + 0.035f, sycl::fabs(p.z + 0.016f) - 0.011f) * u, 0);  // its wooden backing
+      break;
+    }
     case 68: { // the village pump (main.cpp Pump), in meters: a cast-iron pump on a stone block, its spout over a stone trough to
                // +z, the handle swept back to -z. Parts: 0 stone, 1 iron (painted dark green), 2 water
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
@@ -2175,17 +2212,33 @@ static inline V3 itemAlbedo(V3 p, int which) {
   const ItemState &it = is.it[which];
   return ((it.kind >= 50 && it.kind <= 54) || it.kind == 25) && it.amt >= 2.f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
 }
-// What glows on an item: the forge's coals (shape 67, part 3), mottled and breathing, brighter as amt (0-1: banked to roaring)
+// What glows on an item: the forge's coals (shape 67, part 3), mottled and breathing, brighter as amt (0-1: banked to roaring);
+// a crystal ball's (69) mist, slowly turning
 static inline V3 itemGlow(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
-  if (which < 0 || which >= is.n || is.it[which].kind != 67) return {0.f, 0.f, 0.f};
+  if (which < 0 || which >= is.n || (is.it[which].kind != 67 && is.it[which].kind != 69)) return {0.f, 0.f, 0.f};
   const ItemState &it = is.it[which];
   const V3 m = itemLocal(it, p) * kFurnScale;
+  if (it.kind == 69) {
+    const V3 b = m - V3{0.f, 0.92f, 0.f};
+    if (len(b) > 0.135f || it.amt > 0.5f) return {0.f, 0.f, 0.f};
+    const float t = gWorld.get().sky.cloudTime;
+    const float n = 0.5f + 0.5f * sycl::sin(b.x * 40.f + t * 0.7f + sycl::sin(b.y * 35.f - t * 0.5f) * 2.f) * sycl::sin(b.z * 38.f - b.y * 20.f + t * 0.4f);
+    return V3{0.5f, 0.28f, 1.f} * (0.25f + 0.75f * n * n);
+  }
   if (m.y < 0.6f || m.y > 0.76f || sycl::fabs(m.x) > 0.37f || sycl::fabs(m.z - 0.06f) > 0.29f) return {0.f, 0.f, 0.f};
   const float t = gWorld.get().sky.cloudTime;
   const float n = 0.5f + 0.5f * sycl::sin(m.x * 37.f + sycl::sin(m.z * 29.f) * 2.f + t * 1.3f) * sycl::sin(m.z * 41.f - m.x * 11.f - t * 0.9f);
   const float k = (0.35f + 0.65f * sycl::clamp(it.amt, 0.f, 1.f)) * (0.08f + 0.92f * n * n * n);
   return V3{2.f, 0.36f, 0.05f} * k;
+}
+// A true mirror on an item: the magic mirror's glass (shape 70, part 2): metallic 1, else 0
+static inline float itemShine(V3 p, int which) {
+  const ItemsState &is = gWorld.get().items;
+  if (which < 0 || which >= is.n || is.it[which].kind != 70 || is.it[which].amt > 0.5f) return 0.f;
+  const V3 m = itemLocal(is.it[which], p) * kFurnScale;
+  const float ex = m.x / 0.29f, ey = (m.y - 1.f) / 0.53f;
+  return ex * ex + ey * ey < 1.f && m.z > -0.002f && m.z < 0.02f ? 1.f : 0.f;
 }
 static inline V3 itemAlbedoOf(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
@@ -2310,6 +2363,10 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
       return V3{0.42f, 0.29f, 0.16f} * (0.82f + 0.3f * v);
     }
     return part == 0 ? V3{0.26f, 0.25f, 0.23f} : part == 2 ? V3{0.3f, 0.22f, 0.17f} : V3{0.08f, 0.08f, 0.085f};
+  }
+  if (it.kind == 69 || it.kind == 70) {  // the enchanted pieces: dark polished wood, brass or gilt, the ball (lilac) or the glass (silver)
+    const V3 c = part == 0 ? V3{0.2f, 0.11f, 0.06f} : part == 1 ? V3{0.8f, 0.62f, 0.25f} : it.kind == 69 ? V3{0.62f, 0.52f, 0.85f} : V3{0.9f, 0.9f, 0.92f};
+    return it.amt > 0.5f ? c * 0.35f + V3{0.6f, 0.05f, 0.03f} : c;
   }
   if (it.kind == 59 || it.kind == 60) {  // the inventions: wood, brass, dark (red: carried where it can't go)
     const V3 c = part == 0 ? V3{0.42f, 0.25f, 0.12f} : part == 1 ? V3{0.78f, 0.58f, 0.22f} : V3{0.05f, 0.04f, 0.03f};
@@ -3576,7 +3633,7 @@ template <bool kChars = true>
 static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float tu, float tv, int meshMat) {
   if (mat == 4) return evalMaterial(mesh.mats, meshMat, tu, tv);
   if (kChars && mat == 7) return characterSurface(characterRef(meshMat), p);
-  if (kChars && mat == 17) return {itemAlbedo(p, meshMat), itemGlow(p, meshMat), 0.f, 1.f};  // an item (meshMat: which)
+  if (kChars && mat == 17) { const float sh = itemShine(p, meshMat); return {itemAlbedo(p, meshMat), itemGlow(p, meshMat), sh, sh > 0.f ? 0.03f : 1.f}; }  // an item (meshMat: which)
   SurfaceProps s{albedoOf(mat, p), {0, 0, 0}, mat == 2 ? 1.f : 0.f, mat == 2 ? 0.08f : 1.f};
   // rain: wet ground, rock and bark get darker with a faint glossy coat
   const float wet = gWorld.get().sky.wet;

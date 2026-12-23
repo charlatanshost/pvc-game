@@ -53,7 +53,8 @@ struct NpcBody {
 static inline float npcRand(uint32_t &s) { s = pcg(s); return (s >> 8) * (1.f / 16777216.f); }
 
 static inline sycl::event npcWalk(sycl::queue &gq, NpcBody *bodies, const NpcCmd *cmds, int n, float dt, float t) {
-  return gq.parallel_for(sycl::nd_range<1>(32, 32), [=](sycl::nd_item<1> it) {
+  const size_t all = size_t((n + 31) / 32 * 32);  // (every villager: 32 to a group; it was one group of 32, and from the second village on the rest never moved)
+  return gq.parallel_for(sycl::nd_range<1>(sycl::max(all, size_t(32)), 32), [=](sycl::nd_item<1> it) {
     int i = int(it.get_global_id(0));
     if (i >= n) return;
     NpcBody s = bodies[i];
@@ -379,6 +380,7 @@ class NpcCrowd {
     const bool moved = len(V3{at.x - b.spiritAt.x, 0.f, at.z - b.spiritAt.z}) > 1.5f;
     b.spiritAt = at;
     if (show && (!b.spiritShow || moved)) { setTarget(b, at, false); NpcCmd &c = cmdHost_[i]; c.target = b.target; c.serial = b.serial; c.mode = kNpcAppear; }
+    if (!show) cmdHost_[i].mode = kNpcHidden;  // (hidden at once: not only at its next think, which a paused game skips)
     b.spiritShow = show;
   }
   bool spirit(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].spirit; }

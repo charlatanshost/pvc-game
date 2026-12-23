@@ -1,0 +1,33 @@
+# test fixture for tests/golden.sh (magic_mirror) and screenshots/render.sh 159_magic_mirror: before the magic mirror you made, at home; four villagers you know
+pos -6.75 3.2 39.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view 2.4 -0.2
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+piece 2 -0.300 -0.100 0.0000 1
+piece 1 -0.300 -0.100 0.0000 1
+piece 0 -1.200 -0.100 1.5708 1
+piece 0 0.600 -0.100 -1.5708 1
+piece 14 -1.250 -0.900 0.0000 1
+piece 15 1.100 -1.000 0.0000 1
+pick 1 0 3
+magic 6 0 -1 -1 -1 -1 -1 -1 -1 0
+villager 8 5 0 0 0 0 0 -1
+friend 8 72 3 0 -1 -1 -1 -1
+villager 5 3 0 0 0 0 0 -1
+friend 5 55 3 0 -1 -1 -1 -1
+villager 6 2 0 0 0 0 0 -1
+friend 6 30 3 0 -1 -1 -1 -1
+villager 2 1 0 0 0 0 0 -1
+friend 2 12 3 0 -1 -1 -1 -1
+day 4
