@@ -213,6 +213,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/151_vane_and_cart.png"><img src="screenshots/thumbs/151_vane_and_cart.jpg" alt="A cottage with a handcart on one side of the yard and a weathervane with a gilt rooster on the other."></a><br><sub><b>A weathervane and a cart:</b> tomorrow's weather, and twice the load.</sub></td>
+<td><a href="screenshots/life_sim/152_path_lamps.png"><img src="screenshots/thumbs/152_path_lamps.jpg" alt="A dirt footpath through long grass at night, iron lamp posts lit along it, the nearest throwing warm light on the path."></a><br><sub><b>Lamp posts along the paths</b>, put up by the tinker with your ore.</sub></td>
+<td><a href="screenshots/life_sim/153_miller.png"><img src="screenshots/thumbs/153_miller.jpg" alt="The miller in a yellow shirt sweeping with a broom beside the stone mill's door, its water wheel behind them in the lake."></a><br><sub><b>The miller</b> sweeps by the mill and hands you the flour.</sub></td>
 </tr>
 </table>
 

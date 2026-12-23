@@ -621,7 +621,12 @@ constexpr float kProjHours = 8.f, kProjLend = 0.3f;
 constexpr int kMillStages = 3;
 static const ProjStage kMill[kMillStages] = {{"the footings", {kItemStone, -1}, {8, 0}},
                                             {"the wheel", {kItemFirewood, kItemOre}, {6, 3}},
-                                            {"the millhouse", {kItemStone, kItemOre}, {8, 2}}};  // wearing a friend's favorite color, or what they made you: once a day each
+                                            {"the millhouse", {kItemStone, kItemOre}, {8, 2}}};
+// Lamp posts along the village's footpaths (tinkering, stage 3): once the tinker has their workshop and has
+// taught you the weathervane, they ask for what the lamps take, brought to the workshop (E there); the morning
+// after it's all in, kPathLampsMax lamp posts stand along the paths (main.cpp places them), lit at dusk.
+static const ProjStage kPathLamps = {"the lamp posts", {kItemOre, kItemFirewood}, {4, 4}};
+constexpr int kPathLampsMax = 8;  // wearing a friend's favorite color, or what they made you: once a day each
 // Furniture the workbench makes for your house and your yard (main.cpp places it): not bag things,
 // made straight into your arms to be put down anywhere inside (chair, table, rug) or anywhere in
 // the yard round the house (kPieceYard0 on: fence, gate, garden bench, lamp post, planter, arbor).
@@ -1085,6 +1090,7 @@ struct VillageCtx {
   bool bridge = false;               // there's a bridge to be built (the village project; a `bridge` line)
   bool mill = false;                 // there's a place on the lake shore for the tinker's water mill
   bool shop = false;                 // there's room beside the tinker's house for their workshop
+  bool pathLamps = false;            // there are spots along the footpaths for the tinker's lamp posts
   // your pets (pet.hpp): the one with you near the villager (-1: none), its kind and name; strays still
   // about (bits by kind); for the goal: pets you've taken in, days fed, times played with, ever overjoyed
   int petNear = -1; std::string petName; int strays = 0;
@@ -1230,6 +1236,42 @@ struct Village {
   int shopDay = -1;                 // the day the tinker opened their workshop (the morning after the mill was finished; saved: pick)
   bool shopMorning = false;         // (transient: it opened this morning)
   int wakeHour = 7;                 // when you wake from a night's sleep (your clock sets it: 5-10; saved: pick)
+  // the path lamps (kPathLamps): -1 not asked for, 0 asked for, 1 up; what's been brought; the day the last of it
+  // came (they stand the next morning); the day they went up; the tinker's thanks said (saved: lamps)
+  int lampStage = -1, lampGot[2] = {}, lampReadyDay = -1, lampDay = -1, lampTold = 0;
+  bool lampMorning = false;         // (transient: they went up this morning)
+  bool lampsAsked() const { return lampStage == 0; }
+  bool lampsUp() const { return lampStage >= 1; }
+  bool lampsReady() const {
+    if (!lampsAsked()) return false;
+    for (int k = 0; k < 2; ++k) if (lampGot[k] < kPathLamps.n[k]) return false;
+    return true;
+  }
+  int lampsGive(int day) {  // E at the workshop: what's still wanted goes in from the bag (how many)
+    if (!lampsAsked() || lampsReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = kPathLamps.item[k], n = std::min(bag[size_t(it)], kPathLamps.n[k] - lampGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; lampGot[k] += n; given += n; }
+    }
+    if (lampsReady()) lampReadyDay = day;
+    return given;
+  }
+  std::string lampsWants() const {  // "4 ore and 2 firewood"; empty when it's all there
+    std::string t;
+    if (!lampsAsked()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int n = kPathLamps.n[k] - lampGot[k];
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[kPathLamps.item[k]][1];
+    }
+    return t;
+  }
+  // the miller (main.cpp sets it: millerOf, once the mill's done): works at the mill by day and hands you the
+  // flour; what they've said: 1 met you, 2 a fourth sack set by for you each day (FRIEND; saved: lamps)
+  int miller = -1, millerTold = 0;
   int woodChopped = 0;              // bundles you've split with it
   int did[9] = {};                  // how often you've done each kInterest (Village::doneInterest: villagers see it; saved)
   LifeStats life;                   // what the life goals count
@@ -1250,10 +1292,11 @@ struct Village {
   int millMorning = 0;  // (not saved: what newDay did, for main.cpp to say: 1 a stage stood, 2 a loaf left you)
   int flourDay = -1;    // the day you last took flour at the mill's door
   static constexpr int kFlourADay = 3;
+  int flourADay() const { return kFlourADay + ((millerTold & 2) ? 1 : 0); }  // (the miller sets a fourth by for a friend)
   int takeFlour(int day) {  // E at the finished mill's door: the day's flour (how many; 0: had it today, or no room)
     if (!millDone() || flourDay == day) return 0;
     bag.resize(size_t(kItemKinds));
-    const int n = std::min(kFlourADay, kBagMax - bag[size_t(kItemFlour)]);
+    const int n = std::min(flourADay(), kBagMax - bag[size_t(kItemFlour)]);
     if (n <= 0) return 0;
     bag[size_t(kItemFlour)] += n; flourDay = day;
     return n;
@@ -1696,6 +1739,20 @@ struct Village {
   bool shopOpen() const { return shopDay >= 0; }
   // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the
   // curious, then the wise; among those, one with no other work (often retired); not a spirit; -1 if nobody fits
+  // The miller: someone in the first village with no trade who isn't the tinker, a hard-working nature first
+  int millerOf(const VillageCtx &c) const {
+    if (!millDone()) return -1;
+    int best = -1, bestScore = -1;
+    for (int i = 0; i < int(c.names.size()); ++i) {
+      const float age = ageOf(c, i);
+      if (i == tinker || c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || age < 20.f || age > 70.f || passed(i) || job(i) != kJobNone) continue;
+      if (size_t(i) < retiredJob.size() && retiredJob[size_t(i)] != kJobNone) continue;  // (they've done their work)
+      const int t = c.traitOf(i) % 10;
+      const int score = t == kTraitPractical ? 3 : t == kTraitCheerful ? 2 : t == kTraitShy ? 1 : 0;
+      if (score > bestScore) { best = i; bestScore = score; }
+    }
+    return best;
+  }
   int tinkerOf(const VillageCtx &c) const {
     int best = -1, bestScore = -1;
     for (int i = 0; i < int(c.names.size()); ++i) {
@@ -1777,6 +1834,8 @@ struct Village {
     }
     shopMorning = false;
     if (c.shop && !shopOpen() && millDone() && c.day > millDay && tinker >= 0 && !passed(tinker)) { shopDay = c.day; shopMorning = true; }  // the tinker's workshop: up the morning after the mill's done
+    lampMorning = false;
+    if (lampsReady() && c.day > lampReadyDay) { lampStage = 1; lampDay = c.day; lampReadyDay = -1; lampMorning = true; }  // the path lamps stand
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
@@ -2138,7 +2197,8 @@ struct Village {
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
-    if (tinkerLine(c, i, s)) return true;      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
+    if (tinkerLine(c, i, s)) return true;
+    if (millerLine(c, i, s)) return true;      // the miller: hello, then (FRIEND) a fourth sack a day      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
@@ -5390,6 +5450,73 @@ struct Village {
            "yard, so firewood, stone and ore come home two at a time.", {"cart"}, -1};
       s.writtenOnly = true;
       return true;
+    }
+    if (c.pathLamps && lampStage < 0 && shopOpen() && (tinkerTold & 8) && lv >= 2) {  // the path lamps: asked for
+      lampStage = 0;
+      s = {"Have you walked the paths after dark? Black as a boot. I've a mind to light them: iron lamp posts, a candle in each, all the way "
+           "round the village. Four lumps of ore and four bundles of firewood would do it - bring them to me, or leave them at my workshop.",
+           "you are the village tinker; the village paths are dark at night and you want to put up iron lamp posts along them. Ask the "
+           "traveller to bring four lumps of iron ore and four bundles of firewood to your workshop.", {"lamp"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (lampsAsked() && !lampsReady()) {  // the path lamps: you hand over what you've brought
+      const int n = lampsGive(c.day);
+      if (n > 0) {
+        char w[200];
+        if (lampsReady()) snprintf(w, sizeof w, "That's the lot! I'll be up half the night at the forge - but by morning, the paths will have their lamps.");
+        else snprintf(w, sizeof w, "Good, good - that's a start. I still want %s for the lamps.", lampsWants().c_str());
+        s = {w, "", {"lamp"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
+    }
+    if (lampsUp() && !lampTold) {  // the path lamps: up
+      lampTold = 1;
+      m.friendship = std::min(100, m.friendship + 3); remember(i, kMemHelp, lampDay >= 0 ? lampDay : 0);
+      s = {"Did you see them last night? Every path lit, all the way round! Old Ma said she walked to the green after dark for the first "
+           "time in years. That's your ore in those posts, you know.",
+           "you are the village tinker; you and the traveller lit the village paths with iron lamp posts, and the whole village is "
+           "walking out after dark now. Thank them warmly.", {"lamp"}, -1};
+      return true;
+    }
+    return false;
+  }
+  // The miller (once the mill's done): their hello, then at FRIEND a fourth sack of flour a day for you
+  bool millerLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (i != miller || !millDone() || size_t(i) >= mem.size() || upset(i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const int lv = level(i);
+    const char *tn = tinker >= 0 && size_t(tinker) < c.names.size() ? c.names[size_t(tinker)] : "the tinker";
+    char w[320], tk[320];
+    if (!(millerTold & 1)) {
+      millerTold |= 1;
+      m.friendship = std::min(100, m.friendship + kFriendTalk);
+      snprintf(w, sizeof w, "I'm the miller now - %s built the wheel, you brought the stone, and somebody had to keep the stones turning. "
+               "Come by the door any day for your flour.", tn);
+      snprintf(tk, sizeof tk, "you are the village's new miller at the water mill %s built with the traveller's help; you keep the millstones "
+               "turning. Tell the traveller to come by the mill door any day for their flour.", tn);
+      s = {w, tk, {"miller"}, -1};
+      return true;
+    }
+    if (!(millerTold & 2) && lv >= 2) {
+      millerTold |= 2;
+      s = {"You're one of the good ones. From now on there'll be a fourth sack by the door with your name on it, every day.",
+           "you are the village miller, and the traveller is now your friend: from now on you'll set aside an extra sack of flour for them every day.",
+           {"flour"}, -1};
+      return true;
+    }
+    if (flourDay != c.day) {  // the day's flour, from their hands
+      const int n = takeFlour(c.day);
+      if (n > 0) {
+        static const char *kHand[4] = {"Here - %d sacks, ground this morning. Mind, it's still warm.", "Your flour: %d sacks. Bake something good, and save me a slice.",
+                                       "%d sacks for you. The wheel's been singing all day.", "There you are, %d sacks. Fine as dust - the stones are sharp this week."};
+        char w[160];
+        snprintf(w, sizeof w, kHand[(c.day + i) & 3], n);
+        s = {w, "", {"flour"}, -1};
+        s.writtenOnly = true;
+        return true;
+      }
     }
     return false;
   }

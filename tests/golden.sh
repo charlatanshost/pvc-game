@@ -156,6 +156,8 @@ VIEWS=(
   "workshop|GOLDEN_SAVE=screenshots/fixtures/shop_save.txt PVC_ATWORK=1"
   "tinker_yard|GOLDEN_SAVE=tests/golden/tinker_yard_save.txt"
   "clock|GOLDEN_SAVE=tests/golden/clock_save.txt"
+  "path_lamps|GOLDEN_SAVE=tests/golden/path_lamps_save.txt"
+  "miller|GOLDEN_SAVE=screenshots/fixtures/miller_save.txt PVC_ATWORK=1"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"
   "human_customizer|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
 )

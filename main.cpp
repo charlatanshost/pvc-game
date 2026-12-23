@@ -526,6 +526,13 @@ int main(int argc, char **argv) {
   constexpr int kYardLamps = 4;  // = kPieceMax[kPieceLamp]
   int yardLight0 = -1;  // your yard's lamp posts: lights[yardLight0, +kYardLamps), -1: none
   bool yardLit = false; // one's put up
+  // The tinker's lamp posts along the footpaths (errand.hpp kPathLamps): spots picked here, along the paths near the
+  // first village, kPathLampSpacing apart and well away from the scene's own lamps; their lights (lamps with posts,
+  // lit at dusk like the rest) stay off, far below the ground, until the lamps go up (applyPathLamps).
+  constexpr float kPathLampSpacing = 11.f, kPathLampSide = 1.45f;
+  std::vector<V3> pathLampAt;  // (the ground under each post)
+  int pathLight0 = -1;         // lights[pathLight0, +pathLampAt.size()), -1: none
+  bool pathLampsOn = false;
   {
     WorldState &ws = world.state;
     ws.nLights = ws.nLamps = ws.lamp0 = 0; ws.homeLight = -1; ws.fireLight = -1;
@@ -564,6 +571,61 @@ int main(int argc, char **argv) {
       L.orb = -1;
       L.postY = e.onGround ? ground : L.pos.y;
       ws.lights[ws.nLights++] = L;
+    }
+    if (openWorld) {  // the path lamps' spots (off till the tinker puts them up)
+      V3 green{}; bool haveGreen = false;
+      for (const SceneEntry &e : entries) if (e.npc && !haveGreen) { green = e.pos; haveGreen = true; }
+      const float water = terrain->waterLevel();
+      auto spotOk = [&](V3 p) {
+        if (std::hypot(p.x - green.x, p.z - green.z) > 75.f) return false;
+        const float h = terrain->heightAt(p.x, p.z);
+        if (h < water + 0.25f || !terrain->clearSpot(p.x, p.z, 0.3f, 0.5f) || !terrain->trunkClear(p.x, p.z, 0.6f)) return false;
+        for (const SceneEntry &e : entries) {
+          if (e.lamp && std::hypot(p.x - e.pos.x, p.z - e.pos.z) < 8.f) return false;  // (the scene's own lamps light it already)
+          if (e.fire && std::hypot(p.x - e.pos.x, p.z - e.pos.z) < 3.5f) return false;
+          if (e.path) for (size_t k = 0; k + 1 < e.points.size(); ++k) {  // (beside a path, never on one: they cross)
+            const V3 a = e.points[k], b = e.points[k + 1];
+            const float bx = b.x - a.x, bz = b.z - a.z, l2 = std::max(bx * bx + bz * bz, 1e-4f);
+            const float t = std::clamp(((p.x - a.x) * bx + (p.z - a.z) * bz) / l2, 0.f, 1.f);
+            if (std::hypot(p.x - a.x - bx * t, p.z - a.z - bz * t) < kPathLampSide - 0.1f) return false;
+          }
+        }
+        for (const HousePlaced &h : world.houses)
+          if (std::hypot(p.x - h.center.x, p.z - h.center.z) < std::hypot(h.info.w, h.info.d) * 0.5f + 2.f) return false;
+        for (int k = 0; k < world.state.nProps; ++k) {
+          const PropInstance &pr = world.state.props[k];
+          if (std::hypot(p.x - pr.pos.x, p.z - pr.pos.z) < pr.radius + 0.5f) return false;
+        }
+        for (const V3 &q : pathLampAt) if (std::hypot(p.x - q.x, p.z - q.z) < kPathLampSpacing * 0.8f) return false;
+        return true;
+      };
+      for (const SceneEntry &e : entries) {
+        if (!e.path || !haveGreen) continue;
+        float along = kPathLampSpacing * 0.5f; int side = 1;
+        for (size_t k = 0; k + 1 < e.points.size() && int(pathLampAt.size()) < kPathLampsMax; ++k) {
+          const V3 a = e.points[k], b = e.points[k + 1];
+          const float bx = b.x - a.x, bz = b.z - a.z, l = std::hypot(bx, bz);
+          if (l < 1e-3f) continue;
+          const float ux = bx / l, uz = bz / l;
+          for (; along < l && int(pathLampAt.size()) < kPathLampsMax; along += 1.f) {
+            bool put = false;
+            for (int sd : {side, -side}) {
+              V3 p{a.x + ux * along - uz * kPathLampSide * float(sd), 0.f, a.z + uz * along + ux * kPathLampSide * float(sd)};
+              if (!spotOk(p)) continue;
+              p.y = terrain->heightAt(p.x, p.z); pathLampAt.push_back(p); side = -sd; put = true; break;
+            }
+            if (put) along += kPathLampSpacing - 1.f;
+          }
+          along -= l;
+        }
+      }
+      if (!pathLampAt.empty() && ws.nLights + int(pathLampAt.size()) <= kMaxLights) {
+        pathLight0 = ws.nLights;
+        for (size_t k = 0; k < pathLampAt.size(); ++k) { PointLight L{}; L.orb = -1; L.radius = 0.03f; L.pos = {0.f, -1000.f, 0.f}; L.postY = L.pos.y; ws.lights[ws.nLights++] = L; }  // (off)
+        printf("Path lamps: %zu spots:", pathLampAt.size());
+        for (const V3 &q : pathLampAt) printf(" (%.1f %.1f)", q.x, q.z);
+        printf("\n");
+      } else pathLampAt.clear();
     }
     for (const SceneEntry &e : entries) {  // the cooking fire: flames in the logs (scene.hpp orb -4), no post
       if (!e.fire || !openWorld || ws.nLights >= kMaxLights) continue;
@@ -674,6 +736,24 @@ int main(int argc, char **argv) {
       world.state.lamp0 = lamp0;
       q.memcpy(gWorld, stage(&world.state.lamp0, sizeof(int)), sizeof(int), offsetof(WorldState, lamp0));
     }
+  };
+  // the tinker's path lamps: lit (lamps on posts, 2.4 m, like the scene's) once they're up, off again if not
+  auto applyPathLamps = [&](bool up) {
+    if (pathLight0 < 0 || up == pathLampsOn) return;
+    pathLampsOn = up;
+    const SceneEntry lampDefault{};
+    for (size_t k = 0; k < pathLampAt.size(); ++k) {
+      PointLight &L = world.state.lights[size_t(pathLight0) + k];
+      L = PointLight{}; L.orb = -1;
+      if (up) {
+        L.pos = pathLampAt[k] + V3{0.f, 2.4f, 0.f}; L.radius = lampDefault.radius; L.emit = lampDefault.color * (60.f * lampDefault.power);
+        L.postY = pathLampAt[k].y;
+      } else { L.radius = 0.03f; L.pos = {0.f, -1000.f, 0.f}; L.postY = L.pos.y; }
+      lightAnchor[size_t(pathLight0) + k] = L.pos;
+    }
+    const size_t bytes = sizeof(PointLight) * pathLampAt.size();
+    q.memcpy(gWorld, stage(&world.state.lights[pathLight0], bytes), bytes, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(pathLight0));
+    if (getenv("PVC_TALKLOG")) printf("path lamps: %s\n", up ? "up" : "down");
   };
   // highest drawn SDF prop: rays above everything and climbing stop early
   float worldTop = -1e30f;
@@ -941,10 +1021,11 @@ int main(int argc, char **argv) {
   // The tinker's water mill (errand.hpp kMill): on the lake shore by the first village, found at the start. o: the
   // item's origin, at the water level on the shore line; n: out over the water (its local +z); side: its local +x
   // (the wheel's side); site: the notice board on the land behind it, where you bring what it wants.
-  struct Mill { bool on = false; V3 o{}, n{}, side{}, site{}; float yaw = 0.f, siteYaw = 0.f; };
+  struct Mill { bool on = false; V3 o{}, n{}, side{}, site{}, work{}, face{}; float yaw = 0.f, siteYaw = 0.f; bool workOk = false; };
   Mill mill;
   bool nearMill = false;              // by the mill's site: E brings it what it wants
   bool nearMillDoor = false;          // by the finished mill's door: E takes the day's flour
+  bool nearShopGive = false;          // at the tinker's workshop with the path lamps asked for: E brings what they want
   // The tinker's workshop (scene.hpp shape 66): an open-fronted timber shop beside their house, its front
   // (local +z) the way the house's door faces; up the morning after the mill's done (Village::shopDay). By
   // day the tinker hammers at its bench (kWorkHammer, at `work`, facing `face`).
@@ -1487,7 +1568,7 @@ int main(int argc, char **argv) {
     c.festival = fireOn ? (getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL")) ? (hour >= kFestivalFrom && hour < kFestivalTo ? 3 : hour < kFestivalFrom ? 2 : 0)
                                                                                   : festivalPhase(day, hour)) : 0;
     c.bridge = bridge.on;
-    c.mill = mill.on; c.shop = shop.on;
+    c.mill = mill.on; c.shop = shop.on; c.pathLamps = pathLight0 >= 0;
     if (crowd) c.fam = &families;
     if (petsOn) {  // your pets: the one with you, the strays still about, what the Animal friend goal counts
       float bd = 6.f;
@@ -2590,6 +2671,14 @@ int main(int argc, char **argv) {
         mill.on = true; mill.o = o; mill.n = n; mill.side = sd; mill.yaw = std::atan2(n.x, n.z);
         mill.site = site; mill.site.y = H(site.x, site.z); mill.siteYaw = std::atan2(-n.x, -n.z);  // (the board faces the land: local +z = -n)
       }
+    if (mill.on) {  // where the miller works: beside the door, sweeping, facing along the mill's front
+      const V3 door = mill.o - mill.n * 2.3f;
+      for (float s : {1.5f, -1.5f, 2.2f, -2.2f}) {
+        const V3 p = door - mill.n * 0.9f + mill.side * s;
+        if (!terrain->clearSpot(p.x, p.z, 0.4f, 0.5f) || H(p.x, p.z) < water + 0.1f) continue;
+        mill.work = {p.x, H(p.x, p.z), p.z}; mill.face = mill.work - mill.side * (s > 0.f ? 1.f : -1.f); mill.face.y = mill.work.y; mill.workOk = true; break;
+      }
+    }
     if (mill.on) printf("Mill: on the shore at %.1f %.1f (out %.2f %.2f), %.0f m from the green, site %.1f %.1f\n", mill.o.x, mill.o.z, mill.n.x, mill.n.z, best, mill.site.x, mill.site.z);
     else printf("Mill: no shore for it near the first village\n");
   }
@@ -2808,6 +2897,10 @@ int main(int argc, char **argv) {
     if (shop.on && village.shopOpen() && shop.who >= 0 && shop.who < crowd->count() && village.job(shop.who) == kJobNone && !village.passed(shop.who)) {
       crowd->setJob(shop.who, kWorkHammer, 9.5f, 16.f, &shop.work, &shop.face, 1);  // the tinker at their workshop's bench by day
       if (getenv("PVC_NPCLOG")) printf("workshop: %s works there, at %.1f %.1f\n", crowd->name(shop.who), shop.work.x, shop.work.z);
+    }
+    if (mill.on && mill.workOk && village.millDone() && village.miller >= 0 && village.miller < crowd->count() && village.job(village.miller) == kJobNone && !village.passed(village.miller)) {
+      crowd->setJob(village.miller, kWorkSweep, 8.f, 17.f, &mill.work, &mill.face, 1);  // the miller sweeping at the mill's door by day
+      if (getenv("PVC_NPCLOG")) printf("miller: %s works at the mill, at %.1f %.1f\n", crowd->name(village.miller), mill.work.x, mill.work.z);
     }
   };
   // your clothes (errand.hpp Village::clothes, worn): the first time, what you have on is what you own;
@@ -3226,7 +3319,7 @@ int main(int argc, char **argv) {
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
     applyMoves();      // (grown children in houses of their own)
-    if (openWorld && crowd) village.tinker = village.tinkerOf(villageCtx());
+    if (openWorld && crowd) { village.tinker = village.tinkerOf(villageCtx()); village.miller = village.millerOf(villageCtx()); }
     seedWardrobe();
     if (petsOn) {  // your pets as they were (an older save: the strays where they always are)
       if (d.petsSaved) for (int k = 0; k < kPets; ++k) pets.pets[k] = d.pets[k];
@@ -3250,6 +3343,8 @@ int main(int argc, char **argv) {
   if (openWorld && crowd) {  // the village's tinker (errand.hpp tinkerOf): who teaches the inventions
     village.tinker = village.tinkerOf(villageCtx());
     if (village.tinker >= 0) printf("tinker: %s (villager %d)\n", crowd->name(village.tinker), village.tinker);
+    village.miller = village.millerOf(villageCtx());
+    if (village.miller >= 0) printf("miller: %s (villager %d)\n", crowd->name(village.miller), village.miller);
   }
   // The tinker's workshop: beside their house, its front the way the door faces, on clear level ground off the
   // paths, clear of the other houses, props and story things (and the mill and the bridge). Placed again if the
@@ -3851,6 +3946,16 @@ int main(int argc, char **argv) {
         if (crowd && (village.tinker != shop.who || (shop.who >= 0 && crowd->house(shop.who) != shop.house))) { placeShop(); applySeason(seasonOf(day), false); }
         VillageCtx vc = villageCtx();
         village.newDay(vc);  // needs fade and come up once a day
+        if (crowd) {  // the miller (once the mill's done; someone else if they've taken up other work)
+          const int mw = village.millerOf(vc);
+          if (mw != village.miller) { village.miller = mw; applySeason(seasonOf(day), false); if (getenv("PVC_TALKLOG")) printf("miller: %s\n", mw >= 0 ? crowd->name(mw) : "none"); }
+        }
+        if (village.lampMorning) {  // the tinker's lamp posts went up overnight
+          village.lampMorning = false;
+          std::string m = village.tinker >= 0 ? upperS(crowd->name(village.tinker)) + " HAS PUT UP LAMP POSTS ALONG THE PATHS" : std::string("LAMP POSTS STAND ALONG THE PATHS");
+          say(m, 4.5f);
+          if (getenv("PVC_TALKLOG")) printf("lamps: up day %d\n", day);
+        }
         if (village.shopMorning) {  // the tinker's workshop went up overnight
           village.shopMorning = false;
           applySeason(seasonOf(day), false);
@@ -4710,6 +4815,22 @@ int main(int argc, char **argv) {
             if (talkLog) printf("mill: gave %d, stage %d got %d %d\n", n, st, village.millGot[0], village.millGot[1]);
           }
         }
+        {  // the tinker's workshop, the path lamps asked for: E puts in what they want from the bag (up the next morning)
+          nearShopGive = false;
+          if (shop.on && village.lampsAsked() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 && nearWood < 0 && !nearMill)
+            nearShopGive = std::hypot(me.x - shop.c.x, me.z - shop.c.z) < 3.2f && std::fabs(me.y - shop.c.y) < 1.5f;
+          static const bool autoLamps = getenv("PVC_AUTOLAMPS") != nullptr;  // test: press E at the workshop on frame 30
+          { static int f = 0; if (autoLamps && nearShopGive && ++f == 30) talkPressed = true; }
+          if (nearShopGive && talkPressed) {
+            talkPressed = false;
+            const std::string before = village.lampsWants();
+            const int n = village.lampsGive(day);
+            say(village.lampsReady() ? (n > 0 ? std::string("YOU BROUGHT THE LAST OF IT - ") : std::string()) + "THE LAMP POSTS WILL STAND BY MORNING"
+                : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE LAMPS STILL WANT " + upperS(village.lampsWants())
+                        : "FOR THE LAMP POSTS THE TINKER WANTS " + upperS(before), 3.5f);
+            if (talkLog) printf("lamps: gave %d, got %d %d\n", n, village.lampGot[0], village.lampGot[1]);
+          }
+        }
         {  // the finished mill's door (on its land end): E takes the day's flour
           nearMillDoor = false;
           if (mill.on && village.millDone() && noTalk && carry < 0 && nearPiece < 0 && !fly && !nearMill) {
@@ -4721,7 +4842,8 @@ int main(int argc, char **argv) {
           if (nearMillDoor && talkPressed) {
             talkPressed = false;
             const int n = village.takeFlour(day);
-            say(n > 0 ? "THE MILLER GIVES YOU " + std::to_string(n) + " SACKS OF FLOUR - BAKE WITH IT AT THE FIRE"
+            const std::string who = village.miller >= 0 && crowd ? upperS(crowd->name(village.miller)) : std::string("THE MILLER");
+            say(n > 0 ? who + " GIVES YOU " + std::to_string(n) + " SACKS OF FLOUR - BAKE WITH IT AT THE FIRE"
                 : village.flourDay == day ? std::string("YOU'VE HAD TODAY'S FLOUR - COME BACK TOMORROW") : std::string("NO ROOM IN YOUR BAG FOR FLOUR"), 3.5f);
             if (talkLog) printf("flour: %d, bag %d\n", n, village.have(kItemFlour));
           }
@@ -5574,6 +5696,7 @@ int main(int argc, char **argv) {
           }
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
           if (village.job(talkNpc) != kJobNone) ti.job = kJobName[village.job(talkNpc)];
+          else if (talkNpc == village.miller) ti.job = "miller";
           ti.atWork = crowd->atWork(talkNpc) ? jobDoing(village.job(talkNpc), seasonOf(day)) : nullptr;
           static std::vector<std::string> villageNames;  // (title case: "Willowmere")
           if (villageNames.empty()) for (int g = 0; g < crowd->groups(); ++g) villageNames.push_back(titleCase(crowd->group(g).name));
@@ -6717,6 +6840,7 @@ int main(int argc, char **argv) {
 
     if (!(cam == lastCam)) resetAccum = true;
     lastCam = cam;
+    applyPathLamps(village.lampsUp());
     lightMask(cam.pos, lampsNow);
     if (resetAccum) accumFrames = 0;
 
@@ -7414,7 +7538,7 @@ int main(int argc, char **argv) {
               badge(px, bodyY, bd, i);
               const int hx = px + bd + 6 * u;
               L.bold(hx, bodyY + u, u + 1, crowd->name(i), 0xffffff);
-              std::string who = jb != kJobNone ? nice(kJobName[jb]) : rj != kJobNone ? "Retired " + std::string(kJobName[rj]) : village.young(vc, i) ? std::string("Too young to work") : std::string("Keeps a quiet life");
+              std::string who = jb != kJobNone ? nice(kJobName[jb]) : i == village.miller ? std::string("Miller") : i == village.tinker && village.shopOpen() ? std::string("Tinker") : rj != kJobNone ? "Retired " + std::string(kJobName[rj]) : village.young(vc, i) ? std::string("Too young to work") : std::string("Keeps a quiet life");
               who += std::string("  " UI_BULLET "  ") + home;
               if (selfKnown) who += std::string("  " UI_BULLET "  ") + std::to_string(age);
               L.text(hx, bodyY + 13 * u, u, fit(who, pw - bd - 6 * u).c_str(), kMuted);

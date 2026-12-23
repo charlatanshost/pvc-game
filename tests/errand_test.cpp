@@ -2438,6 +2438,43 @@ int main() {
           CHECK(x.yardLine(hc, vi, s2) && s2.written.find("cart") != std::string::npos);
           x.pieces.push_back(HomePiece{kPieceVane, 3.f, 3.f, 0.f, true});
           CHECK(x.yardLine(hc, vi, s2) && s2.written.find("weathervane") != std::string::npos && !x.yardLine(hc, vi, s2));
+          printf("  the path lamps:\n");  // asked for at the workshop once the weathervane's taught; up the morning after it's all in
+          {
+            Village y = x; VillageCtx lc = sc; TalkSpecial s3;
+            y.mem[size_t(t)].friendship = 55;
+            CHECK(!y.tinkerLine(lc, t, s3) && y.lampStage < 0);  // (no spots for them)
+            lc.pathLamps = true;
+            CHECK(y.tinkerLine(lc, t, s3) && y.lampsAsked() && s3.written.find("lamp") != std::string::npos && y.lampsWants() == "4 ore and 4 firewood");
+            printf("  %s\n", s3.written.c_str());
+            y.bag[size_t(kItemOre)] = 3; y.bag[size_t(kItemFirewood)] = 0;
+            lc.day = 33;
+            CHECK(y.tinkerLine(lc, t, s3) && y.lampGot[0] == 3 && y.have(kItemOre) == 0 && !y.lampsReady() && s3.written.find("1 ore and 4 firewood") != std::string::npos);
+            CHECK(!y.tinkerLine(lc, t, s3));  // (nothing more to hand over)
+            y.bag[size_t(kItemOre)] = 2; y.bag[size_t(kItemFirewood)] = 9;
+            CHECK(y.lampsGive(33) == 5 && y.lampsReady() && y.lampReadyDay == 33 && y.have(kItemOre) == 1 && y.have(kItemFirewood) == 5 && y.lampsGive(33) == 0);
+            lc.day = 33; y.newDay(lc); CHECK(!y.lampsUp());  // (not the same day)
+            lc.day = 34; y.newDay(lc); CHECK(y.lampsUp() && y.lampMorning && y.lampDay == 34);
+            const int f0 = y.mem[size_t(t)].friendship;
+            CHECK(y.tinkerLine(lc, t, s3) && y.lampTold && y.mem[size_t(t)].friendship == f0 + 3 && !y.tinkerLine(lc, t, s3));
+          }
+          printf("  the miller:\n");  // someone with no trade, once the mill's done; hands you the flour, a fourth sack for a friend
+          {
+            Village y = x; VillageCtx lc = sc; TalkSpecial s3;
+            { Village z = o; CHECK(z.millerOf(lc) < 0); }  // (no mill: no miller)
+            y.miller = y.millerOf(lc);
+            CHECK(y.miller >= 0 && y.miller != t && y.job(y.miller) == kJobNone && lc.groupOf(y.miller) == 0);
+            const int mi = y.miller;
+            y.mem[size_t(mi)] = NpcMemory{};
+            y.bag[size_t(kItemFlour)] = 0; y.flourDay = -1;
+            lc.day = 35;
+            CHECK(y.millerLine(lc, mi, s3) && (y.millerTold & 1) && s3.written.find("miller") != std::string::npos && y.have(kItemFlour) == 0);
+            printf("  %s\n", s3.written.c_str());
+            CHECK(y.millerLine(lc, mi, s3) && y.have(kItemFlour) == 3 && y.flourDay == 35 && !y.millerLine(lc, mi, s3));  // (the day's flour, once)
+            CHECK(!y.millerLine(lc, t, s3));  // (only the miller)
+            y.mem[size_t(mi)].friendship = 55; lc.day = 36;
+            CHECK(y.millerLine(lc, mi, s3) && (y.millerTold & 2) && y.flourADay() == 4);
+            CHECK(y.millerLine(lc, mi, s3) && y.have(kItemFlour) == 7);
+          }
         }
       }
     }

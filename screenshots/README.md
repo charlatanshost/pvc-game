@@ -167,6 +167,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 149_griddle_cakes.png | Griddle cakes with honey, made with flour from the mill, shared with a guest at your table. |
 | 150_workshop.png | The tinker's workshop beside their house, the tinker hammering at the bench. |
 | 151_vane_and_cart.png | A weathervane and a handcart in your yard, made from the tinker's workshop plans. |
+| 152_path_lamps.png | The tinker's lamp posts along the village's footpaths at night. |
+| 153_miller.png | The miller sweeping by the mill's door. |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

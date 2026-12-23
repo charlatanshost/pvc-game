@@ -217,6 +217,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
 | `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane) |
 | `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
+| `PVC_AUTOLAMPS` | unset | test aid: press E at the tinker's workshop on frame 30 (the path lamps asked for: hand over the ore and firewood) |
 | `PVC_WEATHER_FIXED` | unset | test aid: the weather stays as it is from day to day (no new day's weather each morning) |
 | `PVC_MILL` | unset | test aid: the mill at stage `n` (-1 to 3); `n.`: with that stage's materials in (it stands the next morning) |
 | `PVC_AUTOMILL` | off | test aid: press E at the mill's site on frame 30 |
@@ -1043,6 +1044,20 @@ stump and a barrel of iron rods (the startup log prints `Workshop:`). By day (9:
 its bench, if they've no other trade. There they teach you, a step at a time: once you're FRIENDS the
 clock; once you've made the clock, the weathervane; once you're CLOSE FRIENDS, the cart. `PVC_SHOP=1`
 puts the workshop up already, once the mill's done (test aid).
+
+**Lamp posts along the paths.** Once the workshop's up and the tinker has taught you the weathervane,
+they want to light the village's footpaths after dark: 4 lumps of iron ore and 4 bundles of firewood.
+Hand them over as you talk with the tinker, or press E at the workshop when they're not there. The
+morning after the last of it is in, up to 8 iron lamp posts stand along the paths near the first village,
+on the stretches the village's own lamps don't reach (the startup log prints `Path lamps:` with their
+spots). They come on at dusk like the rest. The tinker thanks you the next time you talk.
+`PVC_AUTOLAMPS` presses E at the workshop on frame 30 (test aid).
+
+**The miller.** Once the mill's finished, someone from the first village with no trade (and not the
+tinker; a practical or cheerful nature first) becomes its miller (the startup log prints `miller:`). By
+day (8 to 5) they sweep by the mill's door. Talk with them and they hand you the day's flour, the same
+as E at the door. Once you're FRIENDS, they set a fourth sack aside for you each day. The villager book
+calls them the Miller, and the tinker with a workshop the Tinker.
 
 **The weather.** Each morning brings a new day's weather (clear, fair, cloudy, or overcast with rain;
 snow in winter), the same for every game of the same world. Summer's drier, spring and autumn wetter.

@@ -88,6 +88,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
   if (v.pick || v.tinkerTold || v.shopDay >= 0 || v.wakeHour != 7) fprintf(f, "pick %d %d %d %d %d\n", int(v.pick), v.mined, v.tinkerTold, v.shopDay, v.wakeHour);  // the tinker's pick, chunks dug, what they've taught, their workshop's day, your clock's waking hour
+  if (v.lampStage >= 0 || v.millerTold)  // the path lamps: stage, what's been brought, the day the last came, the day they went up, thanks said; the miller's
+    fprintf(f, "lamps %d %d %d %d %d %d %d\n", v.lampStage, v.lampGot[0], v.lampGot[1], v.lampReadyDay, v.lampDay, v.lampTold, v.millerTold);
   if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);  // the day the spirits joined the villagers
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
@@ -483,6 +485,12 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "axe")) d.village.axe = sscanf(v, "%d", &d.village.woodChopped) == 1;
     else if (!strcmp(key, "pick")) { int pk = 0; sscanf(v, "%d %d %d %d %d", &pk, &d.village.mined, &d.village.tinkerTold, &d.village.shopDay, &d.village.wakeHour); d.village.pick = pk != 0; d.village.tinkerTold &= 31;
       d.village.wakeHour = std::clamp(d.village.wakeHour, 5, 10); }
+    else if (!strcmp(key, "lamps")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d", &vg.lampStage, &vg.lampGot[0], &vg.lampGot[1], &vg.lampReadyDay, &vg.lampDay, &vg.lampTold, &vg.millerTold);
+      vg.lampStage = std::clamp(vg.lampStage, -1, 1); vg.lampTold = vg.lampTold ? 1 : 0; vg.millerTold &= 3;
+      for (int &g : vg.lampGot) g = std::clamp(g, 0, 20);
+    }
     else if (!strcmp(key, "visit")) sscanf(v, "%d %d %d", &d.village.visitor, &d.village.visitDay, &d.village.visitDone);
     else if (!strcmp(key, "chest")) {
       d.village.chest.assign(size_t(kItemKinds), 0);

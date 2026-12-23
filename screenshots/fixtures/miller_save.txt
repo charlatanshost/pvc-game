@@ -1,0 +1,17 @@
+# screenshot fixture (screenshots/render.sh 153_miller, golden miller): the miller sweeping by the mill's door, mid-morning
+pos -53.9 3 59.6
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view -0.72 -0.08
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+visit -1 -1 0
+pick 1 0 31 0 6
+mill 3 0 0 -1 3 0 -1
