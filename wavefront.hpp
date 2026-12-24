@@ -118,6 +118,7 @@ class WavefrontPT {
                     (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_, (void *)perm_, (void *)bins_})
       sycl::free(p, q_);
     for (float *p : farMap_) if (p) sycl::free(p, q_);
+    for (LightResv *p : res_) if (p) sycl::free(p, q_);
   }
 
   // Renders `spp` samples per pixel. Afterwards `radiance[pixel]` holds the
@@ -136,6 +137,16 @@ class WavefrontPT {
     const bool hasMesh = mesh.valid;
 #endif
     sycl::event first = rec(0, q_.memset(radiance, 0, sizeof(V3) * n_));
+    // temporal light reuse: this frame's reservoirs (cleared: pixels that don't pick a light keep none)
+    const bool useResv = restir && !probePass_ && gb.pos;
+    if (useResv && !res_[0]) {
+      for (auto &p : res_) { p = sycl::malloc_device<LightResv>(n_, q_); q_.memset(p, 0, sizeof(LightResv) * n_); }
+      hasPrev_ = false;
+    }
+    if (!useResv) hasPrev_ = false;
+    resCur_ = useResv ? res_[resIdx_] : nullptr;
+    resPrev_ = useResv && hasPrev_ ? res_[resIdx_ ^ 1] : nullptr;
+    if (resCur_) rec(0, q_.memset(resCur_, 0, sizeof(LightResv) * n_));
     // every (sample, bounce) has its own queue counters, so one memset resets them all
     rec(2, q_.memset(counts_, 0, sizeof(int) * kCntStride * spp));
     if (gb.fog) rec(2, q_.memset(gb.fog, 0, sizeof(V3) * n_));
@@ -177,13 +188,26 @@ class WavefrontPT {
         if (mesh.valid) shadowMesh(shCnt(s, b), mesh);
         if (npcs > 0 || player) shadowNpc(shCnt(s, b));
         if (item && b == 0) shadowItem(shCnt(s, b));  // their shadows on what the camera sees
-        shadowSdf(shCnt(s, b), t);
+        shadowSdf(shCnt(s, b), t, s == 0 && b == 0 ? resCur_ : nullptr);
       }
     }
+    if (useResv && restirDebug) {  // (test: how many pixels reuse, and how far)
+      std::vector<LightResv> h(n_); q_.memcpy(h.data(), resCur_, sizeof(LightResv) * n_).wait();
+      int hist[13] = {}, vis = 0, sun = 0, lit = 0;
+      for (const LightResv &x : h) { hist[std::min(int(x.M), 12)]++; vis += x.vis; sun += x.light == -1; lit += x.light >= 0; }
+      fprintf(stderr, "restir: M");
+      for (int k = 0; k < 13; ++k) fprintf(stderr, " %d:%d", k, hist[k]);
+      fprintf(stderr, " | vis %d sun %d light %d of %zu\n", vis, sun, lit, n_);
+    }
+    if (useResv) { prevCam_ = cam; hasPrev_ = true; resIdx_ ^= 1; }
+    resCur_ = resPrev_ = nullptr;
     return first;
   }
 
   V3 *radiance = nullptr;
+  bool restir = false;      // temporal light reuse on camera hits (PVC_RESTIR=1; measured: little gain, a slight brightening, see FINDINGS)
+  int restirMaxM = 10;
+  bool restirDebug = false; // test (PVC_RESTIR_DEBUG=1): print the reservoirs' M and what they hold each frame      // how many frames a reservoir can stand for (PVC_RESTIR_M)
   bool grassUp = true;      // grass's G-buffer normal: the ground's up (PVC_GRASSUP=0: the blade's own)
   bool delValid_ = false;   // hitDel_ written this frame's camera rays (npcHit ran)
   bool matSort = false;     // experiment (PVC_MATSORT=1): shade rays grouped by material, see FINDINGS
@@ -700,6 +724,9 @@ class WavefrontPT {
     const int giStart = probePass ? 0 : probes_ ? giFrom : -1;
     const ProbeView gi = gi_;
     const float mapNear = limits.mapNear;
+    LightResv *resCur = bounce == 0 && gb.pos ? resCur_ : nullptr;
+    const LightResv *resPrev = resCur ? resPrev_ : nullptr;
+    const Camera pc = prevCam_; const int rw = w_, rh = h_; const int maxM = restirMaxM;
     rec(5, q_.parallel_for(launch(WG_SHADE), [=](sycl::nd_item<1> it) PVC_SHADE_ATTR {
       size_t i = it.get_global_id(0);
       bool active = i < n && int(i) < *cnt;
@@ -764,7 +791,29 @@ class WavefrontPT {
           if (!endsPath(mat)) {  // orbs and the red sphere are pure emitters: the path ends there
             newO = p + nn * off;
             ScatterOut scat;
-            alive = scatter(sp, p, rd, nn, t, thr, r, scat);
+            // temporal light reuse: last frame's reservoir where this point was (a character's point moved
+            // with the body), if it was the same surface
+            LightResv prevR; const LightResv *pr = nullptr;
+            if (resPrev) {
+              const V3 P = mat != 7 ? p : hdel && hdel[i].x < 1e29f ? p + hdel[i] : characterPrevPoint(hmm[i], p);
+              const float cpp = sycl::cos(pc.pitch);
+              const V3 f{sycl::sin(pc.yaw) * cpp, sycl::sin(pc.pitch), sycl::cos(pc.yaw) * cpp};
+              const V3 rr = norm(cross(V3{0, 1, 0}, f)), up = cross(f, rr), dd = P - pc.pos;
+              const float cf = dot(dd, f);
+              if (cf > 1e-3f) {
+                const float px = (dot(dd, rr) / cf * 1.5f * rh + rw) * 0.5f, py = (rh - dot(dd, up) / cf * 1.5f * rh) * 0.5f;
+                const int xx = int(sycl::floor(px)), yy = int(sycl::floor(py));
+                if (xx >= 0 && yy >= 0 && xx < rw && yy < rh) {
+                  prevR = resPrev[size_t(yy) * rw + xx];
+                  // the same surface: within a few cm (grass and flowers: each frame lands on another blade, so
+                  // the ground's plane and a wider reach, as the denoiser's history test)
+                  const V3 dp = prevR.pos - P; const float tol = 0.03f * ht[i] + 0.02f;
+                  const bool blade = mat == 13 || mat == 16;
+                  if (blade ? sycl::fabs(dp.y) < 4.f * tol && dot(dp, dp) < 36.f * tol * tol : dot(dp, dp) < tol * tol) pr = &prevR;
+                }
+              }
+            }
+            alive = scatter(sp, p, rd, nn, t, thr, r, scat, pr, resCur ? &resCur[pid] : nullptr, maxM);
             newD = scat.dir;
             wantShadow = scat.wantShadow; shadowDir = scat.shadowDir; shadowMax = scat.shadowMax;
             shadowC = scat.sun ? scat.shadowC * cloudShadow(p, scat.shadowDir) : scat.shadowC;
@@ -870,7 +919,7 @@ class WavefrontPT {
     }));
   }
 
-  void shadowSdf(const int *cnt, float t) {
+  void shadowSdf(const int *cnt, float t, LightResv *resMark = nullptr) {
     V3 *so = shO_, *sd = shD_, *sc = shC_, *rad = radiance; int *spid = shPid_; float *stm = shT_;
     size_t n = n_;
     int steps = limits.shadowSteps; float range0 = limits.shadowRange;
@@ -885,6 +934,7 @@ class WavefrontPT {
       if (tMax == kShadowMapped) {  // already shadowed from the sun shadow map (shade)
         V3 c = sc[i];
         rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
+        if (resMark) resMark[pid].vis = 1;  // the reservoir's light was seen
         return;
       }
       // Shadow rays start on a surface, where the sphere bound is about 0, and creep away
@@ -904,10 +954,13 @@ class WavefrontPT {
       if (m < 0) {
         V3 c = sc[i];
         rad[pid] = rad[pid] + V3{sycl::fmin(c.x, 20.f), sycl::fmin(c.y, 20.f), sycl::fmin(c.z, 20.f)};
+        if (resMark) resMark[pid].vis = 1;  // the reservoir's light was seen
       }
     }));
   }
 
+  LightResv *res_[2] = {nullptr, nullptr}, *resCur_ = nullptr, *resPrev_ = nullptr;
+  int resIdx_ = 0; bool hasPrev_ = false; Camera prevCam_{};
   sycl::queue &q_;
   int w_, h_;
   size_t n_;

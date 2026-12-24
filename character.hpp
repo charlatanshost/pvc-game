@@ -625,12 +625,17 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     float swing = legSwing[side > 0], knee = legKnee[side > 0];
     swing = mixf(swing, swSit + 0.04f * side, st); knee = mixf(knee, swSit + 0.04f * side - saSit, st);  // (a little apart)
     V3 hip{side * (0.088f + 0.012f * f) * w * hp * s, hipY, 0};
+    // walking, the feet land near one line under the body, not straight under each hip: the legs lean in
+    // (3 cm at the ankle at full stride, so the shoes still pass; none sitting or in the air)
+    const float legIn = 0.03f * s * amt * (1.f - st);
     V3 kn = hip + V3{0, -std::cos(swing), std::sin(swing)} * thigh;
+    kn.x -= side * legIn * thigh / (thigh + shin);
     lap[side > 0] = hip + (kn - hip) * 0.62f + V3{side * 0.025f * s, 0.085f * legR * thR * s, 0.f};
     kneeY = kn.y;
     float sa = swing - knee;
     V3 shinDir{0, -std::cos(sa), std::sin(sa)}, back{0, -std::sin(sa), -std::cos(sa)};
     V3 ank = kn + shinDir * shin;
+    ank.x -= side * legIn * shin / (thigh + shin);
     out.rig.hip[side > 0] = hip; out.rig.knee[side > 0] = kn; out.rig.ankle[side > 0] = ank;
     V3 fwd{0, -std::sin(sa) * 0.3f, std::cos(sa)};                  // foot points forward, follows the shin a little
     V3 heel = ank + V3{0, -0.035f * s, -0.04f * s * fl}, toe = ank + V3{0, -0.058f * s, 0} + fwd * ((0.17f - 0.015f * f) * fl * s);

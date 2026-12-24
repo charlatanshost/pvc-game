@@ -193,6 +193,17 @@ inline V3 humanJoint(const HumanPack &hp, const std::vector<V3> &v, int j) {
 // Standing: the arms brought down from MakeHuman's A pose to the sides
 inline HumanPose humanStandPose(const HumanPack &hp, const std::vector<V3> &v) {
   HumanPose p; p.rot.assign(hp.bones.size(), HMat3{});
+  // the legs: MakeHuman's rest pose splays each about 6 degrees outward (ankles 36 cm apart); walking turns the
+  // legs from this standing pose, so the splay carried into every step. Thigh nearly straight down, ankle under knee.
+  for (int side = -1; side <= 1; side += 2) {
+    const char *sfx = side > 0 ? ".L" : ".R";
+    auto ul = hp.boneByName.find(std::string("upperleg01") + sfx), ll = hp.boneByName.find(std::string("lowerleg01") + sfx), ft = hp.boneByName.find(std::string("foot") + sfx);
+    if (ul == hp.boneByName.end() || ll == hp.boneByName.end() || ft == hp.boneByName.end()) continue;
+    const V3 h = humanJoint(hp, v, hp.bones[ul->second].head), k = humanJoint(hp, v, hp.bones[ll->second].head), a = humanJoint(hp, v, hp.bones[ft->second].head);
+    const V3 th = k - h, sh = a - k;
+    p.rot[ul->second] = hFromTo(th, V3{0.03f * float(side) * std::fabs(th.y), th.y, th.z});
+    p.rot[ll->second] = hFromTo(sh, hTranspose(p.rot[ul->second]) * V3{0.01f * float(side) * std::fabs(sh.y), sh.y, sh.z});
+  }
   for (int side = -1; side <= 1; side += 2) {
     const char *sfx = side > 0 ? ".L" : ".R";
     auto it = hp.boneByName.find(std::string("upperarm01") + sfx), lo = hp.boneByName.find(std::string("lowerarm01") + sfx);

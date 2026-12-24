@@ -844,11 +844,15 @@ int main(int argc, char **argv) {
     denoiser = std::make_unique<Denoiser>(q, RW, RH);
     denoiser->motion = !(getenv("PVC_MOTION") && atoi(getenv("PVC_MOTION")) == 0);
     denoiser->showHist = getenv("PVC_SHOWHIST") != nullptr;
+    denoiser->rawOut = getenv("PVC_RAWOUT") != nullptr;
     upscaler = upscaleOn ? std::make_unique<Upscaler>(q, W, H, RW, RH) : nullptr;
     if (upscaler && getenv("PVC_VCLIP")) upscaler->vclip = float(atof(getenv("PVC_VCLIP")));
     post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
     wf->grassUp = !(getenv("PVC_GRASSUP") && atoi(getenv("PVC_GRASSUP")) == 0);
+    wf->restir = getenv("PVC_RESTIR") && atoi(getenv("PVC_RESTIR")) != 0;
+    if (getenv("PVC_RESTIR_M")) wf->restirMaxM = std::max(1, atoi(getenv("PVC_RESTIR_M")));
+    wf->restirDebug = getenv("PVC_RESTIR_DEBUG") != nullptr;
     wf->limits = marchLimits;
     // light probes (probes.hpp): diffuse bounce light from a probe grid, on by default in the open world.
     // PVC_GI=off traces every bounce; probe1 takes the probes' light only from the second hit on.

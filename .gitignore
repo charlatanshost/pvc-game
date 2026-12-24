@@ -19,6 +19,7 @@
 /saves/game_*.txt
 /saves/*.portraits
 /saves/*/
+/saves/settings.txt
 
 # editor / local
 .vscode/

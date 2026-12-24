@@ -189,7 +189,8 @@ More character detail comes later.
    - A device of its own for the rest: the language model (much faster than the CPU's ~1 s a line, and room for a bigger model), NPC bakes, the walk grid and path searches.
 11. **Image quality in play** (started 2026-12-23)
    - Done: a Settings menu with render resolution (50/67/80% upscaled or native, with pros and cons and the measured frame rate); exact motion for MakeHuman bodies; grass keeps its history while the camera moves (FINDINGS.md "Noise in motion").
-   - Next: ReSTIR DI for night lights (lamps, windows, fires), so lit areas at night are less grainy; then pick the default resolution.
+   - Tried: temporal ReSTIR DI for night lights (`PVC_RESTIR=1`, off by default): raw noise near lamps only 1-5% lower and a slight brightening, because the grain there comes mostly from shadow rays that start in grass and from bounce light, not from which light is picked (FINDINGS.md).
+   - Next: pick the default resolution; then the ideas below.
    - Ideas: a sheen/specular lobe for non-metals, skin softening, hair shading, lamp-lit fog, rain puddles and lightning, a night sky (Milky Way, aurora), depth of field, water refraction and caustics, a high-quality screenshot mode with OIDN.
 
 ## Known limitations and ideas

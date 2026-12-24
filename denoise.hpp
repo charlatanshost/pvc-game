@@ -62,6 +62,7 @@ class Denoiser {
 
   // Where the path tracer writes this frame's G-buffer.
   GBufferView gbuffer() const { return {pos_[cur_], nrm_[cur_], z_[cur_], alb_, gloss_, fog_, motion ? who_ : nullptr, motion ? prev_ : nullptr}; }
+  bool rawOut = false;    // test view (PVC_RAWOUT=1): this frame's samples unfiltered (noise measurements)
   bool showHist = false;  // test view (PVC_SHOWHIST=1): each pixel's history length, red none .. green full
   bool motion = true;  // characters' motion vectors (PVC_MOTION=0: off, history from where the body is now)
 
@@ -79,7 +80,7 @@ class Denoiser {
     const float inv = 1.f / float(spp);
     const bool reset = resetHistory;
     const Camera pc = prevCam;
-    const bool showHist = this->showHist;
+    const bool showHist = this->showHist, rawOut = this->rawOut;
 
     // ---- temporal accumulation -------------------------------------------
     sycl::event first = q_.parallel_for(tiles(h, w), [=](sycl::nd_item<2> it) {
@@ -208,12 +209,13 @@ class Denoiser {
     }
 
     // ---- remodulate ---------------------------------------------------------
-    V3 *o = out; const sycl::float4 *fin = src;
+    V3 *o = out; const sycl::float4 *fin = src; const V3 *rawIn = radiance;
     sycl::event last = q_.parallel_for(sycl::range<1>(n), [=](sycl::id<1> id) {
       size_t i = id[0];
       sycl::float4 c = fin[i];
       V3 a = alb[i];
       o[i] = (z[i] > 0.f ? mul(V3{c.x(), c.y(), c.z()}, a) : V3{c.x(), c.y(), c.z()}) + fogB[i] * inv;  // sky stored undemodulated
+      if (rawOut) o[i] = rawIn[i] * inv;
       if (showHist) { const float l = hist[i].w() / sycl::fmax(maxHistory, 1.f); o[i] = V3{1.f - l, l, 0.f}; }  // (test view: red no history .. green full)
     });
     cur_ ^= 1;

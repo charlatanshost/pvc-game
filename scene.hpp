@@ -3681,12 +3681,39 @@ static inline SurfaceProps surfaceOf(const MeshView &mesh, int mat, V3 p, float 
 // next-event estimation toward the sun. Updates thr; returns false if the path
 // ends (direction went below the surface).
 struct ScatterOut { V3 dir; bool wantShadow; V3 shadowDir; V3 shadowC; float shadowMax; bool sun; bool specular; };
+// Temporal light reuse (ReSTIR DI on camera hits): a pixel's reservoir. light: -1 the sun/moon, -2 none, >= 0
+// lights[]; W: its unbiased contribution weight; M: how many candidates it stands for; vis: the shadow ray found
+// it unblocked (only those are reused: next frame's pixels learn which lights are hidden); pos: the surface point.
+struct LightResv { V3 pos; int light; float W, M; int vis, _p; };
+// A light's weight for picking at p (normal n): a cheap estimate of its unshadowed irradiance, faded where it
+// gets negligible; 0 if it can't light p. fade: that fade (part of its light).
+PVC_INLINE static inline float lightWeight(const WorldState &w, int k, V3 p, V3 n, float t, bool inHome, float &fade) {
+  fade = 0.f;
+  V3 c, e; float rad;
+  if (!lightAt(w, k, t, c, rad, e)) return 0.f;
+  V3 dc = c - p;
+  float d2 = dot(dc, dc), inv = sycl::rsqrt(d2);
+  float cs = (dot(n, dc) + rad) * inv;  // > 0: part of the sphere is above the surface
+  if (cs <= 0.f) return 0.f;
+  float wk = lightLum(e) * rad * rad / sycl::fmax(d2, rad * rad) * sycl::fmin(cs, 1.f);
+  // Each light's reach is bounded: its light fades out smoothly where it gets
+  // negligible (irradiance ~ pi*wk), so far-away orbs don't send long grazing
+  // shadow rays that stall their whole SIMD group. The fade is part of the light
+  // (weight and contribution both), so there is no visible edge.
+  fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
+  if (!(fade > 0.f)) return 0.f;
+  wk *= fade;
+  if ((k == w.homeLight && !inHome) || unsigned(k - w.houseLight0) < unsigned(w.houseLightN)) wk *= 0.2f;  // (only through a window or the door)
+  return wk;
+}
 // Lights that next-event estimation samples are pure emitters: a diffuse bounce
 // that happens to hit one must not add its light again.
 static inline bool isSampledLight(int mat) { return (mat == 3 || mat == 6 || mat == 14) && gWorld.get().nLights > 0; }
 // Orbs and the red sphere only emit. Lamp bulbs also reflect (frosted glass, dark by day).
 static inline bool endsPath(int mat) { return mat == 3 || mat == 6; }
-PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o) {
+PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, float t, V3 &thr, Rng &r, ScatterOut &o,
+                                      const LightResv *prevR = nullptr, LightResv *outR = nullptr, int maxM = 10) {
+  if (outR) { outR->pos = p; outR->light = -2; outR->W = 0.f; outR->M = 0.f; outR->vis = 0; }
   o.wantShadow = false;
   o.specular = false;
   o.sun = false;
@@ -3722,30 +3749,40 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
   for (int j = 0; j < nk; ++j) {
     const int k = inHome ? k0 : int(w.near[j]);
     if (k < k0) continue;  // (lantern night's and the villagers' while they're out)
-    V3 c, e; float rad;
-    if (!lightAt(w, k, t, c, rad, e)) continue;
-    V3 dc = c - p;
-    float d2 = dot(dc, dc), inv = sycl::rsqrt(d2);
-    float cs = (dot(n, dc) + rad) * inv;  // > 0: part of the sphere is above the surface
-    if (cs <= 0.f) continue;
-    float wk = lightLum(e) * rad * rad / sycl::fmax(d2, rad * rad) * sycl::fmin(cs, 1.f);
-    // Each light's reach is bounded: its light fades out smoothly where it gets
-    // negligible (irradiance ~ pi*wk), so far-away orbs don't send long grazing
-    // shadow rays that stall their whole SIMD group. The fade is part of the light
-    // (weight and contribution both), so there is no visible edge.
-    float fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
-    if (!(fade > 0.f)) continue;
-    wk *= fade;
-    if ((k == w.homeLight && !inHome) || unsigned(k - w.houseLight0) < unsigned(w.houseLightN)) wk *= 0.2f;  // (only through a window or the door)
+    float fade, wk = lightWeight(w, k, p, n, t, inHome, fade);
+    if (!(wk > 0.f)) continue;
     W += wk;
     float pr = wk / W;
     if (u < pr) { sel = k; selW = wk; selFade = fade; u = u / pr; } else u = (u - pr) / (1.f - pr);
   }
+  // the pick's weight: 1 / its probability (W / selW), or with reuse the merged reservoir's
+  float Wsel = sel == -2 ? 0.f : W / selW;
+  if (outR) {
+    // this pixel's pick stands for every light considered (weight W = sum of their weights, one candidate);
+    // last frame's reservoir here, if its light was seen unblocked, joins with its weight re-judged here
+    float wsum = W, M = 1.f; int pick = sel; float pickW = selW;
+    if (prevR && prevR->vis && prevR->W > 0.f && prevR->light != -2) {
+      const int k = prevR->light; float ph = 0.f, fd = 1.f;
+      if (k == -1) ph = sunW;
+      else if (k < w.nLights && (inHome ? k == k0 : k >= k0)) ph = lightWeight(w, k, p, n, t, inHome, fd);
+      const float m = sycl::fmin(prevR->M, float(maxM));
+      const float wp = ph * prevR->W * m;
+      M += m;
+      if (wp > 0.f) {
+        wsum += wp;
+        if (r.next() * wsum < wp) { pick = k; pickW = ph; selFade = fd; }
+      }
+    }
+    sel = pick; selW = pickW;
+    Wsel = sel == -2 || !(selW > 0.f) ? 0.f : wsum / (M * selW);
+    if (sel == -1 && !(ndl > 0.f)) Wsel = 0.f;
+    outR->light = Wsel > 0.f ? sel : -2; outR->W = Wsel; outR->M = M;
+  }
   const V3 base = mul(thr, s.albedo);
-  if (sel == -1) {
+  if (sel == -1 && Wsel > 0.f) {
     o.wantShadow = true; o.sun = true; o.shadowDir = Ls;
-    o.shadowC = mul(base, sk.lightCol) * (ndl * W / sunW);
-  } else if (sel >= 0) {
+    o.shadowC = mul(base, sk.lightCol) * (ndl * Wsel);
+  } else if (sel >= 0 && Wsel > 0.f) {
     // uniform direction inside the cone the sphere subtends
     V3 c, e; float rad;
     lightAt(w, sel, t, c, rad, e);
@@ -3763,7 +3800,7 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
       if (nl > 0.f) {
         // Lambert (albedo/pi) * Le * cos / pdf, pdf = 1 / (2 pi (1 - cosMax))
         o.wantShadow = true; o.shadowDir = L;
-        o.shadowC = mul(base, e) * (2.f * (1.f - cosMax) * nl * selFade * W / selW);
+        o.shadowC = mul(base, e) * (2.f * (1.f - cosMax) * nl * selFade * Wsel);
         float tc = dist * ct, hh = rad * rad - d2 * st * st;  // distance to the sphere's near side
         // stop short of it by more than march's hit tolerance (0.001 x distance): otherwise
         // the ray can stop on the light's own SDF (orbs), depending on where its steps land

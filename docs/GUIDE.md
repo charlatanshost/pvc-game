@@ -147,6 +147,10 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MAXHIST`, `PVC_UPHIST` | `12` | test: frames the denoiser and the upscaler average while the game runs (paused: 64 and 32) |
 | `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
 | `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
+| `PVC_RESTIR` | `0` | `1`: temporal light reuse (ReSTIR DI) on camera hits; off by default (measured little gain at night, a slight brightening) |
+| `PVC_RESTIR_M` | `10` | with `PVC_RESTIR=1`: how many frames a pixel's light reservoir can stand for |
+| `PVC_RESTIR_DEBUG` | off | test: print the reservoirs' frame counts and what they hold each frame |
+| `PVC_RAWOUT` | off | test: show each frame's samples unfiltered (the denoiser still runs; for noise measurements) |
 | `PVC_VCLIP` | `0` | upscaler variance clipping width (e.g. `1.25`); off by default (no less flicker, softer) |
 | `PVC_GI` | `probe0` in the open world | bounce light from a grid of light probes instead of tracing diffuse bounces (faster in the woods and by buildings, see FINDINGS); `off` traces every bounce as before; `probe1` takes the probes' light only from the second bounce on (slower) |
 | `PVC_GAME` | `1` | `0`: no game, free-flying camera (used for benchmarks) |
