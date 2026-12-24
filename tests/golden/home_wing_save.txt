@@ -1,0 +1,18 @@
+# test fixture for tests/golden.sh (home_wing): your own house rebuilt with a wing on the right and a porch by the door;
+# you stand at the far end of the wing, looking back through its doorway into the house
+pos -10.26 3.2 43.4
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view 2.05 -0.12
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+homedesign 7.80,6.00,2.80,1.80,0.90,1,2,1,1,1,0,0,0,2,3.60,4.40,1,1.60 0

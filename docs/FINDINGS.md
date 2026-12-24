@@ -800,6 +800,12 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - The ground poked above the floor along the new walls: paths and pads are sunk 12 cm (the trough), and only the old footprint was.
 
   The fix doesn't rebuild the terrain (too slow for a live preview). Instead the home's pad is levelled and sunk at startup for the largest design (`TerrainPad::lx, lz`), and `inHomeFoot` (scene.hpp) keeps grass and green out of the home's box. The default home's surroundings changed slightly: the levelled ring is wider and its stone footing shows a few cm more. The two `inHomeFoot` checks cost nothing measurable: 11.38 ms against 11.37 ms a frame (1080p, the view of the home, shade 1.31 against 1.29 ms), alternating runs of each build.
+- **A wing and a porch (house stage 2, 2026-12-24).** The parity baker needs pieces that never overlap, so:
+  - The main roof is cut into slabs along x. There's no overhang on the wing's side, where the wing's roof starts at the wall. Over a porch there's no front overhang, and its lean-to starts 2 cm under the wall's top.
+  - The wing's roof and its far gable stay outside the house's side wall.
+  - `tests/house_test.sh` sweeps designs and checks the mesh stays on the levelled ground.
+
+  The nearest neighbour is 13.4 m from the home's middle, on its right. So a design may reach 6.6 m to either side and 5 m to the front (`kHomeReachX`, `kHomeReachZ`), which leaves about 2 m between a full right wing and that house. The levelled pad grew to match: the views near the home moved again, by a few cm. The extra box tests (the wing's and the porch's) cost nothing: 11.31 ms against 11.38 ms a frame at 1080p, alternating runs. The new build is a little faster in that view, likely because the bigger clearing round the home has fewer trees.
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

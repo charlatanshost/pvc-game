@@ -244,7 +244,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
-| `PVC_HOMEDESIGN` | unset | test aid: your home rebuilt on the second frame from a design, `w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol` (the save's `homedesign` line) |
+| `PVC_HOMEDESIGN` | unset | test aid: your home rebuilt on the second frame from a design, `w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol[,wing,wingW,wingD,porch,porchD]` (the save's `homedesign` line) |
 | `PVC_DESIGNER` | unset | test aid: the home designer open, row `n` chosen (with `PVC_HOMEDESIGN`: that design in it, shown, unbuilt) |
 | `PVC_DESIGNBUILD` | unset | test aid: the designer's design built (ENTER) on frame 20, and the game saved |
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
@@ -1079,12 +1079,22 @@ view.
 | Side windows | none, one or two in each side wall |
 | Chimney | none, left or right |
 | Floor | bare earth, floorboards or flagstones |
+| Wing | none, left or right: a room against the back wall, through a doorway in that side wall |
+| Wing width, depth | 2.4-4.5 m out from the side wall (less on a wide house), 3 m to the house's depth |
+| Porch | none, by the door (3 m wide) or the full width: a deck, two posts and a lean-to roof |
+| Porch depth | 1.2-2 m (less on a deep house) |
 | Walls, timber, roof | 9 plaster colors, 5 timber colors, 7 roofs (tile, slate, moss green, thatch...) |
 
+The wing is a little lower than the house, with its own roof, a window in its front and one at
+its far end. Its doorway is as far back as the bed (left) or the chest (right) allow; the shelf or
+the workbench on that wall moves forward of it if it must. Things you made go in the wing like
+anywhere in the house (not across the doorway). Under the porch it doesn't rain, and the door
+lantern hangs under its roof. In a small window the list scrolls with the row you choose.
+
 ENTER builds it; ESC puts everything back as it was. Changing only the colors is free. A new
-shape takes 2 firewood and the work. Every extra 6 square meters of floor take another firewood,
-and every extra 8 a chunk of stone. A new chimney or flagstones take 3 stone, floorboards 2
-firewood, and no build takes more than a bagful (9) of either. The panel shows the cost in green
+shape takes 2 firewood and the work. Every extra 6 square meters of floor (the wing's count) take
+another firewood, and every extra 8 a chunk of stone. A new porch takes 3 firewood, a new chimney or
+flagstones 3 stone, floorboards 2 firewood, and no build takes more than a bagful (9) of either. The panel shows the cost in green
 when your bag has it. Once it's built you step outside to see it. Your furniture follows the
 walls. Anything you put down that's now in a wall, or a yard piece now under the house, comes
 back to you to put down again. The garden beds stay either side of the door. Villagers you've

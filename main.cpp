@@ -474,7 +474,7 @@ int main(int argc, char **argv) {
         HouseInfo hi = houseInfo(e.seed);
         float a = e.yaw * 3.14159265f / 180.f;
         TerrainPad pad{e.pos.x, e.pos.z, hi.w * 0.5f, hi.d * 0.5f, std::cos(a), std::sin(a)};
-        if (e.home) { pad.lx = kHomeMaxW * 0.5f; pad.lz = kHomeMaxD * 0.5f; hi.w = std::max(hi.w, kHomeMaxW); hi.d = std::max(hi.d, kHomeMaxD); }
+        if (e.home) { pad.lx = kHomeReachX; pad.lz = kHomeReachZ; hi.w = std::max(hi.w, 2.f * kHomeReachX); hi.d = std::max(hi.d, 2.f * kHomeReachZ); }
         pads.push_back(pad);
         clear.push_back({e.pos.x, std::hypot(hi.w * 0.5f + 0.3f, hi.d * 0.5f + 0.45f) + 3.f, e.pos.z});
       }
@@ -1091,6 +1091,15 @@ int main(int argc, char **argv) {
   // pieces and the doorway (a rug only clear of other rugs: it goes under things). E beside a piece
   // picks it up again. The house's frame: x along the door wall (homeSide), z out (homeOut).
   V3 homeC{}, homeSide{}, homeOut{}, homeDoor{}; float homeW = 0.f, homeD = 0.f, homeYaw = 0.f, homeDoorX = 0.f;
+  // the home's rooms, inside their walls (the home frame): the house, then its wing if it has one
+  struct HomeRoom { float x, z, hw, hd; };
+  std::vector<HomeRoom> homeRooms;
+  auto roomAt = [&](float x, float z, float m = 0.f) {  // which room (x, z) is in, m beyond (or, < 0, within) its walls; -1 none
+    for (int r = 0; r < int(homeRooms.size()); ++r)
+      if (std::fabs(x - homeRooms[size_t(r)].x) < homeRooms[size_t(r)].hw + m && std::fabs(z - homeRooms[size_t(r)].z) < homeRooms[size_t(r)].hd + m) return r;
+    return -1;
+  };
+  auto inHomeWorld = [&](V3 p, float m = 0.f) { return roomAt(dot(p - homeC, homeSide), dot(p - homeC, homeOut), m) >= 0; };
   struct Rect { float x, z, yaw, hx, hz; };  // a footprint in the house's frame (yaw from the house's)
   std::vector<Rect> homeFixed;               // the furniture that came with it, and the doorway
   std::vector<float> gateSwing;              // per piece: a gate's swing open (0-1), while you or a villager is at it
@@ -1127,25 +1136,34 @@ int main(int argc, char **argv) {
     furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
     furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
     furn[kFurnWardrobe] = {at(0.5f * ((-W + 1.96f) + (0.5f * ((-W + 2.f) + (W - 1.f)) - 0.33f)), -D + 0.3f), hp.yaw, 47, 1.4f};  // the wardrobe between the bed and the stove
-    furn[kFurnShelf] = {at(-W + 0.15f, world.homeDesign.winSide == 2 ? 0.f : 1.15f), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
+    // (a wing's doorway in that wall: the shelf or the workbench along it in front of the doorway)
+    const float wingDoor = hp.info.wing ? hp.info.wingDoorZ + 0.45f + 0.1f : -1e9f;
+    const float shelfZ = hp.info.wing == -1 ? std::max(1.15f, wingDoor + 0.45f) : world.homeDesign.winSide == 2 ? 0.f : 1.15f;
+    furn[kFurnShelf] = {at(-W + 0.15f, std::min(shelfZ, D - 0.75f)), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
     float wx;  // the wreath: beside the door at eye height (else over the doorway), outside
     wreathP = houseWreathX(hp.info, wx) ? at(wx, hp.info.d * 0.5f + 0.06f) + V3{0.f, 1.3f, 0.f} : hp.door + hp.out * 0.06f + V3{0.f, 2.15f, 0.f};
     wreathYaw = hp.yaw;
-    furn[kFurnBench] = {at(W - 0.34f, 0.5f), std::atan2(-side.x, -side.z), 20, 1.3f};         // the workbench by the side window (towards the door, clear of the chest), facing in
+    furn[kFurnBench] = {at(W - 0.34f, hp.info.wing == 1 ? std::min(std::max(0.5f, wingDoor + 0.68f), D - 0.75f) : 0.5f), std::atan2(-side.x, -side.z), 20, 1.3f};         // the workbench by the side window (towards the door, clear of the chest), facing in
     if (getenv("PVC_LIST_OBJ"))
       for (int k = 0; k < kFurnN; ++k) printf("furniture %d (shape %d) at %.2f %.2f %.2f yaw %.2f\n", k, furn[k].shape, furn[k].p.x, furn[k].p.y, furn[k].p.z, furn[k].yaw);
     if (getenv("PVC_LIST_OBJ")) printf("wreath at %.2f %.2f %.2f, door out %.2f %.2f, house middle %.2f %.2f, side %.2f %.2f\n", wreathP.x, wreathP.y, wreathP.z, hp.out.x, hp.out.z,
                                        hp.center.x, hp.center.z, side.x, side.z);
-    porch = hp.door + hp.out * 1.8f;
+    porch = hp.door + hp.out * (1.8f + (hp.info.porch ? hp.info.porchD : 0.f));
     porch.y = terrain->heightAt(porch.x, porch.z);
     homeC = hp.center; homeSide = side; homeOut = hp.out; homeDoor = hp.door; homeW = W; homeD = D; homeYaw = hp.yaw;
+    homeRooms.assign(1, HomeRoom{0.f, 0.f, W, D});
+    if (hp.info.wing) {
+      const float ww = hp.info.wingW - kHouseWall, wd = hp.info.wingD - 2.f * kHouseWall;
+      homeRooms.push_back({float(hp.info.wing) * (hp.info.w * 0.5f + 0.5f * ww), -hp.info.d * 0.5f + kHouseWall + 0.5f * wd, 0.5f * ww, 0.5f * wd});
+    }
     homeDoorX = dot(hp.door - hp.center, side);
     auto fixed = [&](const Furniture &f, float hx, float hz) {
       homeFixed.push_back({dot(f.p - hp.center, side), dot(f.p - hp.center, hp.out), std::remainder(f.yaw - hp.yaw, 6.2831853f), hx, hz});
     };
     fixed(furn[kFurnBed], 0.96f, 0.48f); fixed(furn[kFurnChest], 0.47f, 0.29f);
     fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f); fixed(furn[kFurnWardrobe], 0.5f, 0.31f);
-    homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear
+    if (hp.info.wing) homeFixed.push_back({float(hp.info.wing) * (W - 0.45f), hp.info.wingDoorZ, 0.f, 0.45f, 0.55f});  // and the way into the wing
+    homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear (last: guestSeat skips it)
     if (getenv("PVC_LIST_OBJ")) printf("home frame: center %.2f %.2f %.2f, inside %.2f x %.2f, door at x %.2f\n", homeC.x, homeC.y, homeC.z, 2.f * W, 2.f * D, homeDoorX);
   };
   for (int h = 0; h < int(world.houses.size()); ++h)
@@ -1258,12 +1276,15 @@ int main(int argc, char **argv) {
   auto pieceFits = [&](const std::vector<HomePiece> &ps, int k, bool &inside) {
     const HomePiece &pc = ps[size_t(k)];
     Rect r{pc.x, pc.z, pc.yaw, 0.f, 0.f}; pieceHalf(pc.kind, r.hx, r.hz);
-    inside = std::fabs(pc.x) < homeW && std::fabs(pc.z) < homeD;
+    const int room = roomAt(pc.x, pc.z);
+    inside = room >= 0;
+    if (!inside) return false;
     const float c = std::cos(pc.yaw), s = std::sin(pc.yaw);
     for (int cx = -1; cx <= 1; cx += 2)
-      for (int cz = -1; cz <= 1; cz += 2) {
+      for (int cz = -1; cz <= 1; cz += 2) {  // (all of it in one room: not through the doorway)
         const float x = pc.x + c * r.hx * cx + s * r.hz * cz, z = pc.z - s * r.hx * cx + c * r.hz * cz;
-        if (std::fabs(x) > homeW - 0.03f || std::fabs(z) > homeD - 0.03f) return false;
+        const HomeRoom &R = homeRooms[size_t(room)];
+        if (std::fabs(x - R.x) > R.hw - 0.03f || std::fabs(z - R.z) > R.hd - 0.03f) return false;
       }
     const bool rug = pc.kind == kPieceRug;
     if (!rug)
@@ -1285,7 +1306,18 @@ int main(int argc, char **argv) {
     if (std::hypot(pc.x, pc.z) > kYardR || !terrain) return 1;
     const float ew = homeW + kHouseWall + 0.25f, ed = homeD + kHouseWall + 0.25f;
     if (rectsOverlap(r, Rect{0.f, 0.f, 0.f, ew, ed})) return std::fabs(pc.x) < ew && std::fabs(pc.z) < ed ? 1 : 2;
-    if (rectsOverlap(r, Rect{homeDoorX, ed + 1.2f, 0.f, 0.75f, 1.2f})) return 2;  // the way to the door
+    const HouseInfo &hinf = world.houses[size_t(homeIdx)].info;
+    for (size_t k = 1; k < homeRooms.size(); ++k) {  // the wing, and the porch
+      const HomeRoom &R = homeRooms[k];
+      const Rect o{R.x, R.z, 0.f, R.hw + kHouseWall + 0.25f, R.hd + kHouseWall + 0.25f};
+      if (rectsOverlap(r, o)) return std::fabs(pc.x - o.x) < o.hx && std::fabs(pc.z - o.z) < o.hz ? 1 : 2;
+    }
+    const float pd = hinf.porch ? hinf.porchD : 0.f;
+    if (hinf.porch) {
+      const Rect o{0.5f * (hinf.porchX0 + hinf.porchX1), hinf.d * 0.5f + 0.5f * pd, 0.f, 0.5f * (hinf.porchX1 - hinf.porchX0) + 0.25f, 0.5f * pd + 0.25f};
+      if (rectsOverlap(r, o)) return 2;
+    }
+    if (rectsOverlap(r, Rect{homeDoorX, ed + pd + 1.2f, 0.f, 0.75f, 1.2f})) return 2;  // the way to the door
     for (const StoryThing &b : gardenBeds)
       if (rectsOverlap(r, Rect{dot(b.p - homeC, homeSide), dot(b.p - homeC, homeOut), 0.f, 0.75f, 0.45f})) return 2;
     for (int j = 0; j < int(ps.size()); ++j) {
@@ -1844,6 +1876,7 @@ int main(int argc, char **argv) {
     q.wait(); copyQ.wait();
     const auto t0 = std::chrono::steady_clock::now();
     const V3 door0 = world.houses[size_t(homeIdx)].door;
+    const float porch0 = world.houses[size_t(homeIdx)].info.porch ? world.houses[size_t(homeIdx)].info.porchD : 0.f;
     if (!world.rebuildHome(g)) return false;
     WorldState &ws = world.state;
     if (const int bs = world.homeBakeSlot(); bs >= 0)
@@ -1863,20 +1896,31 @@ int main(int argc, char **argv) {
     for (int k : {homeLight, houseLight0 >= 0 ? houseLight0 + homeIdx : -1})  // the lanterns hanging inside
       if (k >= 0 && k < ws.nLights) { ws.lights[k].pos = hp.center + V3{0.f, hp.info.h - 0.55f, 0.f}; ws.lights[k].postY = ws.lights[k].pos.y; putLight(k); }
     ws.homeHW = hp.info.w * 0.5f - 0.08f; ws.homeHD = hp.info.d * 0.5f - 0.08f; ws.homeH = hp.info.h + g.rise + 0.7f;
-    q.memcpy(gWorld, stage(&ws.homeC, offsetof(WorldState, homeH) + sizeof(float) - offsetof(WorldState, homeC)),
-             offsetof(WorldState, homeH) + sizeof(float) - offsetof(WorldState, homeC), offsetof(WorldState, homeC));
+    ws.homeWX = ws.homeWZ = ws.homeWHW = ws.homeWHD = 0.f;
+    if (homeRooms.size() > 1) {  // the wing's inside (to its walls' outer faces, less a little, like the house's)
+      const HomeRoom &R = homeRooms[1];
+      ws.homeWX = R.x; ws.homeWZ = R.z; ws.homeWHW = R.hw + kHouseWall - 0.08f; ws.homeWHD = R.hd + kHouseWall - 0.08f;
+    }
+    ws.homePX = ws.homePZ = ws.homePHW = ws.homePHD = 0.f;
+    if (hp.info.porch) {
+      ws.homePX = 0.5f * (hp.info.porchX0 + hp.info.porchX1); ws.homePHW = 0.5f * (hp.info.porchX1 - hp.info.porchX0);
+      ws.homePZ = hp.info.d * 0.5f + 0.5f * hp.info.porchD; ws.homePHD = 0.5f * hp.info.porchD;
+    }
+    q.memcpy(gWorld, stage(&ws.homeC, offsetof(WorldState, homePHD) + sizeof(float) - offsetof(WorldState, homeC)),
+             offsetof(WorldState, homePHD) + sizeof(float) - offsetof(WorldState, homeC), offsetof(WorldState, homeC));
     q.wait();
     // pieces of yours that are now in a wall, outside, or under the house: back to you
     for (HomePiece &pc : village.pieces) {
       if (!pc.placed) continue;
       const bool yard = pieceYard(pc.kind);
-      const bool inside = std::fabs(pc.x) < homeW - 0.2f && std::fabs(pc.z) < homeD - 0.2f;
-      const bool under = std::fabs(pc.x) < hp.info.w * 0.5f + 0.5f && std::fabs(pc.z) < hp.info.d * 0.5f + 0.5f;
+      const bool inside = roomAt(pc.x, pc.z, -0.2f) >= 0;
+      const bool under = houseCovers(hp.info, pc.x, pc.z, 0.5f);
       if (yard ? under : !inside) pc.placed = false;
     }
-    if (crowd) crowd->setHomeDoor(homeIdx, hp.door, hp.out, std::hypot(hp.info.w, hp.info.d) * 0.5f + 3.f);
-    for (StoryThing &b : gardenBeds) {  // the garden keeps its place either side of the door
-      b.p = b.p + (hp.door - door0);
+    if (crowd) crowd->setHomeDoor(homeIdx, hp.door, hp.out, std::hypot(kHomeReachX, kHomeReachZ) + 3.f);
+    const float porch1 = hp.info.porch ? hp.info.porchD : 0.f;
+    for (StoryThing &b : gardenBeds) {  // the garden keeps its place either side of the door (and before the porch)
+      b.p = b.p + (hp.door - door0) + hp.out * (porch1 - porch0);
       if (terrain) b.p.y = terrain->heightAt(b.p.x, b.p.z) - 0.02f;
     }
     homeRebuilt = true;
@@ -1891,7 +1935,8 @@ int main(int argc, char **argv) {
     designOrig = designEdit = world.homeDesign;
   };
   auto designCost = [&](const HouseDesign &a, const HouseDesign &b) {
-    return homeBuildCost(a.w * a.d, b.w * b.d, !a.sameShape(b), a.chimney == 0 && b.chimney > 0, a.floor, b.floor);
+    auto area = [](const HouseDesign &g) { return g.w * g.d + (g.wing ? g.wingW * g.wingD : 0.f); };
+    return homeBuildCost(area(a), area(b), !a.sameShape(b), a.chimney == 0 && b.chimney > 0, a.floor, b.floor, a.porch == 0 && b.porch > 0);
   };
   auto designClose = [&](bool keep) {
     designOpen = false; designWait = -1;
@@ -3013,7 +3058,7 @@ int main(int argc, char **argv) {
     pw.inHouse = [&](float x, float z) {
       if (homeIdx < 0) return false;
       const V3 d{x - homeC.x, 0.f, z - homeC.z};
-      return std::fabs(dot(d, homeSide)) < homeW && std::fabs(dot(d, homeOut)) < homeD;
+      return roomAt(dot(d, homeSide), dot(d, homeOut)) >= 0;
     };
     pw.seen = [&](float x, float y, float z) {
       const V3 d = V3{x, y + 0.3f, z} - cam.pos; const float l = len(d);
@@ -5305,7 +5350,7 @@ int main(int argc, char **argv) {
           if (yard) {  // for the yard: on the ground outside (a fence or gate meets the end of one nearby)
             yardSnap(village.pieces, carry);
             yardWhy = yardFits(village.pieces, carry);
-            carryIn = std::fabs(pc.x) < homeW + kHouseWall && std::fabs(pc.z) < homeD + kHouseWall;
+            carryIn = roomAt(pc.x, pc.z, kHouseWall) >= 0;
             carryOk = yardWhy == 0; carryWhy = yardWhy;
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
             carryY = terrain ? terrain->heightAt(w.x, w.z) : me.y;
@@ -5324,7 +5369,7 @@ int main(int argc, char **argv) {
           }
         } else if (homeIdx >= 0 && village.homeOwned() && (std::fabs(me.y - furn[0].p.y) < 2.f || std::hypot(me.x - homeC.x, me.z - homeC.z) < kYardR + 2.f)) {
           float best = 1e30f;
-          const bool inside = std::fabs(dot(me - homeC, homeSide)) < homeW + kHouseWall && std::fabs(dot(me - homeC, homeOut)) < homeD + kHouseWall;
+          const bool inside = inHomeWorld(me, kHouseWall);
           for (int k = 0; k < int(village.pieces.size()); ++k) {
             const HomePiece &pc = village.pieces[size_t(k)];
             if (pieceYard(pc.kind) == inside) continue;  // (inside the house's own, out in the yard the yard's)
@@ -7065,7 +7110,7 @@ int main(int argc, char **argv) {
             int ok = -1;
             for (int c = 0; c < 4 && ok < 0; ++c) {
               Rect r{pc.x + cand[c][0] * 0.62f, pc.z + cand[c][1] * 0.62f, 0.f, 0.2f, 0.2f};
-              bool clear = std::fabs(r.x) < homeW - 0.35f && std::fabs(r.z) < homeD - 0.35f;
+              bool clear = roomAt(r.x, r.z, -0.35f) >= 0;
               for (size_t f = 0; f + 1 < homeFixed.size() && clear; ++f) clear = !rectsOverlap(r, homeFixed[f]);  // (not the doorway: that's fine)
               for (int j = 0; j < int(village.pieces.size()) && clear; ++j) {
                 const HomePiece &o = village.pieces[size_t(j)];
@@ -7171,7 +7216,7 @@ int main(int argc, char **argv) {
           const bool ashore = !terrain || (terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.3f && !onDeck(decksUp, me));  // (out on a jetty too: no room beside you)
           if (spd > 0.5f) crowd->setPlayerHeading(V3{gs.vel.x / spd, 0.f, gs.vel.z / spd}, true, spd, ashore);
           else crowd->setPlayerHeading(V3{0, 0, 1}, false, 0.f, ashore);
-          const bool inHome = homeIdx >= 0 && village.homeOwned() && std::fabs(dot(me - homeC, homeSide)) < homeW && std::fabs(dot(me - homeC, homeOut)) < homeD;
+          const bool inHome = homeIdx >= 0 && village.homeOwned() && inHomeWorld(me);
           std::string bye;
           if (walkEnd) bye = "-";
           else if (!crowd->companion(walkWho)) bye = "-";
@@ -7825,7 +7870,7 @@ int main(int argc, char **argv) {
     auto underRoof = [&](V3 p) {
       for (const HousePlaced &h : world.houses) {
         const V3 d = p - h.center, side{h.out.z, 0.f, -h.out.x};
-        if (std::fabs(dot(d, side)) < h.info.w * 0.5f && std::fabs(dot(d, h.out)) < h.info.d * 0.5f && d.y > -0.5f && d.y < h.info.h + 1.f) return true;
+        if (houseCovers(h.info, dot(d, side), dot(d, h.out)) && d.y > -0.5f && d.y < h.info.h + 1.f) return true;
       }
       if (shop.on && village.shopOpen()) {  // (scene.hpp shape 66: walls at x +-1.8, back at z -1.3, the roof's front edge past the posts at 1.15)
         const V3 d = p - shop.c;
@@ -9248,15 +9293,19 @@ int main(int argc, char **argv) {
         }
         if (designOpen) {  // the home designer: its rows on the left, what building it costs below them
           using namespace uicol;
-          const int rh = std::clamp((H - 77 * u) / kDesignRows, 8 * u, 12 * u);  // (rows closer in a small window: it all fits)
+          // (rows closer in a small window; still too many: a window of them that follows the one chosen)
+          const int rh = std::clamp((H - 77 * u) / kDesignRows, 8 * u, 12 * u), nVis = std::min(kDesignRows, std::max(4, (H - 77 * u) / rh));
+          const int first = std::clamp(designSel - nVis / 2, 0, kDesignRows - nVis);
           const int costW = UiList::textWidth("Costs 9 firewood, 9 stone (you have 99, 99)", u);
-          const int pw = std::max(168 * u, costW + 22 * u), ph = 50 * u + kDesignRows * rh, x = 10 * u, y0 = std::max(4 * u, (H - ph - 19 * u) / 2);
+          const int pw = std::max(168 * u, costW + 22 * u), ph = 50 * u + nVis * rh, x = 10 * u, y0 = std::max(4 * u, (H - ph - 19 * u) / 2);
           L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
           L.panel(x, y0, pw, ph, 235);
           L.bold(x + 8 * u, y0 + 7 * u, u, "Design your home", kGold);
           int y = y0 + 22 * u;
-          for (int r = 0; r < kDesignRows; ++r, y += rh) {
-            if (ui.hover(x + 4 * u, y, pw - 8 * u, rh)) designSel = r;
+          if (first > 0) L.text(x + pw - 22 * u, y0 + 7 * u, u, "^", kMuted);  // (more above, more below)
+          if (first + nVis < kDesignRows) L.text(x + pw - 14 * u, y0 + 7 * u, u, "v", kMuted);
+          for (int r = first; r < first + nVis; ++r, y += rh) {
+            if (nVis == kDesignRows && ui.hover(x + 4 * u, y, pw - 8 * u, rh)) designSel = r;  // (a scrolling list: keys only)
             const bool sel = r == designSel;
             if (sel) { L.round(x + 4 * u, y, pw - 8 * u, rh, 2 * u, 0x34567a, 0x24405e, 235, std::max(1, u / 2), 0x7aa8d8, 200); L.rect(x + 6 * u, y + 3 * u, std::max(2, u), rh - 6 * u, kGold); }
             const bool changed = houseDesignValue(designEdit, r) != houseDesignValue(designOrig, r);
@@ -9266,7 +9315,7 @@ int main(int argc, char **argv) {
           }
           y += 6 * u;
           char t[128];
-          snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d);
+          snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d + (designEdit.wing ? designEdit.wingW * designEdit.wingD : 0.f));
           L.text(x + 10 * u, y, u, t, kMuted); y += 11 * u;
           const Recipe c = designCost(designOrig, designEdit);
           if (designEdit == designOrig) snprintf(t, sizeof t, "As it stands");

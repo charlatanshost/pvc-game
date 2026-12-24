@@ -150,6 +150,8 @@ struct WorldState {
   V3 homeC; float homeHW;          // floor center; half width along homeSide
   V3 homeSide; float homeHD;       // half depth along homeOut
   V3 homeOut; float homeH;         // height to the ridge
+  float homeWX, homeWZ, homeWHW, homeWHD;  // its wing's inside (the home designer): middle along homeSide, homeOut; half sizes (0: none)
+  float homePX, homePZ, homePHW, homePHD;  // its porch's deck, the same way (no grass through it)
   // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
@@ -2983,7 +2985,10 @@ static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
 static inline bool inHomeFoot(const WorldState &w, V3 p) {
   if (w.homeHW <= 0.f) return false;
   const V3 hp = p - w.homeC;
-  return sycl::fabs(dot(hp, w.homeSide)) < w.homeHW + 0.3f && sycl::fabs(dot(hp, w.homeOut)) < w.homeHD + 0.3f;
+  const float x = dot(hp, w.homeSide), z = dot(hp, w.homeOut);
+  return (sycl::fabs(x) < w.homeHW + 0.3f && sycl::fabs(z) < w.homeHD + 0.3f) ||
+         (sycl::fabs(x - w.homeWX) < w.homeWHW + 0.3f && sycl::fabs(z - w.homeWZ) < w.homeWHD + 0.3f) ||
+         (sycl::fabs(x - w.homePX) < w.homePHW + 0.15f && sycl::fabs(z - w.homePZ) < w.homePHD + 0.15f);
 }
 static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
   float a = tsmooth(0.8f, 0.9f, n.y);
@@ -3752,7 +3757,9 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
   bool inHome = false;
   if (w.homeLight >= 0) {
     const V3 hp = p - w.homeC;
-    inHome = hp.y > -0.3f && hp.y < w.homeH && sycl::fabs(dot(hp, w.homeSide)) < w.homeHW && sycl::fabs(dot(hp, w.homeOut)) < w.homeHD;
+    const float hx = dot(hp, w.homeSide), hz = dot(hp, w.homeOut);
+    inHome = hp.y > -0.3f && hp.y < w.homeH && ((sycl::fabs(hx) < w.homeHW && sycl::fabs(hz) < w.homeHD) ||
+                                                 (sycl::fabs(hx - w.homeWX) < w.homeWHW && sycl::fabs(hz - w.homeWZ) < w.homeWHD));
     if (inHome) { k0 = w.homeLight; nk = 1; }
   }
   for (int j = 0; j < nk; ++j) {

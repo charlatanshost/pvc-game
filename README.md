@@ -239,6 +239,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/166_settings.png"><img src="screenshots/thumbs/166_settings.jpg" alt="The Settings menu over the village meadow: render resolution, game resolution 1920x1080 selected with its pros and cons, and windowed display"></a><br><sub><b>Settings:</b> render resolution (50, 67 or 80% upscaled, or native), game resolution (up to 2560x1440 or your screen's size) and windowed or fullscreen, each with its pros and cons; the picture always scales to fit the window</sub></td>
 <td><a href="screenshots/life_sim/167_home_designer.png"><img src="screenshots/thumbs/167_home_designer.jpg" alt="The Design your home panel beside your house, rebuilt wider with white walls, dark timber and a slate roof"></a><br><sub><b>Design your home:</b> H at the workbench; width, depth, walls, roof, door, windows, chimney, floor and colors, rebuilt live as you change them and built with firewood and stone</sub></td>
+<td><a href="screenshots/life_sim/168_home_extensions.png"><img src="screenshots/thumbs/168_home_extensions.jpg" alt="At golden hour, your house with a lower wing on its side and a full-width porch with posts and a lean-to roof, beside a neighbour's cottage"></a><br><sub><b>A wing and a porch:</b> the designer adds a room on either side (through a doorway, its own roof and windows) and a porch by the door or the full width</sub></td>
 </tr>
 </table>
 

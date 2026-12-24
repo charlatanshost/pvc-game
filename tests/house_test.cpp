@@ -1,0 +1,63 @@
+// The home designer's house (house.hpp), without the game: a design's text round trip, the limits a
+// wing and a porch keep to (the ground is levelled for them), where the wing's doorway goes, what
+// houseCovers counts as under the roofs, and the mesh staying inside the levelled ground.
+// Build and run: tests/house_test.sh
+#include "../house.hpp"
+#include <cstdio>
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
+
+int main() {
+  {  // text: 18 fields round trip; the old 13 still read (no wing, no porch)
+    HouseDesign g; g.w = 7.8f; g.d = 6.f; g.wing = 2; g.wingW = 2.6f; g.wingD = 4.4f; g.porch = 1; g.porchD = 1.6f; g.wallCol = 4;
+    g = houseDesignClamp(g);
+    HouseDesign r; CHECK(parseHouseDesign(houseDesignText(g).c_str(), r));
+    CHECK(houseDesignText(r) == houseDesignText(g) && r.wing == 2 && r.porch == 1);
+    HouseDesign o = g; CHECK(parseHouseDesign("8.50,6.80,2.90,2.40,1.50,2,3,2,2,1,5,3,4", o));
+    CHECK(o.wing == 0 && o.porch == 0 && o.w == 8.5f && o.roofCol == 4);
+    CHECK(!parseHouseDesign("8.5,6.8", o));
+  }
+  {  // the village's houses: no extensions
+    for (uint32_t s = 0; s < 64; ++s) { const HouseInfo hi = houseDesign(s).info(); CHECK(!hi.wing && !hi.porch); }
+  }
+  {  // a wing and a porch stay on the levelled ground, whatever is asked; the doorway clears the bed and the chest
+    for (int wing = 1; wing <= 2; ++wing)
+      for (float w = 4.f; w <= 10.f; w += 0.7f)
+        for (float d = 3.5f; d <= 8.f; d += 0.6f)
+          for (float ww = 1.f; ww <= 6.f; ww += 1.3f)
+            for (float wd = 2.f; wd <= 8.f; wd += 1.5f) {
+              HouseDesign g; g.w = w; g.d = d; g.wing = wing; g.wingW = ww; g.wingD = wd; g.porch = 2; g.porchD = 3.f;
+              g = houseDesignClamp(g);
+              const HouseInfo hi = g.info();
+              CHECK(g.w * 0.5f + g.wingW <= kHomeReachX + 1e-4f && g.wingW >= 2.4f - 1e-4f && g.wingD <= g.d + 1e-4f && g.wingD >= 3.f - 1e-4f);
+              CHECK(g.d * 0.5f + g.porchD <= kHomeReachZ + 1e-4f && g.porchD >= 1.2f - 1e-4f);
+              const float D = g.d * 0.5f, t = kHouseWall;
+              CHECK(hi.wingDoorZ - 0.45f >= -D + t + (wing == 1 ? 1.1f : 0.7f) - 1e-4f);  // (the bed, left; the chest, right)
+              CHECK(hi.wingDoorZ + 0.45f <= -D + g.wingD - t + 1e-4f);                     // inside the wing
+            }
+  }
+  {  // what's under the roofs
+    HouseDesign g; g.w = 6.f; g.d = 5.f; g.wing = 1; g.wingW = 3.f; g.wingD = 3.6f; g.porch = 1; g.porchD = 1.6f; g.doorX = 0.f;
+    const HouseInfo hi = houseDesignClamp(g).info();
+    CHECK(houseCovers(hi, 0.f, 0.f));
+    CHECK(houseCovers(hi, -4.5f, -1.5f) && !houseCovers(hi, 4.5f, -1.5f));  // the wing's on the left
+    CHECK(!houseCovers(hi, -4.5f, 2.f));                                      // (it's against the back: not out front)
+    CHECK(houseCovers(hi, 0.5f, 3.f) && !houseCovers(hi, 0.5f, 4.5f));       // the porch, before the door
+    CHECK(!houseCovers(hi, 2.9f, 3.f));                                       // (by the door: not the full width)
+  }
+  {  // the mesh: inside the levelled ground (the roofs' overhangs a little past the walls)
+    MaterialSet ms;
+    HouseDesign g; g.w = 9.f; g.d = 7.4f; g.wing = 2; g.wingW = 9.f; g.wingD = 9.f; g.porch = 2; g.porchD = 9.f; g.chimney = 2; g.floor = 2;
+    g = houseDesignClamp(g);
+    const HouseMats hm = makeHouseMats(g, ms);
+    const std::vector<Tri> tris = buildHouse(g, hm);
+    float maxX = 0.f, maxZ = 0.f, minZ = 0.f;
+    for (const Tri &tr : tris) for (V3 v : {tr.v0, tr.v1, tr.v2}) { maxX = std::max(maxX, std::fabs(v.x)); maxZ = std::max(maxZ, v.z); minZ = std::min(minZ, v.z); }
+    CHECK(!tris.empty() && maxX <= kHomeReachX + 0.31f && maxZ <= kHomeReachZ + 0.21f && -minZ <= kHomeMaxD * 0.5f + 0.46f);
+    const size_t plain = buildHouse(houseDesignClamp(HouseDesign{}), hm).size();
+    CHECK(tris.size() > plain);  // (the wing and the porch add to it)
+  }
+  printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+  return fails ? 1 : 0;
+}

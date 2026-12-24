@@ -132,8 +132,16 @@ main.cpp's `applyHomeDesign` then:
   (`NpcCrowd::setHomeDoor`, `WalkGrid::rebuildBox`).
 
 The terrain is not rebuilt. The home's pad (`TerrainPad::lx, lz`) is levelled and sunk at startup
-for the largest design (`kHomeMaxW` x `kHomeMaxD`). Inside the walls, `inHomeFoot` (scene.hpp)
-keeps grass out and the ground bare.
+as far as any design reaches (`kHomeReachX`, `kHomeReachZ`: a wing or a porch). Inside the walls,
+`inHomeFoot` (scene.hpp) keeps grass out and the ground bare.
+
+**Extensions** (house stage 2). A wing and a porch are part of `HouseInfo` (`wing`, `wingDoorZ`,
+`porch`...), so whatever asks "is this under the house?" (`houseCovers`: rain, the yard) sees them.
+The main roof leaves out its overhang where the wing's roof or the porch's lean-to meets it, so no
+two pieces overlap (the parity baker needs that). The wing is a second room: main.cpp's
+`homeRooms` (`roomAt`, `inHomeWorld`) is the inside for furniture you place, guests' seats, pets
+and the walk home, and `WorldState::homeWX..homeWHD` adds it to the light picking box.
+`tests/house_test.sh` checks a design's limits, its text form and the mesh's reach.
 
 **Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
 scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels

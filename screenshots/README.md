@@ -183,6 +183,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 165_moon_spirit.png | The moon meadow on a clear night: Lune, the moon spirit, takes herbs and teaches sweet dreams |
 | 166_settings.png | The Settings menu: render resolution, game resolution (selected: 1920x1080, with its pros and cons) and windowed or fullscreen |
 | 167_home_designer.png | The home designer (H at the workbench): your house rebuilt live as wider and deeper, white walls, ebony timber and a slate roof, the door moved left; the cost in green since the bag has it |
+| 168_home_extensions.png | Your house with a wing (a lower room on the side, its own roof) and a full-width porch (a deck, posts, a lean-to roof), at golden hour beside a neighbour's house |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

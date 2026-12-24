@@ -161,7 +161,8 @@ SHOTS=(
   "164_wind_spirit|SAVE=screenshots/fixtures/wind_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
   "165_moon_spirit|SAVE=screenshots/fixtures/moon_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
   "166_settings|SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1 PVC_RENDER_SCALE=0.8 PVC_DUMP_FRAMES=60"
-  "167_home_designer|SAVE=screenshots/fixtures/design_save.txt PVC_DESIGNER=10 PVC_HOMEDESIGN=8.1,6.4,2.8,2.1,-1.2,2,3,1,1,2,4,2,1 PVC_DUMP_FRAMES=60"
+  "167_home_designer|SAVE=screenshots/fixtures/design_save.txt PVC_DESIGNER=15 PVC_HOMEDESIGN=8.1,6.4,2.8,2.1,-1.2,2,3,1,1,2,4,2,1 PVC_DUMP_FRAMES=60"
+  "168_home_extensions|PVC_GAME=0 PVC_TIME=17.6 PVC_HOMEDESIGN=8.1,6.4,2.8,2.1,-1.2,2,3,1,1,2,4,2,1,2,2.6,4.4,2,1.6 PVC_CAM=-18.5,6.2,29.5,32,-8 PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

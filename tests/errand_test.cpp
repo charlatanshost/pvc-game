@@ -3233,6 +3233,7 @@ int main() {
         c = homeBuildCost(46.f, 30.f, true, false, 0, 0); CHECK(c.n[0] == 2 && c.n[1] == 0);  // smaller: just the work
         c = homeBuildCost(30.f, 30.f, true, true, 0, 2); CHECK(c.n[1] == 6);   // a chimney and flagstones
         c = homeBuildCost(20.f, 67.f, true, true, 0, 2); CHECK(c.n[0] <= kBagMax && c.n[1] <= kBagMax);
+        c = homeBuildCost(30.f, 30.f, true, false, 0, 0, true); CHECK(c.n[0] == 5 && c.n[1] == 0);  // a porch: 3 firewood more
         Village v; v.bag.assign(size_t(kItemKinds), 0); c = homeBuildCost(30.f, 46.f, true, false, 0, 0);
         CHECK(!v.canMake(c)); v.bag[size_t(kItemFirewood)] = 5; v.bag[size_t(kItemStone)] = 2; CHECK(v.canMake(c));
         v.use(c); CHECK(v.bag[size_t(kItemFirewood)] == 0 && v.bag[size_t(kItemStone)] == 0); }

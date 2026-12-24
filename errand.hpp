@@ -364,9 +364,10 @@ struct Recipe { int in[3], n[3]; const char *words; };  // words: the ingredient
 // Rebuilding your home (the workbench's home designer): colors are free. A new shape costs two firewood,
 // more of it and stone for every extra square meter of floor, stone for a new chimney or flagstones and
 // wood for floorboards (each at most a bagful).
-inline Recipe homeBuildCost(float area0, float area1, bool reshaped, bool chimneyAdded, int floor0, int floor1) {
+// A new porch: 3 firewood more.
+inline Recipe homeBuildCost(float area0, float area1, bool reshaped, bool chimneyAdded, int floor0, int floor1, bool porchAdded = false) {
   const float grow = std::max(0.f, area1 - area0);
-  int wood = reshaped ? 2 + int(std::ceil(grow / 6.f)) : 0, stone = int(std::ceil(grow / 8.f));
+  int wood = reshaped ? 2 + int(std::ceil(grow / 6.f)) + (porchAdded ? 3 : 0) : 0, stone = int(std::ceil(grow / 8.f));
   if (floor1 == 1 && floor0 != 1) wood += 2;
   if (floor1 == 2 && floor0 != 2) stone += 3;
   if (chimneyAdded) stone += 3;
