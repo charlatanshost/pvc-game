@@ -233,7 +233,10 @@ SVGF-style, all per-pixel kernels:
 2. **Temporal:** reproject each pixel into the previous camera and check that the history belongs
    to the same surface (world position and normal). Then blend, tracking luminance moments to get the variance.
    History is capped at 12 frames while animating and 64 when paused.
-   Points on a character (the G-buffer's `who`) first move to where they were last frame (motion vectors, below).
+   Points on a character (the G-buffer's `who`) first move to where they were last frame (the G-buffer's `prev`; motion vectors, below).
+   Grass blades and flowers (materials 13, 16) are tagged `who = -2` (`WavefrontPT::grassUp`): the history test judges
+   them by the ground's up and skips the normal compare, since with each blade's own normal the same-surface check failed
+   on nearly every camera move. The spatial filter still stops at the blade's own normal, so blades stay sharp.
 3. **Spatial:** 5 a-trous passes (step 1, 2, 4, 8, 16) with edge stops on normal, plane distance and
    luminance relative to the noise. The first pass's output feeds the history.
    Glossy pixels get only the first passes, so reflections stay sharp.
@@ -254,9 +257,13 @@ the internal resolution (`buildRenderTargets` in main.cpp; U recreates them), an
    - **Motion vectors** (denoiser and upscaler): a point on a character is first carried to where it was last frame
      (`characterPrevPoint`): rigid, from the body's position and facing now and then (`CharacterSDF::prevPos`, `prevCosY`, `prevSinY`).
      The player's are kept in main.cpp; the NPCs' per NPC in npc.hpp, because the draw slots are re-sorted by distance every frame.
-     Limbs swinging within the body are left to the same-surface tolerance.
+     MakeHuman bodies are exact, limbs and all: `HumanGPU::keepPrev` copies the posed triangles to `prev` before each pose
+     (every drawn body, every frame), `traceMeshInline` returns the hit triangle and barycentrics (`MeshHitInfo::tri`, `bu`, `bv`),
+     and `humanHit`'s `prevOut` puts that spot of last frame's triangle out by last frame's place and facing. `npcHit` keeps
+     the offset per camera ray (`hitDel_`; `x >= 1e29`: rigid), and `shade` writes the G-buffer's `prev` (a pixel's own point
+     unless it's a character's). The SDF figures stay rigid.
 4. **Clamp and blend:**
-   - The history is clipped to the min/max of the near current samples; whatever it remembers that isn't there now is ghosting.
+   - The history is clipped to the min/max of the near current samples; whatever it remembers that isn't there now is ghosting. (`vclip` > 0 narrows it to mean +- that many spreads; off by default, see FINDINGS.)
    - Blend weight is 1/frames, capped at 12 frames while animating and 32 when paused, halved on heavy clipping.
 5. **Sharpen:** contrast-adaptive, limited to the neighborhood range so it can't ring. It runs after the history is stored, so it never feeds back.
 

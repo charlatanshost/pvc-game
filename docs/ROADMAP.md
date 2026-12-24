@@ -187,6 +187,10 @@ More character detail comes later.
    - First step, either way: a device-selection option (which Level Zero device renders), so the current single-device renderer can run and be measured on the new card. The 1550 shows up as two devices (one per stack) in the driver's default flat mode.
    - Split-frame path tracing: every device traces interleaved tiles of each frame with its own copy of the world (terrain, bakes, BVH, per-frame `gWorld`); one device gathers the halves and runs denoise, upscale and post. A half frame is a few MB, fine over PCIe; Xe Link (or the 1550's stack link) matters once more is exchanged (denoiser halos per pass, shared NPC bakes). Expect about 1.7-1.9x on the path-tracing stages; alternate-frame rendering would break the temporal history.
    - A device of its own for the rest: the language model (much faster than the CPU's ~1 s a line, and room for a bigger model), NPC bakes, the walk grid and path searches.
+11. **Image quality in play** (started 2026-12-23)
+   - Done: a Settings menu with render resolution (50/67/80% upscaled or native, with pros and cons and the measured frame rate); exact motion for MakeHuman bodies; grass keeps its history while the camera moves (FINDINGS.md "Noise in motion").
+   - Next: ReSTIR DI for night lights (lamps, windows, fires), so lit areas at night are less grainy; then pick the default resolution.
+   - Ideas: a sheen/specular lobe for non-metals, skin softening, hair shading, lamp-lit fog, rain puddles and lightning, a night sky (Milky Way, aurora), depth of field, water refraction and caustics, a high-quality screenshot mode with OIDN.
 
 ## Known limitations and ideas
 

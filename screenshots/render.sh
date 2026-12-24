@@ -160,6 +160,7 @@ SHOTS=(
   "163_mountain_spirit|SAVE=screenshots/fixtures/mountain_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
   "164_wind_spirit|SAVE=screenshots/fixtures/wind_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
   "165_moon_spirit|SAVE=screenshots/fixtures/moon_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=1 PVC_DUMP_FRAMES=150"
+  "166_settings|SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_RENDER_SCALE=0.8 PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

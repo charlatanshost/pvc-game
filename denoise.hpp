@@ -23,7 +23,9 @@ struct GBufferView {
   V3 *fog = nullptr;         // light scattered by fog/haze in front of the hit (sum over samples; part of radiance).
                              // Kept out of the albedo demodulation: divided by a textured albedo and
                              // filtered, it would come back with the texture's pattern stamped on it.
-  int *who = nullptr;        // character seen (characterRef index), -1 none: its history follows the body
+  int *who = nullptr;        // character seen (characterRef index), -1 none, -2 grass/flowers: its history follows the body
+  V3 *prev = nullptr;        // where each pixel's point was last frame (its own place, unless a character's: then where that
+                             // spot of the body was, swinging limbs and all; the MakeHuman bodies' exactly, from last frame's triangles)
 };
 
 // true unless x is inf or NaN (exponent bits all set); safe under -ffast-math
@@ -45,6 +47,7 @@ class Denoiser {
     gloss_ = sycl::malloc_device<float>(n_, q_);
     fog_ = sycl::malloc_device<V3>(n_, q_);
     who_ = sycl::malloc_device<int>(n_, q_);
+    prev_ = sycl::malloc_device<V3>(n_, q_);
     q_.memset(who_, 0xff, sizeof(int) * n_);
     q_.memset(fog_, 0, sizeof(V3) * n_);
     out = sycl::malloc_device<V3>(n_, q_);
@@ -54,11 +57,12 @@ class Denoiser {
     q_.wait();
     for (int k = 0; k < 2; ++k)
       for (void *p : {(void *)pos_[k], (void *)nrm_[k], (void *)z_[k], (void *)hist_[k], (void *)mom_[k], (void *)tmp_[k]}) sycl::free(p, q_);
-    for (void *p : {(void *)alb_, (void *)gloss_, (void *)fog_, (void *)who_, (void *)out}) sycl::free(p, q_);
+    for (void *p : {(void *)alb_, (void *)gloss_, (void *)fog_, (void *)who_, (void *)prev_, (void *)out}) sycl::free(p, q_);
   }
 
   // Where the path tracer writes this frame's G-buffer.
-  GBufferView gbuffer() const { return {pos_[cur_], nrm_[cur_], z_[cur_], alb_, gloss_, fog_, motion ? who_ : nullptr}; }
+  GBufferView gbuffer() const { return {pos_[cur_], nrm_[cur_], z_[cur_], alb_, gloss_, fog_, motion ? who_ : nullptr, motion ? prev_ : nullptr}; }
+  bool showHist = false;  // test view (PVC_SHOWHIST=1): each pixel's history length, red none .. green full
   bool motion = true;  // characters' motion vectors (PVC_MOTION=0: off, history from where the body is now)
 
   // radiance: per-pixel SUM of spp samples. Result (linear HDR) in `out`.
@@ -68,12 +72,14 @@ class Denoiser {
     const int c = cur_, p = cur_ ^ 1;
     V3 *pos = pos_[c], *nrm = nrm_[c], *ppos = pos_[p], *pnrm = nrm_[p], *alb = alb_, *fogB = fog_;
     const int *whoB = motion ? who_ : nullptr;
+    const V3 *prevB = motion ? prev_ : nullptr;
     float *z = z_[c], *pz = z_[p], *gloss = gloss_;
     sycl::float4 *hist = hist_[c], *phist = hist_[p], *t0 = tmp_[0], *t1 = tmp_[1];
     sycl::float2 *mom = mom_[c], *pmom = mom_[p];
     const float inv = 1.f / float(spp);
     const bool reset = resetHistory;
     const Camera pc = prevCam;
+    const bool showHist = this->showHist;
 
     // ---- temporal accumulation -------------------------------------------
     sycl::event first = q_.parallel_for(tiles(h, w), [=](sycl::nd_item<2> it) {
@@ -89,7 +95,10 @@ class Denoiser {
         // project this pixel's surface point into the previous camera
         V3 P = pos[i], N = nrm[i];
         // a character's point: where it was last frame (it moved with the body)
-        if (int who = whoB ? whoB[i] : -1; who >= 0) { P = characterPrevPoint(who, P); N = characterPrevDir(who, N); }
+        const int who = whoB ? whoB[i] : -1;
+        if (who >= 0) { P = prevB ? prevB[i] : characterPrevPoint(who, P); N = characterPrevDir(who, N); }
+        const bool grass = who == -2;  // grass and flowers: each frame lands on another blade; judge by the ground
+        if (grass) N = V3{0, 1, 0};
         float cp = sycl::cos(pc.pitch);
         V3 f{sycl::sin(pc.yaw) * cp, sycl::sin(pc.pitch), sycl::cos(pc.yaw) * cp};
         V3 r = norm(cross(V3{0, 1, 0}, f)), up = cross(f, r);
@@ -108,7 +117,7 @@ class Denoiser {
             if (!(pz[j] > 0.f)) continue;
             V3 dp = ppos[j] - P;
             if (sycl::fabs(dot(dp, N)) > tol || dot(dp, dp) > 16.f * tol * tol) continue;  // other surface
-            if (dot(pnrm[j], N) < 0.9f) continue;
+            if (!grass && dot(pnrm[j], N) < 0.9f) continue;
             float wt = ((k & 1) ? fx : 1.f - fx) * ((k >> 1) ? fy : 1.f - fy);
             sycl::float4 hh = phist[j]; sycl::float2 mm = pmom[j];
             hc = hc + V3{hh.x(), hh.y(), hh.z()} * wt; hlen += hh.w() * wt;
@@ -205,6 +214,7 @@ class Denoiser {
       sycl::float4 c = fin[i];
       V3 a = alb[i];
       o[i] = (z[i] > 0.f ? mul(V3{c.x(), c.y(), c.z()}, a) : V3{c.x(), c.y(), c.z()}) + fogB[i] * inv;  // sky stored undemodulated
+      if (showHist) { const float l = hist[i].w() / sycl::fmax(maxHistory, 1.f); o[i] = V3{1.f - l, l, 0.f}; }  // (test view: red no history .. green full)
     });
     cur_ ^= 1;
     lastEv_ = last;
@@ -225,6 +235,6 @@ class Denoiser {
   int cur_ = 0;
   V3 *pos_[2], *nrm_[2]; float *z_[2];
   sycl::float4 *hist_[2], *tmp_[2]; sycl::float2 *mom_[2];
-  V3 *alb_; float *gloss_; V3 *fog_; int *who_;
+  V3 *alb_; float *gloss_; V3 *fog_; int *who_; V3 *prev_;
   sycl::event lastEv_;
 };

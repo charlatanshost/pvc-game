@@ -37,7 +37,7 @@ struct Tri {
 };
 
 // What a mesh hit returns for shading.
-struct MeshHitInfo { V3 n; float tu, tv; int mat; };
+struct MeshHitInfo { V3 n; float tu, tv; int mat; int tri = -1; float bu = 0.f, bv = 0.f; };  // (tri, bu, bv: which triangle and where in it)
 
 static inline void triUV(const Tri &t, float u, float v, float &tu, float &tv) {
   float w = 1.f - u - v;
@@ -484,6 +484,7 @@ static inline bool traceMeshInline(const MeshView &m, V3 ro, V3 rd, float &tBest
   }
   if (hitTri < 0) return false;
   hit = meshHitInfo(m.tris[hitTri], hu, hv, m.mats);
+  hit.tri = hitTri; hit.bu = hu; hit.bv = hv;
   return true;
 }
 

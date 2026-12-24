@@ -236,6 +236,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/164_wind_spirit.png"><img src="screenshots/thumbs/164_wind_spirit.jpg" alt="On Sunrise Hill on a cloudy night, Skye, a white-haired spirit with dragonfly wings, teaches the spell tailwind"></a><br><sub><b>Skye, the wind spirit:</b> on Sunrise Hill on blowy nights; flowers or berries, learn tailwind (run faster for two minutes), and as her friend the wind stays at your back</sub></td>
 <td><a href="screenshots/life_sim/165_moon_spirit.png"><img src="screenshots/thumbs/165_moon_spirit.jpg" alt="In a moonlit meadow ringed by pines, Lune, a silver-skinned spirit in a dark kimono, teaches the spell sweet dreams"></a><br><sub><b>Lune, the moon spirit:</b> in an open meadow on clear nights; herbs or mushrooms, learn sweet dreams (villagers wake happy), and as his friend you dream of what someone would love</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/166_settings.png"><img src="screenshots/thumbs/166_settings.jpg" alt="The Settings menu over the village meadow: render resolution set to 80% with upscaling, with what it traces and its pros and cons"></a><br><sub><b>Settings:</b> pick the render resolution (50, 67 or 80% upscaled, or native) with its pros and cons and the frame rate you just had; kept in saves/settings.txt</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

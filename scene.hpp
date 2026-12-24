@@ -419,7 +419,7 @@ static inline bool npcMarch(V3 ro, V3 rd, float tMax, float &tHit, int &who) {
 // The player's MakeHuman body (human.hpp), when on: the ray in character space through its own
 // BVH (hair, brows and lashes are alpha cutouts). Out: the hit distance, the world normal (normal
 // maps applied) and the surface.
-static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, SurfaceProps *surf, bool any, int *whoOut = nullptr) {
+static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, SurfaceProps *surf, bool any, int *whoOut = nullptr, V3 *prevOut = nullptr) {
   const WorldState &w = gWorld.get();
   bool got = false; float t = tMax; int slot = -1, gotWho = 0; MeshHitInfo h{}; V3 ldHit{0, 0, 1};
 #pragma unroll 1
@@ -451,6 +451,13 @@ static inline bool humanHit(V3 ro, V3 rd, float tMax, float &tHit, V3 &nOut, Sur
   const bool back = dot(n, ldHit) > 0.f;
   if (back) n = n * -1.f;  // (two-sided: hair cards, the inside of a sleeve)
   nOut = {ch.cosY * n.x + ch.sinY * n.z, n.y, -ch.sinY * n.x + ch.cosY * n.z};
+  if (prevOut) {  // where this point was last frame: the same spot of last frame's triangle, out by last frame's place and facing
+    if (hv.prev && h.tri >= 0) {
+      const TriPos a = hv.prev[h.tri];
+      const V3 lp = a.v0 + a.e1 * h.bu + a.e2 * h.bv;
+      *prevOut = ch.prevPos + V3{ch.prevCosY * lp.x + ch.prevSinY * lp.z, lp.y, -ch.prevSinY * lp.x + ch.prevCosY * lp.z};
+    } else *prevOut = characterPrevPoint(hv.who, ro + rd * t);
+  }
   if (surf) {
     *surf = evalMaterial(MaterialView{hv.mats, hv.texs, hv.texels}, h.mat, h.tu, h.tv);
     if (back && h.mat == hv.skinMat) { surf->albedo = V3{0.1f, 0.025f, 0.025f}; surf->roughness = 0.6f; surf->emissive = V3{0, 0, 0}; }  // (inside the mouth)

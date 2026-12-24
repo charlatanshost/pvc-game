@@ -95,6 +95,7 @@ class WavefrontPT {
     hitN_ = sycl::malloc_device<V3>(n_, q_);
     hitUV_ = sycl::malloc_device<sycl::float2>(n_, q_);
     hitMM_ = sycl::malloc_device<int>(n_, q_);
+    hitDel_ = sycl::malloc_device<V3>(n_, q_);
     charAlb_ = sycl::malloc_device<V3>(n_, q_);
     perm_ = sycl::malloc_device<int>(n_, q_);
     bins_ = sycl::malloc_device<int>(2 * kSortBins, q_);
@@ -113,7 +114,7 @@ class WavefrontPT {
   ~WavefrontPT() {
     q_.wait();
     for (int k = 0; k < 2; ++k) { sycl::free(rayO_[k], q_); sycl::free(rayD_[k], q_); sycl::free(rayPid_[k], q_); }
-    for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)charAlb_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
+    for (void *p : {(void *)hitT_, (void *)hitMat_, (void *)hitN_, (void *)hitUV_, (void *)hitMM_, (void *)hitDel_, (void *)charAlb_, (void *)thr_, (void *)rng_, (void *)spec_, (void *)shO_,
                     (void *)shD_, (void *)shPid_, (void *)shC_, (void *)shT_, (void *)radiance, (void *)counts_, (void *)shMap_, (void *)perm_, (void *)bins_})
       sycl::free(p, q_);
     for (float *p : farMap_) if (p) sycl::free(p, q_);
@@ -183,6 +184,8 @@ class WavefrontPT {
   }
 
   V3 *radiance = nullptr;
+  bool grassUp = true;      // grass's G-buffer normal: the ground's up (PVC_GRASSUP=0: the blade's own)
+  bool delValid_ = false;   // hitDel_ written this frame's camera rays (npcHit ran)
   bool matSort = false;     // experiment (PVC_MATSORT=1): shade rays grouped by material, see FINDINGS
   bool atmosphere = false;  // open world: valley fog + light shafts (sky.valley / sky.shaft)
   const float *sunShadowMap() const { return shMap_; }
@@ -452,10 +455,12 @@ class WavefrontPT {
 
   // NPCs (see npcMarch): rays that pass the crowd's sphere march its grids up to the current hit.
   void npcHit(int cur, const int *cnt, int bounce) {
-    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_, *ca = charAlb_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
+    V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_, *ca = charAlb_, *hdel = hitDel_; float *ht = hitT_; int *hm = hitMat_, *hmm = hitMM_;
     sycl::float2 *huv = hitUV_;
     size_t n = n_;
     float range = bounce == 0 ? limits.primaryRange : limits.bounceRange;
+    const bool wantDel = bounce == 0;  // (only the camera rays' motion is used: the G-buffer's)
+    delValid_ = wantDel;
     rec(11, q_.parallel_for(launch(), [=](sycl::nd_item<1> it) {
       size_t i = it.get_global_id(0);
       if (i >= n || int(i) >= *cnt) return;
@@ -463,12 +468,14 @@ class WavefrontPT {
       float th; int who;
       float tEnd = hm[i] >= 0 ? ht[i] : range;
       ca[i] = V3{-1.f, 0.f, 0.f};  // (not a MakeHuman body's: charSurface shades it; the bodies' hits set their albedo)
+      if (wantDel) hdel[i] = V3{1e30f, 0.f, 0.f};  // (rigid, unless a body below says where)
       if (npcMarch(ro, rd, tEnd, th, who)) {
         ht[i] = th; hm[i] = 7; hmm[i] = who; tEnd = th;
         hn[i] = characterNormal(characterRef(who), ro + rd * th);
       }
       V3 nH; SurfaceProps sH; int hw = 0;  // MakeHuman bodies (human.hpp), when on: the surface here (charSurface skips it)
-      if (humanHit(ro, rd, tEnd, th, nH, &sH, false, &hw)) { ht[i] = th; hm[i] = 7; hmm[i] = hw; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.emissive.x > 0.f ? -sH.emissive.x : sH.metallic, sH.roughness}; }  // (a glow: as a negative metallic)
+      V3 pv;
+      if (humanHit(ro, rd, tEnd, th, nH, &sH, false, &hw, wantDel ? &pv : nullptr)) { if (wantDel) hdel[i] = pv - (ro + rd * th); ht[i] = th; hm[i] = 7; hmm[i] = hw; hn[i] = nH; ca[i] = sH.albedo; huv[i] = {sH.emissive.x > 0.f ? -sH.emissive.x : sH.metallic, sH.roughness}; }  // (a glow: as a negative metallic)
     }));
   }
   void shadowNpc(const int *cnt) {
@@ -679,6 +686,8 @@ class WavefrontPT {
   void shade(int cur, int nxt, int bounce, const int *cnt, int *nextCnt, int *shadowCnt, float t, MeshView mesh, GBufferView gb) {
     V3 *o = rayO_[cur], *d = rayD_[cur], *hn = hitN_; float *ht = hitT_; int *hm = hitMat_; int *pidQ = rayPid_[cur];
     sycl::float2 *huv = hitUV_; int *hmm = hitMM_; V3 *ca = charAlb_;
+    const V3 *hdel = delValid_ && bounce == 0 ? hitDel_ : nullptr;
+    const bool grassUp = this->grassUp;
     V3 *no = rayO_[nxt], *nd = rayD_[nxt]; int *npid = rayPid_[nxt];
     V3 *so = shO_, *sd = shD_, *sc = shC_; int *spid = shPid_; float *stm = shT_;
     V3 *thrA = thr_, *rad = radiance; uint32_t *rngA = rng_; int *specA = spec_;
@@ -732,9 +741,15 @@ class WavefrontPT {
             // denoiser pass (spreading black areas), so store a safe one. Under
             // -ffast-math a compare is the reliable test: NaN fails it at run time.
             bool okN = dot(nn, nn) > 0.5f;
-            gb.pos[pid] = p; gb.n[pid] = okN ? nn : V3{0, 1, 0}; gb.z[pid] = ht[i];
+            // grass blades and flowers (13, 16) face every way: next frame the same pixel lands on another
+            // blade, and with its own normal the denoiser threw the history away (grainy meadows whenever the
+            // camera moved). They are tagged who = -2: the denoiser's history test then uses the ground's up
+            // and ignores the blade normal, while the spatial filter keeps the blade's own (blades stay sharp).
+            const V3 gn = !okN ? V3{0, 1, 0} : nn;
+            gb.pos[pid] = p; gb.n[pid] = gn; gb.z[pid] = ht[i];
             gb.alb[pid] = sp.albedo; gb.gloss[pid] = sp.metallic * (1.f - sp.roughness);
-            if (gb.who) gb.who[pid] = mat == 7 ? hmm[i] : -1;
+            if (gb.who) gb.who[pid] = mat == 7 ? hmm[i] : (mat == 13 || mat == 16) && grassUp ? -2 : -1;
+            if (gb.prev) gb.prev[pid] = mat != 7 ? p : hdel && hdel[i].x < 1e29f ? p + hdel[i] : characterPrevPoint(hmm[i], p);
           }
           // aerial perspective: fog between the camera and the first hit
           const SkyState &sk = gWorld.get().sky;
@@ -899,6 +914,7 @@ class WavefrontPT {
   V3 *rayO_[2], *rayD_[2];
   int *rayPid_[2];
   float *hitT_; int *hitMat_; V3 *hitN_;
+  V3 *hitDel_;  // character hits (npcHit): where the hit point was last frame, less where it is; x >= 1e29: the body's rigid motion
   sycl::float2 *hitUV_; int *hitMM_;  // mesh hits: texture coords and material index; character hits: (metallic, roughness) and which
   V3 *charAlb_;                       // character hits: albedo (charSurface)
   int *perm_ = nullptr, *bins_ = nullptr;   // matSort: sorted queue order, bin counts + offsets

@@ -23,9 +23,10 @@ Pick a window that fits your screen (the title bar needs some room too).
 
 **Temporal upscaling** is on automatically for windows above about 1.3 megapixels:
 - The path tracer renders at 67% of the window's width and height. The upscaler rebuilds full resolution over several frames from sub-pixel-jittered samples, then sharpens lightly.
-- It looks nearly identical to native and smooths jagged edges, at about half the cost.
+- Standing still it looks nearly identical to native and smooths jagged edges, at about half the cost. While the camera moves, fine detail (grass, roof tiles, faces) goes soft and smudgy.
+- **Settings** (in the title and pause menus) chooses the render resolution: 50%, 67% or 80% with upscaling, or 100% (no upscaling). Each choice says what it gains and costs, how many pixels it traces for your window, and how fast play just ran. The choice applies at once and is kept in `saves/settings.txt` (test runs with `PVC_DUMP` ignore that file unless `PVC_SETTINGS` names one; `PVC_AUTOSCALE=n` picks the next choice on frame n).
 - Press U to compare with native.
-- `PVC_RENDER_SCALE=0.5` is faster; `PVC_RENDER_SCALE=1` turns it off.
+- `PVC_RENDER_SCALE` overrides the setting: `0.5` is faster, `1` turns upscaling off.
 
 | Window | Native | Upscaled 0.67 (default) | Upscaled 0.5 |
 |---|---|---|---|
@@ -140,7 +141,13 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_BAKE` | `128` | SDF bake resolution per model; `0` turns baking off (no props, no model collision) |
 | `PVC_MESH_BACKEND` | `embree` | `bvh` starts on our own BVH instead of hardware RT |
 | `PVC_DENOISE` | `1` | `0` starts with the denoiser off |
-| `PVC_RENDER_SCALE` | `0.67` above ~1.3 Mpixels, else `1` | internal render resolution as a fraction of the window (0.4–1); below 1 turns on temporal upscaling |
+| `PVC_RENDER_SCALE` | the Settings choice, else `0.67` above ~1.3 Mpixels, else `1` | internal render resolution as a fraction of the window (0.4–1); below 1 turns on temporal upscaling |
+| `PVC_AUTOTURN` | off | test: the camera turns at this many radians a second, to see noise in motion (paused test images average many frames and hide it) |
+| `PVC_SHOWHIST` | off | test: the denoiser shows each pixel's history instead of the image (red none, green full) |
+| `PVC_MAXHIST`, `PVC_UPHIST` | `12` | test: frames the denoiser and the upscaler average while the game runs (paused: 64 and 32) |
+| `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
+| `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
+| `PVC_VCLIP` | `0` | upscaler variance clipping width (e.g. `1.25`); off by default (no less flicker, softer) |
 | `PVC_GI` | `probe0` in the open world | bounce light from a grid of light probes instead of tracing diffuse bounces (faster in the woods and by buildings, see FINDINGS); `off` traces every bounce as before; `probe1` takes the probes' light only from the second bounce on (slower) |
 | `PVC_GAME` | `1` | `0`: no game, free-flying camera (used for benchmarks) |
 | `PVC_SPP` | `1` | samples per pixel per frame |

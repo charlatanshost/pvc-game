@@ -52,6 +52,7 @@ class Upscaler {
     const V3 *pos = g.pos; const float *z = g.z;
     const Camera c = cam, pc = prevCam;
     const bool noHistory = reset || first_;
+    const float vclip = this->vclip;
     first_ = false;
     sycl::nd_range<2> r{{size_t((h + 7) / 8 * 8), size_t((w + 31) / 32 * 32)}, {8, 32}};
     sycl::event e = q_.parallel_for(r, [=](sycl::nd_item<2> it) {
@@ -62,6 +63,7 @@ class Upscaler {
       int bx = int(sycl::floor(cx - jx)), by = int(sycl::floor(cy - jy));
       V3 sum{0, 0, 0}; float wsum = 0.f;
       V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+      V3 m1{0, 0, 0}, m2{0, 0, 0}; float mn = 0.f;  // the near samples' mean and spread (variance clipping)
       float zClose = 1e30f; int closest = -1;
       for (int dy = -1; dy <= 2; ++dy)
         for (int dx = -1; dx <= 2; ++dx) {
@@ -73,11 +75,18 @@ class Upscaler {
           float lum = 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z;
           wt /= 1.f + lum;                                                  // inverse-luminance weight
           sum = sum + v * wt; wsum += wt;
-          if (d2 < 2.25f) { lo = vmin(lo, v); hi = vmax(hi, v); }          // clamp box: the near samples
+          if (d2 < 2.25f) { lo = vmin(lo, v); hi = vmax(hi, v); m1 = m1 + v; m2 = m2 + mul(v, v); mn += 1.f; }  // clamp box: the near samples
           float zz = z[j];
           if (d2 < 2.25f && zz > 0.f && zz < zClose) { zClose = zz; closest = int(j); }
         }
       V3 curC = sum * (1.f / sycl::fmax(wsum, 1e-8f));
+      if (vclip > 0.f && mn > 1.f) {  // variance clipping: the box shrunk to mean +- vclip spreads (inside the min/max), so a ghost
+        const V3 mu = m1 * (1.f / mn);  // whose color lies between the near samples' extremes still gets cut
+        const V3 va = vmax(V3{0, 0, 0}, m2 * (1.f / mn) - mul(mu, mu));
+        const V3 sg{sycl::sqrt(va.x), sycl::sqrt(va.y), sycl::sqrt(va.z)};
+        lo = vmax(lo, mu - sg * vclip); hi = vmin(hi, mu + sg * vclip);
+        lo = vmin(lo, curC); hi = vmax(hi, curC);  // (the pixel's own color always allowed)
+      }
 
       // ---- history
       sycl::float4 res{curC.x, curC.y, curC.z, 1.f};
@@ -86,7 +95,7 @@ class Upscaler {
         V3 P;
         if (closest >= 0) {
           P = pos[closest];
-          if (int who = g.who ? g.who[closest] : -1; who >= 0) P = characterPrevPoint(who, P);  // moved with the body
+          if (int who = g.who ? g.who[closest] : -1; who >= 0) P = g.prev ? g.prev[closest] : characterPrevPoint(who, P);  // moved with the body (its limbs too)
         }
         else P = c.pos + primaryDir(c, x + 0.5f, y + 0.5f, w, h) * 1e4f;
         float cp = sycl::cos(pc.pitch);
@@ -137,6 +146,7 @@ class Upscaler {
     return sharpen ? sharpenPass() : e;
   }
 
+  float vclip = 0.f;        // variance clipping, its width in spreads (PVC_VCLIP=1.25; 0: the min/max box). Measured: no less flicker, less sharp (FINDINGS)
   float sharpness = 0.35f;  // 0 = off
   bool sharpen = true;
 

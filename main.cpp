@@ -812,8 +812,19 @@ int main(int argc, char **argv) {
   // Path tracer + denoiser run at the internal resolution; with a render scale
   // below 1 the upscaler reconstructs the window resolution (U toggles).
   // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.
+  // The settings screen's choice (saves/settings.txt) wins over the default; PVC_RENDER_SCALE over both.
+  // Test runs (PVC_DUMP) read no settings file unless PVC_SETTINGS names one, so images don't depend on it.
+  const std::string settingsPath = getenv("PVC_SETTINGS") ? getenv("PVC_SETTINGS") : getenv("PVC_DUMP") ? std::string() : std::string("saves/settings.txt");
+  float savedScale = -1.f;
+  if (!settingsPath.empty())
+    if (FILE *f = fopen(settingsPath.c_str(), "r")) {
+      char key[64]; float v;
+      while (fscanf(f, "%63s %f", key, &v) == 2) if (!strcmp(key, "renderscale")) savedScale = v;
+      fclose(f);
+    }
   float renderScaleSetting = getenv("PVC_RENDER_SCALE") ? std::fmin(std::fmax(atof(getenv("PVC_RENDER_SCALE")), 0.4f), 1.f)
-                                                        : (W * H > 1300000 ? 0.67f : 1.f);
+                           : savedScale > 0.f ? std::fmin(std::fmax(savedScale, 0.4f), 1.f)
+                                              : (W * H > 1300000 ? 0.67f : 1.f);
   bool upscaleOn = renderScaleSetting < 0.999f;
   int RW = W, RH = H;
   std::unique_ptr<WavefrontPT> wf;
@@ -832,9 +843,12 @@ int main(int argc, char **argv) {
     wf = std::make_unique<WavefrontPT>(q, RW, RH);
     denoiser = std::make_unique<Denoiser>(q, RW, RH);
     denoiser->motion = !(getenv("PVC_MOTION") && atoi(getenv("PVC_MOTION")) == 0);
+    denoiser->showHist = getenv("PVC_SHOWHIST") != nullptr;
     upscaler = upscaleOn ? std::make_unique<Upscaler>(q, W, H, RW, RH) : nullptr;
+    if (upscaler && getenv("PVC_VCLIP")) upscaler->vclip = float(atof(getenv("PVC_VCLIP")));
     post = std::make_unique<PostFX>(q, W, H);
     wf->useEmbree = useRT;
+    wf->grassUp = !(getenv("PVC_GRASSUP") && atoi(getenv("PVC_GRASSUP")) == 0);
     wf->limits = marchLimits;
     // light probes (probes.hpp): diffuse bounce light from a probe grid, on by default in the open world.
     // PVC_GI=off traces every bounce; probe1 takes the probes' light only from the second hit on.
@@ -1503,7 +1517,7 @@ int main(int argc, char **argv) {
   // name, pause or controls shows one in a test run (PVC_SAVES: the folder of saves it lists).
   const char *menuTest = getenv("PVC_MENU");
   const bool menusOn = saveOn && openWorld && ((!getenv("PVC_SAVE") && !getenv("PVC_DUMP") && !getenv("PVC_NOMENU")) || menuTest);
-  enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete };
+  enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
   bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
@@ -3464,7 +3478,7 @@ int main(int argc, char **argv) {
     slots = listSlots(slotRoot);
     const std::string mt = menuTest ? menuTest : "title";
     menuRename = mt == "rename";
-    menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : kMenuTitle;
+    menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : mt == "settings" ? kMenuSettings : kMenuTitle;
     menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename");  // (test views: the title's, over its view)
     menuBack = menuScenic ? kMenuTitle : kMenuPause;
     if (menu == kMenuName) menuName = "Mara";
@@ -3837,17 +3851,17 @@ int main(int argc, char **argv) {
   bool running = true, first = true;
 
   // ---- the game menu (menu.hpp): what its keys and buttons do ----
-  enum { kItContinue, kItNew, kItLoad, kItControls, kItQuit, kItResume, kItSave, kItMain, kItName };
+  enum { kItContinue, kItNew, kItLoad, kItControls, kItQuit, kItResume, kItSave, kItMain, kItName, kItSettings };
   auto menuItems = [&]() {
     std::vector<int> v;
-    if (menu == kMenuTitle) { if (!slots.empty()) v.push_back(kItContinue); v.push_back(kItNew); if (!slots.empty()) v.push_back(kItLoad); v.push_back(kItControls); v.push_back(kItQuit); }
-    else if (menu == kMenuPause) v = {kItResume, kItSave, kItName, kItLoad, kItControls, kItMain, kItQuit};
+    if (menu == kMenuTitle) { if (!slots.empty()) v.push_back(kItContinue); v.push_back(kItNew); if (!slots.empty()) v.push_back(kItLoad); v.push_back(kItSettings); v.push_back(kItControls); v.push_back(kItQuit); }
+    else if (menu == kMenuPause) v = {kItResume, kItSave, kItName, kItLoad, kItSettings, kItControls, kItMain, kItQuit};
     return v;
   };
   auto openMenu = [&](int m) {
     if (m == kMenuLoad || m == kMenuTitle) slots = listSlots(slotRoot);
     if (m == kMenuLoad && menu != kMenuDelete) menuBack = menu;
-    if (m == kMenuControls) menuBack = menu;
+    if (m == kMenuControls || m == kMenuSettings) menuBack = menu;
     menu = m; menuSel = 0;
     std::fill(keys, keys + 256, false);
     typing = naming = false; bookOpen = craftOpen = charmOpen = spellOpen = emoteMode = false;
@@ -3887,12 +3901,24 @@ int main(int argc, char **argv) {
       case kItName: menu = kMenuName; menuName = playerName; menuRename = true; break;
       case kItLoad: openMenu(kMenuLoad); break;
       case kItControls: openMenu(kMenuControls); break;
+      case kItSettings: openMenu(kMenuSettings); break;
       case kItQuit: running = false; break;
       case kItResume: menu = kMenuNone; break;
       case kItSave: if (saveGame()) menu = kMenuNone; break;
       case kItMain: saveGame(); endMagicNow(); savePath.clear(); menuScenic = true; menuReset = true; openMenu(kMenuTitle); break;
     }
   };
+  // ---- settings: the render resolution (applied at the top of the next frame, saved to settingsPath) ----
+  static const float kScaleChoice[4] = {0.5f, 0.67f, 0.8f, 1.f};
+  int pendingScale = -1;
+  float playMs = 0.f;  // wall ms a frame in play (no menu open), smoothed: the settings screen shows it
+  auto scaleIndex = [&]() {
+    if (!upscaleOn) return 3;
+    int best = 1;
+    for (int k = 0; k < 3; ++k) if (std::fabs(kScaleChoice[k] - renderScaleSetting) < std::fabs(kScaleChoice[best] - renderScaleSetting)) best = k;
+    return best;
+  };
+  auto setScale = [&](int d) { pendingScale = (scaleIndex() + d + 4) % 4; };
   auto menuKey = [&](KeySym ks, char ch) {  // a key while a menu is open
     const bool up = ks == XK_w || ks == XK_Up, dn = ks == XK_s || ks == XK_Down;
     const bool ok = ks == XK_Return || ks == XK_KP_Enter || ks == XK_space || ks == XK_e;
@@ -3915,6 +3941,12 @@ int main(int argc, char **argv) {
       return;
     }
     if (menu == kMenuControls) { if (ks == XK_Escape || ok) menu = menuBack; return; }
+    if (menu == kMenuSettings) {
+      const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
+      if (ks == XK_Escape) menu = menuBack;
+      else if (lf || rt || ok) setScale(lf ? -1 : 1);
+      return;
+    }
     if (menu == kMenuLoad) {
       const int n = int(slots.size());
       if (ks == XK_Escape) menu = menuBack;
@@ -3970,7 +4002,7 @@ int main(int argc, char **argv) {
       y += 14 * u; L.rule(x + 6 * u, y, pw - 16 * u); y += 8 * u;
       const std::vector<int> it = menuItems();
       for (size_t k = 0; k < it.size(); ++k) {
-        static const char *kLabel[] = {"Continue", "New game", "Load game", "Controls", "Quit"};
+        static const char *kLabel[] = {"Continue", "New game", "Load game", "Controls", "Quit", "", "", "", "", "Settings"};
         std::string sub;
         if (it[k] == kItContinue && !slots.empty()) sub = slotName(slots[0]) + "  -  " + slotWhen(slots[0].day, kSeasonDays);
         const int h = sub.empty() ? 16 * u : 24 * u;
@@ -3979,13 +4011,13 @@ int main(int argc, char **argv) {
       }
       footer(x + 2 * u, std::max(H - 22 * u, y + 8 * u), {{"W S", "Choose"}, {"ENTER", "Select"}}, false);
     } else if (menu == kMenuPause) {
-      const int pw = 130 * u, ph = 30 * u + 7 * 19 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      const int pw = 130 * u, ph = 30 * u + 8 * 19 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Paused", uicol::kGold);
       if (!playerName.empty()) L.text(x + pw - 8 * u - UiList::textWidth(playerName.c_str(), u), y0 + 7 * u, u, playerName.c_str(), uicol::kMuted);
       int y = y0 + 22 * u;
-      static const char *kLabel[] = {"", "", "Load game", "Controls", "Quit", "Resume", "Save", "Main menu", "Your name"};
+      static const char *kLabel[] = {"", "", "Load game", "Controls", "Quit", "Resume", "Save", "Main menu", "Your name", "Settings"};
       const std::vector<int> it = menuItems();
       for (size_t k = 0; k < it.size(); ++k) { row(int(k), x + 4 * u, y, pw - 8 * u, 16 * u, kLabel[it[k]], nullptr); y += 19 * u; }
       if (y0 + ph + 20 * u < H) footer(x, y0 + ph + 8 * u, {{"ESC", "Resume"}});  // (a small window: no room)
@@ -4045,6 +4077,36 @@ int main(int argc, char **argv) {
       for (int k = 0; k < n; ++k) L.hint(x + 8 * u + (k / half) * colW, y0 + 22 * u + (k % half) * 13 * u, kKeys[k].first, kKeys[k].second, uicol::kText);
       if (mouse.pressed) menuClick = 0;
       footer(x, y0 + ph + 8 * u, {{"ESC", "Back"}});
+    } else if (menu == kMenuSettings) {
+      // each choice: what it is, its good side, its cost (measured at 1080p turning the camera: 12.0, 14.2, 18.2 ms at 67, 80, 100%)
+      static const char *kName[4] = {"50%  +  upscaling", "67%  +  upscaling", "80%  +  upscaling", "100%  (no upscaling)"};
+      static const char *kPro[4] = {"Fastest: about a third of the work of full resolution.",
+                                    "Fast, and the default for large windows.",
+                                    "Balanced: clearly sharper than 67%, still quick.",
+                                    "Sharpest: every pixel traced, nothing smudged."};
+      static const char *kCon[4] = {"Softest: fine detail smudges, and movers leave smears.",
+                                    "Fine detail smudges while you move the camera.",
+                                    "About a fifth slower than 67%.",
+                                    "Slowest (about half again the work of 67%); a little grain while moving."};
+      const int k = scaleIndex();
+      int tw = 0; for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
+      const int pw = std::max(220 * u, tw + 30 * u), ph = 104 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+      L.panel(x, y0, pw, ph, 235);
+      L.bold(x + 8 * u, y0 + 7 * u, u, "Settings", uicol::kGold);
+      menuSel = 0;
+      const std::string val = std::string("< ") + kName[k] + " >";
+      row(0, x + 4 * u, y0 + 22 * u, pw - 8 * u, 16 * u, "Render resolution", nullptr, val.c_str());
+      int y = y0 + 44 * u;
+      char res[96]; snprintf(res, sizeof res, "Traces %dx%d for your %dx%d window.", RW, RH, W, H);
+      L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
+      L.text(x + 10 * u, y, u, "+", 0x8fd18f); L.text(x + 18 * u, y, u, kPro[k], uicol::kText); y += 11 * u;
+      L.text(x + 10 * u, y, u, "-", 0xe0a070); L.text(x + 18 * u, y, u, kCon[k], uicol::kText); y += 15 * u;
+      char fps[96];
+      if (playMs > 0.f) snprintf(fps, sizeof fps, "In play just now: %.1f ms a frame (%.0f fps)", playMs, 1000.f / playMs);
+      else snprintf(fps, sizeof fps, "Play a moment, then look here for its frame rate.");
+      L.text(x + 10 * u, y, u, fps, uicol::kMuted);
+      footer(x, y0 + ph + 8 * u, {{"A D", "Change"}, {"ESC", "Back"}});
     }
   };
 
@@ -4169,12 +4231,27 @@ int main(int argc, char **argv) {
     auto now = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(now - tPrev).count(); tPrev = now;
     frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
+    if (menu == kMenuNone && dt > 0.f && dt < 0.5f) playMs = playMs <= 0.f ? dt * 1000.f : playMs * 0.97f + dt * 30.f;
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
+    { static const int autoScale = getenv("PVC_AUTOSCALE") ? atoi(getenv("PVC_AUTOSCALE")) : 0;  // test: the settings screen's next choice on this frame
+      if (autoScale > 0 && frames == autoScale) setScale(1); }
+    if (pendingScale >= 0) {  // a new render resolution from the settings screen
+      const int k = pendingScale; pendingScale = -1;
+      renderScaleSetting = kScaleChoice[k]; upscaleOn = k < 3; playMs = 0.f;
+      buildRenderTargets();
+#ifdef PVC_HAVE_EMBREE
+      if (embree) wf->setEmbree(embree->view());
+#endif
+      resetAccum = resetHistory = true; denoiseReset = true;
+      if (!settingsPath.empty())
+        if (FILE *f = fopen(settingsPath.c_str(), "w")) { fprintf(f, "renderscale %.2f\n", renderScaleSetting); fclose(f); }
+    }
     if (menuClick >= 0) {  // a menu row clicked last frame
       const int c = menuClick; menuClick = -1;
       if (menu == kMenuLoad && size_t(c) < slots.size()) { menuSel = c; loadSlot(slots[size_t(c)]); }
       else if (menu == kMenuTitle || menu == kMenuPause) { const std::vector<int> it = menuItems(); if (size_t(c) < it.size()) menuDo(it[size_t(c)]); }
       else if (menu == kMenuControls) menu = menuBack;
+      else if (menu == kMenuSettings) setScale(1);
     }
     if (newGameChar && !customizing) {  // a new game: your character made, the game saved
       newGameChar = false;
@@ -4239,6 +4316,8 @@ int main(int argc, char **argv) {
       }
     }
 
+    static const float autoTurn = getenv("PVC_AUTOTURN") ? float(atof(getenv("PVC_AUTOTURN"))) : 0.f;  // test: the camera turns at this many radians a second (noise in motion)
+    if (autoTurn != 0.f) cam.yaw = std::remainder(cam.yaw + autoTurn * dt, 6.2831853f);
     V3 fwd{std::sin(cam.yaw), 0, std::cos(cam.yaw)}, right{std::cos(cam.yaw), 0, -std::sin(cam.yaw)};
     static const bool autoRun = getenv("PVC_AUTOWALK") && atoi(getenv("PVC_AUTOWALK")) == 2;  // test: hold Shift+W
     float moveSpeed = openWorld ? (shiftDown || autoRun ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
@@ -4678,6 +4757,7 @@ int main(int argc, char **argv) {
         hsys.playerView.props = humanProps; hsys.playerView.who = 0;
         if (humanDrawn && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
           const auto t0 = std::chrono::steady_clock::now();
+          hsys.player->keepPrev();
           hsys.player->pose(hsys.assets->poseMats(hsys.playerBody, poseRing[slot].rig, hsys.playerRig0), humanUnitWeights(poseRing[slot].rig));
           if (getenv("PVC_PROFILE")) {
             static double hs = 0; static int hn = 0;
@@ -7271,6 +7351,7 @@ int main(int argc, char **argv) {
         if (!getenv("PVC_HUMAN_STILL")) {  // the bones on all cores (a third of a ms a body), then each body skinned on the GPU
           static std::vector<HBoneM> M[kHumanSlots]; static std::vector<float> W[kHumanSlots];
           int sk[kHumanSlots], ns = 0;  // (far ones only on the frames their figure is posed: crowd LOD)
+          for (int s = 0; s < hsys.n; ++s) posed[s]->gpu->keepPrev();  // (last frame's triangles: motion for the denoiser and upscaler; still ones too, so theirs match)
           for (int s = 0; s < hsys.n; ++s) if (crowd->posedNow(posedI[s]) || !posed[s]->skinned) sk[ns++] = s;
           auto bones = [&](int j) {
             const int s = sk[j];
@@ -7526,6 +7607,8 @@ int main(int argc, char **argv) {
       V3 *wfRad = wf->radiance;
       const V3 *dnOut = nullptr;
       wf->item = itemsUp.n > 0;  // the items' ray passes
+      static const float playHistory = getenv("PVC_MAXHIST") ? float(atof(getenv("PVC_MAXHIST"))) : 12.f;  // frames the denoiser averages while the game runs (test: PVC_MAXHIST)
+      static const float playUpHistory = getenv("PVC_UPHIST") ? float(atof(getenv("PVC_UPHIST"))) : 12.f;  // and the upscaler (test: PVC_UPHIST)
       if (upscaler) {
         // internal resolution + fixed jitter -> (denoise) -> upscale to the window
         sycl::float2 jit = upscaler->nextJitter();
@@ -7534,10 +7617,10 @@ int main(int argc, char **argv) {
         if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
         const V3 *img = wfRad; float scale = 1.f / spp;
         if (denoise) {
-          denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
+          denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : playHistory);
           img = denoiser->out; scale = 1.f;
         }
-        upscaler->run(img, scale, gb, cam, denoiseCam, denoiseReset || resetHistory, animPaused ? 32.f : 12.f);
+        upscaler->run(img, scale, gb, cam, denoiseCam, denoiseReset || resetHistory, animPaused ? 32.f : playUpHistory);
         dnOut = upscaler->out;
         denoiseCam = cam; denoiseReset = false;
       } else if (denoise) {
@@ -7545,7 +7628,7 @@ int main(int argc, char **argv) {
         // replaces the running average. Longer history when nothing animates.
         renderStart[cur] = wf->render(cam, tAnim, meshView, spp, fp.frameSeed, denoiser->gbuffer());
         if (game && tickEarly && !tickPending) submitTick(true);  // the next frame's game step, ahead of this one's denoise/upscale/post
-        denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : 12.f);
+        denoiser->run(wfRad, spp, denoiseCam, denoiseReset || resetHistory, animPaused ? 64.f : playHistory);
         dnOut = denoiser->out;
         denoiseCam = cam; denoiseReset = false;
       } else {

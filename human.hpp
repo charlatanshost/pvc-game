@@ -23,6 +23,7 @@ enum HumanPart { kHumanSkin, kHumanEyeL, kHumanEyeR, kHumanTeeth, kHumanTongue }
 // Device view (inside WorldState, a device_global: no default initializers)
 struct HumanView {
   const BVHNode *nodes; const TriPos *pos; const Tri *tris;
+  const TriPos *prev;  // last frame's triangles (keepPrev before each pose): where a hit point was, limbs and all
   const Material *mats; const TexInfo *texs; const uint32_t *texels;  // (a MaterialView's)
   V3 lo, hi;          // local bounds (character space: feet at 0, facing +z)
   int skinMat, _p2;  // the body's material: seen from behind (in the open mouth) it's the dark of the mouth
@@ -560,7 +561,7 @@ struct HumanShared {
 
 struct HumanGPU {
   sycl::queue &q;
-  BVHNode *nodes = nullptr; TriPos *pos = nullptr; Tri *tris = nullptr; size_t capT = 0, capN = 0;
+  BVHNode *nodes = nullptr; TriPos *pos = nullptr, *prev = nullptr; Tri *tris = nullptr; size_t capT = 0, capN = 0;
   // skinning: the rest vertices, their posed positions and normals, each triangle's three, the bones;
   // the refit: each node's parent, the leaves, a counter per node
   HumanSkinVert *sv = nullptr; V3 *pp = nullptr, *pn = nullptr; uint32_t *tv = nullptr; HBoneM *bones = nullptr;
@@ -570,10 +571,13 @@ struct HumanGPU {
   uint32_t *faceV = nullptr; V3 *faceD = nullptr, *off = nullptr; float *unitW = nullptr, *stageW = nullptr; size_t nF = 0;  // pinned host copies of the bones, a ring of 8 (a copy from pageable memory waits for the GPU)
   explicit HumanGPU(sycl::queue &q_) : q(q_) {}
   ~HumanGPU() {
-    for (void *p : {(void *)nodes, (void *)pos, (void *)tris, (void *)sv, (void *)pp, (void *)pn, (void *)tv,
+    for (void *p : {(void *)nodes, (void *)pos, (void *)prev, (void *)tris, (void *)sv, (void *)pp, (void *)pn, (void *)tv,
                     (void *)bones, (void *)parent, (void *)leaves, (void *)visits, (void *)stageB, (void *)faceV, (void *)faceD, (void *)off,
                     (void *)unitW, (void *)stageW}) if (p) sycl::free(p, q);
   }
+  // Last frame's triangles kept (call once a frame the body is drawn, before posing it): the
+  // denoiser and upscaler follow each hit point to where it was (humanHit's prevOut)
+  void keepPrev() { if (nT && prev) q.memcpy(prev, pos, sizeof(TriPos) * nT); }
   // Pose the body: skin every vertex, remake the triangles, refit the BVH (its shape stays the build's)
   void pose(const std::vector<HBoneM> &M, const std::vector<float> &W) {
     if (!nV || M.empty()) return;
@@ -688,8 +692,8 @@ struct HumanGPU {
                    S::room(4 * P.tvl.size()) + S::room(4 * nN) + S::room(4 * nLeaves));
     if (pinned) sh.upload(ms, (const uint32_t *)(P.blob + P.off[9]), P.tex0); else sh.upload(ms);
     if (nT > capT) {
-      for (void *p : {(void *)pos, (void *)tris}) if (p) sycl::free(p, q);
-      capT = nT; pos = sycl::malloc_device<TriPos>(capT, q); tris = sycl::malloc_device<Tri>(capT, q);
+      for (void *p : {(void *)pos, (void *)prev, (void *)tris}) if (p) sycl::free(p, q);
+      capT = nT; pos = sycl::malloc_device<TriPos>(capT, q); prev = sycl::malloc_device<TriPos>(capT, q); tris = sycl::malloc_device<Tri>(capT, q);
     }
     if (nN > capN) { if (nodes) sycl::free(nodes, q); capN = nN; nodes = sycl::malloc_device<BVHNode>(capN, q); }
     if (nV > capV) {
@@ -712,8 +716,9 @@ struct HumanGPU {
       else sh.stage.copy(dst[k], P.src(k), P.bytes(k));
     }
     q.memset(off, 0, sizeof(V3) * nV);  // (the expression's offsets: none till posed)
+    q.memcpy(prev, pos, sizeof(TriPos) * nT);
     HumanView v{};
-    v.nodes = nodes; v.pos = pos; v.tris = tris; v.lo = P.lo; v.hi = P.hi;
+    v.nodes = nodes; v.pos = pos; v.prev = prev; v.tris = tris; v.lo = P.lo; v.hi = P.hi;
     sh.into(v); v.on = 1; v.skinMat = P.skinMat;
     return v;
   }
