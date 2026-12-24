@@ -257,6 +257,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_WEATHER_FIXED` | unset | test aid: the weather stays as it is from day to day (no new day's weather each morning) |
 | `PVC_MILL` | unset | test aid: the mill at stage `n` (-1 to 3); `n.`: with that stage's materials in (it stands the next morning) |
 | `PVC_AUTOMILL` | off | test aid: press E at the mill's site on frame 30 |
+| `PVC_HGRID` | unset | test aid: `x0,z0,x1,z1,step`: the ground's height above the water on a grid, printed (`~` wet, `^` steep, `t` a tree or rock within 11 m) |
+| `PVC_AUTOPLOT` | off | test aid: press E at the new house's board on frame 30 |
+| `PVC_DESIGNPLOT` | off | test aid: with `PVC_DESIGNER`, the designer opens on the new house's plot instead of your home |
 | `PVC_ENCHANT` | unset | test aid: `0` opens the enchanting page on frame 30; `k` enchants thing k on frame 20 |
 | `PVC_PETS` | `1` | `0`: no pets or strays (open world) |
 | `PVC_PET` | unset | test aid: `dog`, `cat` or `both` yours at the start (named REX and MILO), following you; `PVC_PETMODE=2` staying, `3` sent home; `PVC_PETFRONT=1` puts them in front of you, facing you |
@@ -1121,6 +1124,18 @@ walls. Anything you put down that's now in a wall, or a yard piece now under the
 back to you to put down again. The garden beds stay either side of the door. Villagers you've
 talked to remark on your rebuilt house, once each, in the three days after. The design is
 saved with the game.
+
+**A new house for newcomers.** South of Oakhollow, behind its houses, a plot is staked out and levelled,
+with a notice board in front of it. Once your home is yours, E at the board opens the designer for a
+new house there: a cottage, so only its size, walls, roof, door, windows, chimney, floor and colors
+(no rooms, wing, porch or upper floor). The panel shows what it takes in all; ENTER stakes it out
+(nothing paid yet) and ESC leaves the plot as it was. It then goes up in three stages, from what you
+bring to the board (E puts in what's wanted from your bag): the footings (stone), the walls (firewood
+and stone) and the roof (firewood), between 3 and 14 of each by its floor area. Each stage stands the
+morning after the last of it is in, like the mill's; the villager book's notes say how far it is. The
+morning after the roof is on, newcomers come over the water to live in it, and the first time you talk
+to them they thank you for building it (and are a little friendlier for it). Other newcomers never take
+the new house.
 
 **The tinker, stone and iron ore.** One grown villager of the first village is its tinker: the
 most practical (then the curious, then the wise), a retired one if there's a choice (the startup

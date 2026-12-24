@@ -475,6 +475,7 @@ int main(int argc, char **argv) {
         float a = e.yaw * 3.14159265f / 180.f;
         TerrainPad pad{e.pos.x, e.pos.z, hi.w * 0.5f, hi.d * 0.5f, std::cos(a), std::sin(a)};
         if (e.home) { pad.lx = kHomeReachX; pad.lz = kHomeReachZ; hi.w = std::max(hi.w, 2.f * kHomeReachX); hi.d = std::max(hi.d, 2.f * kHomeReachZ); }
+        if (e.plot) { pad.lx = kHomeMaxW * 0.5f + 0.4f; pad.lz = kHomeMaxD * 0.5f + 0.4f; hi.w = std::max(hi.w, 2.f * pad.lx); hi.d = std::max(hi.d, 2.f * pad.lz + 2.f); }
         pads.push_back(pad);
         clear.push_back({e.pos.x, std::hypot(hi.w * 0.5f + 0.3f, hi.d * 0.5f + 0.45f) + 3.f, e.pos.z});
       }
@@ -1209,8 +1210,7 @@ int main(int argc, char **argv) {
   // in on its other side). Drawn as items, the nearest few houses only (main.cpp uploadItems).
   struct HouseFurn { V3 c; Furniture f[5]; int h; HomeSeat seat[2]; };
   std::vector<HouseFurn> houseFurn;
-  for (const HousePlaced &hp : world.houses) {
-    if (hp.home || !terrain) continue;
+  auto furnishHouse = [&](const HousePlaced &hp) {
     const V3 side{hp.out.z, 0.f, -hp.out.x};
     const float W = hp.info.w * 0.5f - kHouseWall, D = hp.info.d * 0.5f - kHouseWall, s = hp.info.doorX >= 0.f ? -1.f : 1.f;
     auto at = [&](float lx, float lz) { return hp.center + side * lx + hp.out * lz; };
@@ -1223,8 +1223,10 @@ int main(int argc, char **argv) {
     hf.f[4] = {at(tx - s * 0.88f, tz), endYaw, 30, 0.f};                        // and one at its end (the residents sit there in the evening)
     hf.seat[0] = {at(tx, tz - 1.3f), hf.f[3].p, hp.yaw, 0.49f};                 // (sat on from behind the chair)
     hf.seat[1] = {at(tx - s * 1.5f, tz), hf.f[4].p, endYaw, 0.49f};
-    houseFurn.push_back(hf);
-  }
+    return hf;
+  };
+  for (const HousePlaced &hp : world.houses)
+    if (!hp.home && !hp.plot && terrain) houseFurn.push_back(furnishHouse(hp));  // (the plot's once it's built: applyPlot)
   // the village project (errand.hpp kProj): a bridge across the lake's narrows (a `bridge` line: its ends,
   // on land either side). Laid out from the terrain: a flat deck kBridgeAbove the water, from where the
   // bank reaches its height on one side to the other, in 8 m sections (scene.hpp shape 48, centered on
@@ -1891,6 +1893,7 @@ int main(int argc, char **argv) {
   // the home designer (the workbench, H): your home's shape and colors, shown as you change them (a moment
   // after the last change), built with ENTER (homeBuildCost), put back with ESC
   bool designOpen = false; int designSel = 0, designWait = -1; float designOrbit = 0.f;
+  bool designPlot = false;  // (designing the plot's new house, not your home: a cottage's rows only, nothing paid yet)
   HouseDesign designEdit{}, designOrig{};
   const HouseDesign homeDesign0 = world.homeDesign;  // as the island built it
   std::string homeDesignShown;  // the save's design that's standing now (village.homeDesign)
@@ -1996,10 +1999,82 @@ int main(int argc, char **argv) {
              std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return true;
   };
+  // ---- the plot's new house (the "plot" line), built as far as its stage: stakes, footings, walls, the whole house ----
+  const int plotIdx = world.plotHouse;
+  const HouseDesign plotDesign0 = plotDesignClamp(world.plotDesign);  // (before a design is chosen: the stakes show this)
+  int plotShownStage = -2; std::string plotShownDesign;              // what's standing now
+  V3 plotBoard{0.f, -1e9f, 0.f}; float plotBoardYaw = 0.f;           // its notice board: before it, off to the side of the door
+  if (plotIdx >= 0 && terrain) {
+    const HousePlaced &hp = world.houses[size_t(plotIdx)];
+    const V3 side{hp.out.z, 0.f, -hp.out.x};
+    plotBoard = hp.center + hp.out * (kHomeMaxD * 0.5f + 1.4f) + side * (kHomeMaxW * 0.5f - 0.6f);
+    plotBoard.y = terrain->heightAt(plotBoard.x, plotBoard.z);
+    plotBoardYaw = std::atan2(hp.out.x, hp.out.z);
+  }
+  bool nearPlot = false;  // by its board: E designs it (once your home is yours), then brings it what it wants
+  auto applyPlot = [&](const HouseDesign &g0, int stage0) -> bool {
+    if (plotIdx < 0 || !terrain) return false;
+    const HouseDesign g = plotDesignClamp(g0);
+    q.wait(); copyQ.wait();
+    if (!world.rebuildPlot(g, stage0)) return false;
+    WorldState &ws = world.state;
+    if (const int bs = world.plotBakeSlot(); bs >= 0)
+      q.memcpy(gWorld, stage(&ws.bakes[bs], sizeof ws.bakes[bs]), sizeof ws.bakes[bs], offsetof(WorldState, bakes) + sizeof(BakedSDFView) * size_t(bs));
+    if (world.plotProp >= 0)
+      q.memcpy(gWorld, stage(&ws.props[world.plotProp], sizeof(PropInstance)), sizeof(PropInstance), offsetof(WorldState, props) + sizeof(PropInstance) * size_t(world.plotProp));
+    rebuildMesh();
+    const HousePlaced &hp = world.houses[size_t(plotIdx)];
+    const bool built = stage0 >= kHouseBuilt;
+    auto putLight = [&](int k) { if (k >= 0 && k < ws.nLights) q.memcpy(gWorld, stage(&ws.lights[k], sizeof(PointLight)), sizeof(PointLight), offsetof(WorldState, lights) + sizeof(PointLight) * size_t(k)); };
+    if (doorLantern0 >= 0 && doorLantern0 + plotIdx < ws.nLights) {  // the lantern beside the door: once there's a wall for it
+      const V3 side{hp.out.z, 0.f, -hp.out.x}, lp = houseLantern(hp.info);
+      PointLight &L = ws.lights[doorLantern0 + plotIdx];
+      L.pos = hp.door + side * (lp.x - hp.info.doorX) + hp.out * (lp.z - hp.info.d * 0.5f) + V3{0.f, lp.y, 0.f}; L.postY = L.pos.y;
+      L.radius = built ? 0.09f : 0.f; L.emit = built ? V3{1.f, 0.62f, 0.3f} * (60.f * 0.35f) : V3{0, 0, 0};
+      putLight(doorLantern0 + plotIdx);
+    }
+    if (houseLight0 >= 0) {  // the lantern hanging inside (lit by the newcomers, like any villager's)
+      PointLight &L = ws.lights[houseLight0 + plotIdx];
+      L.pos = hp.center + V3{hp.out.z, 0.f, -hp.out.x} * (0.5f * (hp.info.midX0 + hp.info.midX1)) + V3{0.f, hp.info.h1 - 0.55f, 0.f}; L.postY = L.pos.y;
+      putLight(houseLight0 + plotIdx);
+    }
+    q.wait();
+    houseFurn.erase(std::remove_if(houseFurn.begin(), houseFurn.end(), [&](const HouseFurn &f) { return f.h == plotIdx; }), houseFurn.end());
+    if (built) {
+      houseFurn.push_back(furnishHouse(hp));
+      if (crowd) crowd->setHomeSeats(plotIdx, {houseFurn.back().seat[0], houseFurn.back().seat[1]});
+    }
+    if (crowd) crowd->setHomeDoor(plotIdx, hp.door, hp.out, std::hypot(kHomeMaxW, kHomeMaxD) * 0.5f + 3.f);
+    homeRebuilt = true;
+    if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG"))
+      printf("plot rebuilt: stage %d, %.2f x %.2f, %zu traced triangles\n", stage0, g.w, g.d, world.tracedTris.size());
+    return true;
+  };
+  // the stage the save says (village.plotStage: -1 none yet, 0..2 building the footings, walls, roof; 3 built) as a mesh stage
+  auto plotMeshStage = [&]() { return village.plotStage < 0 ? kSiteStakes : village.plotStage >= kPlotStages ? kHouseBuilt : village.plotStage; };
+  auto syncPlot = [&]() {  // the save's plot, standing (when it changed: a new day, a design chosen, a save loaded)
+    if (plotIdx < 0) return;
+    const int st = plotMeshStage();
+    const std::string d = village.plotStage < 0 ? std::string() : village.plotDesign;
+    if (st == plotShownStage && d == plotShownDesign) return;
+    HouseDesign g = plotDesign0;
+    if (!d.empty()) parseHouseDesign(d.c_str(), g);
+    if (applyPlot(g, st)) { plotShownStage = st; plotShownDesign = d; }
+  };
   // the home designer: open (from the workbench), build (pay, keep, step outside to see it), close (put it back)
-  auto designOpenNow = [&]() {
-    designOpen = true; craftOpen = false; designSel = 0; designWait = -1; designOrbit = 0.f;
-    designOrig = designEdit = world.homeDesign;
+  auto designOpenNow = [&](bool plot = false) {
+    designOpen = true; craftOpen = false; designSel = 0; designWait = -1; designOrbit = 0.f; designPlot = plot;
+    designOrig = designEdit = plot ? world.plotDesign : world.homeDesign;
+    if (plot) designWait = 0;  // (the plot: the whole house shown, not its stakes)
+  };
+  auto designRowOk = [&](int r) { return !designPlot || r < 10 || r > 18; };  // (the plot's: no rooms, upper floor, wing or porch)
+  auto designShown = [&]() { return designPlot ? world.plotDesign : world.homeDesign; };
+  auto designClamp = [&](const HouseDesign &g) { return designPlot ? plotDesignClamp(g) : houseDesignClamp(g); };
+  auto designPreview = [&](const HouseDesign &g) { if (designPlot) applyPlot(g, kHouseBuilt); else applyHomeDesign(g); };
+  auto plotTotal = [&](float area, int item) {  // the new house's stone or firewood, all its stages
+    int n = 0;
+    for (int st = 0; st < kPlotStages; ++st) for (int k = 0; k < 2; ++k) if (plotItem(st, k) == item) n += plotNeed(st, k, area);
+    return n;
   };
   auto designCost = [&](const HouseDesign &a, const HouseDesign &b) {
     auto area = [](const HouseDesign &g) { return g.w * g.d * (g.upper ? 2.f : 1.f) + (g.wing ? g.wingW * g.wingD : 0.f); };  // (both storeys)
@@ -2008,9 +2083,18 @@ int main(int argc, char **argv) {
   };
   auto designClose = [&](bool keep) {
     designOpen = false; designWait = -1;
+    if (designPlot) { designPlot = false; plotShownStage = -2; syncPlot(); return; }  // (the plot as the save has it again)
     if (!keep && world.homeDesign != designOrig) applyHomeDesign(designOrig);
   };
   auto designBuild = [&]() {
+    if (designPlot) {  // the new house: staked out to this design; it goes up as you bring its stone and firewood
+      const HouseDesign g = plotDesignClamp(designEdit);
+      village.plotDesign = houseDesignText(g); village.plotArea = g.w * g.d;
+      village.plotStage = 0; village.plotGot[0] = village.plotGot[1] = 0; village.plotReadyDay = -1;
+      say("THE NEW HOUSE IS STAKED OUT - BRING " + village.plotWants() + " FOR ITS FOOTINGS", 5.f);
+      designClose(true);
+      return;
+    }
     if (designEdit == designOrig) { designClose(false); return; }
     const Recipe c = designCost(designOrig, designEdit);
     if (!village.canMake(c)) { say("YOU NEED " + std::to_string(c.n[0]) + " FIREWOOD AND " + std::to_string(c.n[1]) + " STONE TO BUILD THAT", 3.f); return; }
@@ -2216,6 +2300,12 @@ int main(int argc, char **argv) {
         for (int k = 0; k < 2; ++k) if (kMill[village.millStage].item[k] >= 0) { want += float(kMill[village.millStage].n[k]); got += float(village.millGot[k]); }
         push(mill.site.x, mill.site.y, mill.site.z, mill.siteYaw, 49, -4, want > 0.f ? got / want : 0.f);
       }
+    }
+    if (plotIdx >= 0 && village.homeOwned() && !village.plotDone() && std::hypot(at.x - plotBoard.x, at.z - plotBoard.z) < 160.f) {  // the plot's board
+      float want = 0.f, got = 0.f;
+      for (int k = 0; k < 2 && village.plotBuilding(); ++k)
+        if (plotItem(village.plotStage, k) >= 0) { want += float(plotNeed(village.plotStage, k, village.plotArea)); got += float(village.plotGot[k]); }
+      push(plotBoard.x, plotBoard.y, plotBoard.z, plotBoardYaw, 49, -4, want > 0.f ? got / want : 0.f);
     }
     for (StoryThing &t : storyThings) {  // the boat, scarecrow, bench, flowers...: once their story is done
       const bool built = storyAll > int(t.second) || (t.second ? village.storyDone2(t.who) : village.storyDone(t.who));
@@ -3614,7 +3704,9 @@ int main(int argc, char **argv) {
       if (village.passed(i)) lastGone[size_t(h)] = std::max(lastGone[size_t(h)], village.passedDay[size_t(i)]);
       else ++living[size_t(h)];
     }
-    auto empty = [&](int h) { return h != homeIdx && !world.houses[size_t(h)].home && living[size_t(h)] == 0; };
+    auto empty = [&](int h) {  // (the plot's new house: only for the newcomers it was built for, until they've lived there)
+      return h != homeIdx && !world.houses[size_t(h)].home && living[size_t(h)] == 0 && (h != plotIdx || village.plotFor >= 0);
+    };
     for (int g = 0; g < crowd->groups(); ++g) {  // a grown child moves out
       if (talkHash(seed * 0x68E31DA4u + uint32_t(season) * 7919u + uint32_t(g) * 31u) & 1u) continue;
       int who = -1; float oldest = 0.f;
@@ -3837,7 +3929,7 @@ int main(int argc, char **argv) {
   if (crowd && openWorld && getenv("PVC_NEWCOMERS")) {  // test aid: newcomers today, to the first empty house of village n (1, 2...)
     const int g = atoi(getenv("PVC_NEWCOMERS")) - 1;
     for (int h = 0; h < int(world.houses.size()); ++h) {
-      bool lived = h == homeIdx || world.houses[size_t(h)].home;
+      bool lived = h == homeIdx || world.houses[size_t(h)].home || h == plotIdx;
       for (int i = 0; i < crowd->count() && !lived; ++i) lived = crowd->house(i) == h && !village.passed(i);
       if (!lived && houseGroup(h) == g) { bringNewcomers(h, talkHash(uint32_t(day) * 977u + uint32_t(g) + 5u), false); break; }
     }
@@ -3966,6 +4058,20 @@ int main(int argc, char **argv) {
   if (const char *gl = getenv("PVC_GOAL")) village.lifeGoal = std::min(std::max(atoi(gl), -1), kGoalKinds - 1);  // test aid: pursue goal n
   if (!getenv("PVC_GOALSEL")) goalSel = std::max(village.lifeGoal, 0);
   if (getenv("PVC_DAY")) { day = std::max(0, atoi(getenv("PVC_DAY"))); workDay = day; weatherDay = day; syncKids(false); settleAge(false); }  // test aid: start on this day (the season, the feast)
+  if (terrain && getenv("PVC_HGRID")) {  // test aid: x0,z0,x1,z1,step: the ground's height above the water on a grid (rows: z; "~" wet, "^" steep, "t" trees near)
+    float v[5] = {0, 0, 0, 0, 8}; sscanf(getenv("PVC_HGRID"), "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+    const float st = std::max(v[4], 1.f), w = terrain->view.water;
+    for (float z = v[1]; z <= v[3]; z += st) {
+      printf("z %6.0f:", z);
+      for (float x = v[0]; x <= v[2]; x += st) {
+        const float h = terrain->heightAt(x, z) - w, sl = std::fabs(terrain->heightAt(x + 2.f, z) - terrain->heightAt(x - 2.f, z)) + std::fabs(terrain->heightAt(x, z + 2.f) - terrain->heightAt(x, z - 2.f));
+        bool tree = false;  // ("t": a tree or rock within 11 m: a house here would clear it, renumbering the forage)
+        for (const TerrainCell &tc : terrain->hostCells) if (tc.type != kObjNone && std::hypot(tc.x - x, tc.z - z) < 11.f) { tree = true; break; }
+        printf(h < 0.3f ? "    ~" : sl > 1.2f ? "  %2.0f^" : tree ? "  %2.0ft" : "  %3.0f", h);
+      }
+      printf("\n");
+    }
+  }
   if (terrain && getenv("PVC_ROUTE")) {  // test aid: x0,z0,x1,z1[,...]: the ground along a footpath's points, every 10 m (where it's wet or steep)
     std::vector<float> pt; for (const char *s = getenv("PVC_ROUTE"); s && *s;) { pt.push_back(float(atof(s))); s = strchr(s, ','); if (s) ++s; }
     const float water = terrain->waterLevel();
@@ -4417,6 +4523,7 @@ int main(int argc, char **argv) {
     const VkPresenter::Fit f = VkPresenter::fit(W, H, winW, winH);
     fx = int(std::floor((ex - f.x) * float(W) / float(f.w))); fy = int(std::floor((ey - f.y) * float(H) / float(f.h)));
   };
+  syncPlot(); homeRebuilt = false;  // (the plot as the save has it, before the first frame: no restart of the picture then)
   while (running) {
     bool resetAccum = false, resetHistory = false;
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
@@ -4451,9 +4558,13 @@ int main(int argc, char **argv) {
         }
         if (designOpen && down) {  // the home designer: W/S choose, A/D change, Q/E turn the view, Enter builds, Esc puts it back
           const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
-          if (ks == XK_w || ks == XK_Up) designSel = (designSel + kDesignRows - 1) % kDesignRows;
-          else if (ks == XK_s || ks == XK_Down) designSel = (designSel + 1) % kDesignRows;
-          else if (lf || rt) { if (houseDesignStep(designEdit, designSel, lf ? -1 : 1)) designWait = 8; }
+          if (ks == XK_w || ks == XK_Up) do designSel = (designSel + kDesignRows - 1) % kDesignRows; while (!designRowOk(designSel));
+          else if (ks == XK_s || ks == XK_Down) do designSel = (designSel + 1) % kDesignRows; while (!designRowOk(designSel));
+          else if (lf || rt) {
+            const HouseDesign was = designEdit;
+            houseDesignStep(designEdit, designSel, lf ? -1 : 1); designEdit = designClamp(designEdit);
+            if (designEdit != was) designWait = 8;
+          }
           else if (ks == XK_q) designOrbit -= 0.35f;
           else if (ks == XK_e) designOrbit += 0.35f;
           else if (ks == XK_Return || ks == XK_KP_Enter) designBuild();
@@ -4582,7 +4693,7 @@ int main(int argc, char **argv) {
     { static const char *hd = getenv("PVC_HOMEDESIGN");  // test: your home rebuilt from a design on frame 2
       static const bool dz = getenv("PVC_DESIGNER") != nullptr;  // test: the designer open (the design above in it, unbuilt; PVC_DESIGNER=n: row n chosen)
       // "w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol"
-      if (frames == 2 && dz && homeIdx >= 0) { designOpenNow(); designSel = std::clamp(atoi(getenv("PVC_DESIGNER")), 0, kDesignRows - 1); }
+      if (frames == 2 && dz && homeIdx >= 0) { designOpenNow(getenv("PVC_DESIGNPLOT") != nullptr && plotIdx >= 0); designSel = std::clamp(atoi(getenv("PVC_DESIGNER")), 0, kDesignRows - 1); }
       if (hd && frames == 2) {
         HouseDesign g = world.homeDesign;
         if (parseHouseDesign(hd, g)) { if (designOpen) { designEdit = houseDesignClamp(g); designWait = 0; } else applyHomeDesign(g); }
@@ -4593,7 +4704,8 @@ int main(int argc, char **argv) {
       if (houseDesignClamp(g) != world.homeDesign) applyHomeDesign(g);
       homeDesignShown = village.homeDesign;
     }
-    if (designOpen && designWait >= 0 && designWait-- == 0 && houseDesignClamp(designEdit) != world.homeDesign) applyHomeDesign(designEdit);
+    if (frames >= 1 && !(designOpen && designPlot)) syncPlot();  // the plot's house as the save has it
+    if (designOpen && designWait >= 0 && designWait-- == 0 && (designClamp(designEdit) != designShown() || (designPlot && world.plotStage != kHouseBuilt))) designPreview(designEdit);
     { static const bool db = getenv("PVC_DESIGNBUILD") != nullptr;  // test: the designer's design built (ENTER) on frame 20, the game saved
       if (db && frames == 20 && designOpen) { designBuild(); saveGame(); } }
     if (homeRebuilt) { homeRebuilt = false; resetAccum = resetHistory = true; }
@@ -4732,8 +4844,8 @@ int main(int argc, char **argv) {
         const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
         cam.pos = cam.pos + (lendAt - gameHost->pos) * a;
       }
-      if (designOpen && homeIdx >= 0) {  // the home designer: the view from the path, turned with Q/E
-        const HousePlaced &hp = world.houses[size_t(homeIdx)];
+      if (designOpen && (designPlot ? plotIdx : homeIdx) >= 0) {  // the home designer: the view from the path, turned with Q/E
+        const HousePlaced &hp = world.houses[size_t(designPlot ? plotIdx : homeIdx)];
         const float r = std::max(hp.info.w, hp.info.d) * 1.15f + 5.5f, a = std::atan2(hp.out.x, hp.out.z) + 0.45f + designOrbit;
         const V3 dir{std::sin(a), 0.f, std::cos(a)}, target = hp.center + V3{0.f, hp.info.h * 0.55f, 0.f};
         cam.pos = target + dir * r + V3{0.f, r * 0.32f, 0.f};
@@ -4838,6 +4950,18 @@ int main(int argc, char **argv) {
           else if (village.millMorning & 2) say("THE MILLER LEFT A FRESH LOAF AT YOUR DOOR", 3.5f);
           if (getenv("PVC_TALKLOG")) printf("mill: morning %d, stage %d\n", village.millMorning, village.millStage);
           village.millMorning = 0;
+        }
+        if (village.plotMorning) {  // the new house overnight: a stage went up
+          static const char *kUp[kPlotStages] = {"THE NEW HOUSE'S FOOTINGS ARE LAID", "THE NEW HOUSE'S WALLS ARE UP",
+                                                 "THE NEW HOUSE HAS ITS ROOF - IT'S FINISHED"};
+          say(kUp[std::clamp(village.plotStage - 1, 0, kPlotStages - 1)], 4.5f);
+          if (getenv("PVC_TALKLOG")) printf("plot: morning, stage %d\n", village.plotStage);
+          village.plotMorning = false;
+        }
+        if (crowd && plotIdx >= 0 && village.plotDone() && village.plotFor < 0 && day > village.plotDay &&
+            crowd->count() + 2 + village.babiesOut() + int(village.expecting.size()) <= kMaxVillagers) {  // the morning after: newcomers move in
+          const int k0 = int(village.newcomers.size());
+          if (bringNewcomers(plotIdx, talkHash(uint32_t(day) * 0x9E3779B1u + uint32_t(plotIdx) * 31u + 17u), true)) village.plotFor = k0;
         }
         for (const int k : village.takeBirths()) {  // babies born overnight: a house, and word of it
           Child &c = village.children[size_t(k)];
@@ -5741,6 +5865,27 @@ int main(int argc, char **argv) {
                 : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE MILL STILL WANTS " + upperS(village.millWants())
                         : "FOR " + upperS(kMill[st].name) + " THE MILL WANTS " + upperS(before), 3.5f);
             if (talkLog) printf("mill: gave %d, stage %d got %d %d\n", n, st, village.millGot[0], village.millGot[1]);
+          }
+        }
+        {  // the plot's board: E opens the designer for the new house; once it's staked out, puts in what it wants from the bag
+          nearPlot = false;
+          if (plotIdx >= 0 && village.homeOwned() && !village.plotDone() && noTalk && carry < 0 && nearPiece < 0 && !fly && lendWho < 0 && chopSpot < 0 &&
+              nearWood < 0 && !nearMill)
+            nearPlot = std::hypot(me.x - plotBoard.x, me.z - plotBoard.z) < 2.2f && std::fabs(me.y - plotBoard.y) < 1.5f;
+          static const bool autoPlot = getenv("PVC_AUTOPLOT") != nullptr;  // test: press E at the plot's board on frame 30
+          { static int f = 0; if (autoPlot && nearPlot && ++f == 30) talkPressed = true; }
+          if (nearPlot && talkPressed) {
+            talkPressed = false;
+            if (village.plotStage < 0) designOpenNow(true);
+            else {
+              const int st = village.plotStage;
+              const std::string before = village.plotWants();
+              const int n = village.plotGive(day);
+              say(village.plotReady() ? (n > 0 ? "YOU BROUGHT THE LAST OF IT - " : std::string()) + upperS(kPlotStageName[st]) + " WILL BE UP BY MORNING"
+                  : n > 0 ? "YOU BROUGHT " + std::to_string(n) + " - THE NEW HOUSE STILL WANTS " + upperS(village.plotWants())
+                          : "FOR " + upperS(kPlotStageName[st]) + " THE NEW HOUSE WANTS " + upperS(before), 3.5f);
+              if (talkLog) printf("plot: gave %d, stage %d got %d %d\n", n, st, village.plotGot[0], village.plotGot[1]);
+            }
           }
         }
         {  // the village pump: E fills buckets enough to water every planted bed in your garden, once a day
@@ -8590,6 +8735,9 @@ int main(int argc, char **argv) {
             if (mill.on && village.millStage >= 0)
               notes.push_back({"The mill: " + (village.millDone() ? std::string("grinding the village's flour")
                                                : nice(kMill[village.millStage].name) + (village.millReady() ? ", standing by morning" : ", wants " + village.millWants())), 0xffe0a0});
+            if (plotIdx >= 0 && village.plotStage >= 0 && village.plotFor < 0)
+              notes.push_back({"The new house: " + (village.plotDone() ? std::string("finished - waiting for someone to move in")
+                                                    : nice(kPlotStageName[village.plotStage]) + (village.plotReady() ? ", up by morning" : ", wants " + village.plotWants())), 0xffe0a0});
             for (const auto &nt : notes) {
               for (const std::string &l : wrapPx(nt.first, listW, u)) { L.text(listX, y, u, l.c_str(), nt.second); y += lineH; }
               y += u;
@@ -9106,6 +9254,11 @@ int main(int argc, char **argv) {
           } else if (talkNpc < 0 && nearNpc < 0 && nearMillDoor) {  // the finished mill's door
             lines.push_back(village.flourDay == day ? std::string("THE MILL - YOU'VE HAD TODAY'S FLOUR") : std::string("E  TAKE TODAY'S FLOUR FROM THE MILL"));
             col = village.flourDay == day ? 0x8a8a8a : 0xc8ffe0;
+          } else if (talkNpc < 0 && nearNpc < 0 && nearPlot) {  // the plot's board
+            lines.push_back(village.plotStage < 0 ? std::string("E  A PLOT FOR A NEW HOUSE - DESIGN IT")
+                            : village.plotReady() ? "THE NEW HOUSE - " + upperS(kPlotStageName[village.plotStage]) + " WILL BE UP BY MORNING"
+                                                  : "E  THE NEW HOUSE - " + upperS(kPlotStageName[village.plotStage]) + (village.plotStage == 2 ? " WANTS " : " WANT ") + upperS(village.plotWants()));
+            col = 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearMill) {  // the mill's site
             lines.push_back(village.millReady() ? "THE MILL - " + upperS(kMill[village.millStage].name) + " WILL STAND BY MORNING"
                                                 : "E  THE MILL - " + upperS(kMill[village.millStage].name) + " WANTS " + upperS(village.millWants()));
@@ -9387,18 +9540,22 @@ int main(int argc, char **argv) {
         if (designOpen) {  // the home designer: its rows on the left, what building it costs below them
           using namespace uicol;
           // (rows closer in a small window; still too many: a window of them that follows the one chosen)
-          const int rh = std::clamp((H - 77 * u) / kDesignRows, 8 * u, 12 * u), nVis = std::min(kDesignRows, std::max(4, (H - 77 * u) / rh));
-          const int first = std::clamp(designSel - nVis / 2, 0, kDesignRows - nVis);
+          std::vector<int> rows;  // (the plot's: a cottage's rows only)
+          for (int r = 0; r < kDesignRows; ++r) if (designRowOk(r)) rows.push_back(r);
+          const int nRows = int(rows.size()), selK = int(std::find(rows.begin(), rows.end(), designSel) - rows.begin());
+          const int rh = std::clamp((H - 77 * u) / nRows, 8 * u, 12 * u), nVis = std::min(nRows, std::max(4, (H - 77 * u) / rh));
+          const int first = std::clamp(selK - nVis / 2, 0, nRows - nVis);
           const int costW = UiList::textWidth("Costs 9 firewood, 9 stone (you have 99, 99)", u);
           const int pw = std::max(168 * u, costW + 22 * u), ph = 50 * u + nVis * rh, x = 10 * u, y0 = std::max(4 * u, (H - ph - 19 * u) / 2);
           L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
           L.panel(x, y0, pw, ph, 235);
-          L.bold(x + 8 * u, y0 + 7 * u, u, "Design your home", kGold);
+          L.bold(x + 8 * u, y0 + 7 * u, u, designPlot ? "Design the new house" : "Design your home", kGold);
           int y = y0 + 22 * u;
           if (first > 0) L.text(x + pw - 22 * u, y0 + 7 * u, u, "^", kMuted);  // (more above, more below)
-          if (first + nVis < kDesignRows) L.text(x + pw - 14 * u, y0 + 7 * u, u, "v", kMuted);
-          for (int r = first; r < first + nVis; ++r, y += rh) {
-            if (nVis == kDesignRows && ui.hover(x + 4 * u, y, pw - 8 * u, rh)) designSel = r;  // (a scrolling list: keys only)
+          if (first + nVis < nRows) L.text(x + pw - 14 * u, y0 + 7 * u, u, "v", kMuted);
+          for (int rk = first; rk < first + nVis; ++rk, y += rh) {
+            const int r = rows[size_t(rk)];
+            if (nVis == nRows && ui.hover(x + 4 * u, y, pw - 8 * u, rh)) designSel = r;  // (a scrolling list: keys only)
             const bool sel = r == designSel;
             if (sel) { L.round(x + 4 * u, y, pw - 8 * u, rh, 2 * u, 0x34567a, 0x24405e, 235, std::max(1, u / 2), 0x7aa8d8, 200); L.rect(x + 6 * u, y + 3 * u, std::max(2, u), rh - 6 * u, kGold); }
             const bool changed = houseDesignValue(designEdit, r) != houseDesignValue(designOrig, r);
@@ -9411,13 +9568,19 @@ int main(int argc, char **argv) {
           snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d * (designEdit.upper ? 2.f : 1.f) + (designEdit.wing ? designEdit.wingW * designEdit.wingD : 0.f));
           L.text(x + 10 * u, y, u, t, kMuted); y += 11 * u;
           const Recipe c = designCost(designOrig, designEdit);
+          if (designPlot) {  // (paid as it goes up: what it'll take in all)
+            const float a = designEdit.w * designEdit.d;
+            snprintf(t, sizeof t, "Takes %d stone, %d firewood in all", plotTotal(a, kItemStone), plotTotal(a, kItemFirewood));
+            L.text(x + 10 * u, y, u, t, 0xc8d4e4);
+          } else {
           if (designEdit == designOrig) snprintf(t, sizeof t, "As it stands");
           else if (!c.n[0] && !c.n[1]) snprintf(t, sizeof t, "Colors only: free");
           else snprintf(t, sizeof t, "Costs %d firewood, %d stone (you have %d, %d)", c.n[0], c.n[1], village.have(kItemFirewood), village.have(kItemStone));
           L.text(x + 10 * u, y, u, t, designEdit == designOrig ? kMuted : village.canMake(c) ? 0x8fd18f : 0xe0a070);
+          }
           const int fy = y0 + ph + 8 * u;
           int fx = x, fw = 0;
-          const std::pair<const char *, const char *> hs[5] = {{"W S", "Choose"}, {"A D", "Change"}, {"Q E", "Turn"}, {"ENTER", "Build"}, {"ESC", "Cancel"}};
+          const std::pair<const char *, const char *> hs[5] = {{"W S", "Choose"}, {"A D", "Change"}, {"Q E", "Turn"}, {"ENTER", designPlot ? "Stake out" : "Build"}, {"ESC", "Cancel"}};
           for (auto &h : hs) fw += UiList::hintWidth(u, h.first, h.second) + 6 * u;
           L.panel(fx, fy - 3 * u, fw + 2 * u, 14 * u, 200); fx += 4 * u;
           for (auto &h : hs) fx += L.hint(fx, fy, h.first, h.second, 0xc8d0dc) + 6 * u;

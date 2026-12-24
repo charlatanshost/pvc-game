@@ -1,0 +1,16 @@
+# test fixture for tests/golden.sh (plot_built): the new house south of Oakhollow, finished the day before: newcomers move in
+pos -20.77 2.5 -8.41
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view -2.985 -0.1
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 10
+home 0
+day 1
+plot 3 0 0 -1 0 -1 31.79 5.79,5.49,2.66,2.18,-0.08,1,2,1,2,0,3,0,3,0,3.20,3.60,0,1.60,0,2.80,2.40,0

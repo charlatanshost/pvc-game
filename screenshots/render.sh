@@ -165,6 +165,7 @@ SHOTS=(
   "168_home_extensions|PVC_GAME=0 PVC_TIME=17.6 PVC_HOMEDESIGN=8.1,6.4,2.8,2.1,-1.2,2,3,1,1,2,4,2,1,2,2.6,4.4,2,1.6 PVC_CAM=-18.5,6.2,29.5,32,-8 PVC_DUMP_FRAMES=60"
   "169_home_rooms|SAVE=tests/golden/home_rooms_save.txt PVC_DUMP_FRAMES=60"
   "170_home_upper|PVC_GAME=0 PVC_TIME=17.6 PVC_HOMEDESIGN=8.1,6.4,2.6,2.1,0.6,2,3,1,1,1,4,2,1,0,2.6,4.4,1,1.6,0,2.8,2.4,1 PVC_CAM=-18.5,6.2,29.5,32,-8 PVC_DUMP_FRAMES=60"
+  "171_new_house|SAVE=screenshots/fixtures/new_house_save.txt PVC_DUMP_FRAMES=60"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

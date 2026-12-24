@@ -99,3 +99,5 @@ house 244   250    102  5 vacant   # Willowmere, west of the green
 house -38.5 -470    62  4 vacant   # Brackenford, west of the green
 house  59   388   -113  3 vacant   # Heronwick, east of the green
 house 563   -48    125  1 vacant   # Ashcombe, north-west of the green
+# a plot south of Oakhollow, behind its houses, for a new house you build (its board: design it, bring stone and firewood; newcomers move in)
+plot  -24   -16     9  9

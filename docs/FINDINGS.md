@@ -819,6 +819,18 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - "The floor" was the bed's height (`furn[0].p.y`) in eight places (pieces, seats, the carried piece). With the bed upstairs that became `homeC.y`.
   - The pets' beds were set once at startup, so a rebuilt home left the dog sleeping where the stove had been; they're set again after each rebuild now.
 
+- **A new house for newcomers (house stage 5, 2026-12-24).**
+  - Houses of one style share a bake, so rebuilding the plot in place would have reshaped every house of its style's collision. The plot has a style of its own (9).
+  - Saves keep houses by index, so the plot's line goes at the end of `assets/open.txt`: put earlier, it would renumber every house after it in existing saves.
+  - The home and the plot are both rebuilt in place in `tracedTris`. Rebuilding one changes its triangle count, so the other's start shifts if it lies after it (`Rebuildable` keeps both).
+  - The designer previews when the design differs from what stands. The plot stands as stakes before it's designed, with the same default design, so opening the designer previewed nothing until it also compared the stage.
+  - In main.cpp, a lambda parameter named `stage` hid the `stage()` upload helper (the ring buffer), and the compiler error reads "called object type 'int' is not a function".
+  - Farmers' fields go anywhere 15-45 m from their green, clear of houses and trees. A plot within that distance moved a farmer's field elsewhere (and cleared trees that other tries might find). A field is only moved if the plot covers where it was accepted (earlier tries were rejected anyway), so the plot just has to miss the fields as they are.
+  - Its first rebuild (from the house the island builds to the stakes) ran on frame 1 and restarted the picture's accumulation, which changed 24 goldens slightly. It runs before the first frame now.
+  - Forage numbers deadwood by tree (`terrain->hostCells`), and saves keep picked spots by number. A second site 60 m south cleared a few trees, which renumbered deadwood across the island (the chopping golden lost its branch, and saves' picked spots would have shifted). The plot is at (-24, -16), behind the south house, where no tree or rock is within 11 m. Its forage count is the same as before (3914).
+  - `PVC_HGRID=x0,z0,x1,z1,step` prints the ground's height on a grid (`~` wet, `^` steep, `t` a tree or rock within 11 m), for finding a site that clears nothing.
+  - No kernel change. The stakes add a few dozen triangles and the finished cottage about 2000, so no perf A/B was run.
+
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

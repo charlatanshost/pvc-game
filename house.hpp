@@ -401,6 +401,8 @@ inline HouseDesign houseDesignClamp(HouseDesign g) {
   g.wallCol = std::clamp(g.wallCol, 0, kHouseWallCols - 1); g.woodCol = std::clamp(g.woodCol, 0, kHouseWoodCols - 1); g.roofCol = std::clamp(g.roofCol, 0, kHouseRoofCols - 1);
   return g;
 }
+// The plot's new house (a cottage for newcomers): one room, no wing, no porch, no upper floor
+inline HouseDesign plotDesignClamp(HouseDesign g) { g.wing = g.porch = g.inner = g.upper = 0; return houseDesignClamp(g); }
 
 // The door lantern (a lamp light, main.cpp): local position, beside the door on the side with room.
 inline V3 houseLantern(const HouseInfo &hi) {
@@ -530,13 +532,33 @@ inline void houseRecolor(const HouseDesign &g, const HouseMats &hm, MaterialSet 
 }
 
 // A design's triangles (local space, see the top of this file), with the given materials
-inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
+// A house going up (a new house you build, main.cpp's plot): stage kSiteStakes, the corners pegged out; kSiteFootings,
+// the stone footings and the floor; kSiteWalls, the walls with no roof; kHouseBuilt, all of it.
+enum { kSiteStakes = 0, kSiteFootings = 1, kSiteWalls = 2, kHouseBuilt = 3 };
+inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm, int stage = kHouseBuilt) {
   using namespace house_detail;
   const HouseInfo hi = g.info();
   const float rise = g.rise, ovZ = 0.45f, ovX = 0.3f, th = 0.18f;
   Builder B;
   for (int k = 0; k < 5; ++k) B.mat[k] = hm.m[k];
   const float W = hi.w * 0.5f, D = hi.d * 0.5f, t = kHouseWall, H = hi.h, y0 = -kHouseFound;
+  if (stage == kSiteStakes) {  // a stake at each corner
+    for (float sx : {-1.f, 1.f})
+      for (float sz : {-1.f, 1.f}) B.box({sx * W - 0.05f, -0.3f, sz * D - 0.05f}, {sx * W + 0.05f, 0.55f, sz * D + 0.05f}, kTimber);
+    return std::move(B.tris);
+  }
+  if (stage == kSiteFootings) {  // a course of stone where the walls will stand (the doorway left), and the floor
+    const float yt = 0.15f, dl = hi.doorX - kHouseDoorW * 0.5f, dr = hi.doorX + kHouseDoorW * 0.5f;
+    B.box({-W, y0, D - t}, {dl, yt, D}, kStone); B.box({dr, y0, D - t}, {W, yt, D}, kStone);
+    B.box({-W, y0, -D}, {W, yt, -D + t}, kStone);
+    B.box({-W, y0, -D + t}, {-W + t, yt, D - t}, kStone); B.box({W - t, y0, -D + t}, {W, yt, D - t}, kStone);
+    if (g.floor > 0) {
+      B.mat[5] = hm.m[g.floor == 1 ? 5 : 6]; B.tile[5] = g.floor == 1 ? 1.2f : 0.9f;
+      B.box({-W + t, -0.05f, -D + t}, {W - t, 0.02f, D - t}, 5);
+    }
+    return std::move(B.tris);
+  }
+  const bool roofed = stage >= kHouseBuilt;  // (kSiteWalls: no roof, gables or chimney yet)
   const float slope = rise / D;
   const float winY0 = 0.95f, winY1 = 1.85f;
   // inner walls (x of their middles): a window in the front or back wall where one meets it moves aside, or
@@ -614,10 +636,10 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
       wall(B, 2, -D + t, D - t, x0, x1, hi.upY, H, false, uo, ug);
     }
     // gable: the triangle under the roof, timber boards
-    B.prismX({{-D, H}, {D, H}, {0.f, H + rise}}, x0, x1, kTimber);
+    if (roofed) B.prismX({{-D, H}, {D, H}, {0.f, H + rise}}, x0, x1, kTimber);
   }
   // front and back walls end at H; above their inner part, wedges up to the roof's underside
-  for (int s = 0; s < 2; ++s) {
+  for (int s = 0; s < 2 && roofed; ++s) {
     float zo = s ? D : -D, zi = s ? D - t : -D + t;
     float yi = H + t * slope;
     B.prismX({{zo, H}, {zi, H}, {zi, yi}}, -W + t, W - t, kPlaster);
@@ -625,7 +647,7 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
   // the roof: one V-shaped slab (eaves to ridge and back), overhanging all round; not over a wing (its own roof
   // meets the wall) or out over a porch (whose roof starts under the eave), so the pieces never overlap
   const float tv = th / std::cos(std::atan(slope));                 // vertical thickness
-  {
+  if (roofed) {
     auto slab = [&](float xa, float xb, bool front) {
       if (xb - xa < 1e-3f) return;
       const float ze = D + ovZ, ye = H - ovZ * slope;               // underside at the eave
@@ -653,16 +675,16 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
       auto [a, b] = X(Xo - t, Xo);
       std::vector<Opening> o{{zc - 0.45f, zc + 0.45f, winY0, winY1}}; std::vector<bool> gl{true};
       wall(B, 2, zb + t, zf - t, a, b, y0, Hw, false, o, gl);
-      B.prismX({{zb, Hw}, {zf, Hw}, {zc, Hw + rw}}, a, b, kTimber);
+      if (roofed) B.prismX({{zb, Hw}, {zf, Hw}, {zc, Hw + rw}}, a, b, kTimber);
     }
-    {  // over the front and back walls, wedges up to the roof's underside
+    if (roofed) {  // over the front and back walls, wedges up to the roof's underside
       auto [a, b] = X(Xi, Xo - t);
       for (int s = 0; s < 2; ++s) {
         const float zo = s ? zf : zb, zi = s ? zf - t : zb + t;
         B.prismX({{zo, Hw}, {zi, Hw}, {zi, Hw + t * slope}}, a, b, kPlaster);
       }
     }
-    {  // its roof, overhanging at the back, the front and the far end
+    if (roofed) {  // its roof, overhanging at the back, the front and the far end
       auto [a, b] = X(Xi, Xo + ovX);
       const float ze = 0.5f * hi.wingD + ovZ, ye = Hw - ovZ * slope;
       B.prismX({{zc - ze, ye}, {zc, Hw + rw}, {zc + ze, ye}, {zc + ze, ye + tv}, {zc, Hw + rw + tv}, {zc - ze, ye + tv}}, a, b, kRoof, 1);
@@ -682,7 +704,7 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
     const float x = k ? hi.workWallX : hi.bedWallX, zd = k ? hi.workDoorZ : hi.bedDoorZ, Di = D - t, yb = g.floor > 0 ? 0.02f : -0.3f;
     const float x0 = x - 0.5f * kInnerWall, x1 = x + 0.5f * kInnerWall;
     wall(B, 2, -Di, Di, x0, x1, yb, hi.h1, false, {{zd - 0.45f, zd + 0.45f, yb, kHouseDoorH}}, {false});
-    if (!hi.upper) B.prismX({{-Di, H}, {Di, H}, {Di, H + t * slope}, {0.f, H + rise}, {-Di, H + t * slope}}, x0, x1, kPlaster);  // (else up to the upper floor)
+    if (!hi.upper && roofed) B.prismX({{-Di, H}, {Di, H}, {Di, H + t * slope}, {0.f, H + rise}, {-Di, H + t * slope}}, x0, x1, kPlaster);  // (else up to the upper floor)
   }
   // the porch: a deck before the front wall, two posts, a lean-to roof from under the eave
   if (hi.porch) {
@@ -691,10 +713,10 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
     for (float px : {x0 + 0.1f, x1 - 0.1f})
       B.box({px - 0.07f, 0.04f, z1 - 0.17f}, {px + 0.07f, housePorchUnder(hi, z1 - 0.03f), z1 - 0.03f}, kTimber);
     const float uIn = housePorchUnder(hi, D), uOut = housePorchUnder(hi, ze);
-    B.prismX({{D, uIn}, {ze, uOut}, {ze, uOut + th2}, {D, uIn + th2}}, x0, x1, kRoof);
+    if (roofed) B.prismX({{D, uIn}, {ze, uOut}, {ze, uOut + th2}, {D, uIn + th2}}, x0, x1, kRoof);
   }
   // chimney: through the back slope (overlaps the slab a little; only inside the roof)
-  if (g.chimney > 0) {
+  if (g.chimney > 0 && roofed) {
     float cx = (g.chimney == 1 ? -1.f : 1.f) * W * 0.45f, cz = -D * 0.45f;
     for (float x : inner)  // (it dips under the roof: clear of an inner wall, towards its own side)
       if (std::fabs(cx - x) < 0.3f + 0.5f * kInnerWall + 0.05f) cx = x + (cx < 0.f ? -1.f : 1.f) * (0.3f + 0.5f * kInnerWall + 0.05f);

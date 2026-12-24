@@ -121,6 +121,15 @@ int main() {
     const HouseMats hm = makeHouseMats(g, ms);
     CHECK(buildHouse(g, hm).size() > buildHouse(houseDesignClamp(HouseDesign{}), hm).size());
   }
+  {  // the plot's new house: a cottage whatever is asked; each stage of it more than the one before
+    HouseDesign g; g.upper = 1; g.wing = 1; g.porch = 1; g.inner = 3; g = plotDesignClamp(g);
+    CHECK(!g.upper && !g.wing && !g.porch && !g.inner);
+    MaterialSet ms;
+    const HouseMats hm = makeHouseMats(g, ms);
+    size_t n0 = 0;
+    for (int st = kSiteStakes; st <= kHouseBuilt; ++st) { const size_t n = buildHouse(g, hm, st).size(); CHECK(n > n0); n0 = n; }
+    CHECK(buildHouse(g, hm, kHouseBuilt).size() == buildHouse(g, hm).size());
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

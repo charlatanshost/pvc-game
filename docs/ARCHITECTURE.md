@@ -165,6 +165,20 @@ main.cpp's `layoutHome` puts the bed, the wardrobe and the shelf upstairs (`furn
 furniture you make, guests and pets stay on the ground floor (`homeC.y`, which replaced the bed's
 height as "the floor").
 
+**A new house for newcomers** (house stage 5). A `plot` scene line is a vacant house of its own
+style (9: houses of one style share a bake) whose ground is levelled for the largest cottage.
+`buildHouse(g, mats, stage)` builds it as far as `kSiteStakes` (corner posts), `kSiteFootings` (the
+stone course and the floor), `kSiteWalls` (no roof, gables or chimney) or `kHouseBuilt`. World keeps
+the home and the plot as two `Rebuildable`s (their range in `tracedTris`, their own bake slot);
+`rebuild` splices one and shifts the other's range if it lies after it. main.cpp's `applyPlot`
+re-uploads the bake and the instance, rebuilds the mesh, lights the door lantern once it's built and
+furnishes it then (`furnishHouse`, as any villager's). `syncPlot` keeps what stands in step with the
+save (`Village::plotStage`, `plotDesign`), once a frame. The designer serves both (`designPlot`: the
+plot's rows are a cottage's, `plotDesignClamp`; ENTER stakes it out). errand.hpp has the stages'
+needs (`plotNeed`, `plotItem`), `plotGive` and `newDay`'s overnight step; the morning after it's
+finished main.cpp brings newcomers into it (`plotFor`: the first of them), whose first hello
+(`homeLine`) thanks you. `settleHomes` leaves it to them.
+
 **Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
 scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels
 read it without extra arguments. The host writes all or part of it with

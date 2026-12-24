@@ -2000,6 +2000,11 @@ int main() {
       o.resize(18); o.growOld(18);
       CHECK(o.newcomerOf(17) == 1 && o.newcomerOf(3) == -1 && o.newcomerNames(0) == "Ylva and Ole Rook");
       CHECK(o.homeLine(hc, 16, s) && say("Ylva", s) && s.written.find("Ole and I came over on the boat today") != std::string::npos);
+      {  // the new house you built for them: they know it was you, and are your friends a little already
+        Village x = o; TalkSpecial bs; x.plotStage = kPlotStages; x.plotFor = 0;
+        const int f0 = x.mem[17].friendship;
+        CHECK(x.homeLine(hc, 17, bs) && say("Ole", bs) && bs.written.find("built our house") != std::string::npos && x.mem[17].friendship == f0 + 15);
+      }
       // a neighbour would like them welcomed: the friendliest grown one with no need of their own
       o.mem[9].friendship = 90;
       const int nb = o.welcomeFrom(hc, 0);
@@ -2448,6 +2453,23 @@ int main() {
       Village u = v; u.tinker = t; for (auto &m : u.mem) m = NpcMemory{}; u.mem[size_t(t)].friendship = 60; u.mem[size_t(t)].upsetDay = 1;
       CHECK(u.upset(t) && !u.tinkerLine(tc, t, ts));  // (upset with you: not now)
       CHECK(isMined(kItemStone) && isMined(kItemOre) && !isMined(kItemFirewood));
+      printf("  the new house:\n");
+      {  // the plot: designed (stage 0), then footings (stone), walls (firewood and stone), roof (firewood), each the morning after
+        Village w = o; VillageCtx pc = tc; pc.day = 20;
+        CHECK(!w.plotBuilding() && !w.plotDone() && w.plotGive(20) == 0 && w.plotWants().empty());
+        w.plotStage = 0; w.plotArea = 32.f;
+        CHECK(plotNeed(0, 0, 32.f) == 8 && plotNeed(0, 1, 32.f) == 0 && plotNeed(1, 0, 32.f) == 8 && plotNeed(1, 1, 32.f) == 4 && plotNeed(2, 0, 32.f) == 7);
+        CHECK(plotNeed(0, 0, 4.f) == 3 && plotNeed(0, 0, 400.f) == 14 && plotItem(0, 0) == kItemStone && plotItem(2, 1) == -1 && plotItem(3, 0) == -1);
+        w.bag[size_t(kItemStone)] = 5; w.bag[size_t(kItemFirewood)] = 20;
+        CHECK(w.plotGive(20) == 5 && !w.plotReady() && w.plotWants() == "3 stone" && w.plotGive(20) == 0 && w.bag[size_t(kItemFirewood)] == 20);
+        w.bag[size_t(kItemStone)] = 9;
+        CHECK(w.plotGive(20) == 3 && w.plotReady() && w.plotReadyDay == 20 && w.bag[size_t(kItemStone)] == 6);
+        w.newDay(pc); CHECK(w.plotStage == 0);  // (the same day: not yet)
+        pc.day = 21; w.newDay(pc); CHECK(w.plotStage == 1 && w.plotMorning && w.plotGot[0] == 0 && !w.plotReady());
+        CHECK(w.plotWants() == "8 firewood and 4 stone" && w.plotGive(21) == 12 && w.plotReady());
+        pc.day = 22; w.newDay(pc); CHECK(w.plotStage == 2 && w.plotGive(22) == 7 && w.plotReady());
+        pc.day = 23; w.newDay(pc); CHECK(w.plotDone() && w.plotDay == 23 && !w.plotBuilding() && w.plotGive(23) == 0 && w.plotFor == -1);
+      }
       printf("  the mill:\n");
       {  // the tinker's mill: brought up once you're friends, have both inventions and have made one; three stages, each the morning after
         Village w = o; VillageCtx mc = tc; mc.day = 10; w.needDay = 10;

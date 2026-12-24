@@ -62,6 +62,7 @@ struct SceneEntry {
   bool home = false;       // a "home" line: a house like "house", the player's (empty until it's given to them)
   bool house = false;      // a "house" line: a traced model "house:<style>" on the ground, floor at the ground
   bool vacant = false;     // ... "vacant" after the style: nobody lives in it at the start (grown children, newcomers: main.cpp)
+  bool plot = false;       // a "plot" line: a plot for a new house you build (a house, vacant; main.cpp builds it in stages)
   int count = 6;
   std::vector<V3> points;
   bool lamp = false;       // a "lamp" line: pos = bulb (y = height above ground if onGround), color, radius, post
@@ -130,11 +131,11 @@ inline std::vector<SceneEntry> parseSceneFile(const std::string &path) {
       out.push_back(e);
       continue;
     }
-    if (kind == "house" || kind == "home") {
-      e.house = true; e.traced = true; e.onGround = true; e.home = kind == "home";
+    if (kind == "house" || kind == "home" || kind == "plot") {
+      e.house = true; e.traced = true; e.onGround = true; e.home = kind == "home"; e.plot = e.vacant = kind == "plot";
       if (!(ss >> e.pos.x >> e.pos.z)) { fprintf(stderr, "%s:%d: expected: %s x z [yaw] [style]\n", path.c_str(), ln, kind.c_str()); continue; }
       ss >> e.yaw >> e.seed;
-      { std::string w; if (ss >> w) e.vacant = w == "vacant"; }
+      { std::string w; if (ss >> w) e.vacant = e.vacant || w == "vacant"; }
       e.file = "house:" + std::to_string(e.seed);
       out.push_back(e);
       continue;
@@ -196,6 +197,7 @@ struct HousePlaced {
   int glassMat;               // this house's own window material
   bool home = false;          // the player's ("home" line): nobody else lives in it
   bool vacant = false;        // empty at the start ("vacant"): for someone to move into
+  bool plot = false;          // the plot for a new house (World::plotHouse)
 };
 
 class World {
@@ -231,68 +233,35 @@ class World {
     // drawn instances first: scene() only loops over those
     std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
     state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));
-    if (homeHouse >= 0)  // (the partition moved it)
-      for (int k = 0; k < state.nProps; ++k) if (state.props[k].bake == homeBake_ && homeBake_ >= 0) homeProp = k;
+    for (int k = 0; k < state.nProps; ++k) {  // (the partition moved them)
+      if (state.props[k].bake == home_.bake && home_.bake >= 0) homeProp = k;
+      if (state.props[k].bake == plot_.bake && plot_.bake >= 0) plotProp = k;
+    }
     printf("World: %zu entries, %zu models, %d bakes, %zu traced triangles, %d SDF instances, in %.0f ms\n", entries.size(),
            models_.size(), nBakes_, tracedTris.size(), state.nProps,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
-  // ---- your home, rebuilt from a design (the home designer, main.cpp) ----
+  // ---- your home, rebuilt from a design (the home designer, main.cpp); the plot's new house, as it goes up ----
   int homeHouse = -1;          // houses[homeHouse]: the home (-1: none)
   int homeProp = -1;           // state.props[homeProp]: its collision instance
   HouseDesign homeDesign{};    // what it's built from now
-  int homeBakeSlot() const { return homeBake_; }
+  int homeBakeSlot() const { return home_.bake; }
+  int plotHouse = -1, plotProp = -1;  // the plot's house (-1: none) and its collision instance
+  HouseDesign plotDesign{};           // what it's (being) built from
+  int plotStage = kHouseBuilt;        // how far it's up (house.hpp kSiteStakes..kHouseBuilt)
+  int plotBakeSlot() const { return plot_.bake; }
   // Rebuild the home from design g: its triangles in tracedTris, its materials' colors (uploaded), its collision
   // bake and instance, and houses[homeHouse]'s measures and door. The caller re-uploads state.bakes[homeBakeSlot()]
   // and state.props[homeProp] to the device and rebuilds the traced mesh. False: no home to rebuild.
   bool rebuildHome(const HouseDesign &g) {
-    if (homeHouse < 0 || homeTri0_ < 0) return false;
-    HousePlaced &hp = houses[size_t(homeHouse)];
-    std::vector<Tri> tris = buildHouse(g, homeMats_);
-    houseRecolor(g, homeMats_, materials);
-    q_.memcpy(mats_, materials.mats.data(), sizeof(Material) * materials.mats.size()).wait();
-    V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-    for (auto &t : tris) for (V3 v : {t.v0, t.v1, t.v2}) { lo = vmin(lo, v); hi = vmax(hi, v); }
-    const V3 c = (lo + hi) * 0.5f, half = (hi - lo) * 0.5f;
-    for (auto &t : tris) { t.v0 = t.v0 - c; t.v1 = t.v1 - c; t.v2 = t.v2 - c; }
-    const float cy = std::cos(hp.yaw), sy = std::sin(hp.yaw);
-    const V3 center = hp.center + V3{cy * c.x + sy * c.z, c.y, -sy * c.x + cy * c.z};  // (hp.center: the floor's middle)
-    // collision: a new bake in the same slot
-    if (homeBake_ >= 0) {
-      q_.wait();
-      MeshHost mh; mh.tris = tris;
-      buildBVH(mh);
-      std::vector<TriPos> pos = makeTriPos(mh.tris, materials.mats);
-      BVHNode *nodes = sycl::malloc_device<BVHNode>(mh.nodes.size(), q_);
-      TriPos *dpos = sycl::malloc_device<TriPos>(pos.size(), q_);
-      Tri *dtris = sycl::malloc_device<Tri>(mh.tris.size(), q_);
-      q_.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
-      q_.memcpy(dpos, pos.data(), sizeof(TriPos) * pos.size());
-      q_.memcpy(dtris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
-      bakes_[size_t(homeBake_)] = std::make_unique<BakedSDF>(q_, MeshView{nodes, dpos, dtris, 1, matView}, half * -1.f, half, bakeRes_);
-      for (void *p : {(void *)nodes, (void *)dpos, (void *)dtris}) sycl::free(p, q_);
-      state.bakes[homeBake_] = bakes_[size_t(homeBake_)]->view();
-    }
-    if (homeProp >= 0) { PropInstance &pi = state.props[homeProp]; pi.pos = center; pi.radius = len(half); }
-    // the traced triangles: the home's range replaced (in world space, its windows its own glass)
-    std::vector<Tri> world;
-    world.reserve(tris.size());
-    for (Tri t : tris) {
-      if (t.mat == homeMats_.m[house_detail::kGlass]) t.mat = hp.glassMat;
-      auto P = [&](V3 v) { return V3{center.x + cy * v.x + sy * v.z, center.y + v.y, center.z - sy * v.x + cy * v.z}; };
-      auto N = [&](V3 n) { return V3{cy * n.x + sy * n.z, n.y, -sy * n.x + cy * n.z}; };
-      t.v0 = P(t.v0); t.v1 = P(t.v1); t.v2 = P(t.v2); t.n0 = N(t.n0); t.n1 = N(t.n1); t.n2 = N(t.n2);
-      world.push_back(t);
-    }
-    tracedTris.erase(tracedTris.begin() + homeTri0_, tracedTris.begin() + homeTri0_ + homeTriN_);
-    tracedTris.insert(tracedTris.begin() + homeTri0_, world.begin(), world.end());
-    homeTriN_ = int(world.size());
-    // its measures and door
-    const int glass = hp.glassMat;
-    hp.info = g.info(); hp.info.glassMat = glass;
-    const V3 dl{g.doorX, 0.f, g.d * 0.5f};
-    hp.door = {hp.center.x + cy * dl.x + sy * dl.z, hp.center.y, hp.center.z - sy * dl.x + cy * dl.z};
+    if (!rebuild(home_, plot_, homeProp, g, kHouseBuilt)) return false;
     homeDesign = g;
+    return true;
+  }
+  // The same for the plot's house, built as far as stage (state.bakes[plotBakeSlot()], state.props[plotProp])
+  bool rebuildPlot(const HouseDesign &g, int stage) {
+    if (!rebuild(plot_, home_, plotProp, g, stage)) return false;
+    plotDesign = g; plotStage = stage;
     return true;
   }
 
@@ -317,8 +286,60 @@ class World {
   std::map<std::string, HouseInfo> houseInfo_;
   std::map<std::string, HouseMats> houseMats_;
   int bakeRes_ = 0;
-  int homeTri0_ = -1, homeTriN_ = 0, homeBake_ = -1;
-  HouseMats homeMats_{};
+  // a house rebuilt at runtime: its house, its range in tracedTris, its bake slot (its own: no other house shares it), its materials
+  struct Rebuildable { int house = -1, tri0 = -1, triN = 0, bake = -1; HouseMats mats{}; };
+  Rebuildable home_, plot_;
+  bool rebuild(Rebuildable &r, Rebuildable &other, int prop, const HouseDesign &g, int stage) {
+    if (r.house < 0 || r.tri0 < 0) return false;
+    HousePlaced &hp = houses[size_t(r.house)];
+    std::vector<Tri> tris = buildHouse(g, r.mats, stage);
+    houseRecolor(g, r.mats, materials);
+    q_.memcpy(mats_, materials.mats.data(), sizeof(Material) * materials.mats.size()).wait();
+    V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (auto &t : tris) for (V3 v : {t.v0, t.v1, t.v2}) { lo = vmin(lo, v); hi = vmax(hi, v); }
+    const V3 c = (lo + hi) * 0.5f, half = (hi - lo) * 0.5f;
+    for (auto &t : tris) { t.v0 = t.v0 - c; t.v1 = t.v1 - c; t.v2 = t.v2 - c; }
+    const float cy = std::cos(hp.yaw), sy = std::sin(hp.yaw);
+    const V3 center = hp.center + V3{cy * c.x + sy * c.z, c.y, -sy * c.x + cy * c.z};  // (hp.center: the floor's middle)
+    // collision: a new bake in the same slot
+    if (r.bake >= 0) {
+      q_.wait();
+      MeshHost mh; mh.tris = tris;
+      buildBVH(mh);
+      std::vector<TriPos> pos = makeTriPos(mh.tris, materials.mats);
+      BVHNode *nodes = sycl::malloc_device<BVHNode>(mh.nodes.size(), q_);
+      TriPos *dpos = sycl::malloc_device<TriPos>(pos.size(), q_);
+      Tri *dtris = sycl::malloc_device<Tri>(mh.tris.size(), q_);
+      q_.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
+      q_.memcpy(dpos, pos.data(), sizeof(TriPos) * pos.size());
+      q_.memcpy(dtris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
+      bakes_[size_t(r.bake)] = std::make_unique<BakedSDF>(q_, MeshView{nodes, dpos, dtris, 1, matView}, half * -1.f, half, bakeRes_);
+      for (void *p : {(void *)nodes, (void *)dpos, (void *)dtris}) sycl::free(p, q_);
+      state.bakes[r.bake] = bakes_[size_t(r.bake)]->view();
+    }
+    if (prop >= 0) { PropInstance &pi = state.props[prop]; pi.pos = center; pi.radius = len(half); }
+    // the traced triangles: its range replaced (in world space, its windows its own glass)
+    std::vector<Tri> world;
+    world.reserve(tris.size());
+    for (Tri t : tris) {
+      if (t.mat == r.mats.m[house_detail::kGlass]) t.mat = hp.glassMat;
+      auto P = [&](V3 v) { return V3{center.x + cy * v.x + sy * v.z, center.y + v.y, center.z - sy * v.x + cy * v.z}; };
+      auto N = [&](V3 n) { return V3{cy * n.x + sy * n.z, n.y, -sy * n.x + cy * n.z}; };
+      t.v0 = P(t.v0); t.v1 = P(t.v1); t.v2 = P(t.v2); t.n0 = N(t.n0); t.n1 = N(t.n1); t.n2 = N(t.n2);
+      world.push_back(t);
+    }
+    tracedTris.erase(tracedTris.begin() + r.tri0, tracedTris.begin() + r.tri0 + r.triN);
+    tracedTris.insert(tracedTris.begin() + r.tri0, world.begin(), world.end());
+    if (other.tri0 > r.tri0) other.tri0 += int(world.size()) - r.triN;  // (the other's range after this one moved)
+    r.triN = int(world.size());
+    // its measures and door
+    const int glass = hp.glassMat;
+    hp.info = g.info(); hp.info.glassMat = glass;
+    const V3 dl{g.doorX, 0.f, g.d * 0.5f};
+    hp.door = {hp.center.x + cy * dl.x + sy * dl.z, hp.center.y, hp.center.z - sy * dl.x + cy * dl.z};
+    return true;
+  }
+
   std::vector<int> houseGlass_;
   Material *mats_ = nullptr; TexInfo *texs_ = nullptr; uint32_t *texels_ = nullptr;
 
@@ -407,12 +428,17 @@ class World {
       V3 dl{hp.info.doorX, 0.f, hp.info.d * 0.5f};
       hp.door = {center.x + c * dl.x + s * dl.z, hp.center.y, center.z - s * dl.x + c * dl.z};
       hp.out = {s, 0.f, c};
-      hp.home = e.home; hp.vacant = e.vacant;
+      hp.home = e.home; hp.vacant = e.vacant; hp.plot = e.plot;
       glass = hp.glassMat = houseGlass_[houses.size()];
       if (e.home && homeHouse < 0) {  // (the designer rebuilds it: where its triangles and bake are)
-        homeHouse = int(houses.size()); homeMats_ = houseMats_[e.file]; homeBake_ = m.bake;
-        homeTri0_ = int(tracedTris.size()); homeTriN_ = int(m.local.size());
+        homeHouse = int(houses.size());
+        home_ = {homeHouse, int(tracedTris.size()), int(m.local.size()), m.bake, houseMats_[e.file]};
         homeDesign = houseDesign(uint32_t(e.seed));
+      }
+      if (e.plot && plotHouse < 0) {  // (likewise, as it's built)
+        plotHouse = int(houses.size());
+        plot_ = {plotHouse, int(tracedTris.size()), int(m.local.size()), m.bake, houseMats_[e.file]};
+        plotDesign = houseDesign(uint32_t(e.seed));
       }
       houses.push_back(hp);
     }

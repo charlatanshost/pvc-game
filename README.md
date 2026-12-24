@@ -244,6 +244,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/169_home_rooms.png"><img src="screenshots/thumbs/169_home_rooms.jpg" alt="Inside your house's bedroom: the bed under a window, the wardrobe against the inner wall, and the stove in the middle room through the doorway"></a><br>Rooms: a bedroom and a workroom</td>
 <td><a href="screenshots/life_sim/170_home_upper.png"><img src="screenshots/thumbs/170_home_upper.jpg" alt="At golden hour, your house built two storeys high with a porch by the door, beside a neighbour's one-storey cottage"></a><br>An upper floor</td>
+<td><a href="screenshots/life_sim/171_new_house.png"><img src="screenshots/thumbs/171_new_house.jpg" alt="A new cottage you built south of Oakhollow on a spring morning, the newcomers who moved in standing by its door"></a><br>A house for newcomers</td>
 </tr>
 </table>
 

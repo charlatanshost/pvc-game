@@ -688,6 +688,21 @@ constexpr float kProjHours = 8.f, kProjLend = 0.3f;
 // flour. Built in kMillStages stages of what you bring to its site (E there); each stands the morning after
 // the last of it is in. Done, the wheel turns, and the miller leaves you a fresh loaf each morning.
 constexpr int kMillStages = 3;
+// A new house (the plot behind the first village's houses, main.cpp): you design it at the plot's board (the home
+// designer, a cottage), then it goes up in kPlotStages stages of what you bring there (E at the board), each standing
+// the morning after the last of it is in: the footings (stone), the walls (firewood and stone), the roof (firewood).
+// How much goes by its floor area. The morning after it's done, newcomers come over the water to live in it.
+constexpr int kPlotStages = 3;
+static const char *kPlotStageName[kPlotStages] = {"the footings", "the walls", "the roof"};
+inline int plotNeed(int stage, int k, float area) {  // stage's item k (0, 1): how many (plotItem: which)
+  const float a = std::max(area, 10.f);
+  static const float kPer[kPlotStages][2] = {{4.f, 0.f}, {4.f, 10.f}, {5.f, 0.f}};
+  return stage < 0 || stage >= kPlotStages || kPer[stage][k] <= 0.f ? 0 : std::clamp(int(std::ceil(a / kPer[stage][k])), 3, 14);
+}
+inline int plotItem(int stage, int k) {
+  static const int kIt[kPlotStages][2] = {{kItemStone, -1}, {kItemFirewood, kItemStone}, {kItemFirewood, -1}};
+  return stage < 0 || stage >= kPlotStages ? -1 : kIt[stage][k];
+}
 static const ProjStage kMill[kMillStages] = {{"the footings", {kItemStone, -1}, {8, 0}},
                                             {"the wheel", {kItemFirewood, kItemOre}, {6, 3}},
                                             {"the millhouse", {kItemStone, kItemOre}, {8, 2}}};
@@ -1480,6 +1495,44 @@ struct Village {
   // day it was finished
   int millStage = -1, millGot[2] = {}, millReadyDay = -1, millTold = 0, millDay = -1;
   int millMorning = 0;  // (not saved: what newDay did, for main.cpp to say: 1 a stage stood, 2 a loaf left you)
+  // the new house (kPlotStages): -1 not designed yet; the stage under way; kPlotStages built. What's been brought for
+  // this stage, the day the last of it came, the day it was done, the newcomers who moved in (their first's index in
+  // newcomers; -1: none yet), its floor area and its design (house.hpp houseDesignText)
+  int plotStage = -1, plotGot[2] = {}, plotReadyDay = -1, plotDay = -1, plotFor = -1;
+  float plotArea = 0.f;
+  std::string plotDesign;
+  bool plotMorning = false;  // (not saved: a stage stood this morning)
+  bool plotBuilding() const { return plotStage >= 0 && plotStage < kPlotStages; }
+  bool plotDone() const { return plotStage >= kPlotStages; }
+  bool plotReady() const {
+    if (!plotBuilding()) return false;
+    for (int k = 0; k < 2; ++k) if (plotItem(plotStage, k) >= 0 && plotGot[k] < plotNeed(plotStage, k, plotArea)) return false;
+    return true;
+  }
+  int plotGive(int day) {  // E at its board: what's still wanted goes in from the bag (how many; 0: nothing to give)
+    if (!plotBuilding() || plotReady()) return 0;
+    bag.resize(size_t(kItemKinds));
+    int given = 0;
+    for (int k = 0; k < 2; ++k) {
+      const int it = plotItem(plotStage, k);
+      if (it < 0) continue;
+      const int n = std::min(bag[size_t(it)], plotNeed(plotStage, k, plotArea) - plotGot[k]);
+      if (n > 0) { bag[size_t(it)] -= n; plotGot[k] += n; given += n; }
+    }
+    if (plotReady()) plotReadyDay = day;
+    return given;
+  }
+  std::string plotWants() const {  // "8 stone" / "6 firewood and 3 stone"; empty when it's all there
+    std::string t;
+    if (!plotBuilding()) return t;
+    for (int k = 0; k < 2; ++k) {
+      const int it = plotItem(plotStage, k), n = it >= 0 ? plotNeed(plotStage, k, plotArea) - plotGot[k] : 0;
+      if (n <= 0) continue;
+      if (!t.empty()) t += " and ";
+      t += std::to_string(n) + " " + kErrandItems[it][1];
+    }
+    return t;
+  }
   int flourDay = -1;    // the day you last took flour at the mill's door
   std::string homeDesign;  // your home as you rebuilt it (house.hpp houseDesignText; empty: as it was built)
   int homeBuiltDay = -1;   // the day you last rebuilt it (villagers remark on it for a few days)
@@ -2048,6 +2101,11 @@ struct Village {
       bag.resize(size_t(kItemKinds));
       bag[size_t(kItemFlowers)] = std::min(kBagMax, bag[size_t(kItemFlowers)] + yardPlaced(kPiecePlanter));
     }
+    plotMorning = false;
+    if (plotReady() && c.day > plotReadyDay) {  // the new house: the stage everything came for stands this morning
+      ++plotStage; plotGot[0] = plotGot[1] = 0; plotReadyDay = -1; plotMorning = true;
+      if (plotDone()) plotDay = c.day;
+    }
     millMorning = 0;
     if (millReady() && c.day > millReadyDay) {  // the mill: the stage everything came for stands this morning
       ++millStage; millGot[0] = millGot[1] = 0; millReadyDay = -1; millMorning |= 1;
@@ -2172,6 +2230,7 @@ struct Village {
     base = b + d;
   }
   void validate(int nNpc, int nPoi) {
+    if (plotFor >= int(newcomers.size())) plotFor = -1;
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
     for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhyRude); if (m.jealousOf >= nNpc) m.jealousOf = -1; if (m.jealousBy >= nNpc || m.jealousOf < 0) m.jealousBy = -1; }
@@ -4861,6 +4920,14 @@ struct Village {
       const std::string when = memWhen(a.day, c.day);
       const bool two = a.partner >= 0 && size_t(a.partner) < newcomers.size() && newcomers[size_t(a.partner)].npc >= 0;
       const char *p = two ? c.names[size_t(newcomers[size_t(a.partner)].npc)] : "";
+      if (plotFor >= 0 && (k == plotFor || a.partner == plotFor)) {  // the new house you built: they know it was you
+        if (two) snprintf(w, sizeof w, "You're the one who built our house! I'm %s %s - %s and I came over on the boat %s. Thank you, truly. It's the best home we've ever had.", a.name.c_str(), a.surname.c_str(), p, when.c_str());
+        else snprintf(w, sizeof w, "You're the one who built my house! I'm %s %s - I came over on the boat %s. Thank you, truly. I couldn't have asked for a better home.", a.name.c_str(), a.surname.c_str(), when.c_str());
+        snprintf(t, sizeof t, "you are %s %s; you came over the water %s to live in a new house on the island, and the traveller built it with their own hands. Greet them, warmly grateful.", a.name.c_str(), a.surname.c_str(), when.c_str());
+        m.friendship = std::min(100, m.friendship + 15);
+        s = {w, t, {"house"}, -1};
+        return true;
+      }
       if (two) snprintf(w, sizeof w, "Hello! I'm %s %s. %s and I came over on the boat %s, to the empty house. Is everyone here this friendly?", a.name.c_str(), a.surname.c_str(), p, when.c_str());
       else snprintf(w, sizeof w, "Hello! I'm %s %s. I came over on the boat %s, to the empty house. I'm still finding my way about!", a.name.c_str(), a.surname.c_str(), when.c_str());
       snprintf(t, sizeof t, "you are %s %s; you came over the water to live on the island %s. Greet the traveller, new and a little unsure.", a.name.c_str(), a.surname.c_str(), when.c_str());
