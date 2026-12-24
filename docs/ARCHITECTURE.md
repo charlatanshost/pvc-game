@@ -143,6 +143,16 @@ two pieces overlap (the parity baker needs that). The wing is a second room: mai
 and the walk home, and `WorldState::homeWX..homeWHD` adds it to the light picking box.
 `tests/house_test.sh` checks a design's limits, its text form and the mesh's reach.
 
+**Rooms** (house stage 3). `HouseDesign::inner` (bit 1 a bedroom, bit 2 a workroom) with `bedW`, `workW`
+puts inner walls across the house; `HouseInfo` gives each wall's middle x, its doorway's z and the
+middle room's span (`midX0..midX1`), which `houseDesignClamp` keeps each room's least width in and the
+front door inside. The walls are `wall()` pieces with a doorway, topped with a plaster gable to the
+roof's underside (not overlapping it: the parity baker). `homeRooms` holds the middle room first, then
+the wing (`homeWingRoom`), the bedroom and the workroom; `ex0`/`ex1` stretch a room into the inner
+wall to its middle for `roomAt`, so a doorway is inside some room while placing a piece still keeps
+to the walls' faces. A guest's way (`GuestSeat::via`) goes through each doorway between the front
+door and the chair.
+
 **Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
 scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels
 read it without extra arguments. The host writes all or part of it with

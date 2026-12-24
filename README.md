@@ -241,6 +241,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/167_home_designer.png"><img src="screenshots/thumbs/167_home_designer.jpg" alt="The Design your home panel beside your house, rebuilt wider with white walls, dark timber and a slate roof"></a><br><sub><b>Design your home:</b> H at the workbench; width, depth, walls, roof, door, windows, chimney, floor and colors, rebuilt live as you change them and built with firewood and stone</sub></td>
 <td><a href="screenshots/life_sim/168_home_extensions.png"><img src="screenshots/thumbs/168_home_extensions.jpg" alt="At golden hour, your house with a lower wing on its side and a full-width porch with posts and a lean-to roof, beside a neighbour's cottage"></a><br><sub><b>A wing and a porch:</b> the designer adds a room on either side (through a doorway, its own roof and windows) and a porch by the door or the full width</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/169_home_rooms.png"><img src="screenshots/thumbs/169_home_rooms.jpg" alt="Inside your house's bedroom: the bed under a window, the wardrobe against the inner wall, and the stove in the middle room through the doorway"></a><br>Rooms: a bedroom and a workroom</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

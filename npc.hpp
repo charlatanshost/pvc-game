@@ -148,7 +148,7 @@ struct NpcBrain {
   // a guest in the player's house (setGuest): the way in (outside the door, inside it, beside
   // the chair, the seat), walked straight; then seated, facing guestYaw. Leaving: back the same way.
   bool guest = false, guestOut = false, seated = false;
-  V3 guestWay[4], guestSeat; int guestK = 0, guestN = 0; float guestYaw = 0.f, guestSeatH = 0.49f;
+  V3 guestWay[8], guestSeat; int guestK = 0, guestN = 0; float guestYaw = 0.f, guestSeatH = 0.49f;
   // out for a walk with the player (setCompanion): a spot beside and a little behind them,
   // walked to (jogging, to keep up) whenever the player has moved on from it
   bool companion = false, compRight = false; float compStuck = 0.f;
@@ -218,8 +218,9 @@ struct NpcBrain {
 
 // A group from an "npc" line.
 struct NpcGroup { V3 home; int count; float radius; std::string name; };  // name: the village's (may be empty)
-// Where a guest sits (NpcCrowd::setGuest): the way in and the seat, its height and facing.
-struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; };
+// Where a guest sits (NpcCrowd::setGuest): the way in and the seat, its height and facing; nVia: points
+// between the inside of the door and beside the seat (through each doorway on the way: either side of it)
+struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; V3 via[4] = {}; int nVia = 0; };
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
 struct NpcHome { V3 door, out; bool mine = false, vacant = false; };  // mine: the player's (nobody lives in it); vacant: empty at the start
 
@@ -700,18 +701,21 @@ class NpcCrowd {
     NpcBrain &b = brains_[i];
     if (g && !b.guest && b.phase == kNpcOut) {
       b.guest = true; b.guestOut = b.seated = false;
-      b.guestWay[0] = g->doorOut; b.guestWay[1] = g->doorIn; b.guestWay[2] = g->near; b.guestWay[3] = g->seat;
-      b.guestSeat = g->seat; b.guestN = 4; b.guestK = 0; b.guestYaw = g->yaw; b.guestSeatH = g->seatH; b.wait = 0.f;
+      int n = 0;
+      b.guestWay[n++] = g->doorOut; b.guestWay[n++] = g->doorIn;
+      for (int v = 0; v < std::min(g->nVia, 4); ++v) b.guestWay[n++] = g->via[v];
+      b.guestWay[n++] = g->near; b.guestWay[n++] = g->seat;
+      b.guestSeat = g->seat; b.guestN = n; b.guestK = 0; b.guestYaw = g->yaw; b.guestSeatH = g->seatH; b.wait = 0.f;
       setTarget(b, b.guestWay[0], false);
       if (now) {
         setTarget(b, g->near, false);
-        b.guestK = 4; b.seated = b.appear = true;
+        b.guestK = b.guestN; b.seated = b.appear = true;
         cmdHost_[i] = NpcCmd{g->near, kNpcAppear, g->seat + V3{std::sin(g->yaw), 0.f, std::cos(g->yaw)} * 3.f, 1, b.walkSpeed, b.serial, {0, 0}};
       }
     } else if (!g && b.guest && !b.guestOut) {  // the way out: the points passed, in reverse (not the seat)
-      const int passed = std::min(b.seated ? 3 : b.guestK, 3);
+      const int passed = std::min(b.seated ? b.guestN - 1 : b.guestK, b.guestN - 1);
       if (passed == 0) { b.guest = false; b.wait = 0.5f; return; }  // (not in yet)
-      V3 way[3];
+      V3 way[7];
       for (int k = 0; k < passed; ++k) way[k] = b.guestWay[passed - 1 - k];
       for (int k = 0; k < passed; ++k) b.guestWay[k] = way[k];
       b.guestN = passed; b.guestK = 0; b.guestOut = true;
@@ -1592,7 +1596,7 @@ class NpcCrowd {
     } else if (b.wait > 0.f) {
       b.wait -= dt; c.mode = kNpcStand;
     } else {
-      const bool checked = s.serial == b.serial, seat = !b.guestOut && b.guestK == 3;
+      const bool checked = s.serial == b.serial, seat = !b.guestOut && b.guestK == b.guestN - 1;
       V3 d = b.target - s.pos; d.y = 0.f;
       bool there = checked && len(d) < (seat ? 0.45f : 0.35f);
       if (checked && !s.targetOk && seat) there = true;  // (a seat by the wall: sat on from beside it)

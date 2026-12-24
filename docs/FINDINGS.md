@@ -806,6 +806,12 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - `tests/house_test.sh` sweeps designs and checks the mesh stays on the levelled ground.
 
   The nearest neighbour is 13.4 m from the home's middle, on its right. So a design may reach 6.6 m to either side and 5 m to the front (`kHomeReachX`, `kHomeReachZ`), which leaves about 2 m between a full right wing and that house. The levelled pad grew to match: the views near the home moved again, by a few cm. The extra box tests (the wing's and the porch's) cost nothing: 11.31 ms against 11.38 ms a frame at 1080p, alternating runs. The new build is a little faster in that view, likely because the bigger clearing round the home has fewer trees.
+- **Inner walls and rooms (house stage 3, 2026-12-24).** No kernel change: the walls are more triangles of the home's mesh, in its baked SDF like the rest.
+  - Each wall stops at the outer walls' inside faces and its gable top meets the roof's underside without entering it (the parity baker).
+  - Rooms abut at an inner wall's middle for "is this inside?" (`HomeRoom::ex0/ex1`): with the rooms only to the walls' faces, a doorway's 12 cm would belong to no room, and a pet or you standing in it would count as outdoors. Placing a piece still keeps to the faces.
+  - The inner doorways are 0.9 m. The GPU steering's 0.7 m probes can catch a jamb, so a guest may stall there; after 3 s without getting closer they're put at their next point (the fallback guests already had), a small hop rather than a stuck guest.
+  - From above, the roof hides inner walls, so the designer looks from inside, high by the front wall, for the floor and room rows.
+
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

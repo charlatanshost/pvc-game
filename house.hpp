@@ -34,7 +34,13 @@ struct HouseInfo {
   // a porch on the front, porchD deep, from x porchX0 to porchX1
   int wing = 0; float wingW = 0.f, wingD = 0.f, wingDoorZ = 0.f;
   bool porch = false; float porchD = 0.f, porchX0 = 0.f, porchX1 = 0.f;
+  // inner walls (house stage 3): a bedroom walled off on the left (round the bed), a workroom on the right
+  // (round the chest and the workbench); each wall's middle x and its doorway's z. midX0..midX1: the room
+  // between them, with the front door, the stove and the lantern (without walls: the whole inside)
+  bool bedroom = false, workroom = false;
+  float bedWallX = 0.f, bedDoorZ = 0.f, workWallX = 0.f, workDoorZ = 0.f, midX0 = 0.f, midX1 = 0.f;
 };
+constexpr float kInnerWall = 0.12f;  // an inner wall's thickness
 // The porch roof (a lean-to from the front wall's top): its underside's height at local z (>= d/2)
 inline float housePorchUnder(const HouseInfo &hi, float z) {
   const float top = hi.h - 0.02f, th = 0.12f;
@@ -265,10 +271,13 @@ struct HouseDesign {
   float wingW = 3.2f, wingD = 3.6f;  // (how far it reaches out from the side wall, how deep from the back)
   int porch = 0;      // 0 none, 1 by the door, 2 the full width of the front
   float porchD = 1.6f;
+  int inner = 0;      // inner walls: 0 none, 1 a bedroom (left), 2 a workroom (right), 3 both
+  float bedW = 2.8f, workW = 2.4f;  // (their widths inside, from the side wall to the inner wall)
   bool operator==(const HouseDesign &o) const {
     return w == o.w && d == o.d && h == o.h && rise == o.rise && doorX == o.doorX && winFront == o.winFront && winBack == o.winBack &&
            winSide == o.winSide && chimney == o.chimney && floor == o.floor && wallCol == o.wallCol && woodCol == o.woodCol && roofCol == o.roofCol &&
-           wing == o.wing && (!wing || (wingW == o.wingW && wingD == o.wingD)) && porch == o.porch && (!porch || porchD == o.porchD);
+           wing == o.wing && (!wing || (wingW == o.wingW && wingD == o.wingD)) && porch == o.porch && (!porch || porchD == o.porchD) &&
+           inner == o.inner && (!(inner & 1) || bedW == o.bedW) && (!(inner & 2) || workW == o.workW);
   }
   bool operator!=(const HouseDesign &o) const { return !(*this == o); }
   bool sameShape(const HouseDesign &o) const {  // (colors aside)
@@ -285,6 +294,16 @@ struct HouseDesign {
       hi.porch = true; hi.porchD = porchD;
       hi.porchX0 = porch == 2 ? -W : std::max(-W, doorX - 1.6f); hi.porchX1 = porch == 2 ? W : std::min(W, doorX + 1.6f);
     }
+    const float Wi = W - kHouseWall, Di = D - kHouseWall;
+    hi.midX0 = -Wi; hi.midX1 = Wi;
+    if (inner & 1) {  // the bedroom's doorway: near the front, clear of the wardrobe (against this wall, before the bed)
+      hi.bedroom = true; hi.bedWallX = -Wi + bedW + 0.5f * kInnerWall; hi.midX0 = hi.bedWallX + 0.5f * kInnerWall;
+      hi.bedDoorZ = std::min(Di - 0.55f, std::max(-Di + 2.65f, 0.2f));
+    }
+    if (inner & 2) {
+      hi.workroom = true; hi.workWallX = Wi - workW - 0.5f * kInnerWall; hi.midX1 = hi.workWallX - 0.5f * kInnerWall;
+      hi.workDoorZ = std::min(Di - 0.55f, std::max(-Di + 1.3f, 0.2f));
+    }
     return hi;
   }
 };
@@ -300,36 +319,51 @@ inline HouseDesign houseDesign(uint32_t style) {
 }
 // The home designer's limits: the door and windows must fit (and the ground was levelled for the house as it was)
 // A design as text, for the save's "homedesign" line and PVC_HOMEDESIGN:
-// "w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol,wing,wingW,wingD,porch,porchD"
-// (the first 13 alone: no wing, no porch)
+// "w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol,wing,wingW,wingD,porch,porchD,inner,bedW,workW"
+// (the first 13 alone: no wing, no porch; the first 18: no inner walls)
 inline std::string houseDesignText(const HouseDesign &g) {
-  char t[200];
-  snprintf(t, sizeof t, "%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%.2f", g.w, g.d, g.h, g.rise, g.doorX, g.winFront, g.winBack,
-           g.winSide, g.chimney, g.floor, g.wallCol, g.woodCol, g.roofCol, g.wing, g.wingW, g.wingD, g.porch, g.porchD);
+  char t[240];
+  snprintf(t, sizeof t, "%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%.2f,%d,%.2f,%.2f", g.w, g.d, g.h, g.rise, g.doorX, g.winFront,
+           g.winBack, g.winSide, g.chimney, g.floor, g.wallCol, g.woodCol, g.roofCol, g.wing, g.wingW, g.wingD, g.porch, g.porchD, g.inner, g.bedW, g.workW);
   return t;
 }
 inline bool parseHouseDesign(const char *s, HouseDesign &g) {
-  HouseDesign o = g; int a[10]; float f[3];
+  HouseDesign o = g; int a[11]; float f[5];
   if (!s) return false;
-  const int n = sscanf(s, "%f,%f,%f,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%f,%f,%d,%f", &o.w, &o.d, &o.h, &o.rise, &o.doorX, &a[0], &a[1], &a[2], &a[3],
-                       &a[4], &a[5], &a[6], &a[7], &a[8], &f[0], &f[1], &a[9], &f[2]);
-  if (n != 13 && n != 18) return false;
+  const int n = sscanf(s, "%f,%f,%f,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%f,%f,%d,%f,%d,%f,%f", &o.w, &o.d, &o.h, &o.rise, &o.doorX, &a[0], &a[1], &a[2],
+                       &a[3], &a[4], &a[5], &a[6], &a[7], &a[8], &f[0], &f[1], &a[9], &f[2], &a[10], &f[3], &f[4]);
+  if (n != 13 && n != 18 && n != 21) return false;
   o.winFront = a[0]; o.winBack = a[1]; o.winSide = a[2]; o.chimney = a[3]; o.floor = a[4]; o.wallCol = a[5]; o.woodCol = a[6]; o.roofCol = a[7];
-  o.wing = 0; o.porch = 0;
-  if (n == 18) { o.wing = a[8]; o.wingW = f[0]; o.wingD = f[1]; o.porch = a[9]; o.porchD = f[2]; }
+  o.wing = 0; o.porch = 0; o.inner = 0;
+  if (n >= 18) { o.wing = a[8]; o.wingW = f[0]; o.wingD = f[1]; o.porch = a[9]; o.porchD = f[2]; }
+  if (n == 21) { o.inner = a[10]; o.bedW = f[3]; o.workW = f[4]; }
   g = o; return true;
 }
 constexpr float kHomeMaxW = 9.f, kHomeMaxD = 7.4f;  // the largest home you can design (its ground is leveled for it)
 constexpr float kHomeReachX = 6.6f, kHomeReachZ = 5.f;  // how far its walls (a wing, a porch) may reach from its middle
+// Inner walls: a bedroom holds the bed (2 m) and is 2.4 m wide or more, a workroom 2 m; the room between keeps the
+// stove and the front door (1.6 m), or with no bedroom the bed, the wardrobe and the stove as well (3.9 m)
+inline float houseMidMin(int inner) { return (inner & 1) ? 1.6f : (inner & 2) ? 3.9f : 0.f; }
 inline HouseDesign houseDesignClamp(HouseDesign g) {
-  g.wing = std::clamp(g.wing, 0, 2); g.porch = std::clamp(g.porch, 0, 2);
-  g.w = std::clamp(g.w, 4.6f, g.wing ? 2.f * (kHomeReachX - 2.4f) : kHomeMaxW); g.d = std::clamp(g.d, 4.f, kHomeMaxD);
+  g.wing = std::clamp(g.wing, 0, 2); g.porch = std::clamp(g.porch, 0, 2); g.inner = std::clamp(g.inner, 0, 3);
+  const float innerMin = ((g.inner & 1) ? 2.4f + kInnerWall : 0.f) + ((g.inner & 2) ? 2.f + kInnerWall : 0.f) + houseMidMin(g.inner);
+  const float wMax = g.wing ? 2.f * (kHomeReachX - 2.4f) : kHomeMaxW;
+  g.w = std::clamp(g.w, std::max(4.6f, innerMin + 2.f * kHouseWall + 0.02f), wMax); g.d = std::clamp(g.d, 4.f, kHomeMaxD);
+  {  // the rooms' widths: each at least its least, together leaving the middle its least (the workroom gives way first)
+    const float in = g.w - 2.f * kHouseWall, mid = houseMidMin(g.inner);
+    if (g.inner & 1) g.bedW = std::clamp(g.bedW, 2.4f, in - kInnerWall - mid - ((g.inner & 2) ? 2.f + kInnerWall : 0.f));
+    if (g.inner & 2) g.workW = std::clamp(g.workW, 2.f, in - kInnerWall - mid - ((g.inner & 1) ? g.bedW + kInnerWall : 0.f));
+  }
   g.h = std::clamp(g.h, 2.3f, 3.2f); g.rise = std::clamp(g.rise, 0.9f, 3.f);
   g.wingW = std::clamp(g.wingW, 2.4f, std::min(4.5f, kHomeReachX - g.w * 0.5f));
   g.wingD = std::clamp(g.wingD, 3.f, g.d);
   g.porchD = std::clamp(g.porchD, 1.2f, std::min(2.f, kHomeReachZ - g.d * 0.5f));
   const float lim = g.w * 0.5f - kHouseWall - kHouseDoorW * 0.5f - 0.15f;
   g.doorX = std::clamp(g.doorX, -lim, lim);
+  if (g.inner) {  // the front door opens into the middle room (its leaf swings in on the +x side)
+    const HouseInfo hi = g.info();
+    g.doorX = std::clamp(g.doorX, hi.midX0 + kHouseDoorW * 0.5f + 0.05f, std::max(hi.midX0 + kHouseDoorW * 0.5f + 0.05f, hi.midX1 - kHouseDoorW * 0.5f - 0.12f));
+  }
   g.winFront = std::clamp(g.winFront, 0, 2); g.winBack = std::clamp(g.winBack, 0, 3); g.winSide = std::clamp(g.winSide, 0, 2);
   g.chimney = std::clamp(g.chimney, 0, 2); g.floor = std::clamp(g.floor, 0, 2);
   g.wallCol = std::clamp(g.wallCol, 0, kHouseWallCols - 1); g.woodCol = std::clamp(g.woodCol, 0, kHouseWoodCols - 1); g.roofCol = std::clamp(g.roofCol, 0, kHouseRoofCols - 1);
@@ -362,10 +396,10 @@ inline bool houseWreathX(const HouseInfo &hi, float &x) {
 
 // The home designer's rows (main.cpp): a label, the value as shown, and a step left or right (dir -1, 1).
 // Returns false when the value can't go further that way. (Sizes in steps that keep the clamps' bounds.)
-constexpr int kDesignRows = 18;
+constexpr int kDesignRows = 21;
 inline const char *houseDesignLabel(int row) {
   static const char *k[kDesignRows] = {"Width", "Depth", "Wall height", "Roof pitch", "Door", "Front windows", "Back windows",
-                                       "Side windows", "Chimney", "Floor", "Wing", "Wing width", "Wing depth", "Porch", "Porch depth",
+                                       "Side windows", "Chimney", "Floor", "Inner walls", "Bedroom width", "Workroom width", "Wing", "Wing width", "Wing depth", "Porch", "Porch depth",
                                        "Walls", "Timber", "Roof"};
   return row >= 0 && row < kDesignRows ? k[row] : "";
 }
@@ -374,6 +408,7 @@ inline std::string houseDesignValue(const HouseDesign &g, int row) {
   static const char *kFront[3] = {"None", "Beside the door", "Both sides"}, *kSide[3] = {"None", "One each", "Two each"};
   static const char *kChim[3] = {"None", "Left", "Right"}, *kFloor[3] = {"Bare earth", "Floorboards", "Flagstones"};
   static const char *kWing[3] = {"None", "Left", "Right"}, *kPorch[3] = {"None", "By the door", "Full width"};
+  static const char *kInner[4] = {"None (one room)", "A bedroom", "A workroom", "Bedroom and workroom"};
   switch (row) {
     case 0: snprintf(t, sizeof t, "%.1f m", g.w); break;
     case 1: snprintf(t, sizeof t, "%.1f m", g.d); break;
@@ -386,14 +421,17 @@ inline std::string houseDesignValue(const HouseDesign &g, int row) {
     case 7: snprintf(t, sizeof t, "%s", kSide[std::clamp(g.winSide, 0, 2)]); break;
     case 8: snprintf(t, sizeof t, "%s", kChim[std::clamp(g.chimney, 0, 2)]); break;
     case 9: snprintf(t, sizeof t, "%s", kFloor[std::clamp(g.floor, 0, 2)]); break;
-    case 10: snprintf(t, sizeof t, "%s", kWing[std::clamp(g.wing, 0, 2)]); break;
-    case 11: if (g.wing) snprintf(t, sizeof t, "%.1f m", g.wingW); else snprintf(t, sizeof t, "-"); break;
-    case 12: if (g.wing) snprintf(t, sizeof t, "%.1f m", g.wingD); else snprintf(t, sizeof t, "-"); break;
-    case 13: snprintf(t, sizeof t, "%s", kPorch[std::clamp(g.porch, 0, 2)]); break;
-    case 14: if (g.porch) snprintf(t, sizeof t, "%.1f m", g.porchD); else snprintf(t, sizeof t, "-"); break;
-    case 15: snprintf(t, sizeof t, "%s", houseWallColName(g.wallCol)); break;
-    case 16: snprintf(t, sizeof t, "%s", houseWoodColName(g.woodCol)); break;
-    case 17: snprintf(t, sizeof t, "%s", houseRoofColName(g.roofCol)); break;
+    case 10: snprintf(t, sizeof t, "%s", kInner[std::clamp(g.inner, 0, 3)]); break;
+    case 11: if (g.inner & 1) snprintf(t, sizeof t, "%.1f m", g.bedW); else snprintf(t, sizeof t, "-"); break;
+    case 12: if (g.inner & 2) snprintf(t, sizeof t, "%.1f m", g.workW); else snprintf(t, sizeof t, "-"); break;
+    case 13: snprintf(t, sizeof t, "%s", kWing[std::clamp(g.wing, 0, 2)]); break;
+    case 14: if (g.wing) snprintf(t, sizeof t, "%.1f m", g.wingW); else snprintf(t, sizeof t, "-"); break;
+    case 15: if (g.wing) snprintf(t, sizeof t, "%.1f m", g.wingD); else snprintf(t, sizeof t, "-"); break;
+    case 16: snprintf(t, sizeof t, "%s", kPorch[std::clamp(g.porch, 0, 2)]); break;
+    case 17: if (g.porch) snprintf(t, sizeof t, "%.1f m", g.porchD); else snprintf(t, sizeof t, "-"); break;
+    case 18: snprintf(t, sizeof t, "%s", houseWallColName(g.wallCol)); break;
+    case 19: snprintf(t, sizeof t, "%s", houseWoodColName(g.woodCol)); break;
+    case 20: snprintf(t, sizeof t, "%s", houseRoofColName(g.roofCol)); break;
   }
   return t;
 }
@@ -411,14 +449,17 @@ inline bool houseDesignStep(HouseDesign &g, int row, int dir) {
     case 7: g.winSide += dir; break;
     case 8: g.chimney += dir; break;
     case 9: g.floor += dir; break;
-    case 10: g.wing += dir; break;
-    case 11: if (g.wing) g.wingW += 0.4f * dir; break;
-    case 12: if (g.wing) g.wingD += 0.4f * dir; break;
-    case 13: g.porch += dir; break;
-    case 14: if (g.porch) g.porchD += 0.2f * dir; break;
-    case 15: cyc(g.wallCol, kHouseWallCols); break;
-    case 16: cyc(g.woodCol, kHouseWoodCols); break;
-    case 17: cyc(g.roofCol, kHouseRoofCols); break;
+    case 10: g.inner = (g.inner + dir + 4) % 4; break;
+    case 11: if (g.inner & 1) g.bedW += 0.2f * dir; break;
+    case 12: if (g.inner & 2) g.workW += 0.2f * dir; break;
+    case 13: g.wing += dir; break;
+    case 14: if (g.wing) g.wingW += 0.4f * dir; break;
+    case 15: if (g.wing) g.wingD += 0.4f * dir; break;
+    case 16: g.porch += dir; break;
+    case 17: if (g.porch) g.porchD += 0.2f * dir; break;
+    case 18: cyc(g.wallCol, kHouseWallCols); break;
+    case 19: cyc(g.woodCol, kHouseWoodCols); break;
+    case 20: cyc(g.roofCol, kHouseRoofCols); break;
   }
   g = houseDesignClamp(g);
   return g != was;
@@ -464,6 +505,26 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
   const float W = hi.w * 0.5f, D = hi.d * 0.5f, t = kHouseWall, H = hi.h, y0 = -kHouseFound;
   const float slope = rise / D;
   const float winY0 = 0.95f, winY1 = 1.85f;
+  // inner walls (x of their middles): a window in the front or back wall where one meets it moves aside, or
+  // goes if there's no room for it there
+  std::vector<float> inner;
+  if (hi.bedroom) inner.push_back(hi.bedWallX);
+  if (hi.workroom) inner.push_back(hi.workWallX);
+  auto clearOfInner = [&](std::vector<Opening> &o, std::vector<bool> &gl) {
+    const float m = 0.5f * kInnerWall + 0.15f;  // (its face, the window's frame, a hand)
+    for (size_t k = 0; k < o.size(); ++k) {
+      if (!gl[k]) continue;
+      for (float x : inner)
+        if (o[k].u1 > x - m && o[k].u0 < x + m) {
+          const float half = 0.5f * (o[k].u1 - o[k].u0), c = 0.5f * (o[k].u0 + o[k].u1) < x ? x - m - half : x + m + half;
+          o[k].u0 = c - half; o[k].u1 = c + half;
+        }
+      bool ok = o[k].u0 > -W + t + 0.15f && o[k].u1 < W - t - 0.15f;
+      for (float x : inner) ok = ok && !(o[k].u1 > x - m + 1e-3f && o[k].u0 < x + m - 1e-3f);
+      for (size_t j = 0; j < o.size() && ok; ++j) ok = j == k || o[k].u1 + 0.25f < o[j].u0 || o[k].u0 > o[j].u1 + 0.25f;
+      if (!ok) { o.erase(o.begin() + long(k)); gl.erase(gl.begin() + long(k)); --k; }
+    }
+  };
   // front (+z, with the door), back (-z): full width, they own the corners
   {
     std::vector<Opening> o{{hi.doorX - kHouseDoorW * 0.5f, hi.doorX + kHouseDoorW * 0.5f, y0, kHouseDoorH}};
@@ -476,6 +537,7 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
       if (left > 1.4f) { const float wc = -W + t + left * 0.5f; o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); gl.push_back(true); }
       if (right > 1.4f) { const float wc = hi.doorX + kHouseDoorW * 0.5f + right * 0.5f; o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); gl.push_back(true); }
     }
+    clearOfInner(o, gl);
     wall(B, 0, -W, W, D - t, D, y0, H, true, o, gl);
   }
   {
@@ -485,6 +547,7 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
     else if (g.winBack == 2) at = {-W * 0.5f, W * 0.5f};
     else if (g.winBack == 3) at = {-W * 0.62f, 0.f, W * 0.62f};
     for (float c : at) { o.push_back({c - 0.4f, c + 0.4f, winY0, winY1}); gl.push_back(true); }
+    clearOfInner(o, gl);
     wall(B, 0, -W, W, -D, -D + t, y0, H, true, o, gl);
   }
   // sides (+-x), between the front and back walls (the wing's side: a doorway into it, no windows)
@@ -556,6 +619,15 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
       B.box({c, -0.05f, hi.wingDoorZ - 0.45f}, {d, 0.02f, hi.wingDoorZ + 0.45f}, 5);
     }
   }
+  // inner walls: front to back, up to the roof's underside, each with a doorway near the front (stone at the
+  // foot and a beam at the top like the outer walls); on the floor, if there is one
+  for (int k = 0; k < 2; ++k) {
+    if (!(k ? hi.workroom : hi.bedroom)) continue;
+    const float x = k ? hi.workWallX : hi.bedWallX, zd = k ? hi.workDoorZ : hi.bedDoorZ, Di = D - t, yb = g.floor > 0 ? 0.02f : -0.3f;
+    const float x0 = x - 0.5f * kInnerWall, x1 = x + 0.5f * kInnerWall;
+    wall(B, 2, -Di, Di, x0, x1, yb, H, false, {{zd - 0.45f, zd + 0.45f, yb, kHouseDoorH}}, {false});
+    B.prismX({{-Di, H}, {Di, H}, {Di, H + t * slope}, {0.f, H + rise}, {-Di, H + t * slope}}, x0, x1, kPlaster);
+  }
   // the porch: a deck before the front wall, two posts, a lean-to roof from under the eave
   if (hi.porch) {
     const float z1 = D + hi.porchD, x0 = hi.porchX0, x1 = hi.porchX1, th2 = 0.12f, ze = z1 + 0.2f;
@@ -568,6 +640,8 @@ inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
   // chimney: through the back slope (overlaps the slab a little; only inside the roof)
   if (g.chimney > 0) {
     float cx = (g.chimney == 1 ? -1.f : 1.f) * W * 0.45f, cz = -D * 0.45f;
+    for (float x : inner)  // (it dips under the roof: clear of an inner wall, towards its own side)
+      if (std::fabs(cx - x) < 0.3f + 0.5f * kInnerWall + 0.05f) cx = x + (cx < 0.f ? -1.f : 1.f) * (0.3f + 0.5f * kInnerWall + 0.05f);
     float ybase = H + rise - (std::fabs(cz) + 0.3f) * slope;
     B.box({cx - 0.3f, ybase, cz - 0.3f}, {cx + 0.3f, H + rise + 0.7f, cz + 0.3f}, kStone);
   }

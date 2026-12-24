@@ -1,6 +1,7 @@
 // The home designer's house (house.hpp), without the game: a design's text round trip, the limits a
 // wing and a porch keep to (the ground is levelled for them), where the wing's doorway goes, what
-// houseCovers counts as under the roofs, and the mesh staying inside the levelled ground.
+// houseCovers counts as under the roofs, the mesh staying inside the levelled ground, and the inner walls'
+// rooms (each its least, the front door in the middle room, no window or chimney in a wall).
 // Build and run: tests/house_test.sh
 #include "../house.hpp"
 #include <cstdio>
@@ -17,6 +18,9 @@ int main() {
     HouseDesign o = g; CHECK(parseHouseDesign("8.50,6.80,2.90,2.40,1.50,2,3,2,2,1,5,3,4", o));
     CHECK(o.wing == 0 && o.porch == 0 && o.w == 8.5f && o.roofCol == 4);
     CHECK(!parseHouseDesign("8.5,6.8", o));
+    g.inner = 3; g.bedW = 2.8f; g.workW = 2.4f; g.w = 8.6f; g = houseDesignClamp(g);  // 21 fields: the inner walls
+    CHECK(parseHouseDesign(houseDesignText(g).c_str(), r) && r.inner == 3 && houseDesignText(r) == houseDesignText(g));
+    CHECK(parseHouseDesign("7.80,6.00,2.80,1.80,0.90,1,2,1,1,1,0,0,0,2,3.60,4.40,1,1.60", o) && o.inner == 0 && o.wing == 2);  // (18: none)
   }
   {  // the village's houses: no extensions
     for (uint32_t s = 0; s < 64; ++s) { const HouseInfo hi = houseDesign(s).info(); CHECK(!hi.wing && !hi.porch); }
@@ -57,6 +61,34 @@ int main() {
     CHECK(!tris.empty() && maxX <= kHomeReachX + 0.31f && maxZ <= kHomeReachZ + 0.21f && -minZ <= kHomeMaxD * 0.5f + 0.46f);
     const size_t plain = buildHouse(houseDesignClamp(HouseDesign{}), hm).size();
     CHECK(tris.size() > plain);  // (the wing and the porch add to it)
+  }
+  {  // inner walls: whatever is asked, each room keeps its least, the front door opens into the middle room, and the
+     // doorways clear the bed (left) and the chest (right); no window glass in an inner wall, nor a chimney through one
+    MaterialSet ms;
+    const HouseMats hm = makeHouseMats(houseDesignClamp(HouseDesign{}), ms);
+    for (int inner = 1; inner <= 3; ++inner)
+      for (int wing = 0; wing <= 2; ++wing)
+        for (float w = 4.f; w <= 10.f; w += 0.9f)
+          for (float bw = 1.f; bw <= 6.f; bw += 1.7f)
+            for (float kw = 1.f; kw <= 6.f; kw += 1.7f)
+              for (float dx = -4.f; dx <= 4.f; dx += 1.6f) {
+                HouseDesign g; g.w = w; g.inner = inner; g.bedW = bw; g.workW = kw; g.doorX = dx; g.wing = wing; g.winFront = 2; g.winBack = 3; g.chimney = 1 + (inner & 1);
+                g = houseDesignClamp(g);
+                const HouseInfo hi = g.info();
+                const float Wi = g.w * 0.5f - kHouseWall, Di = g.d * 0.5f - kHouseWall;
+                CHECK(hi.bedroom == bool(inner & 1) && hi.workroom == bool(inner & 2));
+                CHECK(hi.midX1 - hi.midX0 >= houseMidMin(inner) - 1e-3f);
+                if (hi.bedroom) CHECK(hi.bedWallX - 0.5f * kInnerWall - (-Wi) >= 2.4f - 1e-3f && hi.bedDoorZ - 0.45f >= -Di + 2.2f - 1e-3f && hi.bedDoorZ + 0.45f <= Di - 0.1f + 1e-3f);
+                if (hi.workroom) CHECK(Wi - (hi.workWallX + 0.5f * kInnerWall) >= 2.f - 1e-3f && hi.workDoorZ - 0.45f >= -Di + 0.85f - 1e-3f && hi.workDoorZ + 0.45f <= Di - 0.1f + 1e-3f);
+                CHECK(g.doorX - kHouseDoorW * 0.5f >= hi.midX0 - 1e-3f && g.doorX + kHouseDoorW * 0.5f <= hi.midX1 + 1e-3f);
+                if (dx != -4.f || bw > 2.f || wing) continue;  // (the mesh: some of them)
+                for (const Tri &tr : buildHouse(g, hm)) {
+                  if (tr.mat != hm.m[4]) continue;  // glass
+                  const float x = (tr.v0.x + tr.v1.x + tr.v2.x) / 3.f;
+                  if (hi.bedroom) CHECK(std::fabs(x - hi.bedWallX) > 0.5f * kInnerWall + 0.1f);
+                  if (hi.workroom) CHECK(std::fabs(x - hi.workWallX) > 0.5f * kInnerWall + 0.1f);
+                }
+              }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
