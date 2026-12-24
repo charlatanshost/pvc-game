@@ -237,7 +237,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/165_moon_spirit.png"><img src="screenshots/thumbs/165_moon_spirit.jpg" alt="In a moonlit meadow ringed by pines, Lune, a silver-skinned spirit in a dark kimono, teaches the spell sweet dreams"></a><br><sub><b>Lune, the moon spirit:</b> in an open meadow on clear nights; herbs or mushrooms, learn sweet dreams (villagers wake happy), and as his friend you dream of what someone would love</sub></td>
 </tr>
 <tr>
-<td><a href="screenshots/life_sim/166_settings.png"><img src="screenshots/thumbs/166_settings.jpg" alt="The Settings menu over the village meadow: render resolution set to 80% with upscaling, with what it traces and its pros and cons"></a><br><sub><b>Settings:</b> pick the render resolution (50, 67 or 80% upscaled, or native) with its pros and cons and the frame rate you just had; kept in saves/settings.txt</sub></td>
+<td><a href="screenshots/life_sim/166_settings.png"><img src="screenshots/thumbs/166_settings.jpg" alt="The Settings menu over the village meadow: render resolution, game resolution 1920x1080 selected with its pros and cons, and windowed display"></a><br><sub><b>Settings:</b> render resolution (50, 67 or 80% upscaled, or native), game resolution (up to 2560x1440 or your screen's size) and windowed or fullscreen, each with its pros and cons; the picture always scales to fit the window</sub></td>
 </tr>
 </table>
 

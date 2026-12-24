@@ -52,11 +52,12 @@ material before `shade` was measured and made the frame slower (see Lessons).
 - **Vulkan zero-copy:**
   - Importing SYCL host USM into Vulkan fails (error -2).
   - Plain `aligned_alloc` pages imported with `VK_EXT_external_memory_host` work. The same pages are registered on the PVC with `prepare_for_device_copy`.
+- **The displayed frame rate falls with the window's size, not the game's** (2026-12-23). Paused, render about 112 fps: a 960x540 window showed 101 fps; the same frame scaled into 1879x995 (fullscreen or a large window) 28-31; an unscaled 1813x926 game also 30; 1280x720 56. About 50 Mpixels a second reach the screen whatever the frame's size, so the scaling blit costs nothing; the remote session's copy of the window is the limit. On this setup a big window or fullscreen caps the shown rate near 30 fps; the game's own frame time is unchanged.
 - XPutImage costs 3–5 ms of CPU at 1080p and about 10 ms at 4K. It is now only a fallback.
 - With the copy on its own queue and the display thread, frame time equals GPU render time, with 0 ms of CPU presentation cost.
 - **Screenshots:**
   - Use `PVC_DUMP=file.ppm`.
-  - `xwd` screenshots come out striped and grey and are unreliable.
+  - `xwd` screenshots come out striped and grey and are unreliable. To check the display path itself (scaling, fullscreen), `xwd -id <window>` of the game window did work (2026-12-23); PIL can't read xwd, so decode its 100-byte header and BGRX pixels with a few lines of Python. The window's title changes while running: find it by size in `xwininfo -root -tree`.
   - The user may be playing remotely while tests run, so input can move the camera in dumps. Use `PVC_GAME=0 PVC_PAUSE=1` for repeatable images and timings.
 
 ## Performance numbers (GPU ms per frame, 1 spp)

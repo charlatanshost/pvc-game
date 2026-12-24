@@ -332,8 +332,13 @@ static const char *compassWord(float dx, float dz) {
 }
 
 int main(int argc, char **argv) {
-  int W = argc > 2 ? atoi(argv[1]) : 1280;
-  int H = argc > 2 ? atoi(argv[2]) : 720;
+  // the game's resolution: the command line's, else the settings screen's (saves/settings.txt), else 1280x720
+  // Test runs (PVC_DUMP) read no settings file unless PVC_SETTINGS names one, so images don't depend on it.
+  const std::string settingsPath = getenv("PVC_SETTINGS") ? getenv("PVC_SETTINGS") : getenv("PVC_DUMP") ? std::string() : std::string("saves/settings.txt");
+  GameSettings settings = loadSettings(settingsPath);
+  const bool sizeGiven = argc > 2;
+  int W = sizeGiven ? atoi(argv[1]) : settings.resW > 0 ? settings.resW : 1280;
+  int H = sizeGiven ? atoi(argv[2]) : settings.resH > 0 ? settings.resH : 720;
   // PVC_BEAUTY=n: a converged still. n frames averaged at full resolution, no denoiser,
   // animation paused, then dumped (PVC_DUMP, default beauty.ppm) and quit.
   if (const char *b = getenv("PVC_BEAUTY")) {
@@ -366,6 +371,8 @@ int main(int argc, char **argv) {
   Display *dpy = XOpenDisplay(nullptr);
   if (!dpy) { fprintf(stderr, "no X display\n"); return 1; }
   int scr = DefaultScreen(dpy);
+  const int screenW = DisplayWidth(dpy, scr), screenH = DisplayHeight(dpy, scr);
+  if (!sizeGiven && settings.resW < 0) { W = screenW; H = screenH; }  // "fit the screen": its own size
   // Open inside the desktop's work area (_NET_WORKAREA: the screen minus its panels and dock), and
   // say so in the size hints: at (0, 0) a desktop's top bar could cover the window's top strip,
   // where the compass is.
@@ -380,9 +387,11 @@ int main(int argc, char **argv) {
     }
     if (data) XFree(data);
   }
-  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), wx, wy, W, H, 0, 0, 0);
+  int ww0 = W, wh0 = H;  // PVC_WINDOW=WxH (test): open the window at another size than the game's (the picture scales)
+  if (const char *pw = getenv("PVC_WINDOW")) sscanf(pw, "%dx%d", &ww0, &wh0);
+  Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), wx, wy, ww0, wh0, 0, 0, 0);
   {
-    XSizeHints hints{}; hints.flags = PPosition | PSize; hints.x = wx; hints.y = wy; hints.width = W; hints.height = H;
+    XSizeHints hints{}; hints.flags = PPosition | PSize; hints.x = wx; hints.y = wy; hints.width = ww0; hints.height = wh0;
     XSetWMNormalHints(dpy, win, &hints);
   }
   XStoreName(dpy, win, "PVC compute renderer");
@@ -390,7 +399,12 @@ int main(int argc, char **argv) {
                          PointerMotionMask | StructureNotifyMask);
   Atom wmDelete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(dpy, win, &wmDelete, 1);
+  // fullscreen (the settings screen): asked of the window manager before the window shows; the picture scales to fit
+  const Atom netState = XInternAtom(dpy, "_NET_WM_STATE", False), netFull = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
+  bool fullscreen = settings.fullscreen && !getenv("PVC_DUMP");
+  if (fullscreen) XChangeProperty(dpy, win, netState, XA_ATOM, 32, PropModeReplace, reinterpret_cast<const unsigned char *>(&netFull), 1);
   XMapWindow(dpy, win);
+  int winW = ww0, winH = wh0;  // the window's size now (ConfigureNotify): the picture fits it, and the mouse is mapped back
 
   // Presentation: zero-copy Vulkan on the display GPU by default.
   // PVC_PRESENT=x11 forces the old XPutImage path; PVC_VSYNC=1 caps to refresh rate.
@@ -814,14 +828,7 @@ int main(int argc, char **argv) {
   // PVC_RENDER_SCALE=0.5..1; default: 0.67 for windows above ~1.3 Mpixels.
   // The settings screen's choice (saves/settings.txt) wins over the default; PVC_RENDER_SCALE over both.
   // Test runs (PVC_DUMP) read no settings file unless PVC_SETTINGS names one, so images don't depend on it.
-  const std::string settingsPath = getenv("PVC_SETTINGS") ? getenv("PVC_SETTINGS") : getenv("PVC_DUMP") ? std::string() : std::string("saves/settings.txt");
-  float savedScale = -1.f;
-  if (!settingsPath.empty())
-    if (FILE *f = fopen(settingsPath.c_str(), "r")) {
-      char key[64]; float v;
-      while (fscanf(f, "%63s %f", key, &v) == 2) if (!strcmp(key, "renderscale")) savedScale = v;
-      fclose(f);
-    }
+  const float savedScale = settings.renderScale;
   float renderScaleSetting = getenv("PVC_RENDER_SCALE") ? std::fmin(std::fmax(atof(getenv("PVC_RENDER_SCALE")), 0.4f), 1.f)
                            : savedScale > 0.f ? std::fmin(std::fmax(savedScale, 0.4f), 1.f)
                                               : (W * H > 1300000 ? 0.67f : 1.f);
@@ -3482,6 +3489,7 @@ int main(int argc, char **argv) {
     slots = listSlots(slotRoot);
     const std::string mt = menuTest ? menuTest : "title";
     menuRename = mt == "rename";
+    if (getenv("PVC_SETROW")) menuSel = atoi(getenv("PVC_SETROW"));  // (test: the settings screen's row)
     menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : mt == "settings" ? kMenuSettings : kMenuTitle;
     menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename");  // (test views: the title's, over its view)
     menuBack = menuScenic ? kMenuTitle : kMenuPause;
@@ -3923,6 +3931,34 @@ int main(int argc, char **argv) {
     return best;
   };
   auto setScale = [&](int d) { pendingScale = (scaleIndex() + d + 4) % 4; };
+  // the game's resolution (applies at the next start: the frame buffers, the display path and every screen
+  // are sized by it) and windowed or fullscreen (at once: the picture scales to fit the window)
+  struct ResChoice { int w, h; };
+  static const ResChoice kRes[5] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {-1, -1}};  // (-1: the screen's own)
+  auto resIndex = [&]() {
+    const int sw = settings.resW != 0 ? settings.resW : W, sh = settings.resW != 0 ? settings.resH : H;
+    if (sw < 0) return 4;
+    for (int k = 0; k < 4; ++k) if (kRes[k].w == sw && kRes[k].h == sh) return k;
+    return sw == screenW && sh == screenH ? 4 : -1;  // (-1: a size from the command line)
+  };
+  auto setFullscreen = [&](bool on) {
+    fullscreen = on;
+    XEvent xe{}; xe.type = ClientMessage; xe.xclient.window = win; xe.xclient.message_type = netState; xe.xclient.format = 32;
+    xe.xclient.data.l[0] = on ? 1 : 0; xe.xclient.data.l[1] = long(netFull); xe.xclient.data.l[3] = 1;
+    XSendEvent(dpy, RootWindow(dpy, scr), False, SubstructureRedirectMask | SubstructureNotifyMask, &xe);
+    XFlush(dpy);
+  };
+  auto settingChange = [&](int rowI, int d) {
+    if (rowI == 0) setScale(d);
+    else if (rowI == 1) {
+      int k = resIndex(); k = k < 0 ? (d > 0 ? 0 : 4) : (k + d + 5) % 5;
+      settings.resW = kRes[k].w; settings.resH = kRes[k].h;
+      saveSettings(settingsPath, settings);
+    } else if (rowI == 2) {
+      setFullscreen(!fullscreen);
+      settings.fullscreen = fullscreen; saveSettings(settingsPath, settings);
+    }
+  };
   auto menuKey = [&](KeySym ks, char ch) {  // a key while a menu is open
     const bool up = ks == XK_w || ks == XK_Up, dn = ks == XK_s || ks == XK_Down;
     const bool ok = ks == XK_Return || ks == XK_KP_Enter || ks == XK_space || ks == XK_e;
@@ -3948,7 +3984,9 @@ int main(int argc, char **argv) {
     if (menu == kMenuSettings) {
       const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
       if (ks == XK_Escape) menu = menuBack;
-      else if (lf || rt || ok) setScale(lf ? -1 : 1);
+      else if (up) menuSel = (menuSel + 2) % 3;
+      else if (dn) menuSel = (menuSel + 1) % 3;
+      else if (lf || rt || ok) settingChange(menuSel, lf ? -1 : 1);
       return;
     }
     if (menu == kMenuLoad) {
@@ -4092,28 +4130,68 @@ int main(int argc, char **argv) {
                                     "Fine detail smudges while you move the camera.",
                                     "About a fifth slower than 67%.",
                                     "Slowest (about half again the work of 67%); a little grain while moving."};
-      const int k = scaleIndex();
-      int tw = 0; for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
-      const int pw = std::max(220 * u, tw + 30 * u), ph = 104 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      // the game's resolution: what each costs and gives (pixels traced a frame, against 1280x720's 0.92 M)
+      static const char *kResPro[5] = {"Fastest: the fewest pixels to trace.",
+                                       "A little sharper than 1280x720, still quick.",
+                                       "Sharp on a 1080p screen.",
+                                       "Very sharp on a large screen.",
+                                       "Your screen's own size: no scaling blur at all."};
+      static const char *kResCon[5] = {"Soft when scaled up to fill a big screen.",
+                                       "About 1.6 times the work of 1280x720.",
+                                       "2.25 times the work of 1280x720: try it with upscaling.",
+                                       "4 times the work of 1280x720: use 50 or 67% upscaling.",
+                                       "As slow as your screen is large."};
+      static const char *kWinPro[2] = {"A window you can move and resize; the picture scales to fit it.",
+                                       "The picture fills the screen, its shape kept (black bars if it differs)."};
+      static const char *kWinCon[2] = {"The desktop's panels stay in view.", "Switch back here, or press Alt+Tab to reach other windows."};
+      const int k = scaleIndex(), rk = resIndex();
+      menuSel = std::min(std::max(menuSel, 0), 2);
+      int tw = 0;
+      for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
+      for (int i = 0; i < 5; ++i) tw = std::max({tw, UiList::textWidth(kResPro[i], u), UiList::textWidth(kResCon[i], u)});
+      for (int i = 0; i < 2; ++i) tw = std::max({tw, UiList::textWidth(kWinPro[i], u), UiList::textWidth(kWinCon[i], u)});
+      const int pw = std::max(240 * u, tw + 30 * u), ph = 140 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Settings", uicol::kGold);
-      menuSel = 0;
       const std::string val = std::string("< ") + kName[k] + " >";
+      char resv[64];
+      const int cw = rk >= 0 && rk < 4 ? kRes[rk].w : rk == 4 ? screenW : (settings.resW > 0 ? settings.resW : W);
+      const int chh = rk >= 0 && rk < 4 ? kRes[rk].h : rk == 4 ? screenH : (settings.resW > 0 ? settings.resH : H);
+      if (rk == 4) snprintf(resv, sizeof resv, "< Fit the screen (%dx%d) >", cw, chh); else snprintf(resv, sizeof resv, "< %dx%d >", cw, chh);
+      const std::string winv = fullscreen ? "< Fullscreen >" : "< Windowed >";
       row(0, x + 4 * u, y0 + 22 * u, pw - 8 * u, 16 * u, "Render resolution", nullptr, val.c_str());
-      int y = y0 + 44 * u;
-      char res[96]; snprintf(res, sizeof res, "Traces %dx%d for your %dx%d window.", RW, RH, W, H);
+      row(1, x + 4 * u, y0 + 40 * u, pw - 8 * u, 16 * u, "Game resolution", nullptr, resv);
+      row(2, x + 4 * u, y0 + 58 * u, pw - 8 * u, 16 * u, "Display", nullptr, winv.c_str());
+      int y = y0 + 80 * u;
+      char res[128]; const char *pro = kPro[k], *con = kCon[k];
+      if (menuSel == 0) snprintf(res, sizeof res, "Traces %dx%d for your %dx%d game.", RW, RH, W, H);
+      else if (menuSel == 1) {
+        if (cw == W && chh == H) snprintf(res, sizeof res, "The game runs at %dx%d; the picture scales to fit the window.", W, H);
+        else if (sizeGiven) snprintf(res, sizeof res, "Started at %dx%d by its command line: start without a size for %dx%d.", W, H, cw, chh);
+        else snprintf(res, sizeof res, "Now %dx%d: %dx%d from the next time you start the game.", W, H, cw, chh);
+        pro = kResPro[rk < 0 ? 0 : rk]; con = kResCon[rk < 0 ? 0 : rk];
+      } else {
+        snprintf(res, sizeof res, "The window is %dx%d; the game's %dx%d picture fits inside it.", winW, winH, W, H);
+        pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
+      }
       L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
-      L.text(x + 10 * u, y, u, "+", 0x8fd18f); L.text(x + 18 * u, y, u, kPro[k], uicol::kText); y += 11 * u;
-      L.text(x + 10 * u, y, u, "-", 0xe0a070); L.text(x + 18 * u, y, u, kCon[k], uicol::kText); y += 15 * u;
+      L.text(x + 10 * u, y, u, "+", 0x8fd18f); L.text(x + 18 * u, y, u, pro, uicol::kText); y += 11 * u;
+      L.text(x + 10 * u, y, u, "-", 0xe0a070); L.text(x + 18 * u, y, u, con, uicol::kText); y += 15 * u;
       char fps[96];
       if (playMs > 0.f) snprintf(fps, sizeof fps, "In play just now: %.1f ms a frame (%.0f fps)", playMs, 1000.f / playMs);
       else snprintf(fps, sizeof fps, "Play a moment, then look here for its frame rate.");
       L.text(x + 10 * u, y, u, fps, uicol::kMuted);
-      footer(x, y0 + ph + 8 * u, {{"A D", "Change"}, {"ESC", "Back"}});
+      footer(x, y0 + ph + 8 * u, {{"W S", "Choose"}, {"A D", "Change"}, {"ESC", "Back"}});
     }
   };
 
+  // the window's pixels to the frame's: the picture is scaled to fit the window (the Vulkan path; XPutImage draws 1:1)
+  auto toFrame = [&](int ex, int ey, int &fx, int &fy) {
+    if (!vk || (winW == W && winH == H)) { fx = ex; fy = ey; return; }
+    const VkPresenter::Fit f = VkPresenter::fit(W, H, winW, winH);
+    fx = int(std::floor((ex - f.x) * float(W) / float(f.w))); fy = int(std::floor((ey - f.y) * float(H) / float(f.h)));
+  };
   while (running) {
     bool resetAccum = false, resetHistory = false;
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
@@ -4214,21 +4292,23 @@ int main(int argc, char **argv) {
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
       } else if (e.type == ButtonPress && e.xbutton.button == Button1) {
-        mouse.x = e.xbutton.x; mouse.y = e.xbutton.y; mouse.down = mouse.pressed = true;
+        toFrame(e.xbutton.x, e.xbutton.y, mouse.x, mouse.y); mouse.down = mouse.pressed = true;
         bool overUi = customizing && mouse.x >= lastUi.x0 && mouse.x < lastUi.x1 && mouse.y >= lastUi.y0 && mouse.y < lastUi.y1;
-        if (!overUi && menu == kMenuNone) { dragging = true; lastX = e.xbutton.x; lastY = e.xbutton.y; }
+        if (!overUi && menu == kMenuNone) { dragging = true; lastX = mouse.x; lastY = mouse.y; }
       } else if (e.type == ButtonRelease && e.xbutton.button == Button1) {
         dragging = false; mouse.down = false;
       } else if (e.type == MotionNotify) {
-        mouse.x = e.xmotion.x; mouse.y = e.xmotion.y;
+        toFrame(e.xmotion.x, e.xmotion.y, mouse.x, mouse.y);
         if (dragging) {
-          if (customizing) previewSpin += (e.xmotion.x - lastX) * 0.01f;  // turn the character
+          if (customizing) previewSpin += (mouse.x - lastX) * 0.01f;  // turn the character
           else {
-            cam.yaw = std::remainder(cam.yaw + (e.xmotion.x - lastX) * 0.005f, 6.2831853f);  // kept in -pi..pi
-            cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (e.xmotion.y - lastY) * 0.005f));
+            cam.yaw = std::remainder(cam.yaw + (mouse.x - lastX) * 0.005f, 6.2831853f);  // kept in -pi..pi
+            cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (mouse.y - lastY) * 0.005f));
           }
-          lastX = e.xmotion.x; lastY = e.xmotion.y;
+          lastX = mouse.x; lastY = mouse.y;
         }
+      } else if (e.type == ConfigureNotify) {
+        winW = e.xconfigure.width; winH = e.xconfigure.height;
       } else if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == wmDelete) running = false;
     }
 
@@ -4247,15 +4327,14 @@ int main(int argc, char **argv) {
       if (embree) wf->setEmbree(embree->view());
 #endif
       resetAccum = resetHistory = true; denoiseReset = true;
-      if (!settingsPath.empty())
-        if (FILE *f = fopen(settingsPath.c_str(), "w")) { fprintf(f, "renderscale %.2f\n", renderScaleSetting); fclose(f); }
+      settings.renderScale = renderScaleSetting; saveSettings(settingsPath, settings);
     }
     if (menuClick >= 0) {  // a menu row clicked last frame
       const int c = menuClick; menuClick = -1;
       if (menu == kMenuLoad && size_t(c) < slots.size()) { menuSel = c; loadSlot(slots[size_t(c)]); }
       else if (menu == kMenuTitle || menu == kMenuPause) { const std::vector<int> it = menuItems(); if (size_t(c) < it.size()) menuDo(it[size_t(c)]); }
       else if (menu == kMenuControls) menu = menuBack;
-      else if (menu == kMenuSettings) setScale(1);
+      else if (menu == kMenuSettings) settingChange(c, 1);
     }
     if (newGameChar && !customizing) {  // a new game: your character made, the game saved
       newGameChar = false;

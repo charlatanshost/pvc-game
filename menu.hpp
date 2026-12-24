@@ -15,6 +15,38 @@
 #include <sys/stat.h>
 #include <vector>
 
+// The settings screen's choices (saves/settings.txt, one "key values" line each). resW < 0: fit the screen;
+// 0: not chosen (the command line's size, else 1280x720). renderScale < 0: not chosen.
+struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; };
+inline GameSettings loadSettings(const std::string &path) {
+  GameSettings g;
+  if (path.empty()) return g;
+  FILE *f = fopen(path.c_str(), "r");
+  if (!f) return g;
+  char line[256];
+  while (fgets(line, sizeof line, f)) {
+    char key[64] = {}, a[64] = {}; float v; int w, h, fs;
+    if (sscanf(line, "%63s", key) != 1) continue;
+    if (!strcmp(key, "renderscale") && sscanf(line, "%*s %f", &v) == 1) g.renderScale = v;
+    else if (!strcmp(key, "resolution") && sscanf(line, "%*s %d %d", &w, &h) == 2 && w >= 320 && h >= 200 && w <= 7680 && h <= 4320) { g.resW = w; g.resH = h; }
+    else if (!strcmp(key, "resolution") && sscanf(line, "%*s %63s", a) == 1 && !strcmp(a, "screen")) g.resW = g.resH = -1;
+    else if (!strcmp(key, "fullscreen") && sscanf(line, "%*s %d", &fs) == 1) g.fullscreen = fs != 0;
+  }
+  fclose(f);
+  return g;
+}
+inline bool saveSettings(const std::string &path, const GameSettings &g) {
+  if (path.empty()) return false;
+  FILE *f = fopen(path.c_str(), "w");
+  if (!f) return false;
+  if (g.renderScale > 0.f) fprintf(f, "renderscale %.2f\n", g.renderScale);
+  if (g.resW < 0) fprintf(f, "resolution screen\n");
+  else if (g.resW > 0) fprintf(f, "resolution %d %d\n", g.resW, g.resH);
+  fprintf(f, "fullscreen %d\n", g.fullscreen ? 1 : 0);
+  fclose(f);
+  return true;
+}
+
 struct SaveSlot {
   std::string dir;      // its folder (no trailing slash)
   std::string player;   // your name in it ("" before names: an older save)

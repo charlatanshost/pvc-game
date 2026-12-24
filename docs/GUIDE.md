@@ -24,7 +24,10 @@ Pick a window that fits your screen (the title bar needs some room too).
 **Temporal upscaling** is on automatically for windows above about 1.3 megapixels:
 - The path tracer renders at 67% of the window's width and height. The upscaler rebuilds full resolution over several frames from sub-pixel-jittered samples, then sharpens lightly.
 - Standing still it looks nearly identical to native and smooths jagged edges, at about half the cost. While the camera moves, fine detail (grass, roof tiles, faces) goes soft and smudgy.
-- **Settings** (in the title and pause menus) chooses the render resolution: 50%, 67% or 80% with upscaling, or 100% (no upscaling). Each choice says what it gains and costs, how many pixels it traces for your window, and how fast play just ran. The choice applies at once and is kept in `saves/settings.txt` (test runs with `PVC_DUMP` ignore that file unless `PVC_SETTINGS` names one; `PVC_AUTOSCALE=n` picks the next choice on frame n).
+- **Settings** (in the title and pause menus; W/S choose a row, A/D change it). Each choice says what it gains and costs. All are kept in `saves/settings.txt` (test runs with `PVC_DUMP` ignore that file unless `PVC_SETTINGS` names one).
+  - **Render resolution:** 50%, 67% or 80% with upscaling, or 100% (no upscaling), with how many pixels it traces and how fast play just ran. Applies at once (`PVC_AUTOSCALE=n` picks the next choice on frame n).
+  - **Game resolution:** 1280x720, 1600x900, 1920x1080, 2560x1440, or fit the screen (its own size). Applies the next time you start the game. A size on the command line (`./play.sh open 1600 850`) wins over it; start without one to use the setting.
+  - **Display:** windowed or fullscreen, at once. Either way the picture scales to fit the window, its shape kept (black bars where the shapes differ), so you can resize the window freely. On a remote desktop the displayed frame rate drops with the window's size (FINDINGS.md "Display path").
 - Press U to compare with native.
 - `PVC_RENDER_SCALE` overrides the setting: `0.5` is faster, `1` turns upscaling off.
 
@@ -147,6 +150,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MAXHIST`, `PVC_UPHIST` | `12` | test: frames the denoiser and the upscaler average while the game runs (paused: 64 and 32) |
 | `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
 | `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
+| `PVC_WINDOW` | off | test: `WxH` opens the window at another size than the game's (the picture scales to fit) |
+| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display) |
 | `PVC_RESTIR` | `0` | `1`: temporal light reuse (ReSTIR DI) on camera hits; off by default (measured little gain at night, a slight brightening) |
 | `PVC_RESTIR_M` | `10` | with `PVC_RESTIR=1`: how many frames a pixel's light reservoir can stand for |
 | `PVC_RESTIR_DEBUG` | off | test: print the reservoirs' frame counts and what they hold each frame |

@@ -76,7 +76,7 @@ Three in-order SYCL queues on the PVC:
 | `npc.hpp` | NPCs: GPU movement (`npcTick`), host posing, one batched GPU bake for all of them (`NpcCrowd`) |
 | `lake.hpp` | Ways across the water for the fisher's boat (`WaterNav`): a 1 m grid of deep-enough water, a search from the mooring, spots in open water and the ways there pulled straight |
 | `walkgrid.hpp` | Where villagers can walk: a 0.5 m grid built on the GPU, connected regions, A* paths straightened into waypoints (`WalkGrid`) |
-| `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers |
+| `vkpresent.hpp` | `VkPresenter`: Vulkan swapchain on the 5070, imports host frame buffers; a window of another size gets the frame scaled to fit (a copy into an image of the frame's size, then a filtered blit, letterboxed), and the swapchain follows the window's size |
 | `displaythread.hpp` | `DisplayThread`: presents on its own thread (vkQueuePresent blocks ~11 ms here) |
 | `assets_impl.cpp` | The only other translation unit: cgltf + stb_image implementations (host only) |
 | `build.sh`, `play.sh` | Build (AOT for PVC, links Embree if present); build-if-needed and run |

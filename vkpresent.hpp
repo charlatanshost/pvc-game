@@ -47,6 +47,7 @@ class VkPresenter {
     }
     for (auto s : renderDone_) vkDestroySemaphore(dev_, s, nullptr);
     vkDestroyCommandPool(dev_, pool_, nullptr);
+    destroyScaleImage();
     vkDestroySwapchainKHR(dev_, swap_, nullptr);
     vkDestroyDevice(dev_, nullptr);
     vkDestroySurfaceKHR(inst_, surf_, nullptr);
@@ -105,6 +106,13 @@ class VkPresenter {
     auto t2 = clk::now();
     tWait += ms(t0, t1); tAcquire += ms(t1, t2);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { recreateSwapchain(); return; }
+    // the window changed size (resized, fullscreen): a swapchain of its new size from the next frame
+    // (not every driver reports it as out of date on X11)
+    if (++sizeCheck_ % 8 == 0) {
+      VkSurfaceCapabilitiesKHR caps; vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys_, surf_, &caps);
+      if (caps.currentExtent.width != UINT32_MAX && (caps.currentExtent.width != extent_.width || caps.currentExtent.height != extent_.height))
+        resizePending_ = true;
+    }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) check(r, "acquire");
 
     VkCommandBuffer cb = cmd_[i];
@@ -117,8 +125,30 @@ class VkPresenter {
     VkBufferImageCopy reg{};
     reg.bufferRowLength = w_;
     reg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    reg.imageExtent = {std::min<uint32_t>(w_, extent_.width), std::min<uint32_t>(h_, extent_.height), 1};
-    vkCmdCopyBufferToImage(cb, buf_[i], images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
+    if (extent_.width == uint32_t(w_) && extent_.height == uint32_t(h_)) {  // the window is the frame's size: a straight copy
+      reg.imageExtent = {uint32_t(w_), uint32_t(h_), 1};
+      vkCmdCopyBufferToImage(cb, buf_[i], images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
+    } else {
+      // another size: the frame into an image of its own, then scaled to fit the window (its shape kept, black
+      // bars on the sides or top and bottom), filtered on the display GPU
+      if (!scaleImg_) createScaleImage();
+      barrier(cb, scaleImg_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+              VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      reg.imageExtent = {uint32_t(w_), uint32_t(h_), 1};
+      vkCmdCopyBufferToImage(cb, buf_[i], scaleImg_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
+      barrier(cb, scaleImg_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      VkClearColorValue black{}; VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdClearColorImage(cb, images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+      barrier(cb, images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      const Fit f = fit(int(extent_.width), int(extent_.height));
+      VkImageBlit bl{};
+      bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      bl.srcOffsets[1] = {w_, h_, 1};
+      bl.dstOffsets[0] = {f.x, f.y, 0}; bl.dstOffsets[1] = {f.x + f.w, f.y + f.h, 1};
+      vkCmdBlitImage(cb, scaleImg_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
+    }
     barrier(cb, images_[img], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
             VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     vkEndCommandBuffer(cb);
@@ -139,9 +169,19 @@ class VkPresenter {
     pi.swapchainCount = 1; pi.pSwapchains = &swap_; pi.pImageIndices = &img;
     r = vkQueuePresentKHR(queue_, &pi);
     tPresent += ms(t3, clk::now());
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreateSwapchain();
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || resizePending_) { resizePending_ = false; recreateSwapchain(); }
     else if (r != VK_SUCCESS) check(r, "present");
   }
+
+  // Where a w x h frame goes in a window of ww x wh: as large as fits, its shape kept, centred
+  struct Fit { int x, y, w, h; };
+  static Fit fit(int fw, int fh, int ww, int wh) {
+    if (fw <= 0 || fh <= 0 || ww <= 0 || wh <= 0) return {0, 0, fw, fh};
+    const double s = std::min(double(ww) / fw, double(wh) / fh);
+    const int w = std::max(1, int(fw * s + 0.5)), h = std::max(1, int(fh * s + 0.5));
+    return {(ww - w) / 2, (wh - h) / 2, w, h};
+  }
+  Fit fit(int ww, int wh) const { return fit(w_, h_, ww, wh); }
 
   const char *presentModeName() const {
     switch (mode_) {
@@ -241,6 +281,8 @@ class VkPresenter {
     if (fmt.format == VK_FORMAT_UNDEFINED)
       for (auto f : fmts) if (f.format == VK_FORMAT_B8G8R8A8_SRGB) { fmt = f; break; }
     if (fmt.format == VK_FORMAT_UNDEFINED) throw std::runtime_error("no BGRA8 swapchain format");
+    if (scaleImg_ && fmt.format != format_) { vkDeviceWaitIdle(dev_); destroyScaleImage(); }
+    format_ = fmt.format;  // (the scale image matches it: the blit then copies the bytes as they are)
 
     uint32_t pn = 0; vkGetPhysicalDeviceSurfacePresentModesKHR(phys_, surf_, &pn, nullptr);
     std::vector<VkPresentModeKHR> modes(pn); vkGetPhysicalDeviceSurfacePresentModesKHR(phys_, surf_, &pn, modes.data());
@@ -259,7 +301,7 @@ class VkPresenter {
     VkSwapchainKHR old = swap_;
     VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     sci.surface = surf_; sci.minImageCount = count; sci.imageFormat = fmt.format; sci.imageColorSpace = fmt.colorSpace;
-    sci.imageExtent = extent_; sci.imageArrayLayers = 1; sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    sci.imageExtent = extent_; sci.imageArrayLayers = 1; sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;  // (copies, clears and blits)
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; sci.preTransform = caps.currentTransform;
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR; sci.presentMode = mode_; sci.clipped = VK_TRUE;
     sci.oldSwapchain = old;
@@ -272,6 +314,28 @@ class VkPresenter {
     renderDone_.assign(n, VK_NULL_HANDLE);
     VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     for (auto &s : renderDone_) check(vkCreateSemaphore(dev_, &sem, nullptr, &s), "semaphore");
+  }
+
+  void createScaleImage() {
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D; ici.format = format_; ici.extent = {uint32_t(w_), uint32_t(h_), 1};
+    ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    check(vkCreateImage(dev_, &ici, nullptr, &scaleImg_), "scale image");
+    VkMemoryRequirements req; vkGetImageMemoryRequirements(dev_, scaleImg_, &req);
+    VkPhysicalDeviceMemoryProperties mp; vkGetPhysicalDeviceMemoryProperties(phys_, &mp);
+    uint32_t type = UINT32_MAX;
+    for (uint32_t t = 0; t < mp.memoryTypeCount; ++t)
+      if ((req.memoryTypeBits & (1u << t)) && (mp.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) { type = t; break; }
+    if (type == UINT32_MAX) throw std::runtime_error("no device memory for the scale image");
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; mai.allocationSize = req.size; mai.memoryTypeIndex = type;
+    check(vkAllocateMemory(dev_, &mai, nullptr, &scaleMem_), "scale image memory");
+    check(vkBindImageMemory(dev_, scaleImg_, scaleMem_, 0), "bind scale image");
+  }
+  void destroyScaleImage() {
+    if (scaleImg_) vkDestroyImage(dev_, scaleImg_, nullptr);
+    if (scaleMem_) vkFreeMemory(dev_, scaleMem_, nullptr);
+    scaleImg_ = VK_NULL_HANDLE; scaleMem_ = VK_NULL_HANDLE;
   }
 
   void recreateSwapchain() {
@@ -316,5 +380,8 @@ class VkPresenter {
   VkFence fence_[kBuffers]{};
   bool inFlight_[kBuffers]{};
   VkBuffer buf_[kBuffers]{};
+  VkFormat format_ = VK_FORMAT_B8G8R8A8_UNORM;
+  VkImage scaleImg_ = VK_NULL_HANDLE; VkDeviceMemory scaleMem_ = VK_NULL_HANDLE;
+  unsigned sizeCheck_ = 0; bool resizePending_ = false;
   VkDeviceMemory mem_[kBuffers]{};
 };
