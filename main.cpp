@@ -52,71 +52,7 @@ using namespace sycl;
 #include <future>
 #include <functional>
 
-// The MakeHuman blend for a character's sliders (human.hpp; MakeHuman's own 0..1 scales)
-static HumanShape humanShapeOf(const CharacterParams &c) {
-  HumanShape h;
-  auto cl = [](float x) { return std::fmin(std::fmax(x, 0.f), 1.f); };
-  h.macro[kHcGender] = 1.f - cl(c.sex);
-  h.macro[kHcAge] = humanAgeValue(c.age);
-  h.macro[kHcMuscle] = cl(0.5f + 0.9f * (c.muscle - 0.35f));
-  h.macro[kHcWeight] = cl(0.5f + 0.5f * c.weight + 1.6f * (c.build - 1.f) + 0.3f * c.belly);
-  h.macro[kHcCup] = cl(0.5f + 1.2f * (c.chest - 1.f));
-  h.macro[kHcFirm] = cl(c.bustLift);
-  // the face and body sliders as MakeHuman's detail targets; each as -1..1 about its default
-  auto two = [&](const char *dir, const char *n, const char *pos, const char *neg, float v) {
-    h.add(std::string(dir) + "/" + n + "-" + pos, std::string(dir) + "/" + n + "-" + neg, v);
-  };
-  auto id = [&](const char *dir, const char *n, float v) { two(dir, n, "incr", "decr", v); };
-  // face
-  id("eyes", "l-eye-scale", (c.eyeSize - 1.f) / 0.4f);
-  two("eyes", "l-eye-trans", "out", "in", (c.eyeSpacing - 1.f) / 0.2f);
-  two("eyes", "l-eye-corner2", "up", "down", c.eyeTilt);
-  id("eyes", "l-eye-height2", (c.eyeOpen - 1.f) / 0.4f);
-  id("nose", "nose-scale-vert", (c.noseSize - 1.f) / 0.8f);
-  id("nose", "nose-scale-depth", (c.noseSize - 1.f) / 0.8f);
-  id("nose", "nose-scale-horiz", (c.noseWidth - 1.f) / 0.5f + (c.noseSize - 1.f) / 1.6f);
-  id("nose", "nose-hump", c.noseBridge);
-  two("nose", "nose-point", "up", "down", c.noseTip);
-  id("ears", "l-ear-scale", (c.earSize - 1.f) / 0.8f);
-  id("mouth", "mouth-scale-horiz", (c.mouthWidth - 1.f) / 0.35f);
-  id("mouth", "mouth-upperlip-volume", (c.lips - 1.f) / 0.7f);
-  id("mouth", "mouth-lowerlip-volume", (c.lips - 1.f) / 0.7f);
-  two("mouth", "mouth-angles", "up", "down", 0.4f * (c.smile - 0.35f));
-  id("chin", "chin-width", (c.jaw - 1.f) / 0.3f);
-  id("chin", "chin-bones", (c.jaw - 1.f) / 0.3f);
-  id("chin", "chin-prominent", (c.chin - 1.f) / 0.5f);
-  id("cheek", "l-cheek-bones", (c.cheeks - 1.f) / 0.6f);
-  id("forehead", "forehead-scale-vert", (c.forehead - 1.f) / 0.14f);
-  id("head", "head-fat", 0.6f * c.weight);
-  for (const char *ax : {"head-scale-vert", "head-scale-horiz", "head-scale-depth"}) id("head", ax, (c.headSize - 1.f) / 0.25f);
-  // body
-  id("measure", "measure-shoulder-dist", (c.shoulders - 1.f) / 0.25f);
-  id("hip", "hip-scale-horiz", (c.hips - 1.f) / 0.3f);
-  id("measure", "measure-waist-circ", (c.waist - 1.f) / 0.25f);
-  id("measure", "measure-thigh-circ", (c.thighs - 1.f) / 0.3f);
-  id("buttocks", "buttocks-volume", (c.thighs - 1.f) / 0.3f + (c.seat - 1.f) / 0.3f);
-  // the figure's detail
-  id("breast", "breast-dist", c.bustSpacing);
-  two("breast", "breast-trans", "up", "down", c.bustHeight);
-  id("breast", "breast-point", c.bustShape);
-  two("breast", "breast-volume-vert", "up", "down", c.bustFull);
-  id("torso", "torso-muscle-pectoral", c.pecs);
-  id("torso", "torso-vshape", c.vshape);
-  id("measure", "measure-upperarm-circ", (c.upperArms - 1.f) / 0.3f);
-  id("measure", "measure-calf-circ", (c.calves - 1.f) / 0.3f);
-  id("armslegs", "l-leg-valgus", c.knees);
-  id("stomach", "stomach-pregnant", 0.5f * c.belly);
-  id("torso", "torso-scale-vert", (c.torso - 1.f) / 0.12f);
-  id("measure", "measure-neck-circ", (c.neck - 1.f) / 0.3f);
-  id("measure", "measure-neck-height", (c.neckLength - 1.f) / 0.3f);
-  id("armslegs", "l-hand-scale", (c.hands - 1.f) / 0.2f);
-  id("armslegs", "l-foot-scale", (c.feet - 1.f) / 0.2f);
-  id("measure", "measure-upperarm-length", (c.armLength - 1.f) / 0.15f);
-  id("measure", "measure-lowerarm-length", (c.armLength - 1.f) / 0.15f);
-  id("armslegs", "upperlegs-height", (c.legLength - 1.f) / 0.15f);
-  id("armslegs", "lowerlegs-height", (c.legLength - 1.f) / 0.15f);
-  return h;
-}
+#include "humanshape.hpp"
 
 // What a character wears and looks like as a MakeHuman person (the system assets, CC0)
 static HumanLook humanLookOf(const CharacterParams &c) {
@@ -156,6 +92,7 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   if (const WearItem *it = item(kWLashes)) L.lashes = it->path;
   V3 pc[kNumParts]; partColors(c, pc);  // (hair greyed with age, the hat's color, a dress in the shirt's)
   L.hairColor = pc[kPartHair];
+  L.browDense = c.brows; L.freckles = c.freckles; L.blush = c.blush; L.mole = c.mole;
   // clothes: a top and a bottom (or an outfit, both), each tinted to its color (the shirt's, the trousers'). Some
   // are half of a system outfit (part 1: its top, 2: its bottom), some from the packs (flat: a printed pattern);
   // from the catalogue: tinted by the texture's brightness, or as made (asMade, and the unusual things)
@@ -211,7 +148,11 @@ static HumanLook humanLookOf(const CharacterParams &c) {
   }
   // the rest, as made: a mask, gloves, nails, horns or wings or a tail, something carried, an extra (a bag, an apron)
   for (int s : {int(kWMask), int(kWGloves), int(kWNails), int(kWBody), int(kWCarry), int(kWExtra)})
-    if (const WearItem *it = item(s)) L.clothes.push_back(W_{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
+    if (const WearItem *it = item(s)) {
+      W_ w{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false};
+      w.rigid = s == kWBody;  // (a tail, horns, wings: one piece, moving with the trunk or the head)
+      L.clothes.push_back(w);
+    }
   // shape targets: an animal's ears or head, a nose, cheeks... at their strength
   for (int s = 0; s < kNumShape; ++s)
     if (const WearItem *it = W.item(kNumWear + s, c.shape[s]); it && c.shapeAmt[s] > 0.f) L.targets.push_back({it->path, c.shapeAmt[s]});

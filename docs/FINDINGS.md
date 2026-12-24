@@ -835,6 +835,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - MakeHuman's breast firmness (`kHcFirm`, the `macro_fembreast` blends) was in the pack but always left at 0.5, so the cup slider alone set both size and how the bust sits. It's the LIFT slider now. Spacing, height, shape, upper fullness, pectorals, V taper, buttocks, upper arms, calves and knee stance are MakeHuman detail targets (`breast/`, `torso/`, `measure/`, `armslegs/l-leg-valgus`, mirrored to the right side).
   - The villagers' values for them are drawn after every earlier draw in `randomCharacter`, so their other looks stay as they were; old saves load them neutral. Scenes with villagers changed a little.
   - No kernel change.
+- **Sliders and items that did nothing on MakeHuman people (2026-12-24).** `tests/body_test.sh` blends a man and a woman at each slider's two ends (read from customizer.hpp) and reports any that move no vertex.
+  - BROWS, BROW ARC, FRECKLES, BLUSH and MARK only drove the simple figures' shader. Now BROW ARC is MakeHuman's `eyebrows-angle` target. BROWS colors the brow item (sparse fades toward the skin, dense goes darker than the hair) and thickens it. Freckles, blush and the beauty mark are painted into a copy of the skin texture (`paintedSkin`): spots are placed on the body in 3D about the eyes and painted through the mesh's UVs. Copies are cached per skin and rounded detail.
+  - SMILE moved the mouth corners 3.6 mm end to end; now 8.5 mm. NOSE WIDTH went from 0.6 to 0.7 cm.
+  - Tails, wings and horns are proxies. Each vertex took its bone weights from the three nearest body vertices, so a tail's base followed the thighs: walking tore the cat tail into a tangle and swung the devil tail with the back leg. Body-slot items now move as one piece (`attachRigid`): the bone weights of their closest-fitting vertex, with the limbs left out, so they follow the pelvis, the spine or the head.
+  - Items with no texture took white; now they take their material's `diffuseColor`, and white or grey horns take horn ivory.
+  - Comparing fitted items with their own .obj files flags 360 of 581: items are made on other bodies than MakeHuman's default. The test checks only that every item lands on the body; `-v` prints the comparison as a hint.
+  - No kernel change.
 
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

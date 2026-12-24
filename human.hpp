@@ -264,6 +264,7 @@ struct HumanProxy {
   std::vector<int> deleteVerts;           // body vertices it hides
   std::string diffuse, normal;            // texture files (in dir)
   bool cutout = false;                    // see-through parts (hair, brows, lashes)
+  V3 color{1, 1, 1};                      // the material's diffuseColor (what an item with no texture is colored)
   bool ok = false;
 
   bool load(const std::string &mhclo) {
@@ -324,6 +325,7 @@ struct HumanProxy {
           if (!strcmp(k, "diffuseTexture")) diffuse = v;
           else if (!strcmp(k, "normalmapTexture")) normal = v;
           else if (!strcmp(k, "transparent")) cutout = !strcasecmp(v, "true");
+          else if (!strcmp(k, "diffuseColor")) sscanf(line, "%*s %f %f %f", &color.x, &color.y, &color.z);
         }
         fclose(m);
       }
@@ -907,11 +909,13 @@ struct HumanLook {
   std::string eyes = "brown";
   std::string hair; V3 hairColor{0.1f, 0.07f, 0.05f};
   std::string brows = "eyebrow001", lashes = "eyelashes01";
+  float browDense = 1.f;  // the brows: 0 none, 1 as the hair's color, up to 1.8 darker and thicker
+  float freckles = 0.f, blush = 0.f; int mole = 0;  // painted on the skin (paintedSkin): character.hpp's skin detail
   float glow = 0.f;  // skin, hair and brows give light: their color x this (wavefront.hpp: carried as a negative metallic)
   // what's worn: clothes/<dir>/<dir>.mhclo in the system assets, or (dir with a '/') <dir>.mhclo under the assets' root;
   // tint: the texture's brightness x top (pieces on the legs: bottom); flat: the color alone (a printed pattern
   // that would show through); part: 0 all of it, 1 only its top (a shirt from a whole outfit), 2 only its bottom
-  struct Wear { std::string dir; V3 top, bottom; bool tint; int part = 0; bool flat = false; bool over = false; };  // over: worn over the others (a top)
+  struct Wear { std::string dir; V3 top, bottom; bool tint; int part = 0; bool flat = false; bool over = false; bool rigid = false; };  // over: worn over the others (a top); rigid: moves as one piece (attachRigid)
   std::vector<Wear> clothes;
   std::vector<std::pair<std::string, float>> targets;  // shape targets from the packs (<path>.target under the root) at a strength
 };
@@ -920,6 +924,127 @@ struct HumanLook {
 struct HumanBody { std::vector<V3> rest; float restScale = 1.f; std::vector<V3> restHeads; HumanBones stand; };
 
 struct HumanAssets {
+  // A tail, horns, wings (rigid items): every vertex moves as the point where the item meets the body does (its
+  // vertex nearest the skin), by the trunk's and head's bones only. Each vertex's own weights come from the
+  // three body vertices nearest it, so a tail hanging behind the thighs went with whichever leg was nearer.
+  // A skin texture with freckles, rosy cheeks and a beauty mark painted on (character.hpp's skin detail, as the
+  // figures' shader paints them: scene.hpp). Places are found on the body in 3D, about the eyes (x across, y up, in
+  // eye spacings), and painted through the mesh's texture coordinates. One copy for each skin and (rounded) detail
+  // (every body shares the texture layout, so the first body's places serve the rest)
+  int paintedSkin(int baseTex, const std::vector<V3> &v, float freckles, float blush, int mole) {
+    if (baseTex < 0 || size_t(baseTex) >= mats.set.texs.size()) return baseTex;
+    const int fq = int(std::lround(std::clamp(freckles, 0.f, 1.f) * 4.f)), bq = int(std::lround(std::clamp(blush, 0.f, 1.f) * 5.f));
+    if (!fq && !bq && mole <= 0) return baseTex;
+    char key[64]; snprintf(key, sizeof key, "paint %d %d %d %d", baseTex, fq, bq, mole);
+    if (auto it = mats.texByKey.find(key); it != mats.texByKey.end()) return it->second;
+    auto bi = [&](const char *n) { auto it = pack.boneByName.find(n); return it == pack.boneByName.end() ? -1 : it->second; };
+    const int eL = bi("eye.L"), eR = bi("eye.R");
+    if (eL < 0 || eR < 0) return baseTex;
+    const V3 EL = humanJoint(pack, v, pack.bones[size_t(eL)].head), ER = humanJoint(pack, v, pack.bones[size_t(eR)].head);
+    const V3 mid = (EL + ER) * 0.5f; const float s = len(EL - ER);
+    if (s < 1e-4f) return baseTex;
+    const V3 ax = norm(EL - ER), ay{0, 1, 0}, az = norm(cross(ax, ay));  // (az: out of the face, checked below)
+    const TexInfo ti = mats.set.texs[size_t(baseTex)];
+    const int W = ti.w, H = ti.h;
+    std::vector<uint32_t> px(mats.set.texels.begin() + ti.offset, mats.set.texels.begin() + ti.offset + size_t(W) * H);
+    const float fr = fq / 4.f, bl = bq / 5.f;
+    auto hash = [](int x, int y, int z) { uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (h & 0xffffu) / 65535.f; };
+    auto noise = [&](V3 q) {  // value noise, cells of one unit
+      const float fx = std::floor(q.x), fy = std::floor(q.y), fz = std::floor(q.z);
+      const int x = int(fx), y = int(fy), z = int(fz);
+      float tx = q.x - fx, ty = q.y - fy, tz = q.z - fz;
+      tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty); tz = tz * tz * (3 - 2 * tz);
+      auto L = [](float a, float b, float t) { return a + (b - a) * t; };
+      return L(L(L(hash(x, y, z), hash(x + 1, y, z), tx), L(hash(x, y + 1, z), hash(x + 1, y + 1, z), tx), ty),
+               L(L(hash(x, y, z + 1), hash(x + 1, y, z + 1), tx), L(hash(x, y + 1, z + 1), hash(x + 1, y + 1, z + 1), tx), ty), tz);
+    };
+    auto sstep = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3 - 2 * t); };
+    auto blob = [](float x, float y, float r) { return std::exp(-(x * x + y * y) / (2 * r * r)); };
+    const float mx = mole == 1 ? 0.85f : mole == 2 ? 0.3f : -0.28f, my = mole == 1 ? -1.0f : mole == 2 ? -0.98f : -2.0f;
+    // is az out of the face? (the nose: the skin's most forward point near the middle)
+    float fwd = 0.f;
+    for (const V3 &p : v) { const V3 d = p - mid; if (std::fabs(dot(d, ax)) < 0.3f * s && std::fabs(dot(d, ay) + 0.6f * s) < 0.4f * s) fwd += dot(d, az); }
+    const V3 out = fwd >= 0.f ? az : az * -1.f;
+    auto paint = [&](V3 p, uint32_t &t) {
+      const V3 d = (p - mid) * (1.f / s);
+      const float x = dot(d, ax), y = dot(d, ay), ax_ = std::fabs(x);
+      float r = float(t & 255u), g = float((t >> 8) & 255u), b = float((t >> 16) & 255u);
+      auto mixc = [&](float kr, float kg, float kb, float a) { r += (r * kr - r) * a; g += (g * kg - g) * a; b += (b * kb - b) * a; };
+      if (bl > 0.f) mixc(1.f, 0.72f, 0.74f, 0.6f * bl * blob(ax_ - 0.78f, y + 0.8f, 0.34f));
+      if (fr > 0.f) {
+        const float zone = std::fmin(blob(ax_ - 0.65f, y + 0.6f, 0.45f) + 0.8f * blob(x, y + 0.45f, 0.25f), 1.f);
+        if (zone > 0.02f) {
+          const float sp = 0.75f * noise(p * (1.f / (0.03f * s))) + 0.25f * noise(p * (1.f / (0.012f * s)) + V3{7, 3, 1});
+          const float spot = sstep(0.8f - 0.16f * fr * zone, 0.86f - 0.16f * fr * zone, sp) * zone;
+          mixc(0.8f, 0.64f, 0.54f, (0.35f + 0.35f * fr) * spot);
+        }
+      }
+      if (mole > 0) { const float dm = std::sqrt((x - mx) * (x - mx) + (y - my) * (y - my)); mixc(0.32f, 0.22f, 0.18f, 0.9f * sstep(0.065f, 0.04f, dm)); }
+      auto q = [](float c) { return uint32_t(std::clamp(c + 0.5f, 0.f, 255.f)); };
+      t = q(r) | q(g) << 8 | q(b) << 16 | (t & 0xff000000u);
+    };
+    for (const auto &f : pack.faces) {
+      if (f.part != kHumanSkin) continue;
+      const int k = f.v[3] >= 0 ? 4 : 3;
+      bool near = false;
+      for (int c = 0; c < k; ++c) { const V3 d = v[size_t(f.v[c])] - mid; if (len(d) < 3.f * s && dot(d, out) > -0.6f * s) near = true; }
+      if (!near) continue;
+      const V3 fn = cross(v[size_t(f.v[1])] - v[size_t(f.v[0])], v[size_t(f.v[2])] - v[size_t(f.v[0])]);
+      if (dot(norm(fn), out) < 0.15f && dot(norm(fn), out) > -0.15f) continue;  // (faces seen edge on: the sides of the head)
+      for (int a = 1; a + 1 < k; ++a) {
+        const int c3[3] = {0, a, a + 1};
+        V3 P[3]; float U[3], Vv[3]; bool ok = true;
+        for (int i = 0; i < 3; ++i) {
+          const int vi = f.v[c3[i]], tt = f.t[c3[i]];
+          if (tt < 0 || size_t(2 * tt + 1) >= pack.uv.size()) { ok = false; break; }
+          P[i] = v[size_t(vi)]; U[i] = pack.uv[2 * size_t(tt)] * W; Vv[i] = (1.f - pack.uv[2 * size_t(tt) + 1]) * H;
+        }
+        if (!ok) continue;
+        const float den = (Vv[1] - Vv[2]) * (U[0] - U[2]) + (U[2] - U[1]) * (Vv[0] - Vv[2]);
+        if (std::fabs(den) < 1e-8f) continue;
+        const int x0 = std::max(0, int(std::floor(std::min({U[0], U[1], U[2]}))) - 1), x1 = std::min(W - 1, int(std::ceil(std::max({U[0], U[1], U[2]}))) + 1);
+        const int y0 = std::max(0, int(std::floor(std::min({Vv[0], Vv[1], Vv[2]}))) - 1), y1 = std::min(H - 1, int(std::ceil(std::max({Vv[0], Vv[1], Vv[2]}))) + 1);
+        for (int y = y0; y <= y1; ++y)
+          for (int x = x0; x <= x1; ++x) {
+            const float X = x + 0.5f, Y = y + 0.5f;
+            const float w0 = ((Vv[1] - Vv[2]) * (X - U[2]) + (U[2] - U[1]) * (Y - Vv[2])) / den;
+            const float w1 = ((Vv[2] - Vv[0]) * (X - U[2]) + (U[0] - U[2]) * (Y - Vv[2])) / den, w2 = 1.f - w0 - w1;
+            const float e = -0.6f / std::sqrt(std::fabs(den));  // (a texel's width over the edges: no seams)
+            if (w0 < e || w1 < e || w2 < e) continue;
+            paint(P[0] * w0 + P[1] * w1 + P[2] * w2, px[size_t(y) * W + x]);
+          }
+      }
+    }
+    std::vector<uint8_t> rgba(size_t(W) * H * 4);
+    for (size_t i = 0; i < px.size(); ++i) for (int c = 0; c < 4; ++c) rgba[4 * i + size_t(c)] = uint8_t(px[i] >> (8 * c));
+    const int id = mats.set.addTexture(W, H, rgba.data());
+    mats.texMean.resize(mats.set.texs.size(), V3{0.5f, 0.5f, 0.5f});
+    mats.texMean[size_t(id)] = mats.texMean[size_t(baseTex)];  // (the tint matches the skin's own color, unpainted)
+    mats.texByKey[key] = id;
+    return id;
+  }
+  void attachRigid(const HumanProxy &px, std::vector<HumanInfl> &infl) const {
+    if (infl.empty()) return;
+    size_t a = 0;
+    for (size_t i = 1; i < px.refs.size(); ++i) if (len(px.refs[i].off) < len(px.refs[a].off)) a = i;
+    auto limb = [&](uint16_t b) {
+      const std::string &n = pack.bones[b].name;
+      for (const char *k : {"leg", "foot", "toe", "arm", "hand", "wrist", "finger", "metacarpal", "clavicle", "shoulder"})
+        if (n.find(k) != std::string::npos) return true;
+      return false;
+    };
+    HumanInfl h{}; for (auto &e : h) e = {0, 0.f};
+    float tot = 0.f; int k = 0;
+    for (auto [b, w] : infl[a]) if (w > 0.f && b < pack.bones.size() && !limb(b)) { h[size_t(k++)] = {b, w}; tot += w; }
+    if (tot <= 0.f) {  // (only limbs there: the pelvis, else as it was)
+      auto it = pack.boneByName.find("pelvis.L");
+      if (it == pack.boneByName.end()) it = pack.boneByName.find("root");
+      if (it == pack.boneByName.end()) return;
+      h[0] = {uint16_t(it->second), 1.f}; tot = 1.f;
+    }
+    for (auto &e : h) e.second /= tot;
+    for (auto &e : infl) e = h;
+  }
   std::string root;  // .../makehuman_assets/system/
   HumanPack pack;
   HumanMaterials mats;
@@ -1076,10 +1201,17 @@ struct HumanAssets {
     // mat2 >= 0: vertices weighted to the legs take mat2
     struct Piece { uint32_t base; const HumanProxy *px; };
     std::vector<Piece> pieces;  // (each proxy's first vertex: the face units move them with the body beneath)
-    auto wearPx = [&](const HumanProxy *px, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
+    auto wearPx = [&](const HumanProxy *px, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f, bool rigid = false, float thickY = 1.f) {
       if (!px) return;
       std::vector<V3> pos; std::vector<HumanInfl> infl;
       px->fit(pack, v, pos, infl);
+      if (rigid) attachRigid(*px, infl);
+      if (thickY != 1.f && !pos.empty()) {  // (brows: thicker or thinner, each side about its own middle height)
+        float cy[2] = {0, 0}; int n[2] = {0, 0};
+        for (const V3 &p : pos) { const int s = p.x > 0.f; cy[s] += p.y; ++n[s]; }
+        for (int s = 0; s < 2; ++s) if (n[s]) cy[s] /= float(n[s]);
+        for (V3 &p : pos) { const int s = p.x > 0.f; p.y = cy[s] + (p.y - cy[s]) * thickY; }
+      }
       // each piece of the texture (the shirt, the trousers: cut apart in it even where the mesh joins), by its mean leg weight
       std::vector<char> onLegs;  // per face
       if (mat2 >= 0 || part) {
@@ -1135,8 +1267,8 @@ struct HumanAssets {
           hidden[d] = 1;
         }
     };
-    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f) {
-      wearPx(proxy(rel), mat, hides, mat2, part, over);
+    auto wear = [&](const std::string &rel, int mat, bool hides, int mat2 = -1, int part = 0, float over = 0.f, bool rigid = false) {
+      wearPx(proxy(rel), mat, hides, mat2, part, over, rigid);
     };
     auto tex = [&](const std::string &rel, bool gray) { return rel.empty() ? -1 : mats.texture(root + rel, gray); };
     auto proxyTex = [&](const std::string &rel, bool normal, bool gray) {
@@ -1165,15 +1297,26 @@ struct HumanAssets {
       else if (c.tint) {
         const int tx = proxyTex(rel, false, true);
         wear(rel, material(tx, c.top * 2.f, 0.8f, nt, px->cutout), true, material(tx, c.bottom * 2.f, 0.8f, nt, px->cutout), c.part, over);
-      } else wear(rel, material(proxyTex(rel, false, false), V3{1, 1, 1}, 0.8f, nt, px->cutout), true, -1, c.part, over);
+      } else {  // as made (with no texture: its material's color)
+        const int tx = proxyTex(rel, false, false);
+        V3 col = px->color;
+        if (tx < 0 && c.rigid && std::fmax(col.x, std::fmax(col.y, col.z)) - std::fmin(col.x, std::fmin(col.y, col.z)) < 0.05f)
+          col = V3{0.62f, 0.55f, 0.44f};  // (horns made with no texture, their material only white or grey: horn)
+        wear(rel, material(tx, tx < 0 ? mul(c.top, col) : c.top, tx < 0 && c.rigid ? 0.45f : 0.8f, nt, px->cutout), true, -1, c.part, over, c.rigid);
+      }
     }
     if (!L.hair.empty()) {
       const std::string rel = L.hair.find('/') != std::string::npos ? L.hair + ".mhclo" : "hair/" + L.hair + "/" + L.hair + ".mhclo";
       wear(rel, material(proxyTex(rel, false, true), L.hairColor * 2.f, 0.45f, proxyTex(rel, true, false), true, L.glow), false);
     }
-    if (!L.brows.empty()) {
+    if (!L.brows.empty() && L.browDense > 0.08f) {
+      // sparse brows fade toward the skin's color, dense ones go darker than the hair, and thicker
       const std::string rel = L.brows.find('/') != std::string::npos ? L.brows + ".mhclo" : "eyebrows/" + L.brows + "/" + L.brows + ".mhclo";
-      wear(rel, material(proxyTex(rel, false, true), L.hairColor * 1.6f, 0.6f, -1, true, L.glow), false);
+      const float b = L.browDense;
+      const V3 skin = L.skinColor.x >= 0.f ? L.skinColor : V3{0.45f, 0.32f, 0.25f}, hair = L.hairColor * 0.8f;
+      const V3 col = b < 1.f ? skin + (hair - skin) * (0.25f + 0.75f * b) : hair * (1.f - 0.45f * (b - 1.f) / 0.8f);
+      const float thick = std::clamp(0.7f + 0.3f * b, 0.6f, 1.25f);
+      wearPx(proxy(rel), material(proxyTex(rel, false, true), col * 2.f, 0.6f, -1, true, L.glow), false, -1, 0, 0.f, false, thick);
     }
     if (!L.lashes.empty()) {
       const std::string rel = L.lashes.find('/') != std::string::npos ? L.lashes + ".mhclo" : "eyelashes/" + L.lashes + "/" + L.lashes + ".mhclo";
@@ -1197,7 +1340,7 @@ struct HumanAssets {
     wearPx(tongue.get(), material(mdbg2 ? -1 : proxyTex("tongue/tongue01/tongue01.mhclo", false, false), mdbg2 ? V3{0, 0, 1} : V3{1, 1, 1}, 0.4f), false);
     // the body: its skin texture, without what the clothes hide
     {
-      const int skinTex = tex(skinTexture(L.skin), false);
+      const int skinTex = paintedSkin(tex(skinTexture(L.skin), false), v, L.freckles, L.blush, L.mole);
       V3 tint = L.skinTint;
       if (L.skinColor.x >= 0.f && skinTex >= 0 && size_t(skinTex) < mats.texMean.size()) {
         // the brightness matched, the hue half way (skin textures are more saturated than the figures' colors:
