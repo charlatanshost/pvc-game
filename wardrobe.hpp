@@ -32,7 +32,8 @@ enum ItemUse { kUseNone, kUseHammer, kUseMusic, kUseMagic, kUseRacket, kUseBag, 
 // what each does, shown under its row in the customizer (empty: nothing yet)
 static const char *kUseWhat[kNumUse] = {"", "BUILDS AND HELPS FASTER - I: HAMMER AWAY", "I: PLAY MUSIC - VILLAGERS DANCE", "SPELLS COST LESS - I: YOUR SPELLS",
                                         "TENNIS: TALK TO A FRIEND, PLAY TENNIS", "A BIGGER BAG: 12 OF EACH", "AN EXTRA DISH EVERY OTHER COOK",
-                                        "I: TEND THE SICK - NO HERBS NEEDED", "DIVE IN THE LAKE: C DOWN, E SEARCHES THE BED", "FISH BITE SOONER", "PICKS TWO NOW AND THEN", "", "",
+                                        "I: TEND THE SICK - NO HERBS NEEDED", "DIVE IN THE LAKE: C DOWN, E SEARCHES THE BED", "FISH BITE SOONER", "PICKS TWO NOW AND THEN",
+                                        "I: SHOOT DEER AND RABBITS - MEAT AND HIDES", "I: DRIVES WOLVES OFF; HUNTS UP CLOSE",
                                         "ONE MORE SPELL A DAY"};
 inline int itemUse(int slot, const std::string &n) {
   auto has = [&](const char *k) { return n.find(k) != std::string::npos; };
@@ -59,7 +60,7 @@ inline int itemUse(int slot, const std::string &n) {
       if (has("wizard") || has("witch")) return kUseMagicHat;
       return kUseNone;
     case kWGlasses: return has("goggles") && !has("covid") ? kUseDive : kUseNone;
-    case kWGloves: return has("gloves_long") || has("gloves_medium") || has("gloves_short") ? kUseGather : kUseNone;
+    case kWGloves: return has("claws") ? kUseMelee : has("gloves_long") || has("gloves_medium") || has("gloves_short") ? kUseGather : kUseNone;
     case kWMask: return has("plague") ? kUseHealer : kUseNone;
     default: return kUseNone;
   }

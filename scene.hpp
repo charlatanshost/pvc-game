@@ -2322,6 +2322,10 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
   if (it.kind >= 42 && it.kind <= 44) {  // the animals: coats by season (a deer greyer in winter)
     const float snow = gWorld.get().sky.snow;
     const int k = it.kind - 42;
+    if (k == 1 && it.scale > kFurnScale * 1.2f) {  // a wolf (the fox's shape, bigger: creatures.hpp kWolfScale): grey, paler beneath, dark legs
+      const float g = 0.9f + 0.2f * sycl::sin(lq.z * 9.f + lq.y * 5.f);
+      return part == 2 ? V3{0.09f, 0.085f, 0.08f} : part == 1 ? V3{0.45f, 0.43f, 0.4f} : V3{0.33f, 0.31f, 0.29f} * g;
+    }
     if (part == 2) return {0.04f, 0.035f, 0.03f};
     if (part == 1) return {0.82f, 0.78f, 0.7f};
     auto mix = [&](V3 a, V3 b) { return a + (b - a) * snow; };

@@ -251,6 +251,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/173_head.png"><img src="screenshots/thumbs/173_head.jpg" alt="The customizer's Head tab, one of its tabs by body area: a rounder head, fuller cheeks and pointed ears"></a><br>Sliders by body area</td>
 <td><a href="screenshots/life_sim/174_diving.png"><img src="screenshots/thumbs/174_diving.jpg" alt="Diving in the diving rig on the lake bed, the water green-blue above"></a><br>Diving in the lake</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/175_wolves.png"><img src="screenshots/thumbs/175_wolves.jpg" alt="Two grey wolves on a moonlit shore by the woods"></a><br>Wolves at night</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

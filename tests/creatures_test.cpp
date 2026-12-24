@@ -168,6 +168,56 @@ int main() {
     c.nearest(0.f, 0.f, 1e9f, 5, near);
     CHECK(near.empty());
   }
+  {  // wolves: packs of 2-3 deep in the woods, well away from the houses
+    int packs = 0; for (const Creature &c : cr.all) if (c.kind == kWolf) { CHECK(c.herd >= 0 && w.houseDist(c.homeX, c.homeZ) > 160.f); packs = std::max(packs, 1); }
+    printf("wolves: %d\n", cr.count(kWolf));
+    CHECK(cr.count(kWolf) >= 2 && packs);
+  }
+  auto pack = [&](float x) {  // two wolves at (x, 0), home there
+    Creatures c;
+    for (int k = 0; k < 2; ++k) { Creature a; a.kind = kWolf; a.herd = 0; a.x = a.homeX = x; a.z = a.homeZ = 3.f * k; a.y = 2.f; a.timer = 5.f; a.rng = 777u + k; c.all.push_back(a); }
+    return c;
+  };
+  {  // at night, out in the wilds: they come, circle, and one lunges and snatches; then the pack keeps off a while
+    Creatures c = pack(220.f);
+    int stalked = -1, bit = -1;
+    for (int s = 0; s < 30 * 90 && bit < 0; ++s) {
+      c.update(1.f / 30.f, 190.f, 0.f, false, 23.f, w);
+      if (stalked < 0 && c.stalking(190.f, 0.f) > 0) stalked = s;
+      if (c.bites > 0) bit = s;
+    }
+    printf("wolves: stalking after %.1f s, a bite after %.1f s\n", stalked / 30.f, bit / 30.f);
+    CHECK(stalked >= 0 && bit > stalked && bit - stalked > 30 * 5);  // (circling a while first)
+    for (int s = 0; s < 30 * 60; ++s) c.update(1.f / 30.f, 190.f, 0.f, false, 23.f, w);
+    CHECK(c.bites == 1);  // (off with it: not straight back)
+  }
+  {  // a blade waved while they circle: they run, past safe, and don't bite
+    Creatures c = pack(220.f);
+    bool scared = false;
+    for (int s = 0; s < 30 * 90; ++s) {
+      c.update(1.f / 30.f, 190.f, 0.f, false, 23.f, w);
+      if (!scared && c.stalking(190.f, 0.f) > 0) { float nd = 0.f; c.stalking(190.f, 0.f, &nd); if (nd < 14.f) { CHECK(c.scare(190.f, 0.f, 14.f) == 2); scared = true; } }
+    }
+    CHECK(scared && c.bites == 0);
+    for (const Creature &a : c.all) CHECK(std::hypot(a.x - 190.f, a.z) > 20.f);
+  }
+  {  // by the village (within kWolfFromHouses), in the day, or safe (flying, swimming): they leave you be
+    Creatures c = pack(80.f);
+    for (int s = 0; s < 30 * 60; ++s) c.update(1.f / 30.f, 55.f, 0.f, false, 23.f, w);
+    CHECK(c.bites == 0 && c.stalking(55.f, 0.f) == 0);
+    for (const Creature &a : c.all) CHECK(w.houseDist(a.x, a.z) > kWolfFromHouses - 10.5f);
+    Creatures d = pack(220.f); d.safe = true;
+    for (int s = 0; s < 30 * 60; ++s) d.update(1.f / 30.f, 190.f, 0.f, false, 23.f, w);
+    CHECK(d.bites == 0 && d.stalking(190.f, 0.f) == 0);
+  }
+  {  // hunting: a shot along the line hits the deer (gone, its herd runs); off the line, a miss; wolves can't be hunted
+    Creatures c = lone(kDeer);
+    Creature b = c.all[0]; b.herd = 5; c.all[0].herd = 5; b.z = 6.f; c.all.push_back(b);
+    CHECK(c.hunt(80.f, 0.f, 0.f, 1.f, 38.f, 0.06f) == -1);
+    CHECK(c.hunt(80.f, 0.f, 1.f, 0.f, 38.f, 0.06f) == 0 && !c.all[0].out && c.all[1].state == kCrFlee);
+    CHECK(c.hunt(80.f, 0.f, 1.f, 0.f, 38.f, 0.06f) == -1);  // (the other is 6 m off the line at 20 m: wide)
+    Creatures p = pack(100.f); CHECK(p.hunt(90.f, 0.f, 1.f, 0.f, 38.f, 0.06f) == -1);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

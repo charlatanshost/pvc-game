@@ -161,7 +161,10 @@ static HumanLook humanLookOf(const CharacterParams &c) {
 // What the items you have on are good for (wardrobe.hpp itemUse): the Village's kGear bits, and what's in your hands
 static int carryUse(const CharacterParams &c) {
   const WearItem *it = wardrobe().item(kWCarry, c.wear[kWCarry]);
-  return it ? itemUse(kWCarry, it->name) : kUseNone;
+  const int u = it ? itemUse(kWCarry, it->name) : kUseNone;
+  if (u != kUseNone) return u;
+  const WearItem *g = wardrobe().item(kWGloves, c.wear[kWGloves]);  // (empty hands: claws on them are a weapon)
+  return g && itemUse(kWGloves, g->name) == kUseMelee ? kUseMelee : kUseNone;
 }
 static int gearOf(const CharacterParams &c) {
   const Wardrobe &W = wardrobe();
@@ -917,7 +920,7 @@ int main(int argc, char **argv) {
   };
 
   int spp = getenv("PVC_SPP") ? atoi(getenv("PVC_SPP")) : 1;
-  bool animPaused = getenv("PVC_PAUSE") != nullptr;
+  bool animPaused = getenv("PVC_PAUSE") && atoi(getenv("PVC_PAUSE")) != 0;  // (PVC_PAUSE=0: not paused)
   // PVC_EXPR=e,g,t (test views): everyone's expression (kExpr), gesture (kGest) and its time (s)
   float exprTest[3] = {-1.f, 0.f, 0.f};
   if (const char *e = getenv("PVC_EXPR")) sscanf(e, "%f,%f,%f", &exprTest[0], &exprTest[1], &exprTest[2]);
@@ -1633,7 +1636,8 @@ int main(int argc, char **argv) {
   // there's a mill (or flour in the bag); the dishes the meal at your table offers: the village's, and any you have
   auto cookList = [&]() {
     std::vector<int> l;
-    for (int r = 0; r < kDishCount; ++r) if (!recipeFlour(r) || village.millDone() || village.have(kItemFlour) > 0) l.push_back(r);
+    for (int r = 0; r < kDishCount; ++r)
+      if ((!recipeFlour(r) || village.millDone() || village.have(kItemFlour) > 0) && (!recipeMeat(r) || village.have(kItemMeat) > 0 || village.hunted > 0)) l.push_back(r);  // (meat: once you've hunted)
     return l;
   };
   auto mealList = [&]() {
@@ -2102,18 +2106,18 @@ int main(int argc, char **argv) {
     V3 vf{0, 0, 1};
     if (view) { const float cp = std::cos(view->pitch); vf = {std::sin(view->yaw) * cp, std::sin(view->pitch), std::cos(view->yaw) * cp}; }
     // spot: a forage spot (>= 0), -1 the errand item, -2 the fire, -3 furniture, -4 the work to see, -5 your fishing float, -6 an animal
-    auto scaleOf = [](int spot) { return spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -5 ? kItemScale : spot <= -3 ? kFurnScale : kItemScale; };
+    auto scaleOf = [](int spot) { return spot == -7 ? kFurnScale * kWolfScale : spot >= 0 ? kPlantScale : spot == -2 ? kFireScale : spot == -5 ? kItemScale : spot <= -3 ? kFurnScale : kItemScale; };
     auto push = [&](float x, float y, float z, float yaw, int shape, int spot, float amt = 0.f) {
       if (is.n >= kMaxItems) return;
       if (view) {
-        const float sc = scaleOf(spot), R = itemBound(shape, sc) + kItemCenterU * sc + 0.3f;
+        const float sc = scaleOf(spot), R = itemBound(shape, sc) * (spot == -7 ? kWolfScale : 1.f) + kItemCenterU * sc + 0.3f;
         const V3 d = V3{x, y + kItemCenterU * sc, z} - view->pos;
         const float l = len(d);
         if (l > R && dot(d, vf) < l * std::cos(std::min(1.5707f, 1.16f + std::asin(std::min(1.f, R / l))))) return;  // (1.16 rad: 66 degrees)
       }
       ItemState &it = is.it[is.n];
       it.pos = {x, y, z}; it.cosY = std::cos(yaw); it.sinY = std::sin(yaw); it.kind = shape;
-      it.scale = scaleOf(spot); it.amt = amt; it.bound = itemBound(shape, it.scale);
+      it.scale = scaleOf(spot); it.amt = amt; it.bound = itemBound(shape, it.scale) * (spot == -7 ? kWolfScale : 1.f);
       itemSpot[is.n++] = spot;
     };
     float x, z; int kind;
@@ -2336,7 +2340,7 @@ int main(int argc, char **argv) {
     for (const char *tp = test; tp && terrain; tp = strchr(tp, ';') ? strchr(tp, ';') + 1 : nullptr) {
       float ty = 0.f, ta = 0.f;
       const int got = sscanf(tp, "%d,%f,%f,%f,%f", &kind, &x, &z, &ty, &ta);
-      const bool animal = (kind >= kCreatureShape0 && kind < kCreatureShape0 + kCreatureKinds) || (kind >= 55 && kind <= 57);
+      const bool animal = (kind >= kCreatureShape0 && kind <= kCreatureShape0 + 2) || (kind >= 55 && kind <= 57);
       if (got >= 3) push(x, terrain->heightAt(x, z) - (animal ? 0.02f : 0.01f), z, ty * 0.0174533f, kind, animal ? -6 : -1, ta);
     }
     if (crowd && terrain) {  // remembrance stones, a row per village, facing its green (growing old: those who've passed on)
@@ -2361,7 +2365,7 @@ int main(int argc, char **argv) {
       creatures.nearest(at.x, at.z, 120.f, 16, nearC);
       for (int k : nearC) {
         const Creature &c = creatures.all[size_t(k)];
-        push(c.x, c.y - 0.02f, c.z, c.yaw, kCreatureShape0 + c.kind, -6, c.pose());
+        push(c.x, c.y - 0.02f, c.z, c.yaw, creatureShapeOf(c.kind), c.kind == kWolf ? -7 : -6, c.pose());  // (-7: a wolf, the fox's shape bigger)
       }
     }
     if (game && !forage.spots.empty()) {
@@ -3162,11 +3166,11 @@ int main(int argc, char **argv) {
       return true;
     };
     creatures.build(terrainEntry ? terrainEntry->seed : 1u, cw);
-    printf("Animals: %d deer, %d foxes, %d rabbits in %.0f ms\n", creatures.count(kDeer), creatures.count(kFox), creatures.count(kRabbit),
+    printf("Animals: %d deer, %d foxes, %d rabbits, %d wolves in %.0f ms\n", creatures.count(kDeer), creatures.count(kFox), creatures.count(kRabbit), creatures.count(kWolf),
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tc).count());
     if (getenv("PVC_LIST_OBJ"))
       for (const Creature &c : creatures.all)
-        printf("animal %s at %.1f %.1f %.1f (%.0f m)\n", c.kind == kDeer ? "deer" : c.kind == kFox ? "fox" : "rabbit", c.x, c.y, c.z, std::hypot(c.x, c.z));
+        printf("animal %s at %.1f %.1f %.1f (%.0f m)\n", c.kind == kDeer ? "deer" : c.kind == kFox ? "fox" : c.kind == kWolf ? "wolf" : "rabbit", c.x, c.y, c.z, std::hypot(c.x, c.z));
   }
   // your pets (pet.hpp): what they know of the island; the stray dog's haunt near the green, the cat's by a house
   if (terrain && openWorld && fireOn && !(getenv("PVC_PETS") && !atoi(getenv("PVC_PETS")))) {  // PVC_PETS=0: none
@@ -5264,7 +5268,39 @@ int main(int argc, char **argv) {
       const float sp = mdt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / mdt : 0.f;
       last = me;
       if (game && village.forestFriend() && sp <= 7.f) creatures.calm = std::max(creatures.calm, 0.2f);  // (the forest's friend, walking: nothing runs)
+      creatures.safe = !game || fly || swimming || !openWorld;  // (wolves: not in the air or the water; never in the village: kWolfFromHouses)
+      static const bool wolfTest = getenv("PVC_WOLVES") != nullptr;  // test: the player out by a pack of wolves (with PVC_TIME at night)
+      static bool wolfWarped = false;
+      if (wolfTest && game && !wolfWarped && terrain) {
+        wolfWarped = true;
+        for (const Creature &c : creatures.all)
+          if (c.kind == kWolf) {
+            for (int k = 0; k < 16 && !warp; ++k) {
+              const float a = cam.yaw + 3.1415927f + 0.3927f * float((k + 1) / 2) * (k % 2 ? 1.f : -1.f);  // (behind the pack from where you look: they're ahead)
+              const float x = c.x + 22.f * std::sin(a), z = c.z + 22.f * std::cos(a);
+              if (creatureWorld.walkable(x, z, 0.5f)) { warp = true; warpTo = V3{x, terrain->heightAt(x, z) + 0.05f, z}; printf("wolves: warp to %.1f %.1f by the pack at %.1f %.1f\n", x, z, c.x, c.z); }
+            }
+            break;
+          }
+      }
+      const int bites0 = creatures.bites, stalk0 = creatures.stalking(me.x, me.z);
       creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
+      if (wolfTest) { static int f = 0; if (++f % 30 == 0) { float nd = 1e30f; int st = -1; for (const Creature &c : creatures.all) if (c.kind == kWolf && std::hypot(c.x - me.x, c.z - me.z) < nd) { nd = std::hypot(c.x - me.x, c.z - me.z); st = c.state * 10 + c.out; }
+        printf("wolves: f %d nearest %.1f m (state %d out %d) stalking %d safe %d house %.0f\n", f, nd, st / 10, st % 10, creatures.stalking(me.x, me.z), int(creatures.safe), creatureWorld.houseDist(me.x, me.z)); } }
+      if (game && stalk0 == 0 && creatures.stalking(me.x, me.z) > 0)
+        say(carryUse(charParams) == kUseMelee ? "WOLVES! PRESS I TO DRIVE THEM OFF" : "WOLVES! A BLADE WOULD DRIVE THEM OFF - OR MAKE FOR THE VILLAGE", 4.f);
+      if (game && toastT <= 0.f && creatures.stalking(me.x, me.z) > 0) say("WOLVES ARE CIRCLING YOU", 0.3f);  // (until they're gone)
+      if (game && creatures.bites > bites0) {  // a wolf got to you: it snatches food from your bag (meat first), and the pack slinks off
+        int took = -1;
+        for (int it : {int(kItemMeat), int(kItemFish)}) if (took < 0 && village.bag[size_t(it)] > 0) took = it;
+        for (int r = 0; r < kDishCount && took < 0; ++r) if (village.bag[size_t(dishItem(r))] > 0) took = dishItem(r);
+        if (took >= 0) { --village.bag[size_t(took)]; ++village.snatched; }
+        std::string m = took >= 0 ? std::string("A WOLF SNATCHES THE ") + kErrandItems[took][1] + " FROM YOUR BAG AND RUNS" : "A WOLF KNOCKS YOU BACK, FINDS NO FOOD, AND RUNS";
+        for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+        say(m, 4.f);
+        playerExpr = kExprSurprised; playerReactT = 2.f;
+        printf("wolves: a bite, took %s\n", took >= 0 ? kErrandItems[took][0] : "nothing");
+      }
     }
     if (game) {  // the spirits: out at night in their places, drifting; the forest's and the lake's leave for the night if you run at them while they're shy
       const V3 me = gameHost->pos;
@@ -6723,6 +6759,30 @@ int main(int argc, char **argv) {
               if (village.magicAwake()) { spellOpen = true; spellPg = 0; charmOpen = false; }
               else say("THE SCEPTRE SITS QUIET IN YOUR HAND - THE MAGIC ISN'T AWAKE IN YOU YET", 3.f);
               break;
+            case kUseBow: case kUseMelee: {  // hunting: a bow shoots along your view; a blade drives wolves off, or takes what's in reach
+              const bool bow = carryUse(charParams) == kUseBow;
+              const V3 f{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+              playerGest = kGestWave; playerReactT = 1.2f;
+              int fled = 0;
+              if (!bow) { float wd = 1e30f; creatures.stalking(me.x, me.z, &wd); fled = wd < 14.f ? creatures.scare(me.x, me.z, 14.f) : 0; }
+              if (!bow && fled == 0)  // (no wolves stalking: any close by at all)
+                for (const Creature &c : creatures.all) if (c.kind == kWolf && c.out && std::hypot(c.x - me.x, c.z - me.z) < 10.f) { fled = creatures.scare(me.x, me.z, 10.f); break; }
+              if (fled > 0) {
+                ++village.wolvesOff;
+                say(fled == 1 ? "YOU DRIVE THE WOLF OFF - IT RUNS FOR THE TREES" : "YOU DRIVE THE WOLVES OFF - THEY RUN FOR THE TREES", 3.f);
+                if (talkLog) printf("use: drove %d wolves off\n", fled);
+                break;
+              }
+              const int hit = creatures.hunt(me.x, me.z, f.x, f.z, bow ? 38.f : 2.4f, bow ? 0.06f : 0.6f);
+              if (hit < 0) { say(bow ? "THE ARROW FLIES WIDE" : "A FEW PRACTICE SWINGS", 1.5f); break; }
+              const bool deer = creatures.all[size_t(hit)].kind == kDeer;
+              const int meat = std::min(deer ? 2 : 1, std::max(0, village.bagMax() - village.bag[kItemMeat]));
+              const int hide = deer && village.bag[kItemHide] < village.bagMax() ? 1 : 0;
+              village.bag[kItemMeat] += meat; village.bag[kItemHide] += hide; ++village.hunted;
+              say(std::string(deer ? "A DEER" : "A RABBIT") + (meat + hide == 0 ? " - BUT YOUR BAG HAS NO ROOM" : meat == 0 ? " - A HIDE" : hide ? " - MEAT AND A HIDE" : " - MEAT FOR THE POT"), 3.f);
+              if (talkLog) printf("use: hunted a %s, meat %d hide %d\n", deer ? "deer" : "rabbit", meat, hide);
+              break;
+            }
             case kUseNone: say("NOTHING IN YOUR HANDS TO USE", 2.f); break;
             default: playerGest = kGestWave; playerReactT = 1.2f; say("A FEW PRACTICE SWINGS", 1.5f); break;
           }
@@ -9247,6 +9307,7 @@ int main(int argc, char **argv) {
             if (lightT > 0.f) { lines.push_back("YOUR LIGHT IS SHINING"); cols.push_back(0xa0e0ff); }
             if (floatT > 0.f) { lines.push_back("YOU'RE LIGHT AS THISTLEDOWN"); cols.push_back(0xa0e0ff); }
             if (creatures.calm > 0.f) { lines.push_back("THE ANIMALS ARE CALM BY YOU"); cols.push_back(0xa0e0ff); }
+            if (creatures.stalking(gameHost->pos.x, gameHost->pos.z) > 0) { lines.push_back("WOLVES ARE CIRCLING YOU"); cols.push_back(0xffa080); }
             lines.push_back(std::string(pages > 1 ? "9  MORE SPELLS    " : "") + (village.enchantKnown() ? "0  ENCHANT    " : "") + "M  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && charmOpen) {  // your charms: what each does, and how many
             const std::vector<int> cl = charmList();

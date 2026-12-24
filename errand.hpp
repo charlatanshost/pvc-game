@@ -331,11 +331,13 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"plate of griddle cakes", "cakes"}, {"pumpkin pie", "pumpkin pie"}, {"apple turnover", "turnover"}, {"fish pie", "fish pie"},
     {"herb flatbread", "flatbread"},
     {"love potion", "love potion"},
-    {"pearl", "pearl"}};
+    {"pearl", "pearl"},
+    {"cut of meat", "meat"}, {"hide", "hide"},
+    {"venison stew", "stew"}, {"roast", "roast"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
-constexpr int kItemDish = 15, kDishBase = 5, kDishCount = 10;            // 15-19 cooked at the fire; the rest at kItemDish2 (dishItem)
+constexpr int kItemDish = 15, kDishBase = 5, kDishCount = 12;            // 15-19 cooked at the fire; the rest at kItemDish2, kItemDish3 (dishItem)
 constexpr int kItemCraft = 20, kCraftCount = 4;                          // 20-23 made at the workbench at home
 constexpr int kItemCarrots = 24, kItemTomatoes = 25, kItemPumpkin = 26;   // 24-26 grown in your garden
 constexpr int kItemPotion = 27, kPotionCount = 15;                        // 27-34 brewed at the fire (hedge magic; 5-7 a spirit teaches), then 37-42
@@ -347,7 +349,9 @@ constexpr int kItemFlour = 43;                                            // 43 
 constexpr int kItemDish2 = 44;                                            // 44-48: the dishes made with flour (recipes kDishBase on)
 constexpr int kItemPotion3 = 49;                                          // 49: the brews from kPotLove on
 constexpr int kItemPearl = 50;                                            // 50 found diving on the lake bed (main.cpp)
-constexpr int kItemKinds = 51;
+constexpr int kItemMeat = 51, kItemHide = 52;                             // 51-52 hunted (a bow, or a blade up close: main.cpp)
+constexpr int kItemDish3 = 53, kDishMeat = 10;                            // 53-54: the dishes made with meat (recipes kDishMeat on)
+constexpr int kItemKinds = 55;
 // Brew k's item, and the brew an item is (-1: not one): the first 8 at kItemPotion, the rest at kItemPotion2.
 static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : k < kPotLove ? kItemPotion2 + (k - kPotYouth) : kItemPotion3 + (k - kPotLove); }
 static inline int potionOf(int item) {
@@ -357,10 +361,11 @@ static inline int potionOf(int item) {
 }
 static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
-static inline int dishItem(int r) { return r < kDishBase ? kItemDish + r : kItemDish2 + (r - kDishBase); }  // recipe r's dish
+static inline int dishItem(int r) { return r < kDishBase ? kItemDish + r : r < kDishMeat ? kItemDish2 + (r - kDishBase) : kItemDish3 + (r - kDishMeat); }  // recipe r's dish
 static inline int dishOf(int item) {  // the recipe of a dish (-1: not a dish)
   return item >= kItemDish && item < kItemDish + kDishBase ? item - kItemDish
-       : item >= kItemDish2 && item < kItemDish2 + (kDishCount - kDishBase) ? kDishBase + (item - kItemDish2) : -1;
+       : item >= kItemDish2 && item < kItemDish2 + (kDishMeat - kDishBase) ? kDishBase + (item - kItemDish2)
+       : item >= kItemDish3 && item < kItemDish3 + (kDishCount - kDishMeat) ? kDishMeat + (item - kItemDish3) : -1;
 }
 static inline bool isDish(int item) { return dishOf(item) >= 0; }
 static inline bool isCraft(int item) { return item >= kItemCraft && item < kItemCraft + kCraftCount; }
@@ -391,8 +396,12 @@ static const Recipe kRecipes[kDishCount] = {
     {{kItemFlour, kItemPumpkin, 2}, {1, 1, 1}, "flour, a pumpkin and eggs"},
     {{kItemFlour, 5, -1}, {1, 1, 0}, "flour and apples"},
     {{kItemFlour, kItemFish, kItemVegetables}, {1, 1, 1}, "flour, a fish and vegetables"},
-    {{kItemFlour, kItemHerbs, -1}, {2, 1, 0}, "flour and herbs"}};
+    {{kItemFlour, kItemHerbs, -1}, {2, 1, 0}, "flour and herbs"},
+    // (with meat you've hunted: kDishMeat on)
+    {{kItemMeat, kItemVegetables, kItemHerbs}, {1, 1, 1}, "meat, vegetables and herbs"},
+    {{kItemMeat, kItemFirewood, -1}, {1, 1, 0}, "meat and firewood"}};
 static inline bool recipeFlour(int r) { for (int k = 0; k < 3; ++k) if (kRecipes[r].in[k] == kItemFlour) return true; return false; }
+static inline bool recipeMeat(int r) { return r >= kDishMeat; }
 constexpr int kFriendDish = 9;  // a dish you cooked: liked by everyone, nearly as much as their favorite thing
 constexpr int kFriendWalk = 4;  // a walk with a close friend (a minute or more), once a day
 constexpr int kFriendMeal = 14;  // a dish shared with a guest at your table, eaten together: more than handing it over
@@ -1331,7 +1340,8 @@ struct Village {
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
   int gear = 0;      // kGear: what you have on that helps (main.cpp sets it each frame; not saved)
-  int tended = 0;    // the sick you've tended this session
+  int tended = 0;
+  int hunted = 0, wolvesOff = 0, snatched = 0;  // animals you've hunted; times you drove wolves off; food they snatched from you    // the sick you've tended this session
   int cookN = 0;     // dishes cooked this session (an apron or a chef's hat: an extra one every other)
   int bagMax() const { return gear & kGearBag ? kBagBig : kBagMax; }
   int spellCost(int k) const { return kSpellCost[k] - (gear & kGearSceptre && kSpellCost[k] > 1 ? 1 : 0); }  // (a sceptre: the dear ones cheaper)
@@ -2213,7 +2223,7 @@ struct Village {
       if (nd.kind == kNeedMend) nd.item = (h >> 20) % 7u < 4u ? kItemOre : kItemStone;  // (4 of the 7 jobs want ore)
       if (nd.kind == kNeedMeal) {  // a dish that can be cooked from what's growing now
         int dish[kDishCount], nd2 = 0;
-        for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day) && (!recipeFlour(k) || millDone())) dish[nd2++] = dishItem(k);  // (flour: once there's a mill)
+        for (int k = 0; k < kDishCount; ++k) if (recipeInSeason(kRecipes[k], c.day) && (!recipeFlour(k) || millDone()) && !recipeMeat(k)) dish[nd2++] = dishItem(k);  // (flour: once there's a mill)
         if (!nd2) continue;
         nd.item = dish[(h >> 20) % uint32_t(nd2)];
       }

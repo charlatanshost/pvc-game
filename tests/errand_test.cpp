@@ -2544,7 +2544,7 @@ int main() {
         CHECK(w.takeFlour(16) == Village::kFlourADay && w.takeFlour(16) == 0 && w.have(kItemFlour) == 3 && w.flourDay == 16);
         CHECK(w.takeFlour(17) == 3 && w.have(kItemFlour) == 6);
         { Village x = o; CHECK(x.takeFlour(16) == 0 && x.have(kItemFlour) == 0); }  // (no mill: none)
-        for (int r = 0; r < kDishCount; ++r) CHECK(dishOf(dishItem(r)) == r && isDish(dishItem(r)) && dishItem(r) < kItemKinds && recipeFlour(r) == (r >= kDishBase));
+        for (int r = 0; r < kDishCount; ++r) CHECK(dishOf(dishItem(r)) == r && isDish(dishItem(r)) && dishItem(r) < kItemKinds && recipeFlour(r) == (r >= kDishBase && r < kDishMeat) && recipeMeat(r) == (r >= kDishMeat));
         CHECK(!isDish(kItemFlour) && !isDish(kItemCraft) && !isDish(kItemPotion2) && dishItem(kDishBase) == kItemDish2);
         w.bag[2] = 2; w.bag[0] = 1; w.bag[5] = 1; w.bag[size_t(kItemHerbs)] = 1; w.bag[size_t(kItemPumpkin)] = 0;
         const int cooked0 = w.life.cooked, dishes0 = w.life.dishes;
