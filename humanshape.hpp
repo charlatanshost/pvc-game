@@ -68,6 +68,22 @@ inline HumanShape humanShapeOf(const CharacterParams &c) {
   id("measure", "measure-lowerarm-length", (c.armLength - 1.f) / 0.15f);
   id("armslegs", "upperlegs-height", (c.legLength - 1.f) / 0.15f);
   id("armslegs", "lowerlegs-height", (c.legLength - 1.f) / 0.15f);
+  // the detail by body area
+  h.add("head/head-square", "head/head-round", c.headShape);
+  id("cheek", "l-cheek-volume", c.cheekFull);
+  id("chin", "chin-height", c.chinHeight);
+  id("ears", "l-ear-wing", c.earsOut);
+  if (c.earPoint > 0.f) h.add("ears/l-ear-shape-pointed", "", c.earPoint);
+  two("eyes", "l-eye-trans", "up", "down", c.eyeHeight);
+  id("eyes", "l-eye-bag", c.eyeBags);
+  two("eyebrows", "eyebrows-trans", "up", "down", c.browHeight);
+  id("nose", "nose-flaring", c.nostrils);
+  id("mouth", "mouth-cupidsbow", c.cupidBow);
+  id("torso", "torso-muscle-dorsi", c.back);
+  id("armslegs", "l-lowerarm-scale-horiz", c.forearms);
+  id("armslegs", "l-lowerarm-fat", 0.6f * c.forearms);
+  id("armslegs", "l-hand-fingers-length", c.fingers);
+  id("measure", "measure-ankle-circ", c.ankles);
   return h;
 }
 

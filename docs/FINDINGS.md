@@ -842,6 +842,12 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - Items with no texture took white; now they take their material's `diffuseColor`, and white or grey horns take horn ivory.
   - Comparing fitted items with their own .obj files flags 360 of 581: items are made on other bodies than MakeHuman's default. The test checks only that every item lands on the body; `-v` prints the comparison as a hint.
   - No kernel change.
+- **Sliders by body area, with more range (2026-12-24).** The customizer's body and face sliders are split over seven tabs by area (BODY, HEAD, EYES, NOSE+LIP, TORSO, ARMS, LEGS). There are 14 new MakeHuman sliders (head shape, cheek fullness, chin length, ears out, pointed ear tips, eye height, eye bags, brow height, nostrils, cupid's bow, back, forearms, fingers, ankles).
+  - Range: `HumanShape::add` capped a detail target at weight 1, MakeHuman's own end. It now goes to 1.5 (the target carried on), and the sliders reach about half as far again. At the low ends the lips turned inside out and the eyes vanished, so lips, eye size and lids stop near -1.1.
+  - The simple figures were made for the old ranges: `figureRange` holds their values there.
+  - **Floating bodies:** MakeHuman's leg-length and foot targets lift the soles off the pack's floor (the default body's). At the old shortest legs, the soles were 19 cm in the air. Each body is now raised or lowered to stand on its lowest skin point (`HumanBody::floor`); ordinary bodies move under a centimetre.
+  - Villagers draw the new values after everything else, so their other looks stay; old saves load them neutral.
+  - No kernel change.
 
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

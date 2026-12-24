@@ -1545,7 +1545,7 @@ int main(int argc, char **argv) {
   }
   if (const char *t = getenv("PVC_CUSTOMIZE_TAB")) {  // 0 body, 1 face, 2 hair, 3 clothes (test views)
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
-    custZoom = (custTab == kTabFace || custTab == kTabHair || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
+    custZoom = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
   }
   if (const char *sp = getenv("PVC_SPIN")) previewSpin = float(atof(sp));  // test views: the character screen's figure turned (radians)
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
@@ -5055,7 +5055,7 @@ int main(int argc, char **argv) {
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
         charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
-        float want = (custTab == kTabFace || custTab == kTabHair || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
+        float want = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
         custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
         if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
         float z = custZoom * custZoom * (3.f - 2.f * custZoom);

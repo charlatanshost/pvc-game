@@ -63,6 +63,21 @@ struct CharacterParams {
   float upperArms = 1.f;   // 0.8 .. 1.3 upper arm thickness
   float calves = 1.f;      // 0.8 .. 1.3
   float knees = 0.f;       // -1 bowed .. 1 knock-kneed
+  // more detail by body area (MakeHuman people only; each -1.5 .. 1.5 about 0, MakeHuman's detail targets)
+  float headShape = 0.f;   // round .. square
+  float cheekFull = 0.f;   // hollow .. full cheeks
+  float chinHeight = 0.f;  // short .. long chin
+  float earsOut = 0.f;     // flat to the head .. sticking out
+  float earPoint = 0.f;    // 0 .. 1 pointed ear tips
+  float eyeHeight = 0.f;   // eyes set low .. high
+  float eyeBags = 0.f;     // smooth .. bags under the eyes
+  float browHeight = 0.f;  // brows low .. high
+  float nostrils = 0.f;    // narrow .. flared
+  float cupidBow = 0.f;    // flat .. a marked cupid's bow
+  float back = 0.f;        // slim .. broad back muscles
+  float forearms = 0.f;    // thin .. thick forearms
+  float fingers = 0.f;     // short .. long fingers
+  float ankles = 0.f;      // slender .. thick ankles
   // face
   float eyeSize = 1.f;     // 0.7 .. 1.4
   float eyeSpacing = 1.f;  // 0.8 .. 1.2
@@ -413,6 +428,11 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   c.upperArms = clampf(gauss(1.f + 0.1f * (c.muscle - 0.35f), 0.06f), 0.85f, 1.2f); c.calves = clampf(gauss(1.f, 0.06f), 0.85f, 1.2f);
   c.knees = clampf(gauss(0.f, 0.15f), -0.5f, 0.5f);
   randomWear(c, seed);
+  // the detail by body area (drawn after everything else, so earlier looks stay as they were); eye bags with age
+  for (float *f : {&c.headShape, &c.cheekFull, &c.chinHeight, &c.earsOut, &c.eyeHeight, &c.browHeight, &c.nostrils, &c.cupidBow, &c.forearms, &c.fingers, &c.ankles})
+    *f = clampf(gauss(0.f, 0.3f), -0.8f, 0.8f);
+  c.back = clampf(gauss(female ? -0.1f : 0.5f * (c.muscle - 0.35f), 0.25f), -0.7f, 0.9f);
+  c.eyeBags = clampf(gauss(-0.2f + 0.9f * old, 0.25f), -0.6f, 1.f);
   return c;
 }
 
@@ -561,7 +581,30 @@ struct CharPose {
 
 // Pose the skeleton and emit the primitives. Order matters for carving: a
 // carve only cuts what was added before it.
-inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, CharPose &out) {
+// The simple figures' own ranges (the customizer's sliders go further for MakeHuman people: these are what the
+// figures' shapes were made for, so a wider value is held to them)
+inline CharacterParams figureRange(CharacterParams c) {
+  static const struct { float CharacterParams::*p; float lo, hi; } kR[] = {
+      {&CharacterParams::torso, 0.9f, 1.12f}, {&CharacterParams::armLength, 0.85f, 1.15f}, {&CharacterParams::legLength, 0.85f, 1.15f},
+      {&CharacterParams::neck, 0.8f, 1.3f}, {&CharacterParams::neckLength, 0.75f, 1.3f}, {&CharacterParams::headSize, 0.8f, 1.25f},
+      {&CharacterParams::hands, 0.85f, 1.2f}, {&CharacterParams::feet, 0.85f, 1.2f}, {&CharacterParams::shoulders, 0.8f, 1.25f},
+      {&CharacterParams::vshape, -1.f, 1.f}, {&CharacterParams::bustSpacing, -1.f, 1.f}, {&CharacterParams::bustHeight, -1.f, 1.f},
+      {&CharacterParams::bustShape, -1.f, 1.f}, {&CharacterParams::bustFull, -1.f, 1.f}, {&CharacterParams::pecs, -1.f, 1.f},
+      {&CharacterParams::waist, 0.8f, 1.25f}, {&CharacterParams::belly, 0.f, 1.f}, {&CharacterParams::hips, 0.8f, 1.3f},
+      {&CharacterParams::seat, 0.7f, 1.35f}, {&CharacterParams::thighs, 0.8f, 1.3f}, {&CharacterParams::upperArms, 0.8f, 1.3f},
+      {&CharacterParams::calves, 0.8f, 1.3f}, {&CharacterParams::knees, -1.f, 1.f}, {&CharacterParams::eyeSize, 0.7f, 1.4f},
+      {&CharacterParams::eyeSpacing, 0.8f, 1.2f}, {&CharacterParams::eyeTilt, -1.f, 1.f}, {&CharacterParams::eyeOpen, 0.6f, 1.4f},
+      {&CharacterParams::browArch, 0.f, 2.f}, {&CharacterParams::forehead, 0.88f, 1.15f}, {&CharacterParams::cheeks, 0.4f, 1.6f},
+      {&CharacterParams::noseSize, 0.5f, 1.8f}, {&CharacterParams::noseBridge, -1.f, 1.f}, {&CharacterParams::noseWidth, 0.7f, 1.5f},
+      {&CharacterParams::noseTip, -1.f, 1.f}, {&CharacterParams::earSize, 0.5f, 1.8f}, {&CharacterParams::mouthWidth, 0.7f, 1.35f},
+      {&CharacterParams::lips, 0.6f, 1.7f}, {&CharacterParams::smile, -1.f, 1.f}, {&CharacterParams::jaw, 0.8f, 1.3f},
+      {&CharacterParams::chin, 0.6f, 1.5f}};
+  for (const auto &r : kR) c.*r.p = std::fmin(std::fmax(c.*r.p, r.lo), r.hi);
+  return c;
+}
+
+inline void buildCharacter(const CharacterParams &cpIn, const CharacterAnim &an, CharPose &out) {
+  const CharacterParams cp0 = figureRange(cpIn);
   // weight (0 as given): wider and deeper, a belly, fuller thighs, chest, waist, neck, jaw and cheeks
   const float fat = std::fmin(std::fmax(cp0.weight, 0.f), 1.f);
   CharacterParams cpw = cp0;
@@ -1595,7 +1638,12 @@ static const CharKeyF kCharFloats[] = {
     {"bustlift", &CharacterParams::bustLift}, {"bustspacing", &CharacterParams::bustSpacing}, {"bustheight", &CharacterParams::bustHeight},
     {"bustshape", &CharacterParams::bustShape}, {"bustfull", &CharacterParams::bustFull}, {"pecs", &CharacterParams::pecs},
     {"vshape", &CharacterParams::vshape}, {"seat", &CharacterParams::seat}, {"upperarms", &CharacterParams::upperArms},
-    {"calves", &CharacterParams::calves}, {"knees", &CharacterParams::knees}};
+    {"calves", &CharacterParams::calves}, {"knees", &CharacterParams::knees},
+    {"headshape", &CharacterParams::headShape}, {"cheekfull", &CharacterParams::cheekFull}, {"chinheight", &CharacterParams::chinHeight},
+    {"earsout", &CharacterParams::earsOut}, {"earpoint", &CharacterParams::earPoint}, {"eyeheight", &CharacterParams::eyeHeight},
+    {"eyebags", &CharacterParams::eyeBags}, {"browheight", &CharacterParams::browHeight}, {"nostrils", &CharacterParams::nostrils},
+    {"cupidbow", &CharacterParams::cupidBow}, {"back", &CharacterParams::back}, {"forearms", &CharacterParams::forearms},
+    {"fingers", &CharacterParams::fingers}, {"ankles", &CharacterParams::ankles}};
 static const CharKeyI kCharInts[] = {
     {"hair", &CharacterParams::hairStyle, kNumHair}, {"facialhair", &CharacterParams::facialHair, kNumFace},
     {"hat", &CharacterParams::hat, kNumHat}, {"glasses", &CharacterParams::glasses, kNumGlasses},

@@ -248,6 +248,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/172_figure.png"><img src="screenshots/thumbs/172_figure.jpg" alt="The customizer's Figure tab: bust lift, spacing, height, shape and fullness, pectorals, V taper, seat, upper arms, calves and knees, beside a MakeHuman woman with a full, high bust"></a><br>Figure sliders</td>
+<td><a href="screenshots/life_sim/173_head.png"><img src="screenshots/thumbs/173_head.jpg" alt="The customizer's Head tab, one of its tabs by body area: a rounder head, fuller cheeks and pointed ears"></a><br>Sliders by body area</td>
 </tr>
 </table>
 

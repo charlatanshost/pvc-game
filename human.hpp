@@ -104,7 +104,7 @@ struct HumanShape {
   void add(const std::string &pos, const std::string &neg, float v) {
     if (std::fabs(v) < 1e-3f) return;
     const std::string &n = v > 0.f ? pos : neg;
-    const float w = std::fmin(std::fabs(v), 1.f);
+    const float w = std::fmin(std::fabs(v), 1.5f);  // (past 1: the target carried on, as the wider sliders reach)
     const size_t k = n.find("/l-");
     if (k == std::string::npos) { named.push_back({n, w}); return; }
     named.push_back({n, w});
@@ -921,7 +921,7 @@ struct HumanLook {
 };
 
 // One body's own: its morphed rest shape (unscaled) and scale, its bones' heads, its standing pose
-struct HumanBody { std::vector<V3> rest; float restScale = 1.f; std::vector<V3> restHeads; HumanBones stand; };
+struct HumanBody { std::vector<V3> rest; float restScale = 1.f; std::vector<V3> restHeads; HumanBones stand; float floor = 0.f; };  // floor: raised (metres) to stand on its soles
 
 struct HumanAssets {
   // A tail, horns, wings (rigid items): every vertex moves as the point where the item meets the body does (its
@@ -1152,7 +1152,7 @@ struct HumanAssets {
     const int ul = bone("upperleg01.L");
     const float mhHip = ul >= 0 ? J(ul).y * restScale : 0.9f;
     const float dy = rig0.hipY0 > 0.1f ? (rig.hipY - rig0.hipY) * mhHip / rig0.hipY0 : 0.f;
-    return humanBoneMats(B, restScale, V3{0, dy, 0});
+    return humanBoneMats(B, restScale, V3{0, dy + body.floor, 0});
   }
   const HumanProxy *proxy(const std::string &rel) {  // e.g. "hair/short02/short02.mhclo"
     auto it = proxies.find(rel);
@@ -1183,13 +1183,16 @@ struct HumanAssets {
       for (auto [i, d] : target(path)) if (i >= 0 && size_t(i) < v.size()) v[size_t(i)] = v[size_t(i)] + d * (0.1f * w);
     const HumanBones B = humanBones(pack, v, humanStandPose(pack, v));
     std::vector<V3> vp = humanSkin(pack, v, B);
-    float top = 0.f;
-    for (const auto &f : pack.faces) if (f.part == kHumanSkin) for (int c = 0; c < 4 && f.v[c] >= 0; ++c) top = std::max(top, vp[f.v[c]].y);
+    float top = 0.f, bottom = 1e9f;
+    for (const auto &f : pack.faces) if (f.part == kHumanSkin) for (int c = 0; c < 4 && f.v[c] >= 0; ++c) { top = std::max(top, vp[f.v[c]].y); bottom = std::min(bottom, vp[f.v[c]].y); }
     const float scale = L.height / std::max(top, 0.5f);
+    // (short legs or small feet lift the soles off the pack's floor, which is where the default body's are: put them back)
+    body.floor = -bottom * scale;
+    if (getenv("PVC_HUMAN_FLOORDBG")) fprintf(stderr, "human: soles at %.4f m\n", bottom * scale);
     rest = v; restScale = scale; stand = B;
     restHeads.resize(pack.bones.size());
     for (size_t b = 0; b < restHeads.size(); ++b) restHeads[b] = humanJoint(pack, v, pack.bones[b].head);
-    const std::vector<HBoneM> M = humanBoneMats(B, scale, V3{0, 0, 0});
+    const std::vector<HBoneM> M = humanBoneMats(B, scale, V3{0, body.floor, 0});
     HumanMesh m;
     std::vector<char> hidden(v.size(), 0);
     std::vector<float> legBone(pack.bones.size(), 0.f);  // what trousers are: legs, and half the hips
