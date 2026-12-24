@@ -848,6 +848,7 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - **Floating bodies:** MakeHuman's leg-length and foot targets lift the soles off the pack's floor (the default body's). At the old shortest legs, the soles were 19 cm in the air. Each body is now raised or lowered to stand on its lowest skin point (`HumanBody::floor`); ordinary bodies move under a centimetre.
   - Villagers draw the new values after everything else, so their other looks stay; old saves load them neutral.
   - No kernel change.
+- **Catalogue items in their places (2026-12-24).** The WEAR tab is gone: each catalogue slot sits on the tab of its body area (beards, brows and lashes, skins, hair, glasses, nails) and clothes on a MORE CLOTHES page of CLOTHES. The catalogue's "body" items are split by name into new HORNS, WINGS and TAIL slots (appended to `WearSlot`, so older slots keep their numbers) on FEATURES, so all three can be worn at once; an old save's `wear_body` line loads into the right one. At 1600x850 the WEAR tab's 18 rows put BODY low in a long list. `PVC_CUSTOMIZE_TAB=4` now opens MORE CLOTHES.
 
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

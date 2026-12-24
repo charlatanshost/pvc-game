@@ -147,10 +147,10 @@ static HumanLook humanLookOf(const CharacterParams &c) {
     if (g) L.clothes.push_back(W_{g->path, V3{1, 1, 1}, V3{1, 1, 1}, false});
   }
   // the rest, as made: a mask, gloves, nails, horns or wings or a tail, something carried, an extra (a bag, an apron)
-  for (int s : {int(kWMask), int(kWGloves), int(kWNails), int(kWBody), int(kWCarry), int(kWExtra)})
+  for (int s : {int(kWMask), int(kWGloves), int(kWNails), int(kWBody), int(kWHorns), int(kWWings), int(kWTail), int(kWCarry), int(kWExtra)})
     if (const WearItem *it = item(s)) {
       W_ w{it->path, V3{1, 1, 1}, V3{1, 1, 1}, false};
-      w.rigid = s == kWBody;  // (a tail, horns, wings: one piece, moving with the trunk or the head)
+      w.rigid = rigidWear(s);  // (a tail, horns, wings: one piece, moving with the trunk or the head)
       L.clothes.push_back(w);
     }
   // shape targets: an animal's ears or head, a nose, cheeks... at their strength
@@ -1545,7 +1545,7 @@ int main(int argc, char **argv) {
   }
   if (const char *t = getenv("PVC_CUSTOMIZE_TAB")) {  // 0 body, 1 face, 2 hair, 3 clothes (test views)
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
-    custZoom = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
+    custZoom = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
   }
   if (const char *sp = getenv("PVC_SPIN")) previewSpin = float(atof(sp));  // test views: the character screen's figure turned (radians)
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
@@ -3348,7 +3348,7 @@ int main(int argc, char **argv) {
       p.colors[kPartSkin] = V3{0.62f, 0.74f, 0.52f}; p.colors[kPartHair] = V3{0.25f, 0.42f, 0.16f}; p.colors[kPartEyes] = V3{0.75f, 0.6f, 0.15f};
       p.colors[kPartShirt] = V3{0.2f, 0.42f, 0.22f}; p.bottom = kBottomDress; p.colors[kPartPants] = p.colors[kPartShirt];
       p.hairStyle = kHairLong; wear(kWHair, "cortu_shaggy_green_hair"); wear(kWOutfit, "elvs_goddess_dress1"); wear(kWHat, "elvs_deer_antlers_1");
-      wear(kWBody, "elvs_static_wings5_fairy_moth1"); ears("elvs_flap_ears_2", 0.8f);
+      wear(kWWings, "elvs_static_wings5_fairy_moth1"); ears("elvs_flap_ears_2", 0.8f);
       if (p.wear[kWHat]) p.hat = kHatBeanie;  // (a hat slot item shows only with a hat on: the antlers)
     } else if (k == kSpiritLake) {
       p.sex = 0.f; p.height = 1.88f; p.build = 0.85f; p.muscle = 0.4f;
@@ -3359,7 +3359,7 @@ int main(int argc, char **argv) {
       p.sex = 1.f; p.height = 0.85f; p.build = 0.95f; p.muscle = 0.3f; p.weight = 0.25f;  // (a grown woman, a short one: no taller than the stove)
       p.colors[kPartSkin] = V3{0.86f, 0.46f, 0.24f}; p.colors[kPartHair] = V3{0.95f, 0.55f, 0.12f}; p.colors[kPartEyes] = V3{1.f, 0.75f, 0.2f};
       p.colors[kPartShirt] = V3{0.3f, 0.24f, 0.22f}; p.colors[kPartPants] = p.colors[kPartShirt];
-      p.hairStyle = kHairShort; wear(kWHair, "cortu_strawberry_cloud_hair"); wear(kWOutfit, "wdg_mycenaean_tunic"); wear(kWBody, "culturalibre_faun_horns");
+      p.hairStyle = kHairShort; wear(kWHair, "cortu_strawberry_cloud_hair"); wear(kWOutfit, "wdg_mycenaean_tunic"); wear(kWHorns, "culturalibre_faun_horns");
       ears("elvs_flap_ears_3", 0.7f);
     }
     if (k == kSpiritMountain) {  // huge, grey as granite, bearded, in a Norse tunic and boots
@@ -3372,7 +3372,7 @@ int main(int argc, char **argv) {
       p.sex = 1.f; p.height = 1.72f; p.build = 0.7f; p.muscle = 0.3f;
       p.colors[kPartSkin] = V3{0.8f, 0.88f, 0.95f}; p.colors[kPartHair] = V3{0.95f, 0.97f, 1.f}; p.colors[kPartEyes] = V3{0.55f, 0.8f, 0.95f};
       p.colors[kPartShirt] = V3{0.72f, 0.84f, 0.95f}; p.bottom = kBottomDress; p.colors[kPartPants] = p.colors[kPartShirt];
-      p.hairStyle = kHairLong; wear(kWHair, "punkduck_alpha7_long"); wear(kWOutfit, "elvs_goddess_dress3"); wear(kWBody, "elvs_static_wings1_dragonfly");
+      p.hairStyle = kHairLong; wear(kWHair, "punkduck_alpha7_long"); wear(kWOutfit, "elvs_goddess_dress3"); wear(kWWings, "elvs_static_wings1_dragonfly");
       ears("elvs_flap_ears_1", 0.6f);
     } else if (k == kSpiritMoon) {  // silver-skinned, night-haired, in a dark kimono
       p.sex = 0.f; p.height = 1.83f; p.build = 0.75f; p.muscle = 0.35f;
@@ -5055,7 +5055,7 @@ int main(int argc, char **argv) {
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
         charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
-        float want = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody])) ? 1.f : 0.f;
+        float want = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
         custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
         if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
         float z = custZoom * custZoom * (3.f - 2.f * custZoom);

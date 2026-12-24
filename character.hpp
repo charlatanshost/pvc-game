@@ -312,9 +312,9 @@ inline void randomWear(CharacterParams &c, uint32_t seed) {
     if (const int v = pickIn(kNumWear + s, 1)) { c.shape[s] = v; c.shapeAmt[s] = 0.6f + 0.4f * rnd(); }
   }
   if (rnd() < 0.05f) {  // something unusual
-    static const int kOdd[] = {kWBody, kWBody, kWBody, kWHat, kWOutfit, kWMask, kWCarry, kWSkin, kWGlasses, kWExtra, kWTop, kWShoes};
+    static const int kOdd[] = {kWHorns, kWWings, kWTail, kWHat, kWOutfit, kWMask, kWCarry, kWSkin, kWGlasses, kWExtra, kWTop, kWShoes};
     int s = kOdd[std::min(int(rnd() * 12.f), 11)];
-    if ((s == kWHat && c.hat == kHatNone) || (s == kWShoes && c.shoes == kShoeBare)) s = kWBody;  // (the figure's own choices stay as they were)
+    if ((s == kWHat && c.hat == kHatNone) || (s == kWShoes && c.shoes == kShoeBare)) s = kWHorns;  // (the figure's own choices stay as they were)
     if (const int v = pickIn(s, 1)) c.wear[s] = v;
   }
 }
@@ -443,7 +443,7 @@ inline CharacterParams randomCharacter(uint32_t seed) {
 // young (big eyes, small nose and jaw), boys and girls alike till about 10.
 inline CharacterParams childLook(const CharacterParams &a, const CharacterParams &b, uint32_t seed, int woman = -1) {
   CharacterParams c = randomCharacter(seed);  // (hair style, clothes, a share of the shape)
-  for (int s : {int(kWBody), int(kWSkin)}) {  // (horns, a tail, an odd skin: half the time, from a parent who has them)
+  for (int s : {int(kWHorns), int(kWWings), int(kWTail), int(kWSkin)}) {  // (horns, a tail, an odd skin: half the time, from a parent who has them)
     const CharacterParams &p = (seed >> 3) & 1u ? a : b, &q = (seed >> 3) & 1u ? b : a;
     const int v = p.wear[s] ? p.wear[s] : q.wear[s];
     if (v && ((seed >> (9 + s)) & 1u)) c.wear[s] = v;
@@ -1684,6 +1684,9 @@ inline bool setWearKey(CharacterParams &c, const char *key, const char *rest) {
   }
   if (strncmp(key, "wear_", 5)) return false;
   if (sscanf(rest, "%255s", name) != 1) return false;
+  if (!strcmp(key + 5, "body")) {  // (older saves: horns, wings and tails were all "body")
+    const int s = bodyPartSlot(name); c.wear[s] = wardrobe().find(s, name); return true;
+  }
   for (int s = 0; s < kNumWear; ++s) if (!strcmp(key + 5, kWearKey[s])) { c.wear[s] = wardrobe().find(s, name); return true; }
   return false;
 }

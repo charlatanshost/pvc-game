@@ -41,7 +41,8 @@ static const V3 kEyeColors[] = {{0.04f, 0.04f, 0.05f}, {0.20f, 0.10f, 0.04f}, {0
 
 inline bool sameColor(V3 a, V3 b) { return std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z) < 0.01f; }
 
-// (shown in kTabOrder; the numbers stay as they were: kTabFace is the head, kTabFigure the torso, kTabHair the looks)
+// (shown in kTabOrder; the numbers stay as they were: kTabFace is the head, kTabFigure the torso, kTabHair the looks,
+// kTabWear the clothes tab's MORE page: every catalogue piece of clothing)
 enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kTabWear, kTabShape, kTabFigure, kTabEyes, kTabMouth, kTabArms, kTabLegs, kNumTabs };
 inline bool customizerFaceTab(int t) { return t == kTabFace || t == kTabEyes || t == kTabMouth || t == kTabHair; }  // (the camera on the face)
 
@@ -88,8 +89,34 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
   static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE", "JACKET"};
   static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT", "DRESS"};
   static const char *kShoeNames[kNumShoe] = {"SNEAKER", "BOOTS", "BARE"};
-  static const char *kTabNames[kNumTabs] = {"BODY", "HEAD", "LOOKS", "CLOTHES", "WEAR", "FEATURES", "TORSO", "EYES", "NOSE+LIP", "ARMS", "LEGS"};
-  static const int kTabOrder[kNumTabs] = {kTabBody, kTabFace, kTabEyes, kTabMouth, kTabFigure, kTabArms, kTabLegs, kTabHair, kTabClothes, kTabWear, kTabShape};
+  static const char *kTabNames[kNumTabs] = {"BODY", "HEAD", "LOOKS", "CLOTHES", "CLOTHES", "FEATURES", "TORSO", "EYES", "NOSE+LIP", "ARMS", "LEGS"};
+  static const int kTabOrder[] = {kTabBody, kTabFace, kTabEyes, kTabMouth, kTabFigure, kTabArms, kTabLegs, kTabHair, kTabClothes, kTabShape};
+  const int nTabs = int(sizeof kTabOrder / sizeof kTabOrder[0]);
+  const Wardrobe &W = wardrobe();
+  // a catalogue slot (wardrobe.hpp) as a row: < its item > (the name: back to the basic choice, or none). Only
+  // with a catalogue (tools/get_makehuman.sh); the items show on MakeHuman people
+  auto wearRow = [&](int s, const char *name, bool basic) {
+    const int n = W.count(s);
+    if (!n) return;
+    const int bw = 11 * u, gap = 2 * u, nw = ctrlW - 2 * (bw + gap), id = 1100 + 3 * s;
+    int &v = c.wear[s];
+    ui.label(x0 + 6 * u, y + 3 * u, name);
+    if (ui.button(id, ctrlX, y + u, bw, 10 * u, "<")) v = (v + n) % (n + 1);
+    const WearItem *it = W.item(s, v);
+    std::string lb = it ? it->label : basic ? "BASIC" : "NONE";
+    while (lb.size() > 1 && UiList::textWidth(lb.c_str(), u) > nw - 4 * u) lb.pop_back();
+    if (ui.button(id + 1, ctrlX + bw + gap, y + u, nw, 10 * u, lb.c_str(), v != 0)) v = 0;
+    if (ui.button(id + 2, ctrlX + bw + gap + nw + gap, y + u, bw, 10 * u, ">")) v = (v + 1) % (n + 1);
+    y += row;
+  };
+  // the clothes tab's two pages: your clothes (or the basic ones), and MORE: the catalogue's
+  auto clothesPages = [&]() {
+    if (!W.count(kWTop)) return;
+    const int gap = 2 * u, bw = (pw - 12 * u - gap) / 2;
+    if (ui.button(970, x0 + 6 * u, y, bw, 11 * u, wd && wd->on ? "YOUR CLOTHES" : "BASIC", tab == kTabClothes)) tab = kTabClothes;
+    if (ui.button(971, x0 + 6 * u + bw + gap, y, bw, 11 * u, "MORE CLOTHES", tab == kTabWear)) tab = kTabWear;
+    y += row + u;
+  };
   static const char *kBodyNames[kNumBodyTypes] = {"SLIM", "AVERAGE", "FIT", "CURVY", "HEAVY", "STOCKY"};
   static const char *kMoleNames[kNumMole] = {"NONE", "CHEEK", "LIP", "CHIN"};
 
@@ -99,10 +126,11 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     y += row;
     {  // tabs, three rows of four: the body by area, then looks, clothes, wear and features
       const int per = 4, tw = (pw - 12 * u - (per - 1) * 2 * u) / per;
-      for (int i = 0; i < kNumTabs; ++i) {
+      for (int i = 0; i < nTabs; ++i) {
         const int k = kTabOrder[i];
         if (i > 0 && i % per == 0) y += 12 * u;
-        if (ui.button(400 + k, x0 + 6 * u + (i % per) * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], tab == k)) tab = k;
+        const bool on = tab == k || (k == kTabClothes && tab == kTabWear);
+        if (ui.button(400 + k, x0 + 6 * u + (i % per) * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], on) && !on) tab = k;
       }
       y += row + u;
     }
@@ -173,6 +201,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(27, "NECK", c.neck, 0.55f, 1.45f);
       sliderRow(28, "NECK LENGTH", c.neckLength, 0.55f, 1.45f);
       choiceRow(100, "BEARD", kFaceNames, kNumFace, c.facialHair);
+      wearRow(kWBeard, "  MORE", true);
     } else if (tab == kTabEyes) {
       sliderRow(10, "SIZE", c.eyeSize, 0.55f, 1.6f);
       sliderRow(11, "SPACING", c.eyeSpacing, 0.7f, 1.3f);
@@ -184,6 +213,8 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(12, "BROWS", c.brows, 0.f, 1.8f);
       sliderRow(33, "BROW ARC", c.browArch, 0.f, 2.6f);
       sliderRow(72, "BROW HEIGHT", c.browHeight, -1.5f, 1.5f);
+      wearRow(kWBrows, "BROW STYLE", true);
+      wearRow(kWLashes, "LASHES", true);
     } else if (tab == kTabMouth) {
       sliderRow(13, "NOSE", c.noseSize, 0.3f, 2.2f);
       sliderRow(36, "BRIDGE", c.noseBridge, -1.5f, 1.5f);
@@ -196,42 +227,25 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(16, "SMILE", c.smile, -1.1f, 1.6f);
     } else if (tab == kTabHair) {  // (looks: skin, then hair and the rest)
       colorRow(200, "SKIN", kPartSkin, kSkinTones);
+      wearRow(kWSkin, "  MORE", true);
       sliderRow(40, "FRECKLES", c.freckles, 0.f, 1.f);
       sliderRow(41, "BLUSH", c.blush, 0.f, 1.f);
       choiceRow(190, "MARK", kMoleNames, kNumMole, c.mole);
       choiceRow(110, "HAIR", kHairNames, kNumHair, c.hairStyle);
+      wearRow(kWHair, "  MORE", true);
       colorRow(240, "HAIR COL", kPartHair, kHairColors);
       if (!(wd && wd->on)) choiceRow(120, "HAT", kHatNames, kNumHat, c.hat);  // (in the game: a hat is clothes, from the wardrobe)
       choiceRow(130, "GLASSES", kGlassNames, kNumGlasses, c.glasses);
+      wearRow(kWGlasses, "  MORE", true);
+      wearRow(kWNails, "NAILS", false);
       colorRow(260, "ACCENT", kPartAccent, kClothColors);
-    } else if (tab == kTabWear) {  // every MakeHuman item (wardrobe.hpp), a slot a row: < its name > (the name: back to the basic)
-      const Wardrobe &W = wardrobe();
-      row = 12 * u;
-      if (!W.count(kWTop)) { ui.label(x0 + 6 * u, y + 3 * u, "NO CATALOGUE: RUN TOOLS/GET_MAKEHUMAN.SH", 0x8a8a8a); y += row; }
-      static const bool kBasic[kNumWear] = {1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1};  // (slots with a basic choice of their own)
-      const int bw = 11 * u, gap = 2 * u, nw = ctrlW - 2 * (bw + gap);
-      for (int s = 0; s < kNumWear; ++s) {
-        const int n = W.count(s), id = 900 + 3 * s;
-        int &v = c.wear[s];
-        ui.label(x0 + 6 * u, y + 3 * u, kWearName[s]);
-        if (ui.button(id, ctrlX, y + u, bw, 10 * u, "<") && n) v = (v + n) % (n + 1);
-        const WearItem *it = W.item(s, v);
-        std::string lb = it ? it->label : kBasic[s] ? "BASIC" : "NONE";
-        while (lb.size() > 1 && UiList::textWidth(lb.c_str(), u) > nw - 4 * u) lb.pop_back();
-        if (ui.button(id + 1, ctrlX + bw + gap, y + u, nw, 10 * u, lb.c_str(), v != 0)) v = 0;
-        if (ui.button(id + 2, ctrlX + bw + gap + nw + gap, y + u, bw, 10 * u, ">") && n) v = (v + 1) % (n + 1);
-        y += row;
-      }
-      static const char *kColorsOpts[2] = {"YOUR COLORS", "AS MADE"};
-      choiceRow(960, "COLORS", kColorsOpts, 2, c.asMade);
-      if ((c.hat == kHatNone && c.wear[kWHat]) || (c.shoes == kShoeBare && c.wear[kWShoes])) {  // (they're how a worn hat or shoes look)
-        ui.label(x0 + 6 * u, y + 3 * u, c.hat == kHatNone && c.wear[kWHat] ? "SHOWN WHEN A HAT IS ON" : "SHOWN WHEN SHOES ARE ON", 0x8a8a8a);
-        y += row;
-      }
-    } else if (tab == kTabShape) {  // the packs' shape targets (wardrobe.hpp ShapeSlot): < its name >, and how strong
-      const Wardrobe &W = wardrobe();
+    } else if (tab == kTabShape) {  // horns, wings and a tail; the packs' shape targets (wardrobe.hpp ShapeSlot): < its name >, and how strong
       row = 12 * u;
       if (!W.count(kNumWear + kSEars)) { ui.label(x0 + 6 * u, y + 3 * u, "NO CATALOGUE: RUN TOOLS/GET_MAKEHUMAN.SH", 0x8a8a8a); y += row; }
+      wearRow(kWHorns, "HORNS", false);
+      wearRow(kWWings, "WINGS", false);
+      wearRow(kWTail, "TAIL", false);
+      wearRow(kWBody, "BODY", false);
       const int bw = 11 * u, gap = 2 * u, nw = ctrlW - 2 * (bw + gap);
       for (int s = 0; s < kNumShape; ++s) {
         const int n = W.count(kNumWear + s), id = 1000 + 4 * s;
@@ -248,7 +262,28 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
         y += row;
         if (v) sliderRow(id + 3, "  AMOUNT", c.shapeAmt[s], 0.f, 1.f);
       }
+    } else if (tab == kTabWear) {  // clothes, MORE: every piece of clothing in the catalogue, a slot a row
+      clothesPages();
+      row = 12 * u;
+      if (!W.count(kWTop)) { ui.label(x0 + 6 * u, y + 3 * u, "NO CATALOGUE: RUN TOOLS/GET_MAKEHUMAN.SH", 0x8a8a8a); y += row; }
+      wearRow(kWTop, "TOP", true);
+      wearRow(kWBottom, "BOTTOM", true);
+      wearRow(kWOutfit, "OUTFIT", false);
+      wearRow(kWShoes, "SHOES", true);
+      wearRow(kWHat, "HAT", true);
+      wearRow(kWMask, "MASK", false);
+      wearRow(kWGloves, "GLOVES", false);
+      wearRow(kWCarry, "CARRY", false);
+      wearRow(kWExtra, "EXTRA", false);
+      wearRow(kWUnder, "UNDER", false);
+      static const char *kColorsOpts[2] = {"YOUR COLORS", "AS MADE"};
+      choiceRow(960, "COLORS", kColorsOpts, 2, c.asMade);
+      if ((c.hat == kHatNone && c.wear[kWHat]) || (c.shoes == kShoeBare && c.wear[kWShoes])) {  // (they're how a worn hat or shoes look)
+        ui.label(x0 + 6 * u, y + 3 * u, c.hat == kHatNone && c.wear[kWHat] ? "SHOWN WHEN A HAT IS ON" : "SHOWN WHEN SHOES ARE ON", 0x8a8a8a);
+        y += row;
+      }
     } else if (wd && wd->on) {  // the clothes you own
+      clothesPages();
       static const char *const *kSlotStyles[4] = {kTopNames, kBottomNames, kShoeNames, kHatNames};
       static const char *kSlotNames[4] = {"TOP", "BOTTOM", "SHOES", "HAT"};
       ui.label(x0 + 6 * u, y + 3 * u, wd->canChange ? "YOUR CLOTHES" : "YOUR CLOTHES - CHANGE AT YOUR WARDROBE", 0x9fc4ff);
@@ -314,6 +349,7 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
         y += row;
       }
     } else {
+      clothesPages();
       choiceRow(140, "TOP", kTopNames, kNumTop, c.top);
       colorRow(280, "COLOR", kPartShirt, kClothColors);
       choiceRow(150, "BOTTOM", kBottomNames, kNumBottom, c.bottom);

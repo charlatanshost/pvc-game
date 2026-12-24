@@ -190,7 +190,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 172_figure.png | The customizer's FIGURE tab (shoulders, V taper, bust and its lift, spacing, height, shape and upper fullness, pectorals, waist, belly, hips, seat, thighs, upper arms, calves, knees) beside a MakeHuman woman with a full bust set high and firm |
 | 173_head.png | The customizer's tabs by body area (BODY, HEAD, EYES, NOSE+LIP, TORSO, ARMS, LEGS) and the wider sliders: the HEAD tab with a rounder head, fuller cheeks, a shorter chin and pointed ears that stand out a little |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
-| 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
+| 119_wardrobe_items.png | The CLOTHES tab's MORE CLOTHES page: MakeHuman's asset packs, a slot a row (hair, skins, brows and the rest are on their own tabs, horns, wings and tails on FEATURES); here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |
 | 95_face_detail.png | Painted detail on a face: irises and pupils, lash lines, hair in locks and strands (`PVC_CHAR_SEED=3`, customizer face tab) |
 | 53_spring.png … 56_winter.png | the village green through the year (`PVC_SEASON` 0.5, 1.5, 2.5, 3.5): spring's young green and flowers, summer, turned trees and straw-colored grass, snow |

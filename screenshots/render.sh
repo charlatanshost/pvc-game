@@ -114,7 +114,7 @@ SHOTS=(
   "116_makehuman|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_CHARSET=top:4"
   "117_makehuman_work|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR_SEED=3 PVC_CHARSET=top:3 PVC_CHARANIM=work:3,workt:0.3 PVC_EXPR=1,0,0"
   "118_makehuman_villagers|SAVE=tests/golden/talk_save.txt NOPAUSE=1 PVC_CHAR_SEED=1 PVC_DAY_MINUTES=12 PVC_HUMAN=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=160"
-  "119_wardrobe_items|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=4 PVC_CHAR_SEED=4 PVC_CHARSET=wear_hair:elvs_50s_updo,wear_top:elvs_ruffle_sleeve_peasant_blouse_1,wear_bottom:elvs_gored_midi_skirt,wear_shoes:elvs_flatshoe_bow1,wear_extra:elvs_sling_purse1,wear_body:elvs_static_wings3_butterfly1,wear_hat:0,shoes:0,hat:0"
+  "119_wardrobe_items|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=4 PVC_CHAR_SEED=4 PVC_CHARSET=wear_hair:elvs_50s_updo,wear_top:elvs_ruffle_sleeve_peasant_blouse_1,wear_bottom:elvs_gored_midi_skirt,wear_shoes:elvs_flatshoe_bow1,wear_extra:elvs_sling_purse1,wear_wings:elvs_static_wings3_butterfly1,wear_hat:0,shoes:0,hat:0"
   "120_features|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=5 PVC_CHAR_SEED=3 PVC_CHARSET=shape_ears:jaldmic_feline_ears_v2:1,shape_cheeks:elvs_high_chubby_cheekbones_1:0.8,shape_nose:jujube_greek_statue_nose:0.6,shape_hands:0"
   "121_typed_talk|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=What:gift:would:you:like? PVC_DUMP_FRAMES=500"
   "122_typed_rude|SAVE=tests/golden/talk_save.txt PVC_LLM=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSAY=You're:boring:and:stupid PVC_DUMP_FRAMES=320"
