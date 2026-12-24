@@ -51,6 +51,18 @@ struct CharacterParams {
   float hands = 1.f;       // 0.85 .. 1.2
   float feet = 1.f;        // 0.85 .. 1.2
   float weight = 0.f;      // 0 .. 1: fuller (body, belly, limbs, neck, cheeks, a soft chin); 0 as before
+  // figure detail (the customizer's FIGURE tab; neutral as before)
+  float bustLift = 0.5f;   // 0 lower and softer .. 1 high and firm, whatever the size (MakeHuman's breast firmness)
+  float bustSpacing = 0.f; // -1 close .. 1 wide set
+  float bustHeight = 0.f;  // -1 low .. 1 high on the chest
+  float bustShape = 0.f;   // -1 round .. 1 pointed
+  float bustFull = 0.f;    // -1 fuller below .. 1 fuller above
+  float pecs = 0.f;        // -1 .. 1 pectoral muscle
+  float vshape = 0.f;      // -1 straight .. 1 a V taper (broad back, narrow waist)
+  float seat = 1.f;        // 0.7 .. 1.35 buttocks (on top of the thighs' share)
+  float upperArms = 1.f;   // 0.8 .. 1.3 upper arm thickness
+  float calves = 1.f;      // 0.8 .. 1.3
+  float knees = 0.f;       // -1 bowed .. 1 knock-kneed
   // face
   float eyeSize = 1.f;     // 0.7 .. 1.4
   float eyeSpacing = 1.f;  // 0.8 .. 1.2
@@ -391,6 +403,15 @@ inline CharacterParams randomCharacter(uint32_t seed) {
   c.freckles = u(0.f, 1.f) < (hi == 6 ? 0.6f : t < 0.3f ? 0.22f : 0.03f) ? u(0.3f, 1.f) : 0.f;
   c.blush = clampf(gauss(0.3f, 0.15f), 0.f, 0.8f);
   c.mole = u(0.f, 1.f) < 0.15f ? 1 + pick(3) : kMoleNone;
+  // figure detail (drawn last too): how a bust sits goes its own way, not by its size (a little lower with age)
+  c.bustLift = clampf(gauss(0.55f - 0.2f * old, 0.2f), 0.05f, 1.f);
+  c.bustSpacing = clampf(gauss(0.f, 0.3f), -0.8f, 0.8f); c.bustHeight = clampf(gauss(0.f, 0.25f), -0.7f, 0.7f);
+  c.bustShape = clampf(gauss(0.f, 0.3f), -0.8f, 0.8f); c.bustFull = clampf(gauss(0.f, 0.3f), -0.8f, 0.8f);
+  c.pecs = clampf(gauss(female ? 0.f : 0.6f * (c.muscle - 0.4f), 0.25f), -0.7f, 0.9f);
+  c.vshape = clampf(gauss(female ? -0.05f : 0.1f + 0.5f * (c.muscle - 0.4f), 0.25f), -0.7f, 0.9f);
+  c.seat = clampf(gauss(1.f + (female ? 0.04f : 0.f), 0.08f), 0.8f, 1.25f);
+  c.upperArms = clampf(gauss(1.f + 0.1f * (c.muscle - 0.35f), 0.06f), 0.85f, 1.2f); c.calves = clampf(gauss(1.f, 0.06f), 0.85f, 1.2f);
+  c.knees = clampf(gauss(0.f, 0.15f), -0.5f, 0.5f);
   randomWear(c, seed);
   return c;
 }
@@ -471,6 +492,11 @@ inline CharacterParams childAt(const CharacterParams &grown, float age) {
   c.belly = 0.25f * young;
   c.waist = grown.waist * (1.f + 0.1f * young);
   c.thighs = grown.thighs * (0.95f + 0.05f * young);
+  c.bustLift = 0.5f + (grown.bustLift - 0.5f) * puberty;  // (the figure's detail comes with growing up)
+  c.bustSpacing = grown.bustSpacing * puberty; c.bustHeight = grown.bustHeight * puberty; c.bustShape = grown.bustShape * puberty;
+  c.bustFull = grown.bustFull * puberty; c.pecs = grown.pecs * puberty; c.vshape = grown.vshape * puberty;
+  c.seat = 1.f + (grown.seat - 1.f) * puberty; c.upperArms = 1.f + (grown.upperArms - 1.f) * (0.5f + 0.5f * puberty);
+  c.calves = 1.f + (grown.calves - 1.f) * (0.5f + 0.5f * puberty); c.knees = grown.knees * (0.5f + 0.5f * puberty);
   c.hands = grown.hands * (1.05f + 0.1f * young); c.feet = grown.feet * (1.05f + 0.1f * young);
   const float kid = 1.f - puberty;  // the young face
   c.eyeSize = grown.eyeSize * (1.f + 0.25f * kid);
@@ -679,7 +705,8 @@ inline void buildCharacter(const CharacterParams &cp0, const CharacterAnim &an, 
     ball(kPartPants, V3{side * 0.062f * w * hp * s, hipY - 0.015f * s, -0.062f * s}, (0.072f + 0.012f * f) * std::sqrt(w * hp) * (0.5f + 0.5f * thR) * s, 0.04f);  // buttocks
     if (f > 0.35f) {  // breasts (under the shirt)
       float br = (0.042f + 0.016f * w) * std::sqrt((f - 0.35f) / 0.65f) * ch * s;
-      ball(kPartShirt, V3{side * 0.068f * w * s, chestY - 0.045f * s, 0.075f * std::sqrt(w) * s - 0.2f * br}, br, 0.045f);
+      const float drop = (0.02f * cp.bustHeight - 0.05f * (0.5f - cp.bustLift) * ch) * s;  // (set high or low; a softer one sits lower)
+      ball(kPartShirt, V3{side * 0.068f * w * (1.f + 0.15f * cp.bustSpacing) * s, chestY - 0.045f * s + drop, 0.075f * std::sqrt(w) * s - 0.2f * br}, br, 0.045f);
     } else {          // pectorals
       float pm = std::sqrt(ch) * (1.f + 0.6f * mus);
       ell(kPartShirt, V3{side * 0.07f * w * s, chestY + 0.01f * s, 0.06f * std::sqrt(w) * s}, V3{0.07f, 0.055f, 0.03f * pm} * (w * s * std::sqrt(pm)), 0.03f);
@@ -1564,7 +1591,11 @@ static const CharKeyF kCharFloats[] = {
     {"eyetilt", &CharacterParams::eyeTilt}, {"eyeopen", &CharacterParams::eyeOpen}, {"browarch", &CharacterParams::browArch},
     {"forehead", &CharacterParams::forehead}, {"cheeks", &CharacterParams::cheeks}, {"nosebridge", &CharacterParams::noseBridge},
     {"nosewidth", &CharacterParams::noseWidth}, {"nosetip", &CharacterParams::noseTip}, {"lips", &CharacterParams::lips},
-    {"weight", &CharacterParams::weight}, {"freckles", &CharacterParams::freckles}, {"blush", &CharacterParams::blush}};
+    {"weight", &CharacterParams::weight}, {"freckles", &CharacterParams::freckles}, {"blush", &CharacterParams::blush},
+    {"bustlift", &CharacterParams::bustLift}, {"bustspacing", &CharacterParams::bustSpacing}, {"bustheight", &CharacterParams::bustHeight},
+    {"bustshape", &CharacterParams::bustShape}, {"bustfull", &CharacterParams::bustFull}, {"pecs", &CharacterParams::pecs},
+    {"vshape", &CharacterParams::vshape}, {"seat", &CharacterParams::seat}, {"upperarms", &CharacterParams::upperArms},
+    {"calves", &CharacterParams::calves}, {"knees", &CharacterParams::knees}};
 static const CharKeyI kCharInts[] = {
     {"hair", &CharacterParams::hairStyle, kNumHair}, {"facialhair", &CharacterParams::facialHair, kNumFace},
     {"hat", &CharacterParams::hat, kNumHat}, {"glasses", &CharacterParams::glasses, kNumGlasses},

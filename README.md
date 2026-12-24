@@ -246,6 +246,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/170_home_upper.png"><img src="screenshots/thumbs/170_home_upper.jpg" alt="At golden hour, your house built two storeys high with a porch by the door, beside a neighbour's one-storey cottage"></a><br>An upper floor</td>
 <td><a href="screenshots/life_sim/171_new_house.png"><img src="screenshots/thumbs/171_new_house.jpg" alt="A new cottage you built south of Oakhollow on a spring morning, the newcomers who moved in standing by its door"></a><br>A house for newcomers</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/172_figure.png"><img src="screenshots/thumbs/172_figure.jpg" alt="The customizer's Figure tab: bust lift, spacing, height, shape and fullness, pectorals, V taper, seat, upper arms, calves and knees, beside a MakeHuman woman with a full, high bust"></a><br>Figure sliders</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

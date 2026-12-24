@@ -41,7 +41,7 @@ static const V3 kEyeColors[] = {{0.04f, 0.04f, 0.05f}, {0.20f, 0.10f, 0.04f}, {0
 
 inline bool sameColor(V3 a, V3 b) { return std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z) < 0.01f; }
 
-enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kTabWear, kTabShape, kNumTabs };
+enum CustomizerTab { kTabBody, kTabFace, kTabHair, kTabClothes, kTabWear, kTabShape, kTabFigure, kNumTabs };  // (shown in kTabOrder)
 
 // Lays out and runs the panel. `tab` is the open tab (kept by the caller).
 // Returns which buttons were clicked.
@@ -86,7 +86,8 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
   static const char *kTopNames[kNumTop] = {"TEE", "LONG", "TANK", "HOODIE", "JACKET"};
   static const char *kBottomNames[kNumBottom] = {"PANTS", "SHORTS", "SKIRT", "DRESS"};
   static const char *kShoeNames[kNumShoe] = {"SNEAKER", "BOOTS", "BARE"};
-  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "LOOKS", "CLOTHES", "WEAR", "FEATURES"};
+  static const char *kTabNames[kNumTabs] = {"BODY", "FACE", "LOOKS", "CLOTHES", "WEAR", "FEATURES", "FIGURE"};
+  static const int kTabOrder[kNumTabs] = {kTabBody, kTabFigure, kTabFace, kTabHair, kTabClothes, kTabWear, kTabShape};
   static const char *kBodyNames[kNumBodyTypes] = {"SLIM", "AVERAGE", "FIT", "CURVY", "HEAVY", "STOCKY"};
   static const char *kMoleNames[kNumMole] = {"NONE", "CHEEK", "LIP", "CHIN"};
 
@@ -94,11 +95,12 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     y = y0 + 3 * u;
     ui.L.bold(x0 + 6 * u, y + 2 * u, u + 1, "Character", uicol::kGold);
     y += row;
-    {  // tabs, two rows of three
-      const int per = 3, tw = (pw - 12 * u - (per - 1) * 2 * u) / per;
-      for (int k = 0; k < kNumTabs; ++k) {
-        if (k == per) y += 12 * u;
-        if (ui.button(400 + k, x0 + 6 * u + (k % per) * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], tab == k)) tab = k;
+    {  // tabs, two rows (four, then three)
+      const int per = 4, tw = (pw - 12 * u - (per - 1) * 2 * u) / per;
+      for (int i = 0; i < kNumTabs; ++i) {
+        const int k = kTabOrder[i];
+        if (i == per) y += 12 * u;
+        if (ui.button(400 + k, x0 + 6 * u + (i % per) * (tw + 2 * u), y, tw, 11 * u, kTabNames[k], tab == k)) tab = k;
       }
       y += row + u;
     }
@@ -121,12 +123,6 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
       sliderRow(19, "WEIGHT", c.weight, 0.f, 1.f);
       sliderRow(22, "MUSCLE", c.muscle, 0.f, 1.f);
-      sliderRow(3, "SHOULDER", c.shoulders, 0.8f, 1.25f);
-      sliderRow(23, "CHEST", c.chest, 0.6f, 1.6f);
-      sliderRow(24, "WAIST", c.waist, 0.8f, 1.25f);
-      sliderRow(5, "BELLY", c.belly, 0.f, 1.f);
-      sliderRow(4, "HIPS", c.hips, 0.8f, 1.3f);
-      sliderRow(25, "THIGHS", c.thighs, 0.8f, 1.3f);
       sliderRow(26, "TORSO", c.torso, 0.9f, 1.12f);
       sliderRow(6, "ARMS", c.armLength, 0.85f, 1.15f);
       sliderRow(7, "LEGS", c.legLength, 0.85f, 1.15f);
@@ -135,6 +131,27 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       sliderRow(8, "HEAD", c.headSize, 0.8f, 1.25f);
       sliderRow(29, "HANDS", c.hands, 0.85f, 1.2f);
       sliderRow(30, "FEET", c.feet, 0.85f, 1.2f);
+    } else if (tab == kTabFigure) {  // the torso, the bust, the hips and the limbs in detail
+      row = 12 * u;
+      sliderRow(3, "SHOULDER", c.shoulders, 0.8f, 1.25f);
+      sliderRow(50, "V TAPER", c.vshape, -1.f, 1.f);
+      sliderRow(23, c.sex > 0.35f ? "BUST" : "CHEST", c.chest, 0.6f, 1.6f);
+      if (c.sex > 0.35f) {  // (the bust's own: MakeHuman's breasts come with a female body)
+        sliderRow(51, "LIFT", c.bustLift, 0.f, 1.f);
+        sliderRow(52, "SPACING", c.bustSpacing, -1.f, 1.f);
+        sliderRow(53, "SET HIGH", c.bustHeight, -1.f, 1.f);
+        sliderRow(54, "SHAPE", c.bustShape, -1.f, 1.f);
+        sliderRow(55, "FULL ABOVE", c.bustFull, -1.f, 1.f);
+      }
+      sliderRow(56, "PECTORALS", c.pecs, -1.f, 1.f);
+      sliderRow(24, "WAIST", c.waist, 0.8f, 1.25f);
+      sliderRow(5, "BELLY", c.belly, 0.f, 1.f);
+      sliderRow(4, "HIPS", c.hips, 0.8f, 1.3f);
+      sliderRow(57, "SEAT", c.seat, 0.7f, 1.35f);
+      sliderRow(25, "THIGHS", c.thighs, 0.8f, 1.3f);
+      sliderRow(58, "UPPER ARMS", c.upperArms, 0.8f, 1.3f);
+      sliderRow(59, "CALVES", c.calves, 0.8f, 1.3f);
+      sliderRow(60, "KNEES", c.knees, -1.f, 1.f);
     } else if (tab == kTabFace) {
       sliderRow(10, "EYES", c.eyeSize, 0.7f, 1.4f);
       sliderRow(11, "SPACING", c.eyeSpacing, 0.8f, 1.2f);

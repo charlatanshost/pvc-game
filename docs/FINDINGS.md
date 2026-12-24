@@ -831,7 +831,11 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - `PVC_HGRID=x0,z0,x1,z1,step` prints the ground's height on a grid (`~` wet, `^` steep, `t` a tree or rock within 11 m), for finding a site that clears nothing.
   - No kernel change. The stakes add a few dozen triangles and the finished cottage about 2000, so no perf A/B was run.
 
-## Testing workflow
+- **More figure sliders (2026-12-24).**
+  - MakeHuman's breast firmness (`kHcFirm`, the `macro_fembreast` blends) was in the pack but always left at 0.5, so the cup slider alone set both size and how the bust sits. It's the LIFT slider now. Spacing, height, shape, upper fullness, pectorals, V taper, buttocks, upper arms, calves and knee stance are MakeHuman detail targets (`breast/`, `torso/`, `measure/`, `armslegs/l-leg-valgus`, mirrored to the right side).
+  - The villagers' values for them are drawn after every earlier draw in `randomCharacter`, so their other looks stay as they were; old saves load them neutral. Scenes with villagers changed a little.
+  - No kernel change.
+
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

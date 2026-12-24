@@ -44,6 +44,7 @@ VIEWS=(
   "customizer_face|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1"
   "customizer_looks|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=2 PVC_CHARSET=freckles:0.9,blush:0.6,mole:1"
   "customizer_body|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_BODYTYPE=4"
+  "customizer_figure|PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=6 PVC_CHARSET=sex:1,chest:1.4,bustlift:0.9,bustspacing:0.4,seat:1.2,knees:0.4"
   "talk|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=100"
   "ask_about|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOABOUT=1 PVC_DUMP_FRAMES=110"
   "type_box|GOLDEN_SAVE=tests/golden/talk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_TYPEBOX=Do:you:have:any:family? PVC_DUMP_FRAMES=110"

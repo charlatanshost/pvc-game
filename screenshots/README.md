@@ -187,6 +187,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 169_home_rooms.png | Rooms (inner walls): inside the bedroom, the bed and the wardrobe against its wall, the stove in the middle room seen through the bedroom's doorway |
 | 170_home_upper.png | Your house with an upper floor (the bedroom upstairs, windows over the windows and over the door) and a porch, at golden hour beside a neighbour's cottage |
 | 171_new_house.png | A new house you built on the plot south of Oakhollow (designed at its board, put up in three stages from stone and firewood), on a spring morning: the newcomers who moved into it stand by the door |
+| 172_figure.png | The customizer's FIGURE tab (shoulders, V taper, bust and its lift, spacing, height, shape and upper fullness, pectorals, waist, belly, hips, seat, thighs, upper arms, calves, knees) beside a MakeHuman woman with a full bust set high and firm |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |
 | 119_wardrobe_items.png | The WEAR tab: MakeHuman's asset packs, a slot a row; here an updo, a peasant blouse, a midi skirt, bow flats, a sling purse and butterfly wings |
 | 104_remembrance.png | Remembrance stones at the edge of the green, 60 seasons on (`PVC_DAY=420`) |

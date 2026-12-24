@@ -61,6 +61,7 @@ static HumanShape humanShapeOf(const CharacterParams &c) {
   h.macro[kHcMuscle] = cl(0.5f + 0.9f * (c.muscle - 0.35f));
   h.macro[kHcWeight] = cl(0.5f + 0.5f * c.weight + 1.6f * (c.build - 1.f) + 0.3f * c.belly);
   h.macro[kHcCup] = cl(0.5f + 1.2f * (c.chest - 1.f));
+  h.macro[kHcFirm] = cl(c.bustLift);
   // the face and body sliders as MakeHuman's detail targets; each as -1..1 about its default
   auto two = [&](const char *dir, const char *n, const char *pos, const char *neg, float v) {
     h.add(std::string(dir) + "/" + n + "-" + pos, std::string(dir) + "/" + n + "-" + neg, v);
@@ -93,7 +94,17 @@ static HumanShape humanShapeOf(const CharacterParams &c) {
   id("hip", "hip-scale-horiz", (c.hips - 1.f) / 0.3f);
   id("measure", "measure-waist-circ", (c.waist - 1.f) / 0.25f);
   id("measure", "measure-thigh-circ", (c.thighs - 1.f) / 0.3f);
-  id("buttocks", "buttocks-volume", (c.thighs - 1.f) / 0.3f);
+  id("buttocks", "buttocks-volume", (c.thighs - 1.f) / 0.3f + (c.seat - 1.f) / 0.3f);
+  // the figure's detail
+  id("breast", "breast-dist", c.bustSpacing);
+  two("breast", "breast-trans", "up", "down", c.bustHeight);
+  id("breast", "breast-point", c.bustShape);
+  two("breast", "breast-volume-vert", "up", "down", c.bustFull);
+  id("torso", "torso-muscle-pectoral", c.pecs);
+  id("torso", "torso-vshape", c.vshape);
+  id("measure", "measure-upperarm-circ", (c.upperArms - 1.f) / 0.3f);
+  id("measure", "measure-calf-circ", (c.calves - 1.f) / 0.3f);
+  id("armslegs", "l-leg-valgus", c.knees);
   id("stomach", "stomach-pregnant", 0.5f * c.belly);
   id("torso", "torso-scale-vert", (c.torso - 1.f) / 0.12f);
   id("measure", "measure-neck-circ", (c.neck - 1.f) / 0.3f);
