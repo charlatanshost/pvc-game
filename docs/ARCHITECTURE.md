@@ -153,6 +153,18 @@ wall to its middle for `roomAt`, so a doorway is inside some room while placing 
 to the walls' faces. A guest's way (`GuestSeat::via`) goes through each doorway between the front
 door and the chair.
 
+**An upper floor** (house stage 4). `HouseDesign::upper` makes `HouseInfo::h` the eaves' height over
+both storeys; `h1` is the ground storey's (the porch, the wing and the inner walls go by it) and `upY`
+the upper floor's top. The outer walls are built in two `wall()` calls, a storey each (the lower one's
+top beam marks the floor). The stairs are solid timber steps; collision climbs them on
+`WorldState::rampA..rampB` (game.hpp `rampDist`: a thin sloped slab over the steps' front edges,
+collision only), since the body's 0.3 m spheres don't step up 21 cm risers smoothly. Light picking
+inside the home (scene.hpp `scatter`) picks `lights[homeLight + 1]` above `homeUpY` and
+`lights[homeLight]` below it, so neither storey wastes samples on a lantern behind the floor.
+main.cpp's `layoutHome` puts the bed, the wardrobe and the shelf upstairs (`furn[k].p.y`); the
+furniture you make, guests and pets stay on the ground floor (`homeC.y`, which replaced the bed's
+height as "the floor").
+
 **Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
 scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels
 read it without extra arguments. The host writes all or part of it with

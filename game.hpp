@@ -63,6 +63,16 @@ static inline bool onDeck(const Decks &ds, V3 p, float edge = 0.2f) {
   }
   return false;
 }
+// Distance to the stairs' slope in your home (a slab 0.1 m thick under the line from rampA up to rampB, rampHW
+// to either side; scaled by the slope, a bound, not exact).
+static inline float rampDist(const WorldState &w, V3 p) {
+  const V3 ab{w.rampB.x - w.rampA.x, 0.f, w.rampB.z - w.rampA.z};
+  const float L = sycl::sqrt(ab.x * ab.x + ab.z * ab.z), ux = ab.x / L, uz = ab.z / L, s = (w.rampB.y - w.rampA.y) / L;
+  const V3 r = p - w.rampA;
+  const float a = r.x * ux + r.z * uz, b = r.z * ux - r.x * uz;
+  const float y = r.y - s * sycl::clamp(a, 0.f, L) + 0.05f;
+  return sdBox(V3{a - 0.5f * L, y, b}, V3{0.5f * L, 0.05f, w.rampHW}) * sycl::rsqrt(1.f + s * s);
+}
 // Distance to everything solid, including triangle-traced models (via their baked collision proxies).
 static inline float collideDist(V3 p, float t) {
   int m;
@@ -71,7 +81,9 @@ static inline float collideDist(V3 p, float t) {
   d = propsDistance(p, d, idx, kPropCollide);  // triangle-traced models collide through their bakes
   const Decks &ds = gWorld.get().decks;
   if (ds.n) d = sycl::fmin(d, deckDist(ds, p));  // the jetties' decks
-  const Solids &ss = gWorld.get().solids;
+  const WorldState &w = gWorld.get();
+  if (w.rampOn) d = sycl::fmin(d, rampDist(w, p));  // your home's stairs
+  const Solids &ss = w.solids;
   return ss.n ? sycl::fmin(d, solidsDist(ss, p)) : d;  // your yard's fences
 }
 

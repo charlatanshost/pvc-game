@@ -1,0 +1,18 @@
+# test fixture for tests/golden.sh (home_upper, home_upper_designer): your own house rebuilt with an upper floor (the bedroom
+# upstairs) and stairs along the left wall; you stand downstairs by the front wall, looking across at the stairs
+pos -8.13 2.9 38.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view 2.06 -0.05
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+homedesign 7.00,6.00,2.60,1.80,0.60,1,2,1,1,1,0,0,0,0,3.60,4.40,0,1.60,0,2.80,2.40,1 0

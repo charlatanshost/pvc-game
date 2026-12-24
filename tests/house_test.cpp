@@ -1,7 +1,8 @@
 // The home designer's house (house.hpp), without the game: a design's text round trip, the limits a
 // wing and a porch keep to (the ground is levelled for them), where the wing's doorway goes, what
 // houseCovers counts as under the roofs, the mesh staying inside the levelled ground, and the inner walls'
-// rooms (each its least, the front door in the middle room, no window or chimney in a wall).
+// rooms (each its least, the front door in the middle room, no window or chimney in a wall), and an upper floor
+// (its limits, the stairs fitting the room at a climbable pitch, the designer's rows that skip what it rules out).
 // Build and run: tests/house_test.sh
 #include "../house.hpp"
 #include <cstdio>
@@ -21,6 +22,9 @@ int main() {
     g.inner = 3; g.bedW = 2.8f; g.workW = 2.4f; g.w = 8.6f; g = houseDesignClamp(g);  // 21 fields: the inner walls
     CHECK(parseHouseDesign(houseDesignText(g).c_str(), r) && r.inner == 3 && houseDesignText(r) == houseDesignText(g));
     CHECK(parseHouseDesign("7.80,6.00,2.80,1.80,0.90,1,2,1,1,1,0,0,0,2,3.60,4.40,1,1.60", o) && o.inner == 0 && o.wing == 2);  // (18: none)
+    g.inner = 2; g.upper = 1; g = houseDesignClamp(g);  // 22: the upper floor
+    CHECK(parseHouseDesign(houseDesignText(g).c_str(), r) && r.upper == 1 && houseDesignText(r) == houseDesignText(g));
+    CHECK(parseHouseDesign("7.80,6.00,2.80,1.80,0.90,1,2,1,1,1,0,0,0,2,3.60,4.40,1,1.60,3,2.60,2.20", o) && o.upper == 0 && o.inner == 3);  // (21: none)
   }
   {  // the village's houses: no extensions
     for (uint32_t s = 0; s < 64; ++s) { const HouseInfo hi = houseDesign(s).info(); CHECK(!hi.wing && !hi.porch); }
@@ -89,6 +93,33 @@ int main() {
                   if (hi.workroom) CHECK(std::fabs(x - hi.workWallX) > 0.5f * kInnerWall + 0.1f);
                 }
               }
+  }
+  {  // an upper floor: whatever is asked, deep and wide enough, no bedroom below or wing on the stairs' side, the stairs
+     // inside the room at a pitch you can walk (risers <= 22 cm, treads >= 22 cm), the door clear of their foot
+    for (int inner = 0; inner <= 3; ++inner)
+      for (int wing = 0; wing <= 2; ++wing)
+        for (float w = 4.f; w <= 10.f; w += 0.9f)
+          for (float d = 3.5f; d <= 8.f; d += 0.7f)
+            for (float h = 2.f; h <= 3.5f; h += 0.4f)
+              for (float dx = -4.f; dx <= 4.f; dx += 2.f) {
+                HouseDesign g; g.w = w; g.d = d; g.h = h; g.inner = inner; g.wing = wing; g.doorX = dx; g.upper = 1; g.floor = int(w) % 3;
+                g = houseDesignClamp(g);
+                const HouseInfo hi = g.info();
+                const float Wi = g.w * 0.5f - kHouseWall, Di = g.d * 0.5f - kHouseWall;
+                CHECK(hi.upper && g.d >= 5.6f - 1e-3f && g.w >= 5.4f - 1e-3f && !(g.inner & 1) && g.wing != 1);
+                CHECK(hi.stairRise <= 0.22f && hi.stairTread >= 0.22f && hi.stairRampZ <= Di - 0.3f + 1e-3f && hi.stairEdgeZ > -Di);
+                CHECK(std::fabs(hi.stairY0 + float(hi.stairN) * hi.stairRise - hi.upY) < 1e-3f && hi.h > hi.upY + 2.f);
+                CHECK(g.doorX - kHouseDoorW * 0.5f >= hi.stairX1 + 0.1f && g.doorX + kHouseDoorW * 0.5f <= hi.midX1 + 1e-3f);
+                CHECK(g.w * 0.5f + (g.wing ? g.wingW : 0.f) <= kHomeReachX + 1e-3f);
+                if (hi.workroom) CHECK(hi.workWallX - 0.5f * kInnerWall - hi.stairX1 >= 1.8f - 1e-3f);  // (the stove beside the stairs)
+                (void)Wi;
+              }
+    HouseDesign g; g.upper = 1; g = houseDesignClamp(g);  // the designer: the rows it rules out are stepped past
+    for (int k = 0; k < 4; ++k) { CHECK(houseDesignStep(g, 10, 1)); CHECK(!(g.inner & 1)); }
+    for (int k = 0; k < 4; ++k) { CHECK(houseDesignStep(g, 14, k & 1 ? -1 : 1)); CHECK(g.wing != 1); }
+    MaterialSet ms;
+    const HouseMats hm = makeHouseMats(g, ms);
+    CHECK(buildHouse(g, hm).size() > buildHouse(houseDesignClamp(HouseDesign{}), hm).size());
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

@@ -812,6 +812,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - The inner doorways are 0.9 m. The GPU steering's 0.7 m probes can catch a jamb, so a guest may stall there; after 3 s without getting closer they're put at their next point (the fallback guests already had), a small hop rather than a stuck guest.
   - From above, the roof hides inner walls, so the designer looks from inside, high by the front wall, for the floor and room rows.
 
+- **An upper floor and stairs (house stage 4, 2026-12-24).**
+  - Climbing: the player is three 0.3 m spheres pushed out of the SDF. A 21 cm riser meets the lowest sphere at a normal about 70 degrees from up, so it isn't ground and the push is mostly backwards. Rather than step-up logic, the stairs get an invisible slope (`rampDist`) through the steps' front edges, 0.88 or less (41 degrees), whose normal counts as ground. With `PVC_AUTOWALK` the player walks from the foot to the landing in under 30 frames and back down.
+  - The upper floor's lantern: the light picking inside the home sampled only the home's lantern. A second lantern sampled from both storeys would waste about half the samples downstairs on a light the floor hides (its unshadowed weight is high: it's 2 m up). So the pick goes by height: above `homeUpY` the upstairs lantern, below it the one downstairs.
+  - Perf at 1080p (`PVC_GAME=0`, village view; the CPU governor was on powersave, old and new alternated): render kernel 9.30, 8.91, 9.22, 9.18, 9.23 ms before, 9.00, 8.59, 8.86, 8.84, 8.97 after, the same in three runs each. No cost; the 0.3 ms gain is more likely the compiler laying the kernel out differently than the change.
+  - "The floor" was the bed's height (`furn[0].p.y`) in eight places (pieces, seats, the carried piece). With the bed upstairs that became `homeC.y`.
+  - The pets' beds were set once at startup, so a rebuilt home left the dog sleeping where the stove had been; they're set again after each rebuild now.
+
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

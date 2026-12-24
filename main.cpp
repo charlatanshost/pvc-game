@@ -532,6 +532,7 @@ int main(int argc, char **argv) {
     }
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
+  int homeLightUp = -1;  // and upstairs (lights[homeLight + 1]), -1: no room for it
   int houseLight0 = -1;  // the lanterns inside the villagers' houses: lights[houseLight0 + h] for house h (off by day)
   int doorLantern0 = -1;  // the lanterns beside the doors: lights[doorLantern0 + h] for house h
   int handLight = -1;  // the lantern you carry after dark (lights[handLight]; emit 0 while not carried)
@@ -670,16 +671,17 @@ int main(int argc, char **argv) {
       ws.homeOut = h.out; ws.homeSide = V3{h.out.z, 0.f, -h.out.x}; ws.homeC = h.center;
       ws.homeHW = h.info.w * 0.5f - 0.08f; ws.homeHD = h.info.d * 0.5f - 0.08f; ws.homeH = h.info.h + 2.5f;
       PointLight L{};
-      L.pos = h.center + V3{h.out.z, 0.f, -h.out.x} * (0.5f * (h.info.midX0 + h.info.midX1)) + V3{0.f, h.info.h - 0.55f, 0.f};
+      L.pos = h.center + V3{h.out.z, 0.f, -h.out.x} * (0.5f * (h.info.midX0 + h.info.midX1)) + V3{0.f, h.info.h1 - 0.55f, 0.f};
       L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off; homeLantern() lights it)
       ws.lights[ws.nLights++] = L;
+      if (ws.nLights < kMaxLights) { homeLightUp = ws.nLights; ws.lights[ws.nLights++] = L; }  // and upstairs (lights[homeLight + 1]: off without an upper floor)
     }
     ws.houseLight0 = ws.houseLightN = 0;
     if (ws.nLights + int(world.houses.size()) <= kMaxLights) {  // a lantern hanging inside each house, lit while someone's home
       houseLight0 = ws.nLights;                                 // and awake (your home's stays dark: it has homeLight, above)
       for (const HousePlaced &h : world.houses) {
         PointLight L{};
-        L.pos = h.center + V3{h.out.z, 0.f, -h.out.x} * (0.5f * (h.info.midX0 + h.info.midX1)) + V3{0.f, h.info.h - 0.55f, 0.f};
+        L.pos = h.center + V3{h.out.z, 0.f, -h.out.x} * (0.5f * (h.info.midX0 + h.info.midX1)) + V3{0.f, h.info.h1 - 0.55f, 0.f};
         L.orb = -3; L.postY = L.pos.y;  // (radius and emit 0: off)
         ws.lights[ws.nLights++] = L;
       }
@@ -1141,7 +1143,14 @@ int main(int argc, char **argv) {
     furn[kFurnBed] = {at(-W + 1.f, -D + 0.5f), hp.yaw, 14, 1.8f};                       // along the back wall: the bed in one corner,
     furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
     const HouseInfo &hin = hp.info;
-    if (!hin.bedroom && !hin.workroom) {
+    if (hin.upper) {  // an upper floor: the stove between the stairs and the chest (or the workroom's wall); upstairs the bed in the
+                      // back corner away from the stairs, the wardrobe beside it, the shelf on that side wall toward the front
+      const float L = hin.stairX1 + 0.3f, R = hin.workroom ? hin.midX1 : W - 1.f;
+      furn[kFurnStove] = {at(0.5f * (L + R), -D + 0.35f), hp.yaw, 16, 1.5f};
+      const V3 up{0.f, hin.upY, 0.f};
+      furn[kFurnBed] = {at(W - 1.f, -D + 0.5f) + up, hp.yaw, 14, 1.8f};
+      furn[kFurnWardrobe] = {at(W - 2.56f, -D + 0.3f) + up, hp.yaw, 47, 1.4f};
+    } else if (!hin.bedroom && !hin.workroom) {
       furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
       furn[kFurnWardrobe] = {at(0.5f * ((-W + 1.96f) + (0.5f * ((-W + 2.f) + (W - 1.f)) - 0.33f)), -D + 0.3f), hp.yaw, 47, 1.4f};  // the wardrobe between the bed and the stove
     } else {  // inner walls: the stove in the middle room; the wardrobe against the bedroom's wall, inside it (else beside the stove)
@@ -1154,6 +1163,7 @@ int main(int argc, char **argv) {
     const float wingDoor = hp.info.wing ? hp.info.wingDoorZ + 0.45f + 0.1f : -1e9f;
     const float shelfZ = hp.info.wing == -1 ? std::max(1.15f, wingDoor + 0.45f) : world.homeDesign.winSide == 2 ? 0.f : 1.15f;
     furn[kFurnShelf] = {at(-W + 0.15f, std::min(shelfZ, D - 0.75f)), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
+    if (hin.upper) furn[kFurnShelf] = {at(W - 0.15f, D - 0.75f) + V3{0.f, hin.upY, 0.f}, std::atan2(-side.x, -side.z), 21, 1.4f};
     float wx;  // the wreath: beside the door at eye height (else over the doorway), outside
     wreathP = houseWreathX(hp.info, wx) ? at(wx, hp.info.d * 0.5f + 0.06f) + V3{0.f, 1.3f, 0.f} : hp.door + hp.out * 0.06f + V3{0.f, 2.15f, 0.f};
     wreathYaw = hp.yaw;
@@ -1179,8 +1189,12 @@ int main(int argc, char **argv) {
     auto fixed = [&](const Furniture &f, float hx, float hz) {
       homeFixed.push_back({dot(f.p - hp.center, side), dot(f.p - hp.center, hp.out), std::remainder(f.yaw - hp.yaw, 6.2831853f), hx, hz});
     };
-    fixed(furn[kFurnBed], 0.96f, 0.48f); fixed(furn[kFurnChest], 0.47f, 0.29f);
-    fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f); fixed(furn[kFurnWardrobe], 0.5f, 0.31f);
+    if (!hin.upper) fixed(furn[kFurnBed], 0.96f, 0.48f);
+    fixed(furn[kFurnChest], 0.47f, 0.29f);
+    fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f);
+    if (!hin.upper) fixed(furn[kFurnWardrobe], 0.5f, 0.31f);
+    else homeFixed.push_back({0.5f * (hin.stairX0 + hin.stairX1), 0.5f * (hin.stairEdgeZ + hin.stairRampZ), 0.f,  // the stairs, and the way onto them
+                              0.5f * (hin.stairX1 - hin.stairX0) + 0.05f, 0.5f * (hin.stairRampZ - hin.stairEdgeZ) + 0.4f});
     if (hp.info.wing) homeFixed.push_back({float(hp.info.wing) * (W - 0.45f), hp.info.wingDoorZ, 0.f, 0.45f, 0.55f});  // and the way into the wing
     if (hin.bedroom) homeFixed.push_back({hin.bedWallX, hin.bedDoorZ, 0.f, 0.55f, 0.5f});    // and through the inner walls
     if (hin.workroom) homeFixed.push_back({hin.workWallX, hin.workDoorZ, 0.f, 0.55f, 0.5f});
@@ -1610,6 +1624,18 @@ int main(int argc, char **argv) {
   Forage forage;  // things growing wild to pick (built below)
   Creatures creatures; CreatureWorld creatureWorld;  // the animals (creatures.hpp; built below, drawn as items)
   PetPack pets; PetWorld petWorld; bool petsOn = false;  // your pets (pet.hpp): the stray dog and cat, till they're yours
+  // where each sleeps at home: the dog before the stove, the cat at the foot of your bed (with the bed upstairs: beside
+  // the stove too; pets keep to the ground floor). Again when the home designer rebuilds it.
+  auto petBeds = [&]() {
+    if (homeIdx < 0) return;
+    PetWorld &pw = petWorld;
+    pw.homeX = homeC.x; pw.homeZ = homeC.z; pw.homeR = kYardR;
+    const bool up = world.houses[size_t(homeIdx)].info.upper;
+    const V3 db = furn[kFurnStove].p + homeOut * 0.85f;
+    const V3 cb = up ? furn[kFurnStove].p + homeOut * 0.7f + homeSide * 0.95f : furn[kFurnBed].p + homeSide * 0.5f;  // (on the quilt, 0.52 m up)
+    pw.bedX[kPetDog] = db.x; pw.bedY[kPetDog] = furn[kFurnStove].p.y; pw.bedZ[kPetDog] = db.z; pw.bedYaw[kPetDog] = homeYaw + 1.3f;
+    pw.bedX[kPetCat] = cb.x; pw.bedY[kPetCat] = up ? furn[kFurnStove].p.y : furn[kFurnBed].p.y + 0.52f; pw.bedZ[kPetCat] = cb.z; pw.bedYaw[kPetCat] = homeYaw - 0.6f;
+  };
   float petStrayAt[6] = {};                             // the strays' haunts (a new game puts them back)
   int nearPet = -1, petOpen = -1, petDay = -1;          // the pet in reach; the one whose menu is open
   bool petLooks = false, naming = false; int namingPet = -1, namingKid = -1; std::string nameBuf;  // its looks page; typing a name (a pet's, or your baby's)
@@ -1915,7 +1941,26 @@ int main(int argc, char **argv) {
       putLight(doorLantern0 + homeIdx);
     }
     for (int k : {homeLight, houseLight0 >= 0 ? houseLight0 + homeIdx : -1})  // the lanterns hanging inside (in the middle room)
-      if (k >= 0 && k < ws.nLights) { ws.lights[k].pos = hp.center + V3{hp.out.z, 0.f, -hp.out.x} * (0.5f * (hp.info.midX0 + hp.info.midX1)) + V3{0.f, hp.info.h - 0.55f, 0.f}; ws.lights[k].postY = ws.lights[k].pos.y; putLight(k); }
+      if (k >= 0 && k < ws.nLights) { ws.lights[k].pos = hp.center + V3{hp.out.z, 0.f, -hp.out.x} * (0.5f * (hp.info.midX0 + hp.info.midX1)) + V3{0.f, hp.info.h1 - 0.55f, 0.f}; ws.lights[k].postY = ws.lights[k].pos.y; putLight(k); }
+    if (homeLightUp >= 0) {  // upstairs: its own lantern, over the room
+      const HouseInfo &hi = hp.info;                                                         // clear of the stairs (off without one)
+      PointLight &L = ws.lights[homeLightUp];
+      L.pos = hp.center + V3{hp.out.z, 0.f, -hp.out.x} * (0.5f * (hi.stairX1 + hi.w * 0.5f - kHouseWall)) + V3{0.f, hi.upY + 2.05f, 0.f};
+      L.postY = L.pos.y;
+      const bool lit = hi.upper && village.homeOwned();
+      L.radius = lit ? ws.lights[homeLight].radius : 0.f; L.emit = lit ? ws.lights[homeLight].emit : V3{0, 0, 0};
+      putLight(homeLightUp);
+    }
+    ws.homeUpY = hp.info.upper && homeLightUp >= 0 ? hp.info.upY : 0.f;
+    ws.rampOn = 0;
+    if (hp.info.upper) {  // the stairs' slope: over the steps' front edges, from the floor before the lowest to the top's back edge
+      const HouseInfo &hi = hp.info;
+      const V3 side{hp.out.z, 0.f, -hp.out.x};
+      const float xm = 0.5f * (hi.stairX0 + hi.stairX1);
+      ws.rampA = hp.center + side * xm + hp.out * hi.stairRampZ + V3{0.f, hi.stairY0, 0.f};
+      ws.rampB = hp.center + side * xm + hp.out * hi.stairEdgeZ + V3{0.f, hi.upY, 0.f};
+      ws.rampHW = 0.5f * (hi.stairX1 - hi.stairX0); ws.rampOn = 1;
+    }
     ws.homeHW = hp.info.w * 0.5f - 0.08f; ws.homeHD = hp.info.d * 0.5f - 0.08f; ws.homeH = hp.info.h + g.rise + 0.7f;
     ws.homeWX = ws.homeWZ = ws.homeWHW = ws.homeWHD = 0.f;
     if (homeWingRoom >= 0) {  // the wing's inside (to its walls' outer faces, less a little, like the house's)
@@ -1927,8 +1972,8 @@ int main(int argc, char **argv) {
       ws.homePX = 0.5f * (hp.info.porchX0 + hp.info.porchX1); ws.homePHW = 0.5f * (hp.info.porchX1 - hp.info.porchX0);
       ws.homePZ = hp.info.d * 0.5f + 0.5f * hp.info.porchD; ws.homePHD = 0.5f * hp.info.porchD;
     }
-    q.memcpy(gWorld, stage(&ws.homeC, offsetof(WorldState, homePHD) + sizeof(float) - offsetof(WorldState, homeC)),
-             offsetof(WorldState, homePHD) + sizeof(float) - offsetof(WorldState, homeC), offsetof(WorldState, homeC));
+    q.memcpy(gWorld, stage(&ws.homeC, offsetof(WorldState, _p4) + sizeof(float) - offsetof(WorldState, homeC)),
+             offsetof(WorldState, _p4) + sizeof(float) - offsetof(WorldState, homeC), offsetof(WorldState, homeC));
     q.wait();
     // pieces of yours that are now in a wall, outside, or under the house: back to you
     for (HomePiece &pc : village.pieces) {
@@ -1939,6 +1984,7 @@ int main(int argc, char **argv) {
       if (yard ? under : !inside) pc.placed = false;
     }
     if (crowd) crowd->setHomeDoor(homeIdx, hp.door, hp.out, std::hypot(kHomeReachX, kHomeReachZ) + 3.f);
+    petBeds();
     const float porch1 = hp.info.porch ? hp.info.porchD : 0.f;
     for (StoryThing &b : gardenBeds) {  // the garden keeps its place either side of the door (and before the porch)
       b.p = b.p + (hp.door - door0) + hp.out * (porch1 - porch0);
@@ -1956,7 +2002,7 @@ int main(int argc, char **argv) {
     designOrig = designEdit = world.homeDesign;
   };
   auto designCost = [&](const HouseDesign &a, const HouseDesign &b) {
-    auto area = [](const HouseDesign &g) { return g.w * g.d + (g.wing ? g.wingW * g.wingD : 0.f); };
+    auto area = [](const HouseDesign &g) { return g.w * g.d * (g.upper ? 2.f : 1.f) + (g.wing ? g.wingW * g.wingD : 0.f); };  // (both storeys)
     return homeBuildCost(area(a), area(b), !a.sameShape(b), a.chimney == 0 && b.chimney > 0, a.floor, b.floor, a.porch == 0 && b.porch > 0,
                          __builtin_popcount(unsigned(b.inner & ~a.inner)));
   };
@@ -2023,14 +2069,14 @@ int main(int argc, char **argv) {
           const float y = pc.placed && terrain ? terrain->heightAt(w.x, w.z) : carryY;
           push(w.x, y, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -4, (k < gateSwing.size() ? gateSwing[k] : 0.f) + (pc.placed || carryOk ? 0.f : 2.f));
         } else
-          push(w.x, pc.placed ? furn[0].p.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3,
+          push(w.x, pc.placed ? homeC.y : carryY, w.z, homeYaw + pc.yaw, kPieceShape[pc.kind], -3,
                pc.kind == kPieceClock ? std::floor(hour * 60.f) / 60.f + (pc.placed || carryOk ? 0.f : 100.f) : pc.placed || carryOk ? 0.f : 1.f);  // (the clock: its hands at the hour)
       }
       if (mealDish >= 0 && mealTable < int(village.pieces.size()) && village.pieces[size_t(mealTable)].placed) {
         // the meal (scene.hpp shape 34): the dish in the middle, a plate at the edge in front of each of you
         const HomePiece &t = village.pieces[size_t(mealTable)];
         const V3 tc = homeC + homeSide * t.x + homeOut * t.z;
-        const float ty = homeYaw + t.yaw, top = furn[0].p.y + 0.763f, e = std::min(mealEaten, 0.99f);
+        const float ty = homeYaw + t.yaw, top = homeC.y + 0.763f, e = std::min(mealEaten, 0.99f);
         const V3 ax{std::cos(ty), 0.f, -std::sin(ty)}, az{std::sin(ty), 0.f, std::cos(ty)};
         float plx[2], plz[2]; int np = 0;
         for (int c : {guestChair, mealChair}) {
@@ -3089,12 +3135,7 @@ int main(int argc, char **argv) {
       const float cp = std::cos(cam.pitch);
       return dot(d, V3{std::sin(cam.yaw) * cp, std::sin(cam.pitch), std::cos(cam.yaw) * cp}) > 0.5f * l;
     };
-    if (homeIdx >= 0) {  // where each sleeps at home: the dog before the stove, the cat at the foot of your bed
-      pw.homeX = homeC.x; pw.homeZ = homeC.z; pw.homeR = kYardR;
-      const V3 db = furn[kFurnStove].p + homeOut * 0.85f, cb = furn[kFurnBed].p + homeSide * 0.5f;  // (on the quilt, 0.52 m up)
-      pw.bedX[kPetDog] = db.x; pw.bedY[kPetDog] = furn[kFurnStove].p.y; pw.bedZ[kPetDog] = db.z; pw.bedYaw[kPetDog] = homeYaw + 1.3f;
-      pw.bedX[kPetCat] = cb.x; pw.bedY[kPetCat] = furn[kFurnBed].p.y + 0.52f; pw.bedZ[kPetCat] = cb.z; pw.bedYaw[kPetCat] = homeYaw - 0.6f;
-    }
+    petBeds();
     // the dog: on open ground 9-15 m from the fire, the side away from the houses' middle if it can
     bool got = false;
     for (int ring = 0; ring < 4 && !got; ++ring)
@@ -4697,10 +4738,11 @@ int main(int argc, char **argv) {
         const V3 dir{std::sin(a), 0.f, std::cos(a)}, target = hp.center + V3{0.f, hp.info.h * 0.55f, 0.f};
         cam.pos = target + dir * r + V3{0.f, r * 0.32f, 0.f};
         cam.yaw = a + 3.14159265f - 0.3f; cam.pitch = -std::atan2(r * 0.32f, r);  // (looking a little aside: the house right of the panel)
-        if (designSel >= 9 && designSel <= 12) {  // the floor and the rooms: from inside (the roof hides them), high by the front wall, looking in
-          const V3 side{hp.out.z, 0.f, -hp.out.x};
+        if (designSel >= 9 && designSel <= 13) {  // the floor and the rooms: from inside (the roof hides them), high by the front wall, looking in
+          const V3 side{hp.out.z, 0.f, -hp.out.x};         // (the upper floor's row: upstairs, if there is one)
           const float D = hp.info.d * 0.5f - kHouseWall;
-          cam.pos = hp.center + side * 0.6f + hp.out * (D - 0.25f) + V3{0.f, hp.info.h - 0.2f, 0.f};
+          const float y = designSel == 13 && hp.info.upper ? hp.info.h - 0.2f : hp.info.h1 - 0.2f;
+          cam.pos = hp.center + side * 0.6f + hp.out * (D - 0.25f) + V3{0.f, y, 0.f};
           cam.yaw = std::atan2(-hp.out.x, -hp.out.z) - 0.25f + designOrbit; cam.pitch = -0.6f;
         }
       }
@@ -5366,7 +5408,7 @@ int main(int argc, char **argv) {
           float best = 1e30f;
           for (int k = 0; k < kFurnN; ++k) {
             const float dk = std::hypot(me.x - furn[k].p.x, me.z - furn[k].p.z);
-            if (dk < furn[k].reach && dk < best && std::fabs(me.y - furn[k].p.y) < 2.f) { best = dk; nearFurn = k; }
+            if (dk < furn[k].reach && dk < best && std::fabs(me.y - furn[k].p.y) < 1.4f) { best = dk; nearFurn = k; }
           }
         }
         // the furniture you made: carrying one, it goes where you look (E: put it down); else the one in reach
@@ -5389,8 +5431,8 @@ int main(int argc, char **argv) {
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
             carryY = terrain ? terrain->heightAt(w.x, w.z) : me.y;
           } else {
-            carryOk = pieceFits(village.pieces, carry, carryIn) && std::fabs(me.y - furn[0].p.y) < 0.6f;
-            carryY = carryIn && std::fabs(me.y - furn[0].p.y) < 0.6f ? furn[0].p.y : terrain ? terrain->heightAt(t.x, t.z) : me.y;
+            carryOk = pieceFits(village.pieces, carry, carryIn) && std::fabs(me.y - homeC.y) < 0.6f;
+            carryY = carryIn && std::fabs(me.y - homeC.y) < 0.6f ? homeC.y : terrain ? terrain->heightAt(t.x, t.z) : me.y;
           }
           nearFurn = -1; chestOpen = craftOpen = shelfOpen = cookOpen = false;
           if (talkPressed && talkNpc < 0 && (carryIn || nearNpc < 0)) {  // (outside, by a villager: E talks)
@@ -5401,7 +5443,7 @@ int main(int argc, char **argv) {
             else say(carryIn ? "NO ROOM FOR THE " + pieceWord(pc.kind) + " THERE" : "TAKE THE " + pieceWord(pc.kind) + " INSIDE YOUR HOUSE", 2.f);
             if (talkLog) printf("piece %d: %s at %.2f %.2f yaw %.2f\n", pc.kind, pc.placed ? "put down" : "doesn't fit", pc.x, pc.z, pc.yaw);
           }
-        } else if (homeIdx >= 0 && village.homeOwned() && (std::fabs(me.y - furn[0].p.y) < 2.f || std::hypot(me.x - homeC.x, me.z - homeC.z) < kYardR + 2.f)) {
+        } else if (homeIdx >= 0 && village.homeOwned() && (std::fabs(me.y - homeC.y) < 2.f || std::hypot(me.x - homeC.x, me.z - homeC.z) < kYardR + 2.f)) {
           float best = 1e30f;
           const bool inside = inHomeWorld(me, kHouseWall);
           for (int k = 0; k < int(village.pieces.size()); ++k) {
@@ -5521,7 +5563,7 @@ int main(int argc, char **argv) {
                           village.carried() < 0;
           if (ok) {
             const HomePiece &pc = village.pieces[size_t(sitPiece)];
-            sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
+            sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = homeC.y; sitYaw = homeYaw + pc.yaw;
             if (pc.kind == kPieceBench && terrain) sitAt.y = terrain->heightAt(sitAt.x, sitAt.z) - 0.03f;  // (the garden bench: on the ground)
           }
           const bool up = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '] || jumpPressed)) || getenv("PVC_AUTOWALK") ||
@@ -7158,7 +7200,7 @@ int main(int argc, char **argv) {
             const float score = std::hypot(pc.x - homeDoorX, pc.z - homeD) - (table ? 100.f : 0.f);
             if (score >= best) continue;
             best = score; guestChair = k;
-            auto at = [&](float x, float z) { V3 w = homeC + homeSide * x + homeOut * z; w.y = furn[0].p.y; return w; };
+            auto at = [&](float x, float z) { V3 w = homeC + homeSide * x + homeOut * z; w.y = homeC.y; return w; };
             gs.doorOut = homeDoor + homeOut * 0.9f; gs.doorOut.y = terrain->heightAt(gs.doorOut.x, gs.doorOut.z);
             gs.doorIn = at(homeDoorX, homeD - 0.75f);
             gs.near = at(pc.x + cand[ok][0] * 0.62f, pc.z + cand[ok][1] * 0.62f);
@@ -7239,7 +7281,7 @@ int main(int argc, char **argv) {
             }
             if (sitPiece >= 0) {
               const HomePiece &pc = village.pieces[size_t(sitPiece)];
-              sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = furn[0].p.y; sitYaw = homeYaw + pc.yaw;
+              sitAt = homeC + homeSide * pc.x + homeOut * pc.z; sitAt.y = homeC.y; sitYaw = homeYaw + pc.yaw;
               if (getenv("PVC_TALKLOG")) printf("sit (test): chair %d at %.2f %.2f %.2f yaw %.2f\n", sitPiece, sitAt.x, sitAt.y, sitAt.z, sitYaw);
               static const int mealNow = getenv("PVC_MEAL") ? atoi(getenv("PVC_MEAL")) : 0;
               for (int k = 0; k < int(village.pieces.size()) && mealNow >= 1 && mealNow <= kDishCount; ++k) {
@@ -7371,6 +7413,12 @@ int main(int argc, char **argv) {
             L.radius = owned ? 0.06f : 0.f; L.emit = owned ? V3{1.f, 0.66f, 0.36f} * 110.f : V3{0, 0, 0};
             world.state.lights[homeLight] = L;  // (lightMask reads it)
             q.memcpy(gWorld, stage(&L, sizeof L), sizeof L, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLight));
+            if (homeLightUp >= 0) {  // and upstairs, if there is one
+              PointLight &U = world.state.lights[homeLightUp];
+              const bool up = homeIdx >= 0 && world.houses[size_t(homeIdx)].info.upper;
+              U.radius = up ? L.radius : 0.f; U.emit = up ? L.emit : V3{0, 0, 0};
+              q.memcpy(gWorld, stage(&U, sizeof U), sizeof U, offsetof(WorldState, lights) + sizeof(PointLight) * size_t(homeLightUp));
+            }
             world.state.homeLight = owned ? homeLight : -1;
             q.memcpy(gWorld, stage(&world.state.homeLight, sizeof(int)), sizeof(int), offsetof(WorldState, homeLight));
             resetAccum = true;
@@ -9360,7 +9408,7 @@ int main(int argc, char **argv) {
           }
           y += 6 * u;
           char t[128];
-          snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d + (designEdit.wing ? designEdit.wingW * designEdit.wingD : 0.f));
+          snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d * (designEdit.upper ? 2.f : 1.f) + (designEdit.wing ? designEdit.wingW * designEdit.wingD : 0.f));
           L.text(x + 10 * u, y, u, t, kMuted); y += 11 * u;
           const Recipe c = designCost(designOrig, designEdit);
           if (designEdit == designOrig) snprintf(t, sizeof t, "As it stands");

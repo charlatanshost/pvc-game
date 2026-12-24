@@ -152,6 +152,12 @@ struct WorldState {
   V3 homeOut; float homeH;         // height to the ridge
   float homeWX, homeWZ, homeWHW, homeWHD;  // its wing's inside (the home designer): middle along homeSide, homeOut; half sizes (0: none)
   float homePX, homePZ, homePHW, homePHD;  // its porch's deck, the same way (no grass through it)
+  // its upper floor (house stage 4): the floor's top above homeC (0: none; above it the lantern lights[homeLight + 1]
+  // is picked, below it lights[homeLight]); its stairs' slope (collision only: over the steps' edges, from rampA on
+  // the floor to rampB at the top, rampHW to either side)
+  float homeUpY, rampHW; int rampOn, _p2;
+  V3 rampA; float _p3;
+  V3 rampB; float _p4;
   // NPCs (npc.hpp); npcBound and npcs are adjacent: the host uploads both in one copy
   NpcBound npcBound;               // NPCs: npcs[0, npcBound.n) are drawn
   CharacterSDF npcs[kMaxNpcs];
@@ -3717,7 +3723,7 @@ PVC_INLINE static inline float lightWeight(const WorldState &w, int k, V3 p, V3 
   fade = tsmooth(kLightCutoff, 4.f * kLightCutoff, wk);
   if (!(fade > 0.f)) return 0.f;
   wk *= fade;
-  if ((k == w.homeLight && !inHome) || unsigned(k - w.houseLight0) < unsigned(w.houseLightN)) wk *= 0.2f;  // (only through a window or the door)
+  if ((w.homeLight >= 0 && unsigned(k - w.homeLight) < 2u && !inHome) || unsigned(k - w.houseLight0) < unsigned(w.houseLightN)) wk *= 0.2f;  // (only through a window or the door)
   return wk;
 }
 // Lights that next-event estimation samples are pure emitters: a diffuse bounce
@@ -3760,7 +3766,7 @@ PVC_INLINE static inline bool scatter(const SurfaceProps &s, V3 p, V3 rd, V3 n, 
     const float hx = dot(hp, w.homeSide), hz = dot(hp, w.homeOut);
     inHome = hp.y > -0.3f && hp.y < w.homeH && ((sycl::fabs(hx) < w.homeHW && sycl::fabs(hz) < w.homeHD) ||
                                                  (sycl::fabs(hx - w.homeWX) < w.homeWHW && sycl::fabs(hz - w.homeWZ) < w.homeWHD));
-    if (inHome) { k0 = w.homeLight; nk = 1; }
+    if (inHome) { k0 = w.homeLight + (w.homeUpY > 0.f && hp.y > w.homeUpY - 0.2f ? 1 : 0); nk = 1; }  // (upstairs: its own lantern)
   }
   for (int j = 0; j < nk; ++j) {
     const int k = inHome ? k0 : int(w.near[j]);

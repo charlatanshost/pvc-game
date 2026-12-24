@@ -244,7 +244,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
-| `PVC_HOMEDESIGN` | unset | test aid: your home rebuilt on the second frame from a design, `w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol[,wing,wingW,wingD,porch,porchD[,inner,bedW,workW]]` (`inner`: 1 a bedroom, 2 a workroom, 3 both) (the save's `homedesign` line) |
+| `PVC_HOMEDESIGN` | unset | test aid: your home rebuilt on the second frame from a design, `w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol[,wing,wingW,wingD,porch,porchD[,inner,bedW,workW[,upper]]]` (`inner`: 1 a bedroom, 2 a workroom, 3 both; `upper` 1: an upper floor) (the save's `homedesign` line) |
 | `PVC_DESIGNER` | unset | test aid: the home designer open, row `n` chosen (with `PVC_HOMEDESIGN`: that design in it, shown, unbuilt) |
 | `PVC_DESIGNBUILD` | unset | test aid: the designer's design built (ENTER) on frame 20, and the game saved |
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
@@ -1081,6 +1081,7 @@ view.
 | Floor | bare earth, floorboards or flagstones |
 | Inner walls | none (one room), a bedroom, a workroom, or both |
 | Bedroom width, workroom width | from 2.4 m (bedroom) and 2 m (workroom), as wide as the house leaves room for |
+| Upper floor | none, or a bedroom upstairs: a second storey, up stairs along the left wall |
 | Wing | none, left or right: a room against the back wall, through a doorway in that side wall |
 | Wing width, depth | 2.4-4.5 m out from the side wall (less on a wide house), 3 m to the house's depth |
 | Porch | none, by the door (3 m wide) or the full width: a deck, two posts and a lean-to roof |
@@ -1095,6 +1096,15 @@ width grows to fit. Windows move clear of the walls, or go if there's no room. W
 floor and inner-wall rows the view moves inside, high by the front wall (the roof would hide them);
 Q/E turn it. A wing on the bedroom's side is reached through the bedroom, and a guest whose chair is in
 another room goes through the doorways to it.
+
+An upper floor puts a second storey on the house, 2.45 m high, with windows over the windows below
+and one over the door. The stairs climb the left wall from the front to a landing at the back, and a
+timber rail runs round the opening upstairs. The bed, the wardrobe and the shelf go upstairs, which
+has its own lantern; the stove, the chest and the workbench stay below. A house with an upper floor
+is at least 5.4 m wide and 5.6 m deep (the stairs need the run). The bedroom inner wall and a wing on
+the left don't go with it (the bedroom is upstairs, the stairs take the left wall): those rows skip
+them, and choosing an upper floor moves a left wing to the right. Things you made go downstairs only,
+and your pets sleep by the stove. The upper floor's area counts in the cost like any other floor.
 
 The wing is a little lower than the house, with its own roof, a window in its front and one at
 its far end. Its doorway is as far back as the bed (left) or the chest (right) allow; the shelf or

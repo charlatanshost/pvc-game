@@ -243,6 +243,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/169_home_rooms.png"><img src="screenshots/thumbs/169_home_rooms.jpg" alt="Inside your house's bedroom: the bed under a window, the wardrobe against the inner wall, and the stove in the middle room through the doorway"></a><br>Rooms: a bedroom and a workroom</td>
+<td><a href="screenshots/life_sim/170_home_upper.png"><img src="screenshots/thumbs/170_home_upper.jpg" alt="At golden hour, your house built two storeys high with a porch by the door, beside a neighbour's one-storey cottage"></a><br>An upper floor</td>
 </tr>
 </table>
 

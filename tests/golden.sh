@@ -77,6 +77,8 @@ VIEWS=(
   "home_wing|GOLDEN_SAVE=tests/golden/home_wing_save.txt PVC_DUMP_FRAMES=40"
   "home_rooms|GOLDEN_SAVE=tests/golden/home_rooms_save.txt PVC_DUMP_FRAMES=40"
   "home_rooms_designer|GOLDEN_SAVE=tests/golden/home_rooms_save.txt PVC_DESIGNER=10 PVC_DUMP_FRAMES=40"
+  "home_upper|GOLDEN_SAVE=tests/golden/home_upper_save.txt PVC_DUMP_FRAMES=40"
+  "home_upper_designer|GOLDEN_SAVE=tests/golden/home_upper_save.txt PVC_DESIGNER=13 PVC_DUMP_FRAMES=40"
   "home_extensions|PVC_GAME=0 PVC_HOMEDESIGN=7.8,6,2.8,1.8,0.9,1,2,1,1,1,0,0,0,2,3.6,4.4,1,1.6 PVC_CAM=-18,7,30,30,-15 PVC_DUMP_FRAMES=40"
   "wardrobe|GOLDEN_SAVE=tests/golden/wardrobe_save.txt PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 PVC_WARDROBE=1"
   "chest|GOLDEN_SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
