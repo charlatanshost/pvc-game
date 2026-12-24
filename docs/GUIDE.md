@@ -556,6 +556,9 @@ practice (spells cast of any kind):
 | 10 | float | 10 spells cast | 2 | you leap, then for 25 s you jump high and fall as slowly as thistledown: glide off a hilltop |
 | 11 | come hither | 12 spells cast | 1 | the villager you're facing, up to 60 m off, hears your call and walks over to talk ("You called?", by their taste for magic). Not someone at work, at a stall, on a boat or busy with you already; a chat with a friend or a visit they'll leave. One at a time; they give up after 90 s if they can't reach you. |
 | 12 | body swap | 15 spells cast | 2 | you and the nearest grown villager (within 8 m; not a spirit) trade looks, clothes and all, until 6 in the morning; cast it again to undo it early (no power spent). Those who love magic, jokers and the curious laugh (friendship up); the wary, grumps and anyone upset with you are hurt; the rest are bewildered; once a day each, with charm and prank. While it lasts, each villager you talk to has their say once: the one wearing your face by how they took it (delighted, bewildered or cross), your sweetheart knows you anyway, the swapped one's partner wants them back, and the rest by nature (jokers want a turn, grumps disapprove, worriers fret that it won't wear off, the shy don't know where to look, the practical want it sorted by morning, the curious, wise and dreamy are fascinated and warm to you a little). The next time you talk after it ends, the one who wore your face tells you how they feel about it. Nothing is saved: your look stays yours in the save and the customizer. |
+| 13 | unearth | Tor's second gift | 1 | the stone and ore dug up within 40 m are back now (whatever the day; growth no longer refills them) |
+| 14 | tailwind | Skye's second gift | 1 | the wind at your back for two minutes: you run and walk half again as fast |
+| 15 | sweet dreams | Lune's second gift | 2 | every villager within 20 m (not the spirits) dreams sweetly tonight: they wake happy, smiling about it till 2 in the afternoon |
 
 **Enchanting.** After 6 brews, 0 in the spells menu opens its enchanting page (0 again goes back; 9
 turns it). Enchanting binds a charm into everything of a kind you own, for good: it uses one charm from
@@ -630,6 +633,26 @@ door. It isn't shy of you. Until you've visited it tonight, E at the stove is LO
 SPEAK WITH THE HEARTH SPIRIT) instead of cooking: it takes firewood, else any dish you've cooked. Its
 second gift gives you one more power, the third two glow charms and a friendship brew, the fourth one
 more power again (5 a day in all).
+
+**The mountain, wind and moon spirits.** Once your magic is awake, three more spirits join, each a
+MakeHuman person from their first gift like the others, each befriendable and courtable, each in the
+villager book. Villagers tell of them in turn (the mountain after the forest, the wind after the mountain,
+the moon after the wind), and where to find them. Each has its own likes, its own thing to do together and
+a spell at the second gift:
+- **Tor, the mountain spirit**, a huge grey-bearded man in a Norse tunic (grumpy, slow to warm), on the
+  top of Grey Crags: the highest ground near it that's level enough to stand on. He likes ore or stone and
+  hates flowers. WATCH THE VALLEY with him. Second gift: unearth; third: three lumps of ore and two
+  stones; fourth: as his friend you dig twice as fast.
+- **Skye, the wind spirit**, a white-haired woman with dragonfly wings (curious, bold), on the top of
+  Sunrise Hill, out only on cloudy or rainy nights. Wildflowers or berries; not stone. LISTEN TO THE WIND.
+  Second gift: tailwind; third: two featherleaf draughts; fourth: you run 15% faster (not while flying).
+- **Lune, the moon spirit**, a silver-skinned man in a dark kimono (shy, slow), in the open meadow
+  farthest from the trees within 90-320 m of the first village, out only on clear dry nights. Herbs or
+  mushrooms; not vegetables. WATCH THE MOON. Second gift: sweet dreams; third: two moon charms; fourth:
+  each morning you wake from a dream of what a villager you know would love (one whose likes you didn't
+  know yet), and it's known from then on.
+They join after the first three (the day your magic woke, or the day you load a save from before them),
+so saves keep everyone's place.
 
 **Homes, moving out and newcomers.** Each village has an empty house. At the turn of a season,
 half the time, the oldest grown child of a village (20 to 39, single, with no children of their

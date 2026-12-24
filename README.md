@@ -231,6 +231,11 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/161_load_game.png"><img src="screenshots/thumbs/161_load_game.jpg" alt="The Load game list: Mara (Autumn 6, year 1, today), Tobias Fenwick (Spring 4) and Your first game (Summer 7, year 2), with Enter Load, Del Delete and Esc Back."></a><br><sub><b>Your saves:</b> as many as you like, each its own world and character; Esc in play pauses with Save, Load and Main menu</sub></td>
 <td><a href="screenshots/life_sim/162_your_name.png"><img src="screenshots/thumbs/162_your_name.jpg" alt="The talk box: Anton says Good morning! I'm Anton, the fisher round here. Nice to meet you, Ada."></a><br><sub><b>They call you by name:</b> the name you give a new game; you tell villagers at your first hello, and it comes up in their hellos after</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/163_mountain_spirit.png"><img src="screenshots/thumbs/163_mountain_spirit.jpg" alt="On the stony top of Grey Crags at night, Tor, a huge grey-bearded spirit in a dark tunic, teaches the spell unearth"></a><br><sub><b>Tor, the mountain spirit:</b> up on Grey Crags; bring ore or stone, learn unearth (dug ground fills again), and as his friend you dig twice as fast</sub></td>
+<td><a href="screenshots/life_sim/164_wind_spirit.png"><img src="screenshots/thumbs/164_wind_spirit.jpg" alt="On Sunrise Hill on a cloudy night, Skye, a white-haired spirit with dragonfly wings, teaches the spell tailwind"></a><br><sub><b>Skye, the wind spirit:</b> on Sunrise Hill on blowy nights; flowers or berries, learn tailwind (run faster for two minutes), and as her friend the wind stays at your back</sub></td>
+<td><a href="screenshots/life_sim/165_moon_spirit.png"><img src="screenshots/thumbs/165_moon_spirit.jpg" alt="In a moonlit meadow ringed by pines, Lune, a silver-skinned spirit in a dark kimono, teaches the spell sweet dreams"></a><br><sub><b>Lune, the moon spirit:</b> in an open meadow on clear nights; herbs or mushrooms, learn sweet dreams (villagers wake happy), and as his friend you dream of what someone would love</sub></td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

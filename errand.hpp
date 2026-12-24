@@ -167,7 +167,7 @@ struct NpcMemory {
   int recallDay = -1;          // the last day they brought one up
   std::vector<ChatNote> told;  // what you've said to them that stuck (the latest kToldKeep)
   int interestSaid = 0;        // the interests of yours (kInterest bits) they've acted on: asked you to lend a hand (saved)
-  int spiritTold = 0;          // the spirits' stories, a bit each: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend; for spirit k itself, 64 << k: you've met it as a person; 512: had their say about you courting a spirit, 1024: marrying one (saved)
+  int spiritTold = 0;          // the spirits' stories, a bit each (spiritToldBit, spiritMarvBit, spiritFirstBit; the first three: 1 << k told you where spirit k is, 8 << k marvelled that you're its friend; for spirit k itself, 64 << k: you've met it as a person; 512: had their say about you courting a spirit, 1024: marrying one (saved)
 };
 // Moods: how a villager feels right now (Village::mood), from their nature, their day and what's
 // happened. Social actions: things to do together beyond talk (Village::social), which go well or
@@ -419,18 +419,22 @@ constexpr int kBrewAfter[kPotionCount] = {0, 0, 0, 0, 0, 0, 0, 0, 12, 4, 5, 7, 9
 // your first brew; each spell is learned after so many brews (kSpellLearn); casting spends power
 // (kSpellCost), which comes back overnight (Village::refill).
 enum { kSpellLight = 0, kSpellGrow, kSpellSky, kSpellBeasts, kSpellHome, kSpellBlossom, kSpellCharm, kSpellPrank, kSpellSpark, kSpellFloat,
-       kSpellCall, kSpellSwap, kSpells };
+       kSpellCall, kSpellSwap, kSpellUnearth, kSpellTailwind, kSpellDream, kSpells };
 [[maybe_unused]] static const char *kSpellName[kSpells] = {"light", "growth", "call the weather", "speak with animals", "homeward", "blossom",
-                                                           "charm", "prank", "sparks", "float", "come hither", "body swap"};
+                                                           "charm", "prank", "sparks", "float", "come hither", "body swap",
+                                                           "unearth", "tailwind", "sweet dreams"};
 [[maybe_unused]] static const char *kSpellWhat[kSpells] = {"an orb of light ahead of you, for a few minutes", "what's been picked near you grows back",
                                           "rain on a clear day, sun on a grey one", "animals stay calm by you; your pets talk",
                                           "home to your door in a whirl of leaves", "wildflowers spring up at your feet, whatever the season",
                                           "the villager nearest you brightens, and warms to you", "a harmless trick on the villager nearest you",
                                           "a fountain of colored sparks over your head", "you leap, and drift down slow as thistledown, for a while",
-                                          "the villager you're looking at hears you call, and comes", "you and the villager nearest you trade looks, until dawn"};
-constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2};
-constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
-constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10, 12, 15};  // spells cast before you learn it (the craft growing with use)
+                                          "the villager you're looking at hears you call, and comes", "you and the villager nearest you trade looks, until dawn",
+                                          "the stone and ore dug near you are whole again", "the wind at your back: you run like it for two minutes",
+                                          "the villagers near you dream sweetly tonight, and wake happy"};
+constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 2};
+constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
+constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10, 12, 15, -1, -1, -1};  // spells cast before you learn it (the craft growing with use)
+constexpr float kTailwindSecs = 120.f, kTailwind = 1.45f, kDreamRange = 20.f;  // tailwind: how long, how much faster; sweet dreams: how far
 constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f, kCallRange = 60.f;  // (come hither: how far your call carries, m)  // how long the sparks and the float last (seconds)
 // Enchanting (learned after kEnchantAfter brews): a charm and kEnchantPower power bound into one kind
 // of thing you own, for good (every one of that kind: all your lamp posts). The spells menu's 0 page.
@@ -453,23 +457,41 @@ constexpr float kLightSecs = 150.f, kCalmSecs = 180.f;  // how long the light or
 //     with the angler's charm every one is a big one.
 //   Hearth: in your own stove, once you have a home; it isn't shy of you (it's yours), and it
 //     gives you power: one more at trust 2, another at 4.
-enum { kSpiritForest = 0, kSpiritLake, kSpiritHearth, kSpirits };
+//   Mountain (2026-12-23): on the summit of Grey Crags, any night; teaches unearth; its friend: you dig twice as fast.
+//   Wind: on the top of Sunrise Hill, on blowy nights (cloudy or grey, not clear); teaches tailwind; its friend: you run faster.
+//   Moon: in an open meadow, on clear nights only; teaches sweet dreams; its friend: you dream of a villager's heart's wish.
+// The last three came later: they join the villagers on their own day (spiritJoin2), after everyone already there.
+enum { kSpiritForest = 0, kSpiritLake, kSpiritHearth, kSpiritMountain, kSpiritWind, kSpiritMoon, kSpirits };
+constexpr int kSpiritsOld = 3;  // the first three (spiritJoin); the rest joined later (spiritJoin2)
+// What villagers have told you of spirit k, as bits of NpcMemory::spiritTold (the first three kept their old bits for old saves)
+static inline int spiritToldBit(int k) { return k < kSpiritsOld ? 1 << k : 1 << (11 + k - kSpiritsOld); }    // told you where it is
+static inline int spiritMarvBit(int k) { return k < kSpiritsOld ? 8 << k : 1 << (14 + k - kSpiritsOld); }    // marvelled that you're its friend
+static inline int spiritFirstBit(int k) { return k < kSpiritsOld ? 64 << k : 1 << (17 + k - kSpiritsOld); }  // (on the spirit: met as a person)
+constexpr int kSpiritToldMax = (1 << 20) - 1;
 constexpr int kSpiritMax = 4;  // trust: one a night, with a gift
-[[maybe_unused]] static const char *kSpiritName[kSpirits] = {"the forest spirit", "the lake spirit", "the hearth spirit"};
-static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}, {kItemFish, kItemFlowers}, {kItemFirewood, -1}};  // (-1: any dish you've cooked)
+[[maybe_unused]] static const char *kSpiritName[kSpirits] = {"the forest spirit", "the lake spirit", "the hearth spirit", "the mountain spirit", "the wind spirit", "the moon spirit"};
+static const int kSpiritLikes[kSpirits][2] = {{kItemMushrooms, kItemBerries}, {kItemFish, kItemFlowers}, {kItemFirewood, -1},
+                                              {kItemOre, kItemStone}, {kItemFlowers, kItemBerries}, {kItemHerbs, kItemMushrooms}};  // (-1: any dish you've cooked)
 // The spirits as people (once they trust you, they take a shape you can talk to: villagers at the end of
 // the list, joined the day your magic woke, main.cpp). Their names, natures (kTrait), what they can't
 // abide, and their shape: the forest's a tall antlered woman with moth wings, the lake's a pale man, the
 // hearth's a short, ember-skinned woman with faun horns (bold: she may ask you first).
-static const char *kSpiritPerson[kSpirits] = {"Sylva", "Marin", "Ember"};
-constexpr int kSpiritTrait[kSpirits] = {kTraitDreamy, kTraitWise, kTraitJoker};
-constexpr int kSpiritDislikes[kSpirits] = {kItemFirewood, kItemMushrooms, kItemFish};
+// The later three: the mountain's a huge grey-skinned man, bearded, in a Norse tunic (grumpy, kind under it); the
+// wind's a slight, white-haired woman with dragonfly wings (curious, restless); the moon's a silver-skinned man
+// in a dark kimono (shy).
+static const char *kSpiritPerson[kSpirits] = {"Sylva", "Marin", "Ember", "Tor", "Skye", "Lune"};
+constexpr int kSpiritTrait[kSpirits] = {kTraitDreamy, kTraitWise, kTraitJoker, kTraitGrumpy, kTraitCurious, kTraitShy};
+constexpr int kSpiritDislikes[kSpirits] = {kItemFirewood, kItemMushrooms, kItemFish, kItemFlowers, kItemStone, kItemVegetables};
+static const char *kSpiritHim[kSpirits] = {"her", "him", "her", "him", "her", "him"};
+static const char *kSpiritHe[kSpirits] = {"she", "he", "she", "he", "she", "he"};
 // Each spirit's own thing to do together (it takes kSocPicnic's place in DO SOMETHING...: spirits don't
 // eat): once a night, sitting with them a while (socialSecs) as they talk
-[[maybe_unused]] static const char *kSpiritAct[kSpirits] = {"WATCH THE STARS", "LISTEN TO THE LAKE", "TELL FIRE STORIES"};
-[[maybe_unused]] static const char *kSpiritActDoing[kSpirits] = {"STARGAZING WITH ", "LISTENING TO THE LAKE WITH ", "FIRE STORIES WITH "};
-[[maybe_unused]] static const char *kSpiritActDone[kSpirits] = {"YOU WATCHED THE STARS WITH ", "YOU LISTENED TO THE LAKE WITH ", "YOU TRADED FIRE STORIES WITH "};
-[[maybe_unused]] static const char *kSpiritActMem[kSpirits] = {"STARGAZING", "LISTENING TO THE LAKE", "FIRE STORIES"};
+[[maybe_unused]] static const char *kSpiritAct[kSpirits] = {"WATCH THE STARS", "LISTEN TO THE LAKE", "TELL FIRE STORIES", "WATCH THE VALLEY", "LISTEN TO THE WIND", "WATCH THE MOON"};
+[[maybe_unused]] static const char *kSpiritActDoing[kSpirits] = {"STARGAZING WITH ", "LISTENING TO THE LAKE WITH ", "FIRE STORIES WITH ", "WATCHING THE VALLEY WITH ",
+                                                                 "LISTENING TO THE WIND WITH ", "WATCHING THE MOON WITH "};
+[[maybe_unused]] static const char *kSpiritActDone[kSpirits] = {"YOU WATCHED THE STARS WITH ", "YOU LISTENED TO THE LAKE WITH ", "YOU TRADED FIRE STORIES WITH ",
+                                                                "YOU WATCHED THE VALLEY WITH ", "YOU LISTENED TO THE WIND WITH ", "YOU WATCHED THE MOON WITH "};
+[[maybe_unused]] static const char *kSpiritActMem[kSpirits] = {"STARGAZING", "LISTENING TO THE LAKE", "FIRE STORIES", "WATCHING THE VALLEY", "LISTENING TO THE WIND", "WATCHING THE MOON"};
 static const char *kSpiritActSays[kSpirits][4] = {
     {"Sit. No - lie back, the grass won't mind. Now look up.",
      "That bright one is the Heron. She walks the sky all summer, looking for the moon's lost fish.",
@@ -482,7 +504,19 @@ static const char *kSpiritActSays[kSpirits][4] = {
     {"Stories! Sit close. Fire stories have to be told near the coals or they go cold.",
      "Once a spark got out of a chimney and flew all the way to the moon. That's why it's so pale. It's scorched.",
      "Your turn. ...No? Then I'll tell another. The one about the kettle who wanted to be a dragon.",
-     "...and he never boiled over again. The end! You laughed. I saw it. I'm counting that."}};
+     "...and he never boiled over again. The end! You laughed. I saw it. I'm counting that."},
+    {"Sit. Here, on the flat stone. Don't fidget. Look down there.",
+     "Every light in the valley is a hearth. I count them each night. There were eleven, once. Now look.",
+     "That dark line is the old road. I felt every cart that ever went up it, in my knees.",
+     "...Hm. You sat still a long while. Most can't. Come back, if you like. I'll be here. I'm always here."},
+    {"Shh! Hear that? No - don't look, listen. Up there, in the grass.",
+     "That's a gust coming in off the sea. It's been to places you'd never believe. It brought sand from somewhere hot.",
+     "Now the pines are answering it. They're terrible at keeping secrets. Everyone hears what the wind tells them.",
+     "Gone again! Off over the hills. It'll be back. It always comes back. So will you, won't you?"},
+    {"You came. I... I hoped you would. Sit, if you like. Quietly.",
+     "There. See how she rises out of the hills? Slowly. She's never in a hurry. I like that about her.",
+     "The silver on the grass is her light. I walk in it. It's... the only time I feel I'm all the way here.",
+     "She's high now. You stayed the whole time. Thank you. It's less lonely, watching with someone."}};
 static const char *kSpiritSays[kSpirits][kSpiritMax + 1] = {
     {"The light shrinks back among the trees, watching you. Perhaps it would like something from the woods.",
      "The light trembles, then a voice like leaves: 'You came gently. Come again.'",
@@ -498,7 +532,22 @@ static const char *kSpiritSays[kSpirits][kSpiritMax + 1] = {
      "The embers glow brighter, and a crackling voice: 'Oh, you fed me. Nobody's fed me in years.'",
      "'Warm hands, warm heart. Take a little of my fire.' Your magic grows: one more power!",
      "'For dark nights.' Two glow charms and a friendship brew sit warm on the hearthstone.",
-     "'This is a happy home. I'll keep it so.' Your magic grows again: one more power!"}};
+     "'This is a happy home. I'll keep it so.' Your magic grows again: one more power!"},
+    {"The light on the summit dims, unimpressed. Perhaps it would like something from the hills: ore, or stone.",
+     "A voice like grinding rock: 'Hm. You climbed all this way. ...And didn't come empty-handed. Come again, then.'",
+     "'The hills give up their bones to those I favour. Say the word, and the dug ground fills again.' You learned unearth!",
+     "'Here. Don't drop it on your foot.' Three lumps of ore and two good stones sit at your feet.",
+     "'You're a friend of the mountain now. Your pick will bite deep: the stone gives way for you.'"},
+    {"The light whirls off over the grass, laughing. Perhaps it would like wildflowers, or berries.",
+     "The light spins round you twice: 'Oh, it's you! You found the hill! Come back on a blowy night!'",
+     "'Here - catch hold of me!' A gust lifts your hair. 'Now you can call me when you want to run!' You learned tailwind!",
+     "'For leaping!' Two featherleaf draughts tumble out of the air into your hands.",
+     "'Friend! Best friend of the wind! I'll always be at your back now - you'll see how fast you go.'"},
+    {"The silver light drifts back to the far edge of the meadow, wary. Perhaps it would like herbs, or mushrooms picked by night.",
+     "A soft voice, barely there: 'You came on a clear night, and you came quietly. Thank you.'",
+     "'Sleep is when she visits the people below. I can send her gently to anyone you choose.' You learned sweet dreams!",
+     "'For finding us, after dark.' Two moon charms lie on the grass, glowing faintly.",
+     "'You're my friend, now. I'll tell her about you - she'll bring you dreams of the ones you care for.'"}};
 static inline int nightOf(int day, float hour) { return hour < 12.f ? day - 1 : day; }  // the night a moment belongs to
 static inline bool spiritHour(float hour) { return hour >= 20.5f || hour < 4.5f; }
 constexpr int kFriendBrew = 15;  // a friendship brew given: more than a dish (once a day, like any gift)
@@ -1247,10 +1296,11 @@ struct Village {
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
-  int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
-  int spiritJoin = -1;  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
-  int spiritNpc[kSpirits] = {-1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
-  std::string spiritWhere, lakeWhere;  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
+  int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9, -9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
+  int spiritJoin = -1, spiritJoin2 = -1;  // (spiritJoin2: the day the later three joined: the mountain, wind and moon)  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
+  int spiritNpc[kSpirits] = {-1, -1, -1, -1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
+  std::string spiritWhere, lakeWhere, farWhere[kSpirits - kSpiritsOld];  // (farWhere: the later three's: "on the summit of Grey Crags")
+  std::vector<int> dreamDay;  // sweet dreams: villager i wakes happy on this day (the morning after the spell; not saved)  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
   int wildDay = -1, laughDay = -1;    // the day a wildwood draught / laughing charm was used (saved on the magic line)
   int fleetDay = -1, featherDay = -1, luckDay = -1;  // the day a fleetfoot tonic / featherleaf draught / four-leaf tonic was used (the magic line)
@@ -1726,6 +1776,9 @@ struct Village {
   bool spellKnown(int k) const {
     if (k == kSpellBeasts) return spiritTrust[kSpiritForest] >= 2;
     if (k == kSpellSky) return spiritTrust[kSpiritLake] >= 2;
+    if (k == kSpellUnearth) return spiritTrust[kSpiritMountain] >= 2;
+    if (k == kSpellTailwind) return spiritTrust[kSpiritWind] >= 2;
+    if (k == kSpellDream) return spiritTrust[kSpiritMoon] >= 2;
     if (k >= 0 && k < kSpells && kSpellCasts[k] >= 0) return magicAwake() && casts >= kSpellCasts[k];
     return k >= 0 && k < kSpells && kSpellLearn[k] >= 0 && brewed >= kSpellLearn[k];
   }
@@ -1790,6 +1843,9 @@ struct Village {
   int spiritAt(int i) const { for (int k = 0; k < kSpirits; ++k) if (i >= 0 && spiritNpc[k] == i) return k; return -1; }
   bool forestFriend() const { return spiritTrust[kSpiritForest] >= kSpiritMax; }
   bool lakeFriend() const { return spiritTrust[kSpiritLake] >= kSpiritMax; }
+  bool mountainFriend() const { return spiritTrust[kSpiritMountain] >= kSpiritMax; }  // (you dig twice as fast)
+  bool windFriend() const { return spiritTrust[kSpiritWind] >= kSpiritMax; }          // (you run faster)
+  bool moonFriend() const { return spiritTrust[kSpiritMoon] >= kSpiritMax; }          // (dreams of what a villager would love)
   int powerMax() const { return kPowerMax + (spiritTrust[kSpiritHearth] >= 2) + (spiritTrust[kSpiritHearth] >= kSpiritMax); }
   // What spirit k would take from the bag (the first it likes; -1 in its list: any dish), else -1.
   int spiritGift(int k) const {
@@ -1808,7 +1864,7 @@ struct Village {
     const int gift = spiritGift(k);
     if (gift >= 0) return spiritTake(k, night, gift, line);
     {
-      line = spiritTrust[k] == 0 ? kSpiritSays[k][0] : std::string(k == kSpiritHearth ? "The fire crackles, hopeful. It would like " : "It drifts close, then away. It would like ") + kErrandItems[kSpiritLikes[k][0]][1] + " or " +
+      line = spiritTrust[k] == 0 ? kSpiritSays[k][0] : std::string(k == kSpiritHearth ? "The fire crackles, hopeful. It would like " : k == kSpiritMountain ? "It glowers, then waits. It would like " : "It drifts close, then away. It would like ") + kErrandItems[kSpiritLikes[k][0]][1] + " or " +
                                                          (kSpiritLikes[k][1] >= 0 ? kErrandItems[kSpiritLikes[k][1]][1] : "something you've cooked") + ".";
       return 1;
     }
@@ -1825,11 +1881,16 @@ struct Village {
     if (t == 3 && k == kSpiritForest) { give(kPotBloom, 1); give(kPotFriend, 1); }
     if (t == 3 && k == kSpiritLake) give(kPotAngler, 2);
     if (t == 3 && k == kSpiritHearth) { give(kPotGlow, 2); give(kPotFriend, 1); }
+    if (t == 3 && k == kSpiritMountain) { bag[size_t(kItemOre)] = std::min(kBagMax, bag[size_t(kItemOre)] + 3); bag[size_t(kItemStone)] = std::min(kBagMax, bag[size_t(kItemStone)] + 2); }
+    if (t == 3 && k == kSpiritWind) give(kPotFeather, 2);
+    if (t == 3 && k == kSpiritMoon) give(kPotMoon, 2);
     if (k == kSpiritHearth && (t == 2 || t == kSpiritMax)) ++power;  // (the new power, tonight)
     if (t == kSpiritMax) {  // its friend at last: it teaches you its own brew
       static const char *kTeach[kSpirits] = {" Then, softly: 'Mushroom, berry, herb - steep them by moonlight, and the wood will give you twice.' You learned the wildwood draught!",
                                              " 'A fish for the lake, two flowers for the sky. Drink, and your strength fills like a spring.' You learned to brew moonwater!",
-                                             " 'Firewood, berries, herbs - and a good laugh while it bubbles, that's the secret.' You learned the laughing charm!"};
+                                             " 'Firewood, berries, herbs - and a good laugh while it bubbles, that's the secret.' You learned the laughing charm!",
+                                             " 'Hm. Don't make a fuss about it.' You dig twice as fast now.", " You run faster now, the wind at your back.",
+                                             " Each morning, now, you may wake from a dream of what someone would love."};
       line += kTeach[k];
     }
     return 2;
@@ -3349,7 +3410,16 @@ struct Village {
            "Fog is me, reaching up to see the stars better.", "Drop a flower on the water and I'll know what you wished. Don't tell anyone."},
           {"Your kettle thinks it's the most important thing in the house. Don't tell it about me.", "Ashes are just fire having a rest.",
            "Knock knock. Who's there? Embers. Embers who? Em-bers-t into flames! Hee.", "The mice in your wall are very polite. They say good night.",
-           "Pine logs crackle, oak logs sing. Birch logs gossip.", "If you whistle in the chimney, the wind whistles back. Try it!"}};
+           "Pine logs crackle, oak logs sing. Birch logs gossip.", "If you whistle in the chimney, the wind whistles back. Try it!"},
+          {"I was here before the ice. The ice went. I'm still here. Remember that.", "Goats are the only ones with sense enough to climb me properly.",
+           "Under the village there's a seam of copper, deep. Leave it be. It's sleeping.", "Snow on my shoulders in winter. I don't feel the cold. I feel the weight.",
+           "The tinker's pick rings true. Tell them I said so. No - don't. They'll get ideas.", "Every boulder in your fields rolled off me once. You're welcome."},
+          {"I've been to the sea and back twice since you last came. It's very wet there.", "Kites! The children should make kites. I'd carry them so high.",
+           "The windmill folk in the far villages talk to me all day. I never answer. It's funnier.", "Smell that? Rain, three valleys over. It'll be here by morning.",
+           "I blew a hat off the miller once. He's still looking for it. It's in a tree by the lake.", "Don't tell the lake spirit, but I ruffle the water just to annoy it."},
+          {"In the day I sleep under the meadow, where it's cool and dark.", "The moths come to me because I look like a lamp. I let them stay.",
+           "Some nights she's only a thin line. Those nights I'm hard to see too.", "I know every dream in the village. I never tell. ...Some are very silly.",
+           "Owls are the only ones who talk to me. They don't say much.", "When there's no moon at all, I sit very still and wait. She always comes back."}};
       const uint32_t h = talkHash(uint32_t(m.talks) * 2654435761u + uint32_t(c.day) * 31u + uint32_t(i));
       s = {kLore[k][h % 6u], "", {}, -1};
       s.writtenOnly = true;
@@ -3628,6 +3698,11 @@ struct Village {
       return md;
     }
     if (late) { md.kind = kMoodTired; md.why = "It's been a long day. I'm about ready for bed."; return md; }
+    if (size_t(i) < dreamDay.size() && dreamDay[size_t(i)] == c.day && c.hour < 14.f) {  // sweet dreams (the spell, last night)
+      md.kind = s >= 16 ? kMoodElated : kMoodHappy; md.score = s + 12;
+      md.why = "I had the loveliest dream last night. I can't stop smiling.";
+      return md;
+    }
     if (s >= 16) md.kind = festive ? kMoodElated : kMoodHappy;
     else if (s >= 6) md.kind = kMoodHappy;
     else if (s <= -12 || (s <= -6 && tr == kTraitWorrier)) md.kind = tr == kTraitGrumpy ? kMoodCross : kMoodSad;
@@ -3680,7 +3755,8 @@ struct Village {
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
       r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
       if (can == 6) { r.line = c.traitOf(i) % 10 == kTraitGrumpy ? "Now? After what you did? I don't think so." : "Not now. I'm still upset with you."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
-      else if (can == 7) { static const char *kAgain[kSpirits] = {"Again? The stars have moved on. Come back tomorrow night.", "The lake has said all it will tonight. Tomorrow.", "I'm all out of stories! Tomorrow night - I'll think up worse ones."};
+      else if (can == 7) { static const char *kAgain[kSpirits] = {"Again? The stars have moved on. Come back tomorrow night.", "The lake has said all it will tonight. Tomorrow.", "I'm all out of stories! Tomorrow night - I'll think up worse ones.",
+                                                                  "Once a night is plenty. The valley isn't going anywhere.", "The wind's moved on for tonight! Come back when it blows.", "She's set for tonight. Come again... if you'd like."};
                            r.line = kAgain[std::clamp(c.spiritOf(i), 0, kSpirits - 1)]; r.npcExpr = kExprHappy; }
       else if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
       else if (can == 4) r.line = act == kSocSing ? "Sing? Now? Ask me of an evening, by the fire." : c.rain ? "In this weather? Another day!" : "At this hour? Ha - another time.";
@@ -4165,7 +4241,10 @@ struct Village {
       sweetStage = kEngaged; sweetMarry(c);
       static const char *kWed[kSpirits] = {"Yes. Then let the wood be our witness - the owls, the old oaks, the stars between them. There: we're wed. Spirit-fashion.",
                                            "Yes. Take my hand - the lake will remember this as long as there's water in it. There. We're wed, you and I.",
-                                           "Yes! Yes yes yes! Hold my hands - over the hearthstone, that's how my kind do it. There! We're wed. I'm going to crackle all night."};
+                                           "Yes! Yes yes yes! Hold my hands - over the hearthstone, that's how my kind do it. There! We're wed. I'm going to crackle all night.",
+                                           "...Yes. Put your hand on the stone, here, by mine. The mountain will hold this as long as it stands. There. We're wed.",
+                                           "Yes! Hold on to me - tight! Up we go - there, now the whole sky heard it! We're wed! Wed wed wed!",
+                                           "Yes. Oh - yes. Stand with me in her light... she sees us. There. We're wed, you and I. I'm not alone anymore."};
       r.line = kWed[c.spiritOf(i)];
     } else if (sweet == i) {  // engaged: the wedding on the green, a few days on
       sweetStage = kEngaged; sweetDay = c.day; sweetWed = wedDayFrom(c.day);
@@ -4237,7 +4316,10 @@ struct Village {
   // dreamy, wise, practical and curious, one in twelve of the rest); the shy, worriers, wise and practical are
   // mostly slow to warm (others now and then); the rest steady
   static int heartOf(const VillageCtx &c, int i) {
-    if (c.spiritOf(i) >= 0) return c.spiritOf(i) == kSpiritForest ? kHeartSlow : c.spiritOf(i) == kSpiritHearth ? kHeartBold : kHeartSteady;  // (Ember: bold)
+    if (const int sk = c.spiritOf(i); sk >= 0) {  // (Ember and Skye: bold; Sylva and Lune: slow to warm)
+      static const int kSpiritHeart[kSpirits] = {kHeartSlow, kHeartSteady, kHeartBold, kHeartSteady, kHeartBold, kHeartSlow};
+      return kSpiritHeart[sk];
+    }
     if (romanceBold(c, i)) return kHeartBold;
     const int tr = c.traitOf(i) % 10;
     const uint32_t h = talkHash(c.seed * 0x85EBCA6Bu + uint32_t(i) * 0xC2B2AE35u + 7u);
@@ -5536,13 +5618,13 @@ struct Village {
     if (m.spiritTold & bit) return false;
     const int tr = c.traitOf(i) % 10, taste = magicTaste(tr);
     const char *nm = kSpiritPerson[k];
-    static const char *kWhat[kSpirits] = {"the forest spirit", "the lake spirit", "a hearth spirit"};
+    static const char *kWhat[kSpirits] = {"the forest spirit", "the lake spirit", "a hearth spirit", "the mountain spirit", "the wind spirit", "the moon spirit"};
     char w[320];
     if (wed) {
       if (taste < 0) snprintf(w, sizeof w, tr == kTraitWorrier ? "Married to %s... I do hope you know what you've done. The old tales never end the same way twice."
                                           : "Wed to a spirit. Well. It's your life. I'll not pretend I understand it.", nm);
       else if (taste > 0) snprintf(w, sizeof w, "You married %s! There hasn't been a wedding like that since the old songs. I'm so glad for you both.", nm);
-      else if (tr == kTraitJoker) snprintf(w, sizeof w, "Married to %s! Does %s at least do the dishes? No? Spirits. Typical.", nm, k == kSpiritLake ? "he" : "she");
+      else if (tr == kTraitJoker) snprintf(w, sizeof w, "Married to %s! Does %s at least do the dishes? No? Spirits. Typical.", nm, kSpiritHe[k]);
       else snprintf(w, sizeof w, "Married to %s! The whole village is still talking about it. Congratulations - I think!", nm);
     } else {
       if (taste < 0) {
@@ -5551,9 +5633,9 @@ struct Village {
         else snprintf(w, sizeof w, "Walking out with %s? What do you even do of an evening? It can't come to supper. I'd think hard, if I were you.", kWhat[k]);
       } else if (taste > 0) {
         if (tr == kTraitDreamy) snprintf(w, sizeof w, "You and %s! It's like something out of the old songs. Do you think it'll teach you to hear the trees?", nm);
-        else if (tr == kTraitCurious) snprintf(w, sizeof w, "You're courting %s? Then tell me everything: does %s sleep? Feel the cold? Have a favourite color?", nm, k == kSpiritLake ? "he" : "she");
-        else snprintf(w, sizeof w, "So it's %s, is it? Spirits love long and well, they say. Be kind to %s, and it'll be kind to you.", nm, k == kSpiritLake ? "him" : "her");
-      } else if (tr == kTraitJoker) snprintf(w, sizeof w, "Courting %s! Bring %s to the feast - we'll save a seat by the %s.", nm, k == kSpiritLake ? "him" : "her", k == kSpiritLake ? "well" : k == kSpiritHearth ? "fire" : "flowers");
+        else if (tr == kTraitCurious) snprintf(w, sizeof w, "You're courting %s? Then tell me everything: does %s sleep? Feel the cold? Have a favourite color?", nm, kSpiritHe[k]);
+        else snprintf(w, sizeof w, "So it's %s, is it? Spirits love long and well, they say. Be kind to %s, and it'll be kind to you.", nm, kSpiritHim[k]);
+      } else if (tr == kTraitJoker) snprintf(w, sizeof w, "Courting %s! Bring %s to the feast - we'll save a seat by the %s.", nm, kSpiritHim[k], k == kSpiritLake ? "well" : k == kSpiritHearth ? "fire" : k == kSpiritMountain ? "biggest rock" : k == kSpiritWind ? "open window" : k == kSpiritMoon ? "darkest corner" : "flowers");
       else if (tr == kTraitShy) snprintf(w, sizeof w, "I, um... I heard about you and %s. That's... I think that's lovely, actually.", nm);
       else snprintf(w, sizeof w, "You and %s? Well! The whole village is talking. Can't say I saw that coming.", nm);
     }
@@ -5894,14 +5976,20 @@ struct Village {
     char w[320];
     w[0] = 0;
     for (int k = 0; k < kSpirits && !w[0]; ++k) {
-      const int t = spiritTrust[k], told = 1 << k, marv = 8 << k;
+      const int t = spiritTrust[k], told = spiritToldBit(k), marv = spiritMarvBit(k);
       if (t >= kSpiritMax && !(m.spiritTold & marv)) {
         static const char *kFond[kSpirits] = {"The forest spirit calls you friend? I've waited my whole life to hear of someone it trusted. Oh, tell me everything.",
                                               "The lake spirit sends you the big fish? My grandfather would have given his boots for that. Tell me how!",
-                                              "Your hearth has a spirit, and it's happy? Then yours is the luckiest house in the village. I'll come and warm my hands."};
+                                              "Your hearth has a spirit, and it's happy? Then yours is the luckiest house in the village. I'll come and warm my hands.",
+                                              "The old one on the mountain calls you friend? My grandmother swore it was there, and nobody believed her. Tell me what it's like!",
+                                              "The wind spirit! You can run like a hare now, they say. I saw you go past - I thought it was a gust!",
+                                              "You've met the moon spirit, and it likes you? Oh, that's the loveliest thing I've heard all year."};
         static const char *kPlain[kSpirits] = {"They say the deer walk right up to you now. The forest spirit's friend! Well I never.",
                                                "Folk say the lake gives you its best fish. The lake spirit's friend! Well I never.",
-                                               "They say your stove never quite goes cold now. A hearth spirit, in this day and age!"};
+                                               "They say your stove never quite goes cold now. A hearth spirit, in this day and age!",
+                                               "The tinker says your pick goes through rock like butter now. The mountain's friend, is it? Hm!",
+                                               "Saw you run past like the wind itself. They say it's on your side now. Well I never.",
+                                               "Folk say the moon spirit walks with you in the meadow. Strange times. Strange times."};
         snprintf(w, sizeof w, "%s", fond ? kFond[k] : kPlain[k]);
         m.spiritTold |= marv | told;
       } else if (t == 0 && !(m.spiritTold & told)) {
@@ -5914,6 +6002,15 @@ struct Village {
         else if (k == kSpiritHearth && homeOwned() && (m.spiritTold & 1))
           snprintf(w, sizeof w, "Every hearth has its spirit, my gran always said. Late at night, go to your stove and look into the fire. "
                    "Bring it firewood, or something good you've cooked. A fed hearth is a happy home.");
+        else if (k == kSpiritMountain && !farWhere[0].empty() && (m.spiritTold & 1))
+          snprintf(w, sizeof w, "There's something up %s, old as the rock. Shepherds see a light on the top after dark. "
+                   "Bring it ore, or good stone - it's no use for flowers - and don't expect a warm welcome.", farWhere[0].c_str());
+        else if (k == kSpiritWind && !farWhere[1].empty() && (m.spiritTold & spiritToldBit(kSpiritMountain)))
+          snprintf(w, sizeof w, "On blowy nights - grey, gusty ones - a light dances up %s. It loves wildflowers and berries. "
+                   "Don't go on a still clear night: it won't be there.", farWhere[1].c_str());
+        else if (k == kSpiritMoon && !farWhere[2].empty() && (m.spiritTold & spiritToldBit(kSpiritWind)))
+          snprintf(w, sizeof w, "On clear nights, when the moon's out, something silver walks %s. Shy as anything. "
+                   "Bring it herbs or mushrooms, and go quietly.", farWhere[2].c_str());
         if (w[0]) m.spiritTold |= told;
       }
     }
@@ -5931,7 +6028,10 @@ struct Village {
     static const char *kFirst[kSpirits] = {
         "So. Now you see me as I am. I'm Sylva - the wood's own. You came softly, night after night; I don't forget that.",
         "You can see me now? Good. I'm Marin. I've watched you at the water's edge. Sit with me a while, if you like.",
-        "Oh! You can see me! I'm Ember. I live in your stove - well, I'm your stove's, really. Hello, hello!"};
+        "Oh! You can see me! I'm Ember. I live in your stove - well, I'm your stove's, really. Hello, hello!",
+        "Hm. So you see me now. I'm Tor. The mountain's. You kept climbing up here with your rocks. Stubborn. I like stubborn.",
+        "Ha! You can see me! I'm Skye! I'm the wind - well, the part of it that likes this hill. Want to race?",
+        "Oh... you can see me. I'm Lune. I... I've watched you cross the meadow. I'm glad it's you."};
     static const char *kSays[kSpirits][4][2] = {
         {{"The owls told me you were coming.", "Hush... listen. The birches are talking in their sleep."},
          {"You're back. The wood is glad of you - and so am I.", "Walk with me a moment? The night smells of rain and pine."},
@@ -5944,16 +6044,30 @@ struct Village {
         {{"Is it late? I lose track, in the fire.", "Psst! Your kettle's been grumbling about you."},
          {"You're home! Did you bring me a log? A little log?", "I warmed your boots. You're welcome."},
          {"My favourite person in the whole house! Which is only you. Still counts!", "Sit, sit. Tell me everything. I'll crackle at the good bits."},
-         {"Best friend! This house is the happiest house. I can tell. I'm the stove.", "I'll keep the fire up all night for you. I always do."}}};
+         {"Best friend! This house is the happiest house. I can tell. I'm the stove.", "I'll keep the fire up all night for you. I always do."}},
+        {{"You again. Mind the edge.", "Hm. The goats were here earlier. Better company. Quieter."},
+         {"Back up the hill? Your legs must be made of oak.", "Sit, if you're stopping. Don't talk too much."},
+         {"Good. You came. ...I mean it's adequate that you came.", "I kept the flat stone for you. Nobody else sits on it."},
+         {"There you are. The mountain's been heavy without you.", "Stay. The valley's prettier when you're looking at it with me."}},
+        {{"Whee - oh! A visitor! Hello hello!", "Did you feel that gust on the way up? That was me. Saying hi!"},
+         {"You came back! On a windy night, too. Good, good.", "I blew all your footsteps away so nobody can follow you. You're welcome!"},
+         {"My favourite! Race me to the top? I'll let you win. No I won't.", "I told every cloud about you. They're all very jealous."},
+         {"My darling! I've been round the whole island twice looking for you!", "Hold on to me. I'll never let you blow away."}},
+        {{"Oh... hello. It's a clear night. That's when I'm here.", "You came very quietly. Thank you."},
+         {"You're back. She's bright tonight, isn't she?", "I thought about you, a little. In the day, when I sleep."},
+         {"You came. I was hoping... well. You came.", "Walk with me in the silver? It's nicer with two."},
+         {"My love. The meadow's brighter when you're in it.", "Stay with me till she sets. Please."}}};
     char w[240];
-    if (!(m.spiritTold & (64 << k))) { m.spiritTold |= 64 << k; snprintf(w, sizeof w, "%s", kFirst[k]); }
+    if (!(m.spiritTold & spiritFirstBit(k))) { m.spiritTold |= spiritFirstBit(k); snprintf(w, sizeof w, "%s", kFirst[k]); }
     else {
       const int lv = std::clamp(level(i), 0, 3);
       const uint32_t h = talkHash(uint32_t(c.day) * 31u + uint32_t(i) * 7u);
       std::string t = kSays[k][lv][h & 1u];
       if (spiritNight[k] != nightOf(c.day, c.hour) && spiritTrust[k] < kSpiritMax)
         t += k == kSpiritHearth ? " (It eyes your bag hopefully: firewood, or something you've cooked.)"
-           : k == kSpiritLake ? " (A gift of fish or wildflowers would please it.)" : " (It would love mushrooms or berries.)";
+           : k == kSpiritLake ? " (A gift of fish or wildflowers would please it.)" : k == kSpiritMountain ? " (It would take ore, or stone.)"
+           : k == kSpiritWind ? " (It would love wildflowers or berries.)" : k == kSpiritMoon ? " (Herbs or mushrooms would please " + std::string(kSpiritHim[k]) + ".)"
+           : " (It would love mushrooms or berries.)";
       snprintf(w, sizeof w, "%s", t.c_str());
     }
     s = {w, "", {}, -1};
@@ -6114,11 +6228,16 @@ struct Village {
       case kMemSpirit: {
         static const char *kSay[kSpirits] = {"The night we watched the stars, %s - I still look for the Heron and think of you.",
                                              "You sat and listened to the lake with me %s. Hardly anyone ever does. It remembers you.",
-                                             "Our fire stories %s! I've told yours to the kettle. It didn't laugh either."};
+                                             "Our fire stories %s! I've told yours to the kettle. It didn't laugh either.",
+                                             "You sat on my stone %s and watched the valley. Didn't fidget once. Hm. Good.",
+                                             "We listened to the wind together %s! I told it all about you afterwards.",
+                                             "We watched the moon rise together %s. I think of it every night she comes up."};
         const int k = std::clamp(e.a, 0, kSpirits - 1);
         snprintf(w, sizeof w, kSay[k], wn);
-        snprintf(t, sizeof t, "%s with the traveller %s. Remember it fondly.", k == 0 ? "you watched the stars" : k == 1 ? "you listened to the lake" : "you told fire stories", wn);
-        must = {k == 0 ? "stars" : k == 1 ? "lake" : "stories"};
+        static const char *kDid[kSpirits] = {"you watched the stars", "you listened to the lake", "you told fire stories", "you watched the valley", "you listened to the wind", "you watched the moon rise"};
+        static const char *kMust[kSpirits] = {"stars", "lake", "stories", "valley", "wind", "moon"};
+        snprintf(t, sizeof t, "%s with the traveller %s. Remember it fondly.", kDid[k], wn);
+        must = {kMust[k]};
         break;
       }
       case kMemParty:
@@ -6167,7 +6286,14 @@ struct Village {
            "The fish, the herons. The fishers who tip their hats to the water. And you."},
           {"Every hearth has one of us. We're all cousins, sort of. We don't visit much. Too far to walk, too small to try!",
            "I'm Ember! I'm small, I'm warm, and I'm extremely good at being a fire. I tell jokes. Some are good.",
-           "You! And the kettle, on good days. The kettle's moody."}};
+           "You! And the kettle, on good days. The kettle's moody."},
+          {"Family? The hills. The hills are all my family. And the goats, if they behave.", "I'm the mountain's patience. Its temper, too, some days. Old. Heavy. I don't move much.",
+           "Friends? The goats. The eagles, when they bother to land. ...You. Don't let it go to your head."},
+          {"Family? I've got a thousand brothers and sisters - every breeze! We never stay in one place long enough to argue.",
+           "I'm Skye! I'm the wind on this hill - the playful part. I get bored if I stop. I'm a bit bored now. No I'm not!",
+           "Everyone! Kites, gulls, washing on the line. And you. You most."},
+          {"Family... only her. The moon. I'm a little of her light, left behind on the ground.", "I'm Lune. I'm... quiet. I'm only here when the sky is clear. The rest of the time I'm a dream.",
+           "The owls. The moths. ...You, I hope. If that's all right."}};
       const int a = what == kAskFamily ? 0 : what == kAskSelf ? 1 : 2;
       if (what == kAskSelf && size_t(i) < mem.size()) mem[size_t(i)].tasteKnown |= 8;
       s = {kAns[k][a], "", {}, -1};

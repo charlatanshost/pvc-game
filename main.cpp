@@ -955,7 +955,8 @@ int main(int argc, char **argv) {
   bool enchPage = false; int enchPg = 0, enchPick = -1;  // the spells menu's 0 page: enchanting (its page; the enchantment chosen, this frame)
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
   // gone for the night (you ran at it); the one out by you now (spiritK), where it is, within reach of E
-  bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99};
+  bool spiritOk[kSpirits] = {}; V3 spiritHome[kSpirits] = {}; int spiritGone[kSpirits] = {-99, -99, -99, -99, -99, -99};
+  float windT = 0.f;  // the tailwind spell: seconds left
   bool spiritOut = false, nearSpirit = false, spiritShown = false; int spiritK = -1; V3 spiritPos{};  // (spiritShown: as a person)
   std::vector<V3> fires;
   for (const SceneEntry &e : entries)
@@ -2754,6 +2755,57 @@ int main(int argc, char **argv) {
              std::hypot(sp.x - hm.x, sp.z - hm.z), village.spiritWhere.c_str());
     }
   }
+  if (crowd && terrain && crowd->groups() > 0) {  // the mountain and wind spirits: the top of Grey Crags and of Sunrise Hill (the highest standable ground within 70 m of each)
+    const V3 hm = crowd->group(0).home;
+    const char *kPoi[2] = {"grey crags", "sunrise hill"};
+    for (int j = 0; j < 2; ++j) {
+      const int sk = kSpiritMountain + j;
+      for (const Poi &po : pois) {
+        if (strcasecmp(po.name.c_str(), kPoi[j]) != 0) continue;
+        float bh = -1e9f; V3 at{};
+        for (float z = po.p.z - 70.f; z <= po.p.z + 70.f; z += 2.f)
+          for (float x = po.p.x - 70.f; x <= po.p.x + 70.f; x += 2.f) {
+            if (std::hypot(x - po.p.x, z - po.p.z) > 70.f) continue;
+            const float h = terrain->heightAt(x, z);
+            float sl = 0.f;  // (ground you can stand on: no steeper than 1 in 2 over 3 m each way)
+            for (int q = 0; q < 4; ++q) sl = std::max(sl, std::fabs(terrain->heightAt(x + (q == 0 ? 3.f : q == 1 ? -3.f : 0.f), z + (q == 2 ? 3.f : q == 3 ? -3.f : 0.f)) - h) / 3.f);
+            if (sl <= 0.5f && h > bh) { bh = h; at = V3{x, h, z}; }
+          }
+        if (bh > -1e8f) {
+          spiritHome[sk] = at; spiritOk[sk] = true;
+          village.farWhere[j] = "on the top of " + titleCase(po.name);
+          printf("%s spirit: %s, top at %.0f %.0f (%.0f m up), %.0f m from the green\n", j == 0 ? "Mountain" : "Wind", po.name.c_str(), at.x, at.z, at.y, std::hypot(at.x - hm.x, at.z - hm.z));
+        }
+      }
+    }
+  }
+  if (crowd && terrain && !forage.spots.empty() && crowd->groups() > 0) {  // the moon spirit's meadow: open, flat flowers 90-260 m from the first village, as far from any tree as can be (12 m at least), dry
+    const V3 hm = crowd->group(0).home;
+    std::vector<V3> trees;
+    for (const TerrainCell &c : terrain->hostCells)
+      if ((c.type == kObjPine || c.type == kObjOak || c.type == kObjBirch) && std::hypot(c.x - hm.x, c.z - hm.z) < 300.f) trees.push_back(V3{c.x, 0.f, c.z});
+    int best = -1; float bestT = 12.f;
+    for (size_t a = 0; a < forage.spots.size(); ++a) {
+      const ForageSpot &sa = forage.spots[a];
+      if (sa.kind != kItemFlowers) continue;
+      const float d = std::hypot(sa.x - hm.x, sa.z - hm.z);
+      if (d < 90.f || d > 320.f || terrain->heightAt(sa.x, sa.z) < terrain->waterLevel() + 2.f) continue;  // (up off the shore)
+      if (spiritOk[kSpiritForest] && std::hypot(sa.x - spiritHome[kSpiritForest].x, sa.z - spiritHome[kSpiritForest].z) < 60.f) continue;
+      const float sl = std::fabs(terrain->heightAt(sa.x + 3.f, sa.z) - terrain->heightAt(sa.x - 3.f, sa.z)) + std::fabs(terrain->heightAt(sa.x, sa.z + 3.f) - terrain->heightAt(sa.x, sa.z - 3.f));
+      if (sl > 0.8f) continue;
+      float nt = 1e9f;
+      for (const V3 &tr : trees) nt = std::min(nt, std::hypot(tr.x - sa.x, tr.z - sa.z));
+      bool clear = true;
+      for (const HousePlaced &h : world.houses) clear = clear && std::hypot(sa.x - h.center.x, sa.z - h.center.z) > 30.f;
+      if (clear && nt > bestT) { bestT = nt; best = int(a); }
+    }
+    if (best >= 0) {
+      const ForageSpot &sp = forage.spots[size_t(best)];
+      spiritHome[kSpiritMoon] = V3{sp.x, terrain->heightAt(sp.x, sp.z), sp.z}; spiritOk[kSpiritMoon] = true;
+      village.farWhere[2] = std::string("in the open meadow ") + compassWord(sp.x - hm.x, sp.z - hm.z) + " of the village";
+      printf("Moon spirit: meadow at %.0f %.0f (nearest tree %.0f m, %.0f m from the green), %s\n", sp.x, sp.z, bestT, std::hypot(sp.x - hm.x, sp.z - hm.z), village.farWhere[2].c_str());
+    }
+  }
   // the animals (creatures.hpp): homes from the land, the same on every run
   if (terrain && !(getenv("PVC_CREATURES") && !atoi(getenv("PVC_CREATURES")))) {  // PVC_CREATURES=0: none
     auto tc = std::chrono::steady_clock::now();
@@ -2997,7 +3049,7 @@ int main(int argc, char **argv) {
     for (int &w : p.wear) w = 0;
     for (int &sh : p.shape) sh = 0;
     p.facialHair = kFaceNone; p.hat = kHatNone; p.glasses = kGlassesNone; p.shoes = kShoeBare; p.scarf = false; p.age = 30.f; p.weight = 0.f; p.asMade = 0;
-    static const float kGlow[kSpirits] = {0.3f, 0.2f, 0.25f};  // (their skin and hair give a little light: wavefront.hpp squares the albedo for it)
+    static const float kGlow[kSpirits] = {0.3f, 0.2f, 0.25f, 0.22f, 0.25f, 0.35f};  // (their skin and hair give a little light: wavefront.hpp squares the albedo for it)
     p.glow = getenv("PVC_SPIRITGLOW") ? float(atof(getenv("PVC_SPIRITGLOW"))) : kGlow[k];
     if (k == kSpiritForest) {
       p.sex = 1.f; p.height = 1.86f; p.build = 0.8f; p.muscle = 0.3f;
@@ -3011,12 +3063,30 @@ int main(int argc, char **argv) {
       p.colors[kPartSkin] = V3{0.62f, 0.74f, 0.86f}; p.colors[kPartHair] = V3{0.78f, 0.84f, 0.9f}; p.colors[kPartEyes] = V3{0.2f, 0.45f, 0.75f};
       p.colors[kPartShirt] = V3{0.16f, 0.26f, 0.45f}; p.colors[kPartPants] = p.colors[kPartShirt];
       p.hairStyle = kHairLong; wear(kWHair, "long01"); wear(kWOutfit, "donitz_monk_robe"); ears("elvs_flap_ears_1", 0.5f);
-    } else {
+    } else if (k == kSpiritHearth) {
       p.sex = 1.f; p.height = 0.85f; p.build = 0.95f; p.muscle = 0.3f; p.weight = 0.25f;  // (a grown woman, a short one: no taller than the stove)
       p.colors[kPartSkin] = V3{0.86f, 0.46f, 0.24f}; p.colors[kPartHair] = V3{0.95f, 0.55f, 0.12f}; p.colors[kPartEyes] = V3{1.f, 0.75f, 0.2f};
       p.colors[kPartShirt] = V3{0.3f, 0.24f, 0.22f}; p.colors[kPartPants] = p.colors[kPartShirt];
       p.hairStyle = kHairShort; wear(kWHair, "cortu_strawberry_cloud_hair"); wear(kWOutfit, "wdg_mycenaean_tunic"); wear(kWBody, "culturalibre_faun_horns");
       ears("elvs_flap_ears_3", 0.7f);
+    }
+    if (k == kSpiritMountain) {  // huge, grey as granite, bearded, in a Norse tunic and boots
+      p.sex = 0.f; p.height = 2.f; p.build = 1.f; p.muscle = 0.85f; p.weight = 0.2f; p.age = 55.f;
+      p.colors[kPartSkin] = V3{0.5f, 0.52f, 0.55f}; p.colors[kPartHair] = V3{0.6f, 0.6f, 0.62f}; p.colors[kPartEyes] = V3{0.85f, 0.6f, 0.25f};
+      p.colors[kPartShirt] = V3{0.36f, 0.33f, 0.3f}; p.colors[kPartPants] = V3{0.27f, 0.25f, 0.23f}; p.colors[kPartShoes] = V3{0.24f, 0.19f, 0.15f};
+      p.hairStyle = kHairShort; p.shoes = kShoeBoot; p.facialHair = kFaceBeard;  // (the basic full beard, in his hair's grey)
+      wear(kWTop, "rehmanpolanski_viking_tunic"); wear(kWBottom, "rehmanpolanski_viking_pants"); wear(kWShoes, "rehmanpolanski_viking_boots");
+    } else if (k == kSpiritWind) {  // slight, pale as the sky, white-haired, with dragonfly wings
+      p.sex = 1.f; p.height = 1.72f; p.build = 0.7f; p.muscle = 0.3f;
+      p.colors[kPartSkin] = V3{0.8f, 0.88f, 0.95f}; p.colors[kPartHair] = V3{0.95f, 0.97f, 1.f}; p.colors[kPartEyes] = V3{0.55f, 0.8f, 0.95f};
+      p.colors[kPartShirt] = V3{0.72f, 0.84f, 0.95f}; p.bottom = kBottomDress; p.colors[kPartPants] = p.colors[kPartShirt];
+      p.hairStyle = kHairLong; wear(kWHair, "punkduck_alpha7_long"); wear(kWOutfit, "elvs_goddess_dress3"); wear(kWBody, "elvs_static_wings1_dragonfly");
+      ears("elvs_flap_ears_1", 0.6f);
+    } else if (k == kSpiritMoon) {  // silver-skinned, night-haired, in a dark kimono
+      p.sex = 0.f; p.height = 1.83f; p.build = 0.75f; p.muscle = 0.35f;
+      p.colors[kPartSkin] = V3{0.84f, 0.85f, 0.92f}; p.colors[kPartHair] = V3{0.08f, 0.08f, 0.15f}; p.colors[kPartEyes] = V3{0.75f, 0.78f, 0.95f};
+      p.colors[kPartShirt] = V3{0.12f, 0.14f, 0.3f}; p.colors[kPartPants] = p.colors[kPartShirt];
+      p.hairStyle = kHairLong; wear(kWHair, "long01"); wear(kWOutfit, "mindfront_kimono"); ears("elvs_flap_ears_2", 0.5f);
     }
     return p;
   };
@@ -3048,8 +3118,10 @@ int main(int argc, char **argv) {
     std::vector<std::pair<int, int>> order;  // (k: a child's index; -1 - k: a newcomer's)
     for (size_t k = 0; k < village.children.size(); ++k) if (village.children[k].npc < 0 && childWalkDay(village.children[k]) <= day) order.push_back({childWalkDay(village.children[k]), int(k)});
     for (size_t k = 0; k < village.newcomers.size(); ++k) if (village.newcomers[k].npc < 0 && village.newcomers[k].day <= day) order.push_back({village.newcomers[k].day, -1 - int(k)});
-    if (village.spiritJoin >= 0 && village.spiritJoin <= day)  // the spirits, the day your magic woke: after the others that day
-      for (int k = 0; k < kSpirits; ++k) if (village.spiritNpc[k] < 0) order.push_back({village.spiritJoin, -100000 - k});
+    for (int k = 0; k < kSpirits; ++k) {  // the spirits, the day your magic woke (the later three: the day they came): after the others that day
+      const int jd = k < kSpiritsOld ? village.spiritJoin : village.spiritJoin2;
+      if (jd >= 0 && jd <= day && village.spiritNpc[k] < 0) order.push_back({jd, -100000 - k});
+    }
     std::stable_sort(order.begin(), order.end(), [](const std::pair<int, int> &a, const std::pair<int, int> &b) { return a.first < b.first || (a.first == b.first && a.second >= 0 && b.second < 0); });
     for (const auto &[jd, k] : order) {
       if (k <= -100000) {  // a spirit: no house, no family, no day of its own (shown at night, at its place)
@@ -4171,6 +4243,8 @@ int main(int argc, char **argv) {
     static const bool autoRun = getenv("PVC_AUTOWALK") && atoi(getenv("PVC_AUTOWALK")) == 2;  // test: hold Shift+W
     float moveSpeed = openWorld ? (shiftDown || autoRun ? (fly ? 40.f : 12.f) : 5.f) : 5.f;
     if (!fly && village.fleetDay == day) moveSpeed *= 1.4f;  // the fleetfoot tonic
+    if (!fly && windT > 0.f) moveSpeed *= kTailwind;           // the tailwind spell
+    if (!fly && village.windFriend()) moveSpeed *= 1.15f;      // the wind spirit's friend
     float sp = moveSpeed * dt;
     // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
     auto submitTick = [&](bool early) {
@@ -4194,7 +4268,8 @@ int main(int argc, char **argv) {
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
       if (village.featherDay == day) { in.jumpV = 11.f; in.gravity = 9.f; }  // the featherleaf draught: high, and down like a leaf
-      if (floatT > 0.f) { in.jumpV = 9.f; in.gravity = 2.2f; floatT = std::max(0.f, floatT - in.dt); }  // the float spell: up, and down slow as thistledown
+      if (floatT > 0.f) { in.jumpV = 9.f; in.gravity = 2.2f; floatT = std::max(0.f, floatT - in.dt); }
+      windT = std::max(0.f, windT - in.dt);  // the float spell: up, and down slow as thistledown
       jumpPressed = false;
       gameTick(gameQ, gameDev, in);
       tickEv = gameQ.memcpy(gameNext, gameDev, sizeof(GameState));
@@ -4258,7 +4333,7 @@ int main(int argc, char **argv) {
               const int sk = ln == 1 ? kSpiritForest : kSpiritLake;
               if (spiritOk[sk]) {
                 const V3 me = gameHost->pos, d = spiritHome[sk] - me;
-                static const char *kSeen[kSpirits] = {"A GREEN-GOLD LIGHT AMONG THE TREES", "A MOON-BLUE SHIMMER ON THE WATER", ""};
+                static const char *kSeen[kSpirits] = {"A GREEN-GOLD LIGHT AMONG THE TREES", "A MOON-BLUE SHIMMER ON THE WATER", "", "", "", ""};
                 l = std::string("THE TELESCOPE TURNS ON ITS OWN - ") + kSeen[sk] + ", " + std::to_string(int(std::hypot(d.x, d.z) / 10.f + 0.5f) * 10) + " M " + compassWord(d.x, d.z);
                 for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
               }
@@ -4395,6 +4470,20 @@ int main(int argc, char **argv) {
               else if (w.shape == 19) w.amt = 0.f;
               else if (w.shape == 17 && seasonOf(day) == kWinter) w.sown = float(day);  // fallow: sown again as spring comes
             workDay = day;
+            if (village.moonFriend() && crowd) {  // the moon spirit's friend: a dream of what someone you know would love (one you didn't know yet)
+              const VillageCtx vc = villageCtx();
+              std::vector<int> who;
+              for (int i = 0; i < crowd->count() && size_t(i) < village.mem.size(); ++i)
+                if (village.mem[size_t(i)].talks > 0 && !village.mem[size_t(i)].likeKnown && !village.passed(i) && village.spiritAt(i) < 0 && !village.young(vc, i)) who.push_back(i);
+              if (!who.empty()) {
+                const int i = who[pcg(uint32_t(day) * 2654435761u) % who.size()];
+                village.mem[size_t(i)].likeKnown = 1;
+                std::string m = std::string("YOU DREAMED OF ") + crowd->name(i) + ": THEY'D LOVE A " + kErrandItems[Village::likes(vc, i)][0];
+                for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+                say(m, 5.f);
+                if (getenv("PVC_TALKLOG")) printf("moon dream: %s\n", m.c_str());
+              }
+            }
           }
         }
         uploadItems(gameHost->pos, &cam);
@@ -4640,6 +4729,7 @@ int main(int argc, char **argv) {
       float bestD = 1e9f;
       for (int k = 0; k < kSpirits; ++k) {  // (the nearest one out: only one can be close at a time)
         if (!spiritOk[k] || !village.magicAwake() || !spiritHour(hour) || spiritGone[k] == night) continue;
+        if ((k == kSpiritWind && weather < 2) || (k == kSpiritMoon && (weather > 1 || rain > 0.f))) continue;  // (the wind on blowy nights, the moon on clear ones)
         const float d = std::hypot(me.x - spiritHome[k].x, me.z - spiritHome[k].z);
         if (d < (k == kSpiritHearth ? 6.f : 45.f) && d < bestD) { bestD = d; spiritK = k; }  // (only those with the magic see them, and close: they keep to their places)
       }
@@ -4659,7 +4749,9 @@ int main(int argc, char **argv) {
         if (k != kSpiritHearth && village.spiritTrust[k] < 2 && (shiftDown || autoRun) && sp > 4.f && bestD < 15.f) {  // (running: Shift, and going)
           spiritGone[k] = night; spiritOut = false; spiritK = -1; if (getenv("PVC_TALKLOG")) printf("spirit %d fled: speed %.1f at %.1f m, frame %d, you %.1f %.1f %.1f\n", k, sp, bestD, frames, me.x, me.y, me.z);
           say(k == kSpiritLake ? "THE SHIMMER SINKS INTO THE WATER - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY"
-                               : "THE LIGHT WINKS OUT - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY", 4.f);
+              : k == kSpiritWind ? "THE LIGHT WHIRLS AWAY ON THE WIND, LAUGHING - TOO FAST! TRY AGAIN ANOTHER BLOWY NIGHT"
+              : k == kSpiritMountain ? "THE LIGHT ON THE SUMMIT GOES OUT - IT DOESN'T CARE FOR HASTE. TRY AGAIN TOMORROW NIGHT"
+                                     : "THE LIGHT WINKS OUT - YOU CAME ON TOO FAST. TRY AGAIN TOMORROW NIGHT, SOFTLY", 4.f);
         } else
           nearSpirit = std::hypot(me.x - spiritPos.x, me.z - spiritPos.z) < (k == kSpiritLake ? 5.f : k == kSpiritHearth ? 2.4f : 3.2f);
       }
@@ -4667,6 +4759,7 @@ int main(int argc, char **argv) {
       if (crowd) {  // the spirits as people (villagers at the end of the list from the day your magic woke): once one
                     // trusts you it shows itself at its place, its light at its breast; you talk to it as to anyone
         if (village.magicAwake() && village.spiritJoin < 0) { village.spiritJoin = day; syncKids(false); }
+        if (village.magicAwake() && village.spiritJoin2 < 0) { village.spiritJoin2 = day; syncKids(false); }  // (the later three: now, after everyone already here)
         for (int k = 0; k < kSpirits; ++k) {
           const int i = village.spiritNpc[k];
           if (i < 0 || i >= crowd->count()) continue;
@@ -5157,6 +5250,7 @@ int main(int argc, char **argv) {
                 if (talkLog) printf("bridge: lent a hand, stage %d work %.2f, helped %d\n", village.projStage, village.projWork, village.life.projHelp);
               }
             } else if ((chopT += dt * (village.isEnchanted(isMined(forage.spots[size_t(chopSpot)].kind) ? kEnchPick : kEnchAxe) ? 2.f : 1.f)
+                                    * (village.mountainFriend() && isMined(forage.spots[size_t(chopSpot)].kind) ? 2.f : 1.f)  // (the mountain's friend)
                                     * (village.hasIron(isMined(forage.spots[size_t(chopSpot)].kind) ? kIronPick : kIronAxe) ? kIronSpeed : 1.f)) >= kChopTime && isMined(forage.spots[size_t(chopSpot)].kind)) {  // (an enchanted pick or axe: twice as fast)  // an outcrop: a chunk of stone, a lump of ore
               const int it = forage.spots[size_t(chopSpot)].kind;
               forage.picked[size_t(chopSpot)] = day;
@@ -5570,6 +5664,13 @@ int main(int argc, char **argv) {
             int res = village.canCast(k, day);
             int regrown = 0;
             if (res == 0 && k == kSpellGrow && !(regrown = forage.regrowNear(me.x, me.z, 30.f, day))) res = 3;
+            if (res == 0 && k == kSpellUnearth && !(regrown = forage.regrowNear(me.x, me.z, 40.f, day, true))) res = 3;
+            int dreamers = 0;
+            if (res == 0 && k == kSpellDream && crowd) {
+              for (int i = 0; i < crowd->count(); ++i)
+                if (!village.passed(i) && !crowd->body(i).hidden && village.spiritAt(i) < 0 && std::hypot(crowd->body(i).pos.x - me.x, crowd->body(i).pos.z - me.z) < kDreamRange) ++dreamers;
+              if (!dreamers) res = 4;
+            }
             int target = -1;  // charm, prank: the nearest villager within 8 m
             if (res == 0 && (k == kSpellCharm || k == kSpellPrank) && crowd) {
               float bd = 8.f;
@@ -5683,6 +5784,22 @@ int main(int argc, char **argv) {
                 m = "YOU CALL " + nm + "'S NAME ON THE WIND - " + nm + " LOOKS UP, AND COMES";
                 if (talkLog) printf("call %s\n", nm.c_str());
                 reacted = true;
+              } else if (k == kSpellUnearth) {
+                m = "THE GROUND RUMBLES SOFTLY - " + std::to_string(regrown) + (regrown == 1 ? " DUG ROCK IS WHOLE AGAIN" : " DUG ROCKS ARE WHOLE AGAIN");
+              } else if (k == kSpellTailwind) {
+                windT = kTailwindSecs;
+                m = "A GUST GATHERS AT YOUR BACK - RUN!";
+              } else if (k == kSpellDream) {  // those near you (not spirits) wake happy tomorrow
+                const int wake = hour < 6.f ? day : day + 1;
+                village.dreamDay.resize(size_t(crowd->count()), -1);
+                std::string first;
+                for (int i = 0; i < crowd->count(); ++i)
+                  if (!village.passed(i) && !crowd->body(i).hidden && village.spiritAt(i) < 0 && std::hypot(crowd->body(i).pos.x - me.x, crowd->body(i).pos.z - me.z) < kDreamRange) {
+                    village.dreamDay[size_t(i)] = wake;
+                    if (first.empty()) first = crowd->name(i);
+                  }
+                m = "SILVER DUST DRIFTS FROM YOUR HANDS - " + (dreamers == 1 ? first + " WILL DREAM SWEETLY TONIGHT" : std::to_string(dreamers) + " NEARBY WILL DREAM SWEETLY TONIGHT");
+                if (talkLog) printf("sweet dreams: %d, waking day %d\n", dreamers, wake);
               } else if (k == kSpellFloat) {
                 floatT = kFloatSecs; jumpPressed = true;
                 m = "YOU FEEL LIGHT AS THISTLEDOWN - JUMP, AND DRIFT";
@@ -5724,7 +5841,8 @@ int main(int argc, char **argv) {
                      : res == 4 ? (k == kSpellCall ? "NOBODY THERE TO CALL - FACE THE ONE YOU WANT" : "NOBODY NEAR ENOUGH TO CAST IT ON")
                      : res == 7 ? std::string(crowd->name(target)) + " IS RIGHT BESIDE YOU ALREADY"
                      : res == 8 ? (callWho >= 0 ? std::string("SOMEONE IS ON THEIR WAY TO YOU ALREADY") : std::string(crowd->name(target)) + " HEARS YOU, BUT CAN'T COME JUST NOW")
-                     : res == 5 ? "YOU HAVE NO HOME TO GO TO YET" : res == 6 ? "YOUR BAG IS FULL OF FLOWERS ALREADY" : "NOTHING PICKED NEAR HERE TO GROW BACK";
+                     : res == 5 ? "YOU HAVE NO HOME TO GO TO YET" : res == 6 ? "YOUR BAG IS FULL OF FLOWERS ALREADY"
+                     : k == kSpellUnearth ? "NOTHING DUG NEAR HERE TO MEND" : "NOTHING PICKED NEAR HERE TO GROW BACK";
             if (m.find(" says: \"") == std::string::npos) for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.5f);
             if (talkLog) printf("spell %d: %d power %d %s\n", k, res, village.power, m.c_str());
@@ -6217,7 +6335,10 @@ int main(int argc, char **argv) {
           if (const int sk = village.spiritAt(talkNpc); sk >= 0) {  // a spirit: who it is, for the model (no age, no village)
             static const char *kWho[kSpirits] = {"the spirit of the forest, ancient, dreamy and gentle, an antlered woman with moth wings who speaks of trees, owls and deer",
                                                  "the spirit of the lake, ancient, wise and calm, a pale man who stands on the water and speaks of depths, fish and weather",
-                                                 "the spirit of the traveller's own hearth, small, warm and full of jokes, who lives in their stove"};
+                                                 "the spirit of the traveller's own hearth, small, warm and full of jokes, who lives in their stove",
+                                                 "the spirit of the mountain, ancient, gruff and few-worded but kind underneath, a huge grey-skinned bearded man who speaks of rock, snow, goats and the valley below",
+                                                 "the spirit of the wind on the hill, playful, restless and full of mischief, a slight white-haired woman with dragonfly wings who speaks of gusts, clouds, kites and far places",
+                                                 "the spirit of the moon, shy, gentle and a little lonely, a silver-skinned man who walks the meadow on clear nights and speaks of moonlight, dreams, moths and owls"};
             ti.spirit = kWho[sk]; ti.trait = kWho[sk];
           }
           ti.goingHome = crowd->brain(talkNpc).phase == kNpcGoingHome;
@@ -7208,7 +7329,7 @@ int main(int argc, char **argv) {
         if (spiritOut && kNpcLanterns >= 3) {  // a spirit: a soft light, brighter as it trusts you, breathing (forest green-gold, lake moon-blue, hearth ember)
           PointLight &L = now[kNpcLanterns - 3];
           const float tr = float(village.spiritTrust[spiritK]) / float(kSpiritMax);
-          static const V3 kCol[kSpirits] = {V3{0.65f, 1.f, 0.45f}, V3{0.3f, 0.6f, 1.f}, V3{1.f, 0.5f, 0.18f}};
+          static const V3 kCol[kSpirits] = {V3{0.65f, 1.f, 0.45f}, V3{0.3f, 0.6f, 1.f}, V3{1.f, 0.5f, 0.18f}, V3{1.f, 0.82f, 0.5f}, V3{0.7f, 0.95f, 1.f}, V3{0.75f, 0.75f, 1.f}};
           L.pos = spiritPos; L.postY = L.pos.y; L.radius = spiritK == kSpiritHearth ? 0.08f : 0.2f;
           L.emit = kCol[spiritK] * ((spiritShown ? 0.45f : 1.f) * (45.f + 55.f * tr) * (spiritK == kSpiritHearth ? 0.4f + 0.12f * std::sin(tAnim * 7.3f) * std::sin(tAnim * 3.1f) : 0.85f + 0.15f * std::sin(tAnim * 2.2f)));
         }
@@ -8381,9 +8502,10 @@ int main(int argc, char **argv) {
             lines.push_back(pages > 1 ? "9  MORE    0  BACK TO COOKING" : "0  BACK TO COOKING"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && nearSpirit && !charmOpen && !spellOpen && !cookOpen &&
                      (spiritK != kSpiritHearth || village.spiritNight[kSpiritHearth] != nightOf(day, hour))) {  // a spirit, within reach (the hearth's: until you've been tonight, then the stove cooks)
-            static const char *kNew[kSpirits] = {"E  APPROACH THE LIGHT", "E  APPROACH THE SHIMMER", "E  LOOK INTO THE FIRE"};
-            static const char *kKnown[kSpirits] = {"E  SPEAK WITH THE FOREST SPIRIT", "E  SPEAK WITH THE LAKE SPIRIT", "E  SPEAK WITH THE HEARTH SPIRIT"};
-            static const unsigned kCol[kSpirits] = {0xc8ffb0, 0xb0d8ff, 0xffc890};
+            static const char *kNew[kSpirits] = {"E  APPROACH THE LIGHT", "E  APPROACH THE SHIMMER", "E  LOOK INTO THE FIRE", "E  APPROACH THE LIGHT", "E  APPROACH THE WHIRLING LIGHT", "E  APPROACH THE SILVER LIGHT"};
+            static const char *kKnown[kSpirits] = {"E  SPEAK WITH THE FOREST SPIRIT", "E  SPEAK WITH THE LAKE SPIRIT", "E  SPEAK WITH THE HEARTH SPIRIT",
+                                                   "E  SPEAK WITH THE MOUNTAIN SPIRIT", "E  SPEAK WITH THE WIND SPIRIT", "E  SPEAK WITH THE MOON SPIRIT"};
+            static const unsigned kCol[kSpirits] = {0xc8ffb0, 0xb0d8ff, 0xffc890, 0xffe0a8, 0xc8f4ff, 0xd0d0ff};
             lines.push_back(village.spiritTrust[spiritK] == 0 ? kNew[spiritK] : kKnown[spiritK]); cols.push_back(kCol[spiritK]);
           } else if (talkNpc < 0 && spellOpen && enchPage) {  // enchanting: what each binds into what, and the charm it takes
             village.refill(day);

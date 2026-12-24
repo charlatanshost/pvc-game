@@ -2763,6 +2763,32 @@ int main() {
       o.bag[size_t(kItemFirewood)] = 1;
       CHECK(o.visitSpirit(kSpiritHearth, 15, l) == 2 && o.powerMax() == kPowerMax + 2);
       CHECK(o.canCast(kSpellLight, 30) == 0 && o.power == kPowerMax + 2);  // (a new day: back to the bigger power)
+      // the mountain, the wind and the moon: their likes, a spell at 2, a gift at 3, a friend's perk at 4
+      {
+        struct { int k, like, spell, gift, gn; } kNew[3] = {{kSpiritMountain, kItemStone, kSpellUnearth, kItemOre, 3},
+                                                           {kSpiritWind, kItemFlowers, kSpellTailwind, potionItem(kPotFeather), 2},
+                                                           {kSpiritMoon, kItemHerbs, kSpellDream, potionItem(kPotMoon), 2}};
+        for (auto &t : kNew) {
+          Village s = o; s.bag.assign(size_t(kItemKinds), 0);
+          CHECK(s.visitSpirit(t.k, 20, l) == 1);  // (nothing it likes)
+          s.bag[size_t(t.like)] = kSpiritMax;
+          for (int n = 1; n <= kSpiritMax; ++n) {
+            const int had = s.have(t.gift);
+            CHECK(s.visitSpirit(t.k, 20 + n, l) == 2 && s.spiritTrust[t.k] == n);
+            printf("  %s %d: %s\n", kSpiritName[t.k], n, l.c_str());
+            if (n == 1) CHECK(!s.spellKnown(t.spell));
+            if (n == 2) CHECK(s.spellKnown(t.spell));
+            if (n == 3) CHECK(s.have(t.gift) == had + t.gn);
+          }
+          CHECK(s.mountainFriend() == (t.k == kSpiritMountain) && s.windFriend() == (t.k == kSpiritWind) && s.moonFriend() == (t.k == kSpiritMoon));
+        }
+        // the told bits: the old three keep theirs, the new three have their own, none shared
+        uint32_t all = 0;
+        for (int k = 0; k < kSpirits; ++k) {
+          const uint32_t b3[3] = {spiritToldBit(k), spiritMarvBit(k), spiritFirstBit(k)};
+          for (uint32_t bb : b3) { CHECK(bb && !(all & bb) && bb <= uint32_t(kSpiritToldMax)); all |= bb; }
+        }
+      }
       // the stories, one at a time: forest, then the lake (where it is), then the hearth once you've a home
       Village q = v; q.brewed = 1; q.spiritWhere = "in the woods north of the village"; q.lakeWhere = "south-east of the village"; q.homeDay = -1;
       pc2.traits.assign(pc2.names.size(), kTraitCurious);
