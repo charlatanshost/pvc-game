@@ -31,7 +31,8 @@ enum ItemUse { kUseNone, kUseHammer, kUseMusic, kUseMagic, kUseRacket, kUseBag, 
                kUseGather, kUseBow, kUseMelee, kUseMagicHat, kNumUse };
 // what each does, shown under its row in the customizer (empty: nothing yet)
 static const char *kUseWhat[kNumUse] = {"", "BUILDS AND HELPS FASTER - I: HAMMER AWAY", "I: PLAY MUSIC - VILLAGERS DANCE", "SPELLS COST LESS - I: YOUR SPELLS",
-                                        "", "A BIGGER BAG: 12 OF EACH", "AN EXTRA DISH EVERY OTHER COOK", "", "", "FISH BITE SOONER", "PICKS TWO NOW AND THEN", "", "",
+                                        "TENNIS: TALK TO A FRIEND, PLAY TENNIS", "A BIGGER BAG: 12 OF EACH", "AN EXTRA DISH EVERY OTHER COOK",
+                                        "I: TEND THE SICK - NO HERBS NEEDED", "DIVE IN THE LAKE: C DOWN, E SEARCHES THE BED", "FISH BITE SOONER", "PICKS TWO NOW AND THEN", "", "",
                                         "ONE MORE SPELL A DAY"};
 inline int itemUse(int slot, const std::string &n) {
   auto has = [&](const char *k) { return n.find(k) != std::string::npos; };

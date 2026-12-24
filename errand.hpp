@@ -303,7 +303,8 @@ constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without
 constexpr int kBagMax = 9;                       // of each kind (Village::bagMax: more with a bag carried)
 constexpr int kBagBig = 12;                      // ... with one (a handbag, a shopping bag, a suitcase: main.cpp's gear)
 // What you have on that helps (Village::gear, set by main.cpp from the items worn: wardrobe.hpp itemUse)
-enum { kGearBag = 1, kGearCook = 2, kGearSceptre = 4, kGearMagicHat = 8, kGearHammer = 16, kGearFish = 32, kGearGloves = 64 };
+enum { kGearBag = 1, kGearCook = 2, kGearSceptre = 4, kGearMagicHat = 8, kGearHammer = 16, kGearFish = 32, kGearGloves = 64,
+       kGearRacket = 128, kGearHealer = 256, kGearDive = 512, kGearRig = 1024 };  // (racket: catch is tennis; healer: tend the sick; dive: goggles or the rig; rig: no need to come up for air)
 constexpr int kChestMax = 99;                    // the chest at home: of each kind
 constexpr int kFriendLent = 5;                    // lending a worker a hand (once a day each)
 constexpr float kLendTime = 15.f;                // seconds of work beside them
@@ -329,7 +330,8 @@ static const char *kErrandItems[][2] = {  // what, and the word a reply must con
     {"sack of flour", "flour"},
     {"plate of griddle cakes", "cakes"}, {"pumpkin pie", "pumpkin pie"}, {"apple turnover", "turnover"}, {"fish pie", "fish pie"},
     {"herb flatbread", "flatbread"},
-    {"love potion", "love potion"}};
+    {"love potion", "love potion"},
+    {"pearl", "pearl"}};
 constexpr int kErrandItemCount = 8;  // given, lent and lost: the first 8
 constexpr int kItemHerbs = 8, kItemMushrooms = 9, kItemFlowers = 10, kItemBerries = 11;  // 8-11 grow wild
 constexpr int kItemFish = 12, kItemVegetables = 13, kItemFirewood = 14;   // 12-14 from villagers' work
@@ -344,7 +346,8 @@ constexpr int kItemPotion2 = 37;                                          // 37-
 constexpr int kItemFlour = 43;                                            // 43 ground at the tinker's mill (E at its door, once a day)
 constexpr int kItemDish2 = 44;                                            // 44-48: the dishes made with flour (recipes kDishBase on)
 constexpr int kItemPotion3 = 49;                                          // 49: the brews from kPotLove on
-constexpr int kItemKinds = 50;
+constexpr int kItemPearl = 50;                                            // 50 found diving on the lake bed (main.cpp)
+constexpr int kItemKinds = 51;
 // Brew k's item, and the brew an item is (-1: not one): the first 8 at kItemPotion, the rest at kItemPotion2.
 static inline int potionItem(int k) { return k < kPotYouth ? kItemPotion + k : k < kPotLove ? kItemPotion2 + (k - kPotYouth) : kItemPotion3 + (k - kPotLove); }
 static inline int potionOf(int item) {
@@ -1328,6 +1331,7 @@ struct Village {
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
   int gear = 0;      // kGear: what you have on that helps (main.cpp sets it each frame; not saved)
+  int tended = 0;    // the sick you've tended this session
   int cookN = 0;     // dishes cooked this session (an apron or a chef's hat: an extra one every other)
   int bagMax() const { return gear & kGearBag ? kBagBig : kBagMax; }
   int spellCost(int k) const { return kSpellCost[k] - (gear & kGearSceptre && kSpellCost[k] > 1 ? 1 : 0); }  // (a sceptre: the dear ones cheaper)
@@ -2094,6 +2098,29 @@ struct Village {
   int job(int i) const { return size_t(i) < jobs.size() ? jobs[size_t(i)] : kJobNone; }
   // Is villager i ill (stays by the door, moves slowly)?
   bool ailing(int i) const { return size_t(i) < needs.size() && needs[size_t(i)].kind == kNeedSick; }
+  // You tend villager i (a stethoscope, a head mirror or a plague doctor's mask on: main.cpp's I). The sick are
+  // better for it, as for herbs (a favor, their errand done); the well say so. false: nothing to tend
+  bool tend(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (!(gear & kGearHealer) || size_t(i) >= mem.size() || passed(i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (!ailing(i)) {
+      s = {mood(c, i).kind == kMoodTired ? "Just tired, that's all. A good night's sleep will see to it - but thank you for asking."
+                                         : "Me? Fit as a fiddle! But it's kind of you to ask.", "", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    const int tr = c.traitOf(i) % 10;
+    s = {tr == kTraitGrumpy ? "Hmph. You listened, you poked, you told me to rest and drink something hot. ...I do feel better. Thank you."
+         : tr == kTraitShy ? "Oh - thank you. I didn't like to make a fuss. I feel better already, knowing what it is."
+                           : "You know your way round a sickbed! Rest, warm broth, open the window - I feel better already. Thank you!", "", {}, -1};
+    s.writtenOnly = true;
+    if (errand.kind != kErrNone && errand.giver == i) finish(i);  // their errand, done another way
+    else { needs[size_t(i)] = NpcNeed{}; ++favors; ++m.helped; m.friendship = std::min(100, m.friendship + kFriendHelp); lastHelped_ = i; }
+    remember(i, kMemHelp, c.day);
+    addLift(i, float(c.day) * 24.f + c.hour, 10, kMoodHappy);
+    ++tended;
+    return true;
+  }
   // A visit going on today: villager a spends the day with b.
   bool meeting(int day, int &a, int &b) const {
     if (meetDay != day || meetA < 0 || meetB < 0) return false;
@@ -3101,6 +3128,11 @@ struct Village {
                                      : "A %s? How pretty. I'll keep it somewhere safe. Thank you.", what);
       snprintf(t, sizeof t, "the traveller gives you a %s, a little hedge magic they made; %s", what,
                mt > 0 ? "you love magic: be thrilled." : mt < 0 ? "you are wary of magic: thank them stiffly." : "thank them, charmed.");
+    } else if (item == kItemPearl) {  // from the lake bed: a treasure to anyone
+      df = kFriendCraft;
+      snprintf(w, sizeof w, "%s", i == sweet ? "A pearl? From the lake, for me? Oh... I'll keep it forever. I mean it."
+                                             : "A pearl! From the lake? I've never held one before. It's beautiful - thank you!");
+      snprintf(t, sizeof t, "the traveller gives you a pearl they dived for in the lake. Be amazed and thank them warmly.");
     } else if (isCraft(item)) {  // made by hand: everyone likes that too
       df = kFriendCraft;
       snprintf(w, sizeof w, "A %s? Did you make this yourself? I'll treasure it. Thank you!", what);
@@ -3124,7 +3156,7 @@ struct Village {
     }
     s = {w, t, {word}, -1};
     s.writtenOnly = true;
-    if (m.giftDay != c.day && (isDish(item) || isCraft(item) || isPotion(item) || item == likes(c, i))) remember(i, kMemGift, c.day, item);  // (one to treasure)
+    if (m.giftDay != c.day && (isDish(item) || isCraft(item) || isPotion(item) || item == kItemPearl || item == likes(c, i))) remember(i, kMemGift, c.day, item);  // (one to treasure)
     m.friendship = std::min(100, std::max(0, m.friendship + df));
     m.giftDay = c.day;
     return true;
@@ -4226,6 +4258,7 @@ struct Village {
   const char *socName(const VillageCtx &c, int i, int act) const {
     if (act == kSocRomance) return romanceName(i);
     if (act == kSocPicnic && c.spiritOf(i) >= 0) return kSpiritAct[c.spiritOf(i)];
+    if (act == kSocCatch && (gear & kGearRacket)) return "PLAY TENNIS";  // (a racket in your hand: catch becomes tennis)
     return kSocName[std::clamp(act, 0, kSocKinds - 1)];
   }
   const char *romanceName(int i) const {

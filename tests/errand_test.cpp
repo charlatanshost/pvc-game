@@ -440,6 +440,19 @@ int main() {
     v.gear = kGearSceptre; CHECK(v.spellCost(dear) == kSpellCost[dear] - 1 && v.spellCost(0) == kSpellCost[0]);
     const int pm = v.powerMax(); v.gear = kGearMagicHat; CHECK(v.powerMax() == pm + 1);
   }
+  {  // a healer's things (stage 2): tend the sick without herbs; the well say so; tennis with a racket; a pearl's a treasure
+    Village v; v.resize(4); v.needDay = 0; c.day = 0; TalkSpecial s;
+    v.needs[2] = NpcNeed{kNeedSick, -1, 0, 0, 0}; v.mem[2].talks = 1;
+    CHECK(!v.tend(c, 2, s));  // no healer's things on
+    v.gear = kGearHealer; const int f0 = v.mem[2].friendship, fav = v.favors;
+    CHECK(v.tend(c, 2, s)); CHECK(say("Ida", s));
+    CHECK(!v.ailing(2) && v.needs[2].kind == kNeedNone && v.mem[2].friendship == f0 + kFriendHelp && v.favors == fav + 1 && v.tended == 1);
+    v.mem[1].talks = 1; const int f1 = v.mem[1].friendship;
+    CHECK(v.tend(c, 1, s)); CHECK(say("Bram", s)); CHECK(v.mem[1].friendship == f1 && v.tended == 1);  // well: no cure to give
+    CHECK(std::string(v.socName(c, 1, kSocCatch)) != "PLAY TENNIS");
+    v.gear = kGearRacket; CHECK(std::string(v.socName(c, 1, kSocCatch)) == "PLAY TENNIS");
+    v.bag[kItemPearl] = 1; CHECK(v.give(c, 1, kItemPearl, s)); CHECK(say("Bram", s)); CHECK(s.written.find("pearl") != std::string::npos);
+  }
   {  // cooking: a full bag refuses, a dish is a gift everyone likes, and meets a meal need given directly
     Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
     v.bag[kItemMushrooms] = 2; v.bag[kItemVegetables] = 2; v.bag[kItemDish] = kBagMax;

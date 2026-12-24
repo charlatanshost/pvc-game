@@ -29,7 +29,11 @@ struct GameInput {
   float speed;                      // walk (or fly) speed, m/s
   V3 spawn;                         // where a fall out of the world respawns the player
   float jumpV = 7.f, gravity = 18.f;  // a jump's speed up (m/s), and the fall (m/s^2): the featherleaf draught's lighter
+  // deep water (feet kSwimDepth under the surface): swim 1 floats you, head out; 2 dives (goggles or a diving rig:
+  // up and down move you through the water, and you hang where you stop)
+  float water = -1e30f; int swim = 0;
 };
+constexpr float kSwimDepth = 1.25f;  // (the feet this far under: chest deep, swimming)
 
 
 constexpr float kEyeHeight = 1.5f, kBodyRadius = 0.3f;
@@ -115,8 +119,15 @@ static inline void stepPlayer(GameState &g, const GameInput &in) {
     float dv = tv - v, mx = accel * dt;
     v += sycl::clamp(dv, -mx, mx);
   }
+  const float deep = in.water - g.pos.y;  // (how far under the surface the feet are)
   if (in.fly) {
     g.vel.y = (in.up ? speed : 0.f) - (in.down ? speed : 0.f);
+  } else if (in.swim && deep > kSwimDepth - 0.05f) {  // swimming
+    const float rise = (in.water - kSwimDepth - g.pos.y) * 4.f;  // (back up to floating, head out)
+    if (in.swim == 2 && (in.down || deep > kSwimDepth + 0.3f)) {  // diving: down and up, hanging still between
+      g.vel.y = in.up ? 2.5f : in.down ? -2.5f : g.vel.y * sycl::fmax(0.f, 1.f - 6.f * dt);
+      if (in.up && g.vel.y > rise) g.vel.y = sycl::fmax(rise, 0.f);
+    } else g.vel.y = sycl::clamp(rise, -3.f, 3.f);
   } else {
     g.vel.y -= in.gravity * dt;
     if (in.jump && g.onGround) g.vel.y = in.jumpV;

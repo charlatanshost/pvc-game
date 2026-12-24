@@ -168,6 +168,7 @@ SHOTS=(
   "171_new_house|SAVE=screenshots/fixtures/new_house_save.txt PVC_DUMP_FRAMES=60"
   "172_figure|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=6 PVC_CHAR_SEED=3 PVC_SPIN=0.9 PVC_CHARSET=top:2,sex:1,chest:1.5,bustlift:0.95,bustheight:0.3,bustspacing:0.2,bustshape:0,bustfull:0.2,seat:1.15,vshape:0"
   "173_head|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_SPIN=0.95 PVC_CHARSET=top:2,hair:6,earpoint:1,earsout:0.6,ears:1.3,headshape:-0.6,cheekfull:0.5,chinheight:-0.4,freckles:0.5"
+  "174_diving|SAVE=screenshots/fixtures/dive_save.txt NOPAUSE=1 PVC_HUMAN=1 PVC_AUTODIVE=1 PVC_DUMP_FRAMES=150 PVC_CHARSET=wear_extra:punkduck_diver_scuba_rig"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

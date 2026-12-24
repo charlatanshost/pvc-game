@@ -177,6 +177,9 @@ static int gearOf(const CharacterParams &c) {
       case kUseHammer: g |= kGearHammer; break;
       case kUseFish: g |= kGearFish; break;
       case kUseGather: g |= kGearGloves; break;
+      case kUseRacket: g |= kGearRacket; break;
+      case kUseHealer: g |= kGearHealer; break;
+      case kUseDive: g |= kGearDive | (s == kWExtra ? kGearRig : 0); break;  // (the diving rig: air with you; goggles: a breath at a time)
       default: break;
     }
   }
@@ -298,6 +301,7 @@ struct FrameParams {
   float snowfall;  // 0..1: falling snow instead (winter)
   float night;  // 0..1: for grading
   float scope;  // 0..1: looking through your telescope: the round eyepiece, black about it
+  float underwater;  // 0..1: the camera under the lake's surface (green-blue, dim, hazy at the edges)
 };
 
 // The compass word for a direction on the map (dx, dz: -z is north): "north", "south-east", ...
@@ -1401,6 +1405,10 @@ int main(int argc, char **argv) {
   int chatWho = -1;                    // who chatLog is with
   int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;
   float useT = 0.f; bool useKey = false; int pickN = 0;  // I: using what's in your hands (the hammer's pose for useT); picks (gloves: two now and then)  // your face and gesture from one (expr.hpp), for a while
+  // in the water: swimming (deep), under (your head below the surface), breath left with goggles (the rig: no limit),
+  // out of breath (up you come); the lake bed's spots searched (by a 4 m cell: the day), pearls found today
+  bool swimming = false, underwater = false, outOfBreath = false; float breath = 1.f;
+  std::unordered_map<int64_t, int> bedSearched; int pearlsToday = 0, pearlDay = -1;
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
   std::vector<int> moods;              // each villager's mood (errand.hpp kMood), every half second
@@ -4611,7 +4619,7 @@ int main(int argc, char **argv) {
         }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
         if (down && ks == XK_h && craftOpen && homeIdx >= 0 && world.homeHouse == homeIdx) designOpenNow();
-        if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
+        if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing && !(swimming && (village.gear & kGearDive))) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
         if (down && ks == XK_i && openWorld && gameHost && !bookOpen && !typing && !customizing) useKey = true;  // (use what's in your hands)
         if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; spellPg = 0; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
@@ -4753,6 +4761,7 @@ int main(int argc, char **argv) {
     if (!fly && village.fleetDay == day) moveSpeed *= 1.4f;  // the fleetfoot tonic
     if (!fly && windT > 0.f) moveSpeed *= kTailwind;           // the tailwind spell
     if (!fly && village.windFriend()) moveSpeed *= 1.15f;      // the wind spirit's friend
+    if (!fly && swimming) moveSpeed = std::fmin(moveSpeed, 2.6f);  // swimming: slower
     float sp = moveSpeed * dt;
     // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
     auto submitTick = [&](bool early) {
@@ -4775,6 +4784,12 @@ int main(int argc, char **argv) {
       GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0 && !bookOpen && !designOpen) ? 1 : 0, fly ? 1 : 0,
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
+      if (terrain && openWorld) {  // deep water: everyone swims; goggles or a diving rig let you dive (out of breath: up you come)
+        in.water = terrain->waterLevel();
+        in.swim = (village.gear & kGearDive) && !outOfBreath ? 2 : 1;
+        static const bool autoDown = getenv("PVC_AUTODIVE") != nullptr;  // (test: dive straight down)
+        if (autoDown && swimming && !customizing) in.down = 1;
+      }
       if (village.featherDay == day) { in.jumpV = 11.f; in.gravity = 9.f; }  // the featherleaf draught: high, and down like a leaf
       if (floatT > 0.f) { in.jumpV = 9.f; in.gravity = 2.2f; floatT = std::max(0.f, floatT - in.dt); }
       windT = std::max(0.f, windT - in.dt);  // the float spell: up, and down slow as thistledown
@@ -5355,6 +5370,60 @@ int main(int argc, char **argv) {
         nearNpc = crowd->nearest(me, 2.6f);
         if (nearNpc >= 0 && village.spiritAt(nearNpc) == kSpiritHearth && homeIdx >= 0 &&
             std::hypot(me.x - furn[kFurnStove].p.x, me.z - furn[kFurnStove].p.z) < furn[kFurnStove].reach) nearNpc = -1;  // (at the stove: E cooks; Ember's a step aside)
+        // in the lake: swimming where it's deep; goggles or the diving rig take you under (goggles: as long as a breath
+        // lasts, ~30 s; the rig: no limit). Down on the bed, E searches the silt: a pearl now and then
+        if (terrain && openWorld) {
+          const float wl = terrain->waterLevel(), bed = terrain->heightAt(me.x, me.z);
+          const bool wasSwim = swimming;
+          swimming = !fly && wl - me.y > kSwimDepth - 0.15f && bed < wl - 1.f;
+          underwater = swimming && wl - me.y > 1.55f;  // (your head under)
+          if (swimming && !wasSwim) say(village.gear & kGearDive ? "SWIMMING - C TO DIVE, SPACE UP; ON THE BED, E SEARCHES" : "SWIMMING - GOGGLES OR A DIVING RIG WOULD TAKE YOU UNDER", 3.f);
+          const bool rig = village.gear & kGearRig;
+          if (underwater && !rig) {
+            const float b0 = breath;
+            breath -= ndt / 30.f;
+            if (b0 > 0.3f && breath <= 0.3f) say("RUNNING OUT OF BREATH - SWIM UP", 2.5f);
+            if (breath <= 0.f) { breath = 0.f; if (!outOfBreath) say("OUT OF BREATH - UP YOU GO", 2.5f); outOfBreath = true; }
+          } else {
+            breath = std::fmin(1.f, breath + ndt / 4.f);
+            if (!underwater && breath > 0.5f) outOfBreath = false;
+          }
+          static const bool autoDive = getenv("PVC_AUTODIVE") != nullptr;  // test: search the bed as soon as you're down on it
+          static bool diveWarped = false;  // (test: and first, into the nearest deep water, ~3 m)
+          if (autoDive && !diveWarped) {
+            diveWarped = true;
+            for (float r = 4.f; r < 400.f && !warp; r += 4.f)
+              for (int k = 0; k < 48 && !warp; ++k) {
+                const float a = 6.2831853f * float(k) / 48.f, x = me.x + r * std::cos(a), z = me.z + r * std::sin(a);
+                bool deepAll = true;
+                for (int q = 0; q < 8 && deepAll; ++q) deepAll = terrain->heightAt(x + 5.f * std::cos(0.785f * q), z + 5.f * std::sin(0.785f * q)) < wl - 2.5f;
+                if (deepAll && terrain->heightAt(x, z) < wl - 2.8f) { warp = true; warpTo = V3{x, wl - kSwimDepth, z}; printf("dive: warp to %.1f %.1f, bed %.2f under\n", x, z, wl - terrain->heightAt(x, z)); }
+              }
+          }
+          const bool onBed = underwater && me.y - bed < 0.7f;
+          if (autoDive && onBed && bedSearched.empty()) talkPressed = true;
+          if (onBed && talkPressed && nearNpc < 0 && talkNpc < 0) {
+            talkPressed = false;
+            if (pearlDay != day) { pearlDay = day; pearlsToday = 0; }
+            const int64_t cell = (int64_t(std::floor(me.x / 4.f)) << 32) ^ (int64_t(std::floor(me.z / 4.f)) & 0xffffffff);
+            auto it = bedSearched.find(cell);
+            if (it != bedSearched.end() && it->second == day) say("YOU'VE SEARCHED THE SILT HERE TODAY - TRY FURTHER ALONG", 2.5f);
+            else {
+              bedSearched[cell] = day;
+              const uint32_t h = pcg(uint32_t(cell) * 2654435761u ^ uint32_t(cell >> 32) * 40503u ^ uint32_t(day) * 977u);
+              const float r = float(h % 1000) / 1000.f;
+              const int it2 = r < 0.4f && pearlsToday < 5 ? kItemPearl : r < 0.6f ? kItemStone : -1;
+              if (it2 < 0) say("ONLY SILT AND PEBBLES HERE", 2.f);
+              else if (village.bag[size_t(it2)] >= village.bagMax()) say(std::string("YOU FIND A ") + (it2 == kItemPearl ? "PEARL" : "STONE") + " - BUT YOUR BAG HAS NO ROOM", 2.5f);
+              else {
+                ++village.bag[size_t(it2)];
+                if (it2 == kItemPearl) { ++pearlsToday; say("A PEARL! GLEAMING IN AN OLD SHELL", 3.f); }
+                else say("A SMOOTH STONE FROM THE BED", 2.f);
+              }
+              if (getenv("PVC_TALKLOG") || getenv("PVC_AUTODIVE")) printf("dive: searched (%.1f %.1f), found %s\n", me.x, me.z, it2 < 0 ? "nothing" : kErrandItems[it2][0]);
+            }
+          }
+        } else swimming = underwater = false;
         // you were sweet on villager `other` (act: kSoc): your sweetheart sees it from within 30 m, or one close to
         // them (Village::telltale) within 15 m of you sees it and tells them. Returns who: 0 none, 1 they saw, 2 told
         auto sweetSees = [&](const VillageCtx &cx, int other, int act) {
@@ -6480,7 +6549,7 @@ int main(int argc, char **argv) {
             together.spirit = act == kSocPicnic ? village.spiritAt(w) : -1;
             if (together.spirit >= 0) {  // a spirit's own thing: they stay where they are; you sit down facing them
               together.spot = crowd->brain(w).spiritAt; together.ready = true; together.said = 1;
-            } else if (act == kSocCatch) together.spot = ground(me + d * 2.6f);
+            } else if (act == kSocCatch) together.spot = ground(me + d * (village.gear & kGearRacket ? 5.f : 2.6f));  // (tennis: further apart)
             else if (act == kSocPicnic) {  // on a blanket, facing each other across it
               together.spot = ground(me + d * 1.9f);
               together.rug = ground(me + d * 0.95f); together.rugYaw = std::atan2(-d.z, d.x);
@@ -6624,6 +6693,20 @@ int main(int argc, char **argv) {
         // I: use what's in your hands (wardrobe.hpp itemUse)
         static const int autoUse = getenv("PVC_AUTOUSE") ? atoi(getenv("PVC_AUTOUSE")) : 0;  // test: press I on frame autoUse
         if (autoUse > 0 && talkFrames == autoUse) useKey = true;
+        const int useWho = talkNpc >= 0 ? talkNpc : nearNpc;
+        if (useKey && (village.gear & kGearHealer) && useWho >= 0 && village.spiritAt(useWho) < 0) {  // a healer's things: see to whoever's by you
+          useKey = false;
+          TalkSpecial ts;
+          if (village.tend(villageCtx(), useWho, ts)) {
+            if (talkNpc != useWho) talkLine = 0;
+            talkNpc = useWho; talkText = ts.written; talkT = kTalkHold; giftMode = socialMode = askMode = false;
+            playerGest = kGestWave; playerReactT = 1.5f;
+            if (talkLog) printf("use: tend %s: %s\n", crowd->name(useWho), talkText.c_str());
+          }
+        }
+        if (useKey && carryUse(charParams) == kUseRacket && useWho >= 0) {
+          useKey = false; say(std::string("TALK TO ") + caps(crowd->name(useWho)) + " AND CHOOSE PLAY TENNIS", 2.5f);
+        }
         if (useKey) {
           useKey = false;
           switch (carryUse(charParams)) {
@@ -6660,7 +6743,7 @@ int main(int argc, char **argv) {
           if (together.t >= together.dur || walked) {
             const char *nm = crowd->name(w);
             if (!walked) say(caps(together.spirit >= 0 ? std::string(kSpiritActDone[together.spirit]) + nm
-                                  : together.act == kSocCatch ? std::string("A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
+                                  : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "A GOOD GAME OF TENNIS WITH " : "A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
                                   : std::string("YOU SANG TOGETHER WITH ") + nm), 3.f);
             if (talkLog && walked) printf("together: moved %.2f m, hidden %d\n", len(mv), int(crowd->body(w).hidden));
             if (talkLog) printf("together: %s with %s %s after %.1f s\n", village.socName(soc, w, together.act), nm, walked ? "stopped" : "done", together.t);
@@ -8123,6 +8206,11 @@ int main(int argc, char **argv) {
     const float rainHere = openWorld && rain > 0.f && underRoof(cam.pos) ? 0.f : rain;
     FrameParams fp{cam, tAnim, W, H, pathTrace ? 1 : 0, spp, pcg(++frameCounter + seedOff), blend, exposure, snowCover > 0.3f ? 0.f : rainHere, snowCover > 0.3f ? rainHere : 0.f, night,
                    scopeT > 0.f ? std::fmin(1.f, std::fmin(scopeT, kScopeTime - scopeT) * 4.f) : 0.f};
+    if (terrain && game && gameHost) {  // under the water: the camera below the surface (where you are: not out over the lake)
+      const V3 cp = cam.pos;
+      const float dep = terrain->waterLevel() - cp.y;
+      if (dep > 0.f && terrain->heightAt(cp.x, cp.z) < terrain->waterLevel()) fp.underwater = std::fmin(1.f, dep * 4.f);
+    }
     uint32_t *out = dev[cur];
     V3 *acc = accum;
     MeshView mesh = meshView;
@@ -8256,6 +8344,12 @@ int main(int argc, char **argv) {
         float e = fp.exposure * (pv.autoExpo ? *pv.autoExpo : 1.f);
         V3 col = acesTonemap(a * e);
         if (pv.bloom) col = gradeColor(col, px, py, fp.w, fp.h, fp.night);
+        if (fp.underwater > 0.f) {  // under the lake: light filtered green-blue, dimmer toward the edges
+          const float ex = (px + 0.5f) / fp.w - 0.5f, ey = (py + 0.5f) / fp.h - 0.5f, r2 = ex * ex + ey * ey;
+          const V3 lit{col.x * 2.1f / (1.f + 0.9f * col.x), col.y * 2.1f / (1.f + 0.9f * col.y), col.z * 2.1f / (1.f + 0.9f * col.z)};  // (brighter: the bed is lit dimly through the surface)
+          const V3 uw = mul(lit, V3{0.78f, 0.97f, 1.f}) * (1.f - 0.6f * r2) + V3{0.01f, 0.05f, 0.06f};
+          col = col + (uw - col) * fp.underwater;
+        }
         if (fp.rain > 0.f) col = rainStreaks(col, px, py, fp.h, fp.t, fp.rain);
         if (fp.snowfall > 0.f) col = snowFlakes(col, px, py, fp.h, fp.t, fp.snowfall);
         if (fp.scope > 0.f) {  // the telescope's eyepiece: a soft-edged circle, dimming to its rim
@@ -8413,6 +8507,12 @@ int main(int argc, char **argv) {
         std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, menusOn ? Hint{"ESC", "Menu"} : Hint{"R", "New game"}}
                                                : std::vector<Hint>{{"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}};
         if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(potionItem(k)) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); if (carryUse(charParams) != kUseNone) r2.insert(r2.begin() + 2, Hint{"I", "Use"}); }
+        if (openWorld && swimming && (village.gear & kGearDive)) {  // diving: how to go down and up, the bed's search, your breath
+          static char air[16];
+          if (underwater && !(village.gear & kGearRig)) { snprintf(air, sizeof air, "%d%%", int(breath * 100.f + 0.5f)); r2.insert(r2.begin(), Hint{"AIR", air}); }
+          if (underwater && terrain && gameHost->pos.y - terrain->heightAt(gameHost->pos.x, gameHost->pos.z) < 0.7f) r2.insert(r2.begin(), Hint{"E", "Search"});
+          r2.insert(r2.begin(), Hint{"C", "Dive"});
+        }
         auto rowW = [&](const std::vector<Hint> &r, const char *lead) {
           int w = lead ? UiList::textWidth(lead, u, 1) + 4 * u : 0;
           for (size_t k = 0; k < r.size(); ++k) w += UiList::hintWidth(u, r[k].first, r[k].second) + (k + 1 < r.size() ? 5 * u : 0);
@@ -9049,7 +9149,7 @@ int main(int argc, char **argv) {
             lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
             lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
           } else if (talkNpc < 0 && together.act >= 0) {  // a game of catch, a picnic, a song: how long, and how to stop
-            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string("PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : std::string("SINGING WITH ")) +
+            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : std::string("SINGING WITH ")) +
                             crowd->name(together.who) + "    WALK OFF TO STOP";
             for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(h); col = 0xffe0a0;
