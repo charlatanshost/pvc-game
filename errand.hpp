@@ -300,7 +300,10 @@ static inline const char *dayWord(int d) {
 }
 constexpr int kFriendTalk = 2, kFriendHelp = 15, kFriendHelped = 5, kFriendLiked = 12, kFriendGift = 5, kFriendDisliked = -5;
 constexpr int kFriendAway = 3, kFriendFade = 2;  // after this many days without a talk, this much less a day
-constexpr int kBagMax = 9;                       // of each kind
+constexpr int kBagMax = 9;                       // of each kind (Village::bagMax: more with a bag carried)
+constexpr int kBagBig = 12;                      // ... with one (a handbag, a shopping bag, a suitcase: main.cpp's gear)
+// What you have on that helps (Village::gear, set by main.cpp from the items worn: wardrobe.hpp itemUse)
+enum { kGearBag = 1, kGearCook = 2, kGearSceptre = 4, kGearMagicHat = 8, kGearHammer = 16, kGearFish = 32, kGearGloves = 64 };
 constexpr int kChestMax = 99;                    // the chest at home: of each kind
 constexpr int kFriendLent = 5;                    // lending a worker a hand (once a day each)
 constexpr float kLendTime = 15.f;                // seconds of work beside them
@@ -1324,6 +1327,10 @@ struct Village {
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
+  int gear = 0;      // kGear: what you have on that helps (main.cpp sets it each frame; not saved)
+  int cookN = 0;     // dishes cooked this session (an apron or a chef's hat: an extra one every other)
+  int bagMax() const { return gear & kGearBag ? kBagBig : kBagMax; }
+  int spellCost(int k) const { return kSpellCost[k] - (gear & kGearSceptre && kSpellCost[k] > 1 ? 1 : 0); }  // (a sceptre: the dear ones cheaper)
   int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9, -9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
   int spiritJoin = -1, spiritJoin2 = -1;  // (spiritJoin2: the day the later three joined: the mountain, wind and moon)  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
   int spiritNpc[kSpirits] = {-1, -1, -1, -1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
@@ -1541,7 +1548,7 @@ struct Village {
   int takeFlour(int day) {  // E at the finished mill's door: the day's flour (how many; 0: had it today, or no room)
     if (!millDone() || flourDay == day) return 0;
     bag.resize(size_t(kItemKinds));
-    const int n = std::min(flourADay(), kBagMax - bag[size_t(kItemFlour)]);
+    const int n = std::min(flourADay(), bagMax() - bag[size_t(kItemFlour)]);
     if (n <= 0) return 0;
     bag[size_t(kItemFlour)] += n; flourDay = day;
     return n;
@@ -1623,7 +1630,7 @@ struct Village {
   // A fish on the line, landed: into the bag (a big one is two); returns how many went in (0: no room)
   int landFish(bool big) {
     int &b = bag[size_t(kItemFish)];
-    const int n = std::min(big ? 2 : 1, kBagMax - b);
+    const int n = std::min(big ? 2 : 1, bagMax() - b);
     doneInterest(kIntFishing);
     if (n <= 0) return 0;
     b += n; ++fishCaught; bigFish += big;
@@ -1636,7 +1643,7 @@ struct Village {
     GardenBed &g = garden[size_t(b)];
     bag.resize(size_t(kItemKinds));
     if (g.ripe()) {
-      if (bag[size_t(g.crop)] + kGardenYield > kBagMax) return kGardenFull;
+      if (bag[size_t(g.crop)] + kGardenYield > bagMax()) return kGardenFull;
       bag[size_t(g.crop)] += kGardenYield; g = GardenBed{}; ++life.harvests;
       return kGardenHarvested;
     }
@@ -1752,7 +1759,7 @@ struct Village {
   int make(const Recipe &rc, int out) {
     if (!canMake(rc)) return 1;
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(out)] >= kBagMax) return 2;
+    if (bag[size_t(out)] >= bagMax()) return 2;
     use(rc);
     ++bag[size_t(out)];
     return 0;
@@ -1771,7 +1778,8 @@ struct Village {
   int cook(int r, bool stove = false) {  // stove: at your own (enchanted: a second dish, room permitting)
     const int res = r >= 0 && r < kDishCount ? make(kRecipes[r], dishItem(r)) : 1;
     if (res == 0) { ++life.cooked; life.dishes |= 1 << r; doneInterest(kIntCooking); }
-    if (res == 0 && stove && isEnchanted(kEnchStove) && bag[size_t(dishItem(r))] < kBagMax) ++bag[size_t(dishItem(r))];
+    if (res == 0 && stove && isEnchanted(kEnchStove) && bag[size_t(dishItem(r))] < bagMax()) ++bag[size_t(dishItem(r))];
+    if (res == 0 && (gear & kGearCook) && (++cookN & 1) == 0 && bag[size_t(dishItem(r))] < bagMax()) ++bag[size_t(dishItem(r))];  // (an apron, a chef's hat)
     return res;
   }
   // Enchanting: known after kEnchantAfter brews; what can be enchanted (you own one: the caller says
@@ -1914,7 +1922,7 @@ struct Village {
   bool mountainFriend() const { return spiritTrust[kSpiritMountain] >= kSpiritMax; }  // (you dig twice as fast)
   bool windFriend() const { return spiritTrust[kSpiritWind] >= kSpiritMax; }          // (you run faster)
   bool moonFriend() const { return spiritTrust[kSpiritMoon] >= kSpiritMax; }          // (dreams of what a villager would love)
-  int powerMax() const { return kPowerMax + (spiritTrust[kSpiritHearth] >= 2) + (spiritTrust[kSpiritHearth] >= kSpiritMax); }
+  int powerMax() const { return kPowerMax + (spiritTrust[kSpiritHearth] >= 2) + (spiritTrust[kSpiritHearth] >= kSpiritMax) + (gear & kGearMagicHat ? 1 : 0); }
   // What spirit k would take from the bag (the first it likes; -1 in its list: any dish), else -1.
   int spiritGift(int k) const {
     for (int it : kSpiritLikes[k]) {
@@ -1945,11 +1953,11 @@ struct Village {
     if (spiritTrust[k] >= kSpiritMax) { line = std::string("You leave the ") + kErrandItems[gift][1] + ". The light brightens, warm as an old friend."; return 2; }
     const int t = ++spiritTrust[k];
     line = kSpiritSays[k][t];
-    auto give = [&](int pot, int n) { bag[size_t(potionItem(pot))] = std::min(kBagMax, bag[size_t(potionItem(pot))] + n); };
+    auto give = [&](int pot, int n) { bag[size_t(potionItem(pot))] = std::min(bagMax(), bag[size_t(potionItem(pot))] + n); };
     if (t == 3 && k == kSpiritForest) { give(kPotBloom, 1); give(kPotFriend, 1); }
     if (t == 3 && k == kSpiritLake) give(kPotAngler, 2);
     if (t == 3 && k == kSpiritHearth) { give(kPotGlow, 2); give(kPotFriend, 1); }
-    if (t == 3 && k == kSpiritMountain) { bag[size_t(kItemOre)] = std::min(kBagMax, bag[size_t(kItemOre)] + 3); bag[size_t(kItemStone)] = std::min(kBagMax, bag[size_t(kItemStone)] + 2); }
+    if (t == 3 && k == kSpiritMountain) { bag[size_t(kItemOre)] = std::min(bagMax(), bag[size_t(kItemOre)] + 3); bag[size_t(kItemStone)] = std::min(bagMax(), bag[size_t(kItemStone)] + 2); }
     if (t == 3 && k == kSpiritWind) give(kPotFeather, 2);
     if (t == 3 && k == kSpiritMoon) give(kPotMoon, 2);
     if (k == kSpiritHearth && (t == 2 || t == kSpiritMax)) ++power;  // (the new power, tonight)
@@ -1965,8 +1973,8 @@ struct Village {
   }
   void refill(int day) { if (powerDay != day) { powerDay = day; power = powerMax(); } }
   // 0 can cast, 1 not known, 2 not enough power (refills first).
-  int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < kSpellCost[k] ? 2 : 0; }
-  void spend(int k) { power = std::max(0, power - kSpellCost[k]); ++casts; }
+  int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < spellCost(k) ? 2 : 0; }
+  void spend(int k) { power = std::max(0, power - spellCost(k)); ++casts; }
   // Glowing now: from the evening you used it until dawn the next day (hour: 0-24).
   bool glowing(int day, float hour) const { return glowDay >= 0 && (day == glowDay || (day == glowDay + 1 && hour < 6.f)); }
   bool anglerOn(int day) const { return anglerDay == day; }
@@ -2050,7 +2058,7 @@ struct Village {
     if (r < 0 || r >= kCraftCount) return -1;
     bag.resize(size_t(kItemKinds));
     int &b = bag[size_t(kItemCraft + r)];
-    if (onShow[r]) { if (b >= kBagMax) return -2; ++b; onShow[r] = 0; return 1; }
+    if (onShow[r]) { if (b >= bagMax()) return -2; ++b; onShow[r] = 0; return 1; }
     if (b <= 0) return -1;
     --b; onShow[r] = 1;
     return 0;
@@ -2063,7 +2071,7 @@ struct Village {
     return -1;
   }
   // Put one of bag slot k in the chest / take one of chest slot k out: the item, -1 nothing
-  // there, -2 no room (the chest's kChestMax, the bag's kBagMax).
+  // there, -2 no room (the chest's kChestMax, the bag's bagMax()).
   int putAway(int k) {
     const int it = bagSlot(k);
     if (it < 0) return -1;
@@ -2075,7 +2083,7 @@ struct Village {
   int takeOut(int k) {
     const int it = chestSlot(k);
     if (it < 0) return -1;
-    if (bag[size_t(it)] >= kBagMax) return -2;
+    if (bag[size_t(it)] >= bagMax()) return -2;
     --chest[size_t(it)]; ++bag[size_t(it)];
     return it;
   }
@@ -2099,7 +2107,7 @@ struct Village {
     needDay = c.day;
     if (isEnchanted(kEnchPlanter) && c.day > 0) {  // the enchanted planters: a wildflower from each, every morning
       bag.resize(size_t(kItemKinds));
-      bag[size_t(kItemFlowers)] = std::min(kBagMax, bag[size_t(kItemFlowers)] + yardPlaced(kPiecePlanter));
+      bag[size_t(kItemFlowers)] = std::min(bagMax(), bag[size_t(kItemFlowers)] + yardPlaced(kPiecePlanter));
     }
     plotMorning = false;
     if (plotReady() && c.day > plotReadyDay) {  // the new house: the stage everything came for stands this morning
@@ -2112,7 +2120,7 @@ struct Village {
       if (millDone()) millDay = c.day;
     } else if (millDone() && c.day > millDay && homeOwned()) {  // the miller's loaf at your door
       bag.resize(size_t(kItemKinds));
-      if (bag[3] < kBagMax) { ++bag[3]; millMorning |= 2; }
+      if (bag[3] < bagMax()) { ++bag[3]; millMorning |= 2; }
     }
     shopMorning = false;
     if (c.shop && !shopOpen() && millDone() && c.day > millDay && tinker >= 0 && !passed(tinker)) { shopDay = c.day; shopMorning = true; }  // the tinker's workshop: up the morning after the mill's done
@@ -2280,7 +2288,7 @@ struct Village {
           ((d.kind == kNeedGift || d.kind == kNeedBorrow || d.kind == kNeedLonely) && d.other < 0)) d = NpcNeed{};
     if (meetA >= nNpc || meetB >= nNpc) meetA = meetB = meetDay = -1;
     bag.resize(size_t(kItemKinds));
-    for (int &k : bag) k = std::min(std::max(k, 0), kBagMax);
+    for (int &k : bag) k = std::min(std::max(k, 0), kBagBig);  // (a bag carried holds more: loaded before main.cpp sets the gear)
     chest.resize(size_t(kItemKinds));
     for (int &k : chest) k = std::min(std::max(k, 0), kChestMax);
     if (visitor >= nNpc || visitor < 0) visitor = visitDay = -1;
@@ -2692,7 +2700,7 @@ struct Village {
       m.winterDay = c.day;
       const int it = kGiftItems[talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 53u + c.seed) % uint32_t(kGiftCount)];
       bag.resize(size_t(kItemKinds));
-      const bool room = bag[size_t(it)] < kBagMax;
+      const bool room = bag[size_t(it)] < bagMax();
       if (room) ++bag[size_t(it)];
       static const char *kNow[] = {"Happy midwinter! From here the days get longer. This is for you: a %s.",
                                    "There you are! Come and stand by the fire. I brought you something, a %s. Happy midwinter!",
@@ -2941,7 +2949,7 @@ struct Village {
     const int it = jobProduct(job(i), seasonOf(c.day));
     if (it < 0) { r = "Many hands make light work! Thank you. The green's never looked so tidy."; return -1; }
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(it)] >= kBagMax) { r = "Thank you, that was a real help! I'd give you some, but your bag's full."; return -1; }
+    if (bag[size_t(it)] >= bagMax()) { r = "Thank you, that was a real help! I'd give you some, but your bag's full."; return -1; }
     addToBag(it, i);
     giftItem = -1;  // (the line says it)
     r = it == kItemFish ? "Thanks for the help! Here, one of today's catch is yours."
@@ -3142,7 +3150,7 @@ struct Village {
     if (item == good || item == stallGood(job(i), seasonOf(c.day), 1 - k)) { snprintf(w, sizeof w, "I've plenty of %s here! Bring me something else.", kErrandItems[item][1]); r = w; return 2; }
     if (item == dislikes(c, i)) { snprintf(w, sizeof w, "A %s? Oh, I've no use for one of those, sorry.", what); r = w; return 3; }
     const bool liked = item == likes(c, i) || isDish(item) || isGrown(item) || isCraft(item);
-    got = std::min(liked ? 2 : 1, kBagMax - bag[size_t(good)]);
+    got = std::min(liked ? 2 : 1, bagMax() - bag[size_t(good)]);
     if (got <= 0) { r = "Your bag's too full for any more of those!"; return 5; }
     --bag[size_t(item)]; bag[size_t(good)] += got; stock[size_t(2 * i + k)] -= 1;
     NpcMemory &m = mem[size_t(i)];
@@ -5577,16 +5585,24 @@ struct Village {
   // Asked who's courting: the couples of their village who are courting or engaged (and their own)
   void askCourting(const VillageCtx &c, int i, TalkSpecial &s) {
     std::vector<std::string> v;
-    std::string own;
     for (const Couple &k : couples) {
-      if (k.stage == kMarried || passed(k.a) || passed(k.b)) continue;
-      if (k.a == i || k.b == i) { own = c.names[size_t(k.a == i ? k.b : k.a)]; continue; }
+      if (k.stage == kMarried || passed(k.a) || passed(k.b) || k.a == i || k.b == i) continue;
       if (c.groupOf(k.a) != c.groupOf(i) && c.groupOf(k.b) != c.groupOf(i)) continue;
       v.push_back(std::string(c.names[size_t(k.a)]) + " and " + c.names[size_t(k.b)] + (k.stage == kEngaged ? ", engaged now" : ""));
     }
+    // their own: you, or a partner (courting, engaged or married: the couples, or a family's own pair)
     std::string w;
-    if (sweet == i && sweetStage != kMarried) w = "Us, of course! Who else?";
-    else if (!own.empty()) w = own + " and me! Don't tell everyone. ...Well, everyone knows.";
+    int st = kCourting;
+    const int pt = sweet == i ? -1 : partnerOf(c, i, &st);
+    if (sweet == i)
+      w = sweetStage == kCourting ? "Us, of course! Who else?" : sweetStage == kEngaged ? "Us! We're engaged, remember? I'm counting the days."
+                                                                                  : "Courting? I'm married to you, love! That's the end of my courting.";
+    else if (pt >= 0) {
+      const std::string nm = c.names[size_t(pt)];
+      w = st == kCourting ? nm + " and me! Don't tell everyone. ...Well, everyone knows."
+          : st == kEngaged ? nm + " and me - we're engaged now! The wedding's not far off."
+                           : "Not me - I'm married to " + nm + ". My courting days are long done.";
+    }
     if (!v.empty()) {
       const std::string l = v.size() > 2 ? v[0] + "; " + v[1] + "; and more" : v.size() > 1 ? v[0] + "; and " + v[1] : v[0];
       w += std::string(w.empty() ? "" : " ") + (w.empty() ? "Well, there's " : "And there's ") + l + ".";
@@ -7331,7 +7347,7 @@ struct Village {
         const GoalStep &st = kGoals[g][goalSteps[g]];
         if (goalMetric(c, st.metric) < st.need) break;
         if (quiet) { ++goalSteps[g]; continue; }
-        if (st.reward >= 0 && st.reward < kItemKinds) bag[size_t(st.reward)] = std::min(kBagMax, bag[size_t(st.reward)] + st.rewardN);
+        if (st.reward >= 0 && st.reward < kItemKinds) bag[size_t(st.reward)] = std::min(bagMax(), bag[size_t(st.reward)] + st.rewardN);
         done.push_back(g * kGoalSteps + goalSteps[g]);
         ++goalSteps[g];
       }
@@ -7491,7 +7507,7 @@ struct Village {
 
   void addToBag(int item, int from) {
     bag.resize(size_t(kItemKinds));
-    if (item >= 0 && item < kItemKinds && bag[size_t(item)] < kBagMax) { ++bag[size_t(item)]; giftItem = item; giftFrom = from; }
+    if (item >= 0 && item < kItemKinds && bag[size_t(item)] < bagMax()) { ++bag[size_t(item)]; giftItem = item; giftFrom = from; }
   }
   void finish(int who) {
     if (size_t(errand.giver) < needs.size()) needs[size_t(errand.giver)] = NpcNeed{};  // met

@@ -108,6 +108,10 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     if (ui.button(id + 1, ctrlX + bw + gap, y + u, nw, 10 * u, lb.c_str(), v != 0)) v = 0;
     if (ui.button(id + 2, ctrlX + bw + gap + nw + gap, y + u, bw, 10 * u, ">")) v = (v + 1) % (n + 1);
     y += row;
+    if (const WearItem *w = W.item(s, v); w && *kUseWhat[itemUse(s, w->name)]) {  // what it's good for
+      ui.label(ctrlX, y + u, kUseWhat[itemUse(s, w->name)], 0x9fc4ff);
+      y += row - 3 * u;
+    }
   };
   // the clothes tab's two pages: your clothes (or the basic ones), and MORE: the catalogue's
   auto clothesPages = [&]() {

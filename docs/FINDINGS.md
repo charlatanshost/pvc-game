@@ -850,6 +850,8 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   - No kernel change.
 - **Catalogue items in their places (2026-12-24).** The WEAR tab is gone: each catalogue slot sits on the tab of its body area (beards, brows and lashes, skins, hair, glasses, nails) and clothes on a MORE CLOTHES page of CLOTHES. The catalogue's "body" items are split by name into new HORNS, WINGS and TAIL slots (appended to `WearSlot`, so older slots keep their numbers) on FEATURES, so all three can be worn at once; an old save's `wear_body` line loads into the right one. At 1600x850 the WEAR tab's 18 rows put BODY low in a long list. `PVC_CUSTOMIZE_TAB=4` now opens MORE CLOTHES.
 
+- **Items that do things, stage 1 (2026-12-24).** `itemUse` (wardrobe.hpp) maps catalogue names to a use. main.cpp turns what you have on into `Village::gear` bits each frame (errand.hpp has no wardrobe, so the bits are its own). `kBagMax` became `Village::bagMax()` (12 with a bag). Saves load against the big bag, `kBagBig`, since the gear isn't set yet while loading. I uses what's in your hands; music reuses the crowd's dance emote (`playerEmote`, festive), so villagers about dance to it. No kernel change.
+- **Asking who's courting (2026-12-24).** The answer skipped married couples, so the married (including a family's own pair, who were never in `couples`) said nobody was courting. It now asks `partnerOf`, which knows both, and says courting, engaged or married; and married to you.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

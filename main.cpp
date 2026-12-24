@@ -158,6 +158,30 @@ static HumanLook humanLookOf(const CharacterParams &c) {
     if (const WearItem *it = W.item(kNumWear + s, c.shape[s]); it && c.shapeAmt[s] > 0.f) L.targets.push_back({it->path, c.shapeAmt[s]});
   return L;
 }
+// What the items you have on are good for (wardrobe.hpp itemUse): the Village's kGear bits, and what's in your hands
+static int carryUse(const CharacterParams &c) {
+  const WearItem *it = wardrobe().item(kWCarry, c.wear[kWCarry]);
+  return it ? itemUse(kWCarry, it->name) : kUseNone;
+}
+static int gearOf(const CharacterParams &c) {
+  const Wardrobe &W = wardrobe();
+  int g = 0;
+  for (int s : {int(kWCarry), int(kWExtra), int(kWHat), int(kWGlasses), int(kWGloves), int(kWMask)}) {
+    const WearItem *it = W.item(s, c.wear[s]);
+    if (!it || (s == kWHat && c.hat == kHatNone)) continue;  // (a hat from the catalogue shows only with a hat on)
+    switch (itemUse(s, it->name)) {
+      case kUseBag: g |= kGearBag; break;
+      case kUseCook: g |= kGearCook; break;
+      case kUseMagic: g |= kGearSceptre; break;
+      case kUseMagicHat: g |= kGearMagicHat; break;
+      case kUseHammer: g |= kGearHammer; break;
+      case kUseFish: g |= kGearFish; break;
+      case kUseGather: g |= kGearGloves; break;
+      default: break;
+    }
+  }
+  return g;
+}
 
 // The MakeHuman bodies (PVC_HUMAN=1): the player's, and the nearest villagers' (PVC_HUMAN_NPCS, default 6).
 // A villager's body is built on a worker thread (about half a second each), kept while they're near
@@ -1375,7 +1399,8 @@ int main(int argc, char **argv) {
   bool typing = false, chatSend = false; std::string typeBuf, chatLine; int chatToneNow = kToneNone;
   std::vector<std::pair<std::string, std::string>> chatLog;  // this conversation's typed lines and their answers (the last two go with the next)
   int chatWho = -1;                    // who chatLog is with
-  int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;  // your face and gesture from one (expr.hpp), for a while
+  int playerExpr = 0, playerGest = 0; float playerReactT = 0.f;
+  float useT = 0.f; bool useKey = false; int pickN = 0;  // I: using what's in your hands (the hammer's pose for useT); picks (gloves: two now and then)  // your face and gesture from one (expr.hpp), for a while
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
   std::vector<int> moods;              // each villager's mood (errand.hpp kMood), every half second
@@ -4587,6 +4612,7 @@ int main(int argc, char **argv) {
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
         if (down && ks == XK_h && craftOpen && homeIdx >= 0 && world.homeHouse == homeIdx) designOpenNow();
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
+        if (down && ks == XK_i && openWorld && gameHost && !bookOpen && !typing && !customizing) useKey = true;  // (use what's in your hands)
         if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; spellPg = 0; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
@@ -4617,6 +4643,7 @@ int main(int argc, char **argv) {
     frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
     if (menu == kMenuNone && dt > 0.f && dt < 0.5f) playMs = playMs <= 0.f ? dt * 1000.f : playMs * 0.97f + dt * 30.f;
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
+    village.gear = gearOf(charParams);  // (what you have on that helps: a bag, an apron, a hammer...)
     { static const int autoScale = getenv("PVC_AUTOSCALE") ? atoi(getenv("PVC_AUTOSCALE")) : 0;  // test: the settings screen's next choice on this frame
       if (autoScale > 0 && frames == autoScale) setScale(1); }
     if (pendingScale >= 0) {  // a new render resolution from the settings screen
@@ -5003,11 +5030,11 @@ int main(int argc, char **argv) {
           if (dx * dx + dz * dz > kPickReach * kPickReach || std::fabs(gameHost->pos.y - f.y) > 2.f) continue;
           static int fullSpot = -1;
           std::string m;
-          if (village.bag[size_t(f.kind)] >= kBagMax) {
+          if (village.bag[size_t(f.kind)] >= village.bagMax()) {
             if (fullSpot != sp) m = std::string("NO ROOM FOR MORE ") + kErrandItems[f.kind][1];
             fullSpot = sp;
           } else {
-            const bool two = village.wildDay == day && village.bag[size_t(f.kind)] + 2 <= kBagMax;  // (the wildwood draught)
+            const bool two = (village.wildDay == day || ((village.gear & kGearGloves) && ++pickN % 3 == 0)) && village.bag[size_t(f.kind)] + 2 <= village.bagMax();  // (the wildwood draught; gloves: every third pick)
             forage.picked[size_t(sp)] = day; village.bag[size_t(f.kind)] += two ? 2 : 1; village.life.gathered |= 1 << f.kind;
             if (f.kind == kItemFlowers) village.doneInterest(kIntFlowers);
             m = std::string(two ? "PICKED TWO - " : "PICKED A ") + (two ? kErrandItems[f.kind][1] : kErrandItems[f.kind][0]);
@@ -5022,6 +5049,8 @@ int main(int argc, char **argv) {
       float hs = std::sqrt(g.vel.x * g.vel.x + g.vel.z * g.vel.z);
       charAnim.lantern = lampsNow > 0.35f && !customizing && fishState == kFishOff && fishStrike <= 0.f;  // (both hands on the rod)
       charAnim.work = (fishState != kFishOff || fishStrike > 0.f) && !customizing ? kWorkFish : kWorkNone;
+      if (useT > 0.f && charAnim.work == kWorkNone && !customizing && hs < 0.3f) charAnim.work = kWorkHammer;  // (hammering away: I)
+      useT = std::fmax(useT - dt, 0.f);
       charAnim.rodOwn = true;
       const bool atWork = (lendWho >= 0 || chopSpot >= 0) && !customizing;  // lending a hand, or splitting deadwood
       lendAmt = atWork ? std::fmin(lendAmt + dt * 2.f, 1.f) : std::fmax(lendAmt - dt * 2.f, 0.f);
@@ -5756,7 +5785,7 @@ int main(int argc, char **argv) {
             const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing || !noTalk;
             if (moved) { say(chopSpot == kSiteSpot ? "YOU STOP WORKING" : isMined(forage.spots[size_t(chopSpot)].kind) ? "YOU STOP DIGGING" : "YOU STOP CHOPPING", 2.f); chopSpot = -1; if (talkLog) printf("chop stopped after %.1f s\n", chopT); }
             else if (chopSpot == kSiteSpot) {
-              if ((chopT += dt) >= kChopTime) {  // a spell's work at the bridge: a good part of a day's
+              if ((chopT += dt * (village.gear & kGearHammer ? 1.5f : 1.f)) >= kChopTime) {  // a spell's work at the bridge: a good part of a day's (a hammer: sooner)
                 chopSpot = -1;
                 const int st = village.projStage;
                 const bool done = village.projWorkOn(0.f, true, day);
@@ -5768,14 +5797,14 @@ int main(int argc, char **argv) {
                                     * (village.hasIron(isMined(forage.spots[size_t(chopSpot)].kind) ? kIronPick : kIronAxe) ? kIronSpeed : 1.f)) >= kChopTime && isMined(forage.spots[size_t(chopSpot)].kind)) {  // (an enchanted pick or axe: twice as fast)  // an outcrop: a chunk of stone, a lump of ore
               const int it = forage.spots[size_t(chopSpot)].kind;
               forage.picked[size_t(chopSpot)] = day;
-              const bool two = village.hasCart() && village.bag[size_t(it)] + 2 <= kBagMax;  // (your cart: two at a time)
+              const bool two = village.hasCart() && village.bag[size_t(it)] + 2 <= village.bagMax();  // (your cart: two at a time)
               village.bag[size_t(it)] += two ? 2 : 1; village.mined += two ? 2 : 1;
               say(it == kItemOre ? (two ? "DUG OUT TWO LUMPS OF IRON ORE - INTO THE CART" : "DUG OUT A LUMP OF IRON ORE") : (two ? "BROKE OFF TWO CHUNKS OF STONE - INTO THE CART" : "BROKE OFF A CHUNK OF STONE"), 3.f);
               if (talkLog) printf("mine: spot %d done, %s %d, mined %d\n", chopSpot, kErrandItems[it][1], village.bag[size_t(it)], village.mined);
               chopSpot = -1;
             } else if (chopT >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
-              const bool two = village.hasCart() && village.bag[size_t(kItemFirewood)] + 2 <= kBagMax;  // (your cart: two at a time)
+              const bool two = village.hasCart() && village.bag[size_t(kItemFirewood)] + 2 <= village.bagMax();  // (your cart: two at a time)
               village.bag[size_t(kItemFirewood)] += two ? 2 : 1;
               village.woodChopped += two ? 2 : 1; village.life.gathered |= 1 << kItemFirewood; village.doneInterest(kIntWood);
               say(two ? "SPLIT TWO BUNDLES OF FIREWOOD - INTO THE CART" : "SPLIT A BUNDLE OF FIREWOOD", 3.f);
@@ -5786,9 +5815,9 @@ int main(int argc, char **argv) {
             talkPressed = false;
             const int wk = forage.spots[size_t(nearWood)].kind;
             if (isMined(wk) && !village.pick) say(wk == kItemOre ? "IRON ORE IN THE ROCK - YOU'D NEED A PICK" : "GOOD STONE - YOU'D NEED A PICK", 3.f);
-            else if (isMined(wk) && village.bag[size_t(wk)] >= kBagMax) say(std::string("NO ROOM FOR MORE ") + kErrandItems[wk][1], 2.5f);
+            else if (isMined(wk) && village.bag[size_t(wk)] >= village.bagMax()) say(std::string("NO ROOM FOR MORE ") + kErrandItems[wk][1], 2.5f);
             else if (!isMined(wk) && !village.axe) say("DEADWOOD - THE WOODCUTTER'S AXE WOULD SPLIT IT", 3.f);
-            else if (!isMined(wk) && village.bag[size_t(kItemFirewood)] >= kBagMax) say("NO ROOM FOR MORE FIREWOOD", 2.5f);
+            else if (!isMined(wk) && village.bag[size_t(kItemFirewood)] >= village.bagMax()) say("NO ROOM FOR MORE FIREWOOD", 2.5f);
             else {  // stand beside the branch's middle, on your side of it, facing it (an outcrop: at its edge, on your side)
               const ForageSpot &f = forage.spots[size_t(nearWood)];
               const V3 perp{std::sin(f.yaw), 0.f, std::cos(f.yaw)};  // (across the branch: its local z)
@@ -5975,11 +6004,11 @@ int main(int argc, char **argv) {
               if (fishCan) break;
             }
           }
-          if (autoFish && ((fishCan && fishState == kFishOff && village.bag[size_t(kItemFish)] < kBagMax) || (fishState == kFishBite && fishT > 0.3f))) talkPressed = true;
+          if (autoFish && ((fishCan && fishState == kFishOff && village.bag[size_t(kItemFish)] < village.bagMax()) || (fishState == kFishBite && fishT > 0.3f))) talkPressed = true;
           const bool press = talkPressed && free;
           if (fishState != kFishOff && (!free || spd > 0.6f)) {  // walked off (or started talking): reel in
             fishState = kFishOff;
-          } else if (fishState == kFishOff && press && fishCan && village.bag[size_t(kItemFish)] >= kBagMax) {
+          } else if (fishState == kFishOff && press && fishCan && village.bag[size_t(kItemFish)] >= village.bagMax()) {
             talkPressed = false;
             say("NO ROOM IN THE BAG FOR MORE FISH", 2.f);
           } else if (fishState == kFishOff && press && fishCan) {
@@ -5991,7 +6020,7 @@ int main(int argc, char **argv) {
           } else if (fishState == kFishCast) {
             if ((fishT += dtF) >= kCastTime) {
               fishState = kFishWait; fishT = 0.f;
-              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.anglerOn(day) ? 0.4f : village.isEnchanted(kEnchRod) ? 0.55f : 1.f) * (village.lakeFriend() ? 0.7f : 1.f) * (village.hasIron(kIronHook) ? kIronHookWait : 1.f);  // (the lake spirit's friend: sooner; an iron hook too)
+              fishWaitT = fishWait(talkHash(uint32_t(day) * 7919u + uint32_t(fishCasts) * 104729u + uint32_t(hour * 61.f)), hour, rain > 0.5f) * (village.gear & kGearFish ? 0.7f : 1.f) * (village.anglerOn(day) ? 0.4f : village.isEnchanted(kEnchRod) ? 0.55f : 1.f) * (village.lakeFriend() ? 0.7f : 1.f) * (village.hasIron(kIronHook) ? kIronHookWait : 1.f);  // (the lake spirit's friend: sooner; an iron hook too)
             }
           } else if (fishState == kFishWait) {
             fishT += dtF;
@@ -6243,7 +6272,7 @@ int main(int argc, char **argv) {
               else if (!crowd->canCome(target) || callWho >= 0) res = 8;
             }
             if (res == 0 && k == kSpellHome && !(village.homeOwned() && homeIdx >= 0)) res = 5;
-            if (res == 0 && k == kSpellBlossom && village.bag[size_t(kItemFlowers)] >= kBagMax) res = 6;
+            if (res == 0 && k == kSpellBlossom && village.bag[size_t(kItemFlowers)] >= village.bagMax()) res = 6;
             std::string m;
             bool reacted = false;  // (the spell's own target reacts: no bystander)
             if (res == 0) {
@@ -6262,7 +6291,7 @@ int main(int argc, char **argv) {
                 warp = true; warpTo = homeDoor + homeOut * 1.5f; warpTo.y = terrain ? terrain->heightAt(warpTo.x, warpTo.z) + 0.05f : homeDoor.y;
                 m = "LEAVES WHIRL ABOUT YOU - AND YOU'RE HOME";
               } else if (k == kSpellBlossom) {
-                const int n = std::min(3, kBagMax - village.bag[size_t(kItemFlowers)]);
+                const int n = std::min(3, village.bagMax() - village.bag[size_t(kItemFlowers)]);
                 village.bag[size_t(kItemFlowers)] += n;
                 m = "WILDFLOWERS SPRING UP AT YOUR FEET - YOU GATHER " + std::to_string(n);
               } else if (k == kSpellCharm || k == kSpellPrank) {
@@ -6591,6 +6620,29 @@ int main(int argc, char **argv) {
             emoteMode = false;
           }
           giveKey = -1;
+        }
+        // I: use what's in your hands (wardrobe.hpp itemUse)
+        static const int autoUse = getenv("PVC_AUTOUSE") ? atoi(getenv("PVC_AUTOUSE")) : 0;  // test: press I on frame autoUse
+        if (autoUse > 0 && talkFrames == autoUse) useKey = true;
+        if (useKey) {
+          useKey = false;
+          switch (carryUse(charParams)) {
+            case kUseHammer: useT = 2.4f; say("YOU HAMMER AWAY", 1.5f); break;
+            case kUseMusic: {
+              playerExpr = kExprHappy; playerGest = kGestSing; playerReactT = 6.f; socialWho = -1;
+              const int n = crowd->playerEmote(kGestDance, me, true);  // (those about dance to it, as at a festival)
+              say(n == 0 ? "YOU PLAY A TUNE" : n == 1 ? "YOU PLAY - SOMEONE DANCES TO IT" : "YOU PLAY - " + std::to_string(n) + " VILLAGERS DANCE TO IT", 2.5f);
+              if (partyNow && std::hypot(me.x - partyAt.x, me.z - partyAt.z) < 10.f) ++village.partyDanced;  // (music at your party)
+              if (talkLog) printf("use: music, %d dance\n", n);
+              break;
+            }
+            case kUseMagic:
+              if (village.magicAwake()) { spellOpen = true; spellPg = 0; charmOpen = false; }
+              else say("THE SCEPTRE SITS QUIET IN YOUR HAND - THE MAGIC ISN'T AWAKE IN YOU YET", 3.f);
+              break;
+            case kUseNone: say("NOTHING IN YOUR HANDS TO USE", 2.f); break;
+            default: playerGest = kGestWave; playerReactT = 1.2f; say("A FEW PRACTICE SWINGS", 1.5f); break;
+          }
         }
         // something together that takes a while: on until it's done or you walk off
         if (together.act >= 0) {
@@ -7074,7 +7126,7 @@ int main(int argc, char **argv) {
           const bool moved = (!bookOpen && (keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '])) || customizing;
           V3 d = crowd->body(lendWho).pos - me; d.y = 0.f;
           const bool on = crowd->atWork(lendWho) && !crowd->body(lendWho).hidden && len(d) < 4.f;
-          if (!moved && on) lendT += dt;
+          if (!moved && on) lendT += dt * (village.gear & kGearHammer ? 1.6f : 1.f);  // (a hammer: quicker work)
           if (lendT >= kLendTime || (!on && !moved && lendT >= 0.6f * kLendTime)) {  // done (or near enough when they call it a day)
             std::string r;
             const int it = village.lendDone(villageCtx(), lendWho, r);
@@ -7460,7 +7512,7 @@ int main(int argc, char **argv) {
             if ((walkFindT -= ndt) <= 0.f && close && !chatting) {
               walkFindT = 50.f + 30.f * float((walkLine * 5 + 1) % 10) / 10.f;
               int wild[4], nw = 0;
-              for (int k = kItemHerbs; k <= kItemBerries; ++k) if (inSeason(k, day) && village.bag[size_t(k)] < kBagMax) wild[nw++] = k;
+              for (int k = kItemHerbs; k <= kItemBerries; ++k) if (inSeason(k, day) && village.bag[size_t(k)] < village.bagMax()) wild[nw++] = k;
               if (nw > 0 && (walkLine + int(walkT)) % 5 < 3) {
                 const int it = wild[(walkLine * 3 + int(walkT)) % nw];
                 ++village.bag[size_t(it)];
@@ -8360,7 +8412,7 @@ int main(int argc, char **argv) {
                                                : std::vector<Hint>{{"WASD", "Move"}, {"SPACE", "Jump"}, {"V", "View"}, {"TAB", "Character"}};
         std::vector<Hint> r2 = openWorld ? std::vector<Hint>{{"[ ]", "Time"}, {"G", "Weather"}, {"F5", "Save"}, {"F9", "Load"}, menusOn ? Hint{"ESC", "Menu"} : Hint{"R", "New game"}}
                                                : std::vector<Hint>{{"F5", "Save"}, {"F9", "Load"}, {"R", "New game"}};
-        if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(potionItem(k)) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); }
+        if (openWorld) { bool charms = false; for (int k = 0; k < kPotionCount; ++k) charms |= village.have(potionItem(k)) > 0; if (charms) r2.insert(r2.begin() + 2, Hint{"C", "Charms"}); if (village.magicAwake()) r2.insert(r2.begin() + 2, Hint{"M", "Magic"}); if (carryUse(charParams) != kUseNone) r2.insert(r2.begin() + 2, Hint{"I", "Use"}); }
         auto rowW = [&](const std::vector<Hint> &r, const char *lead) {
           int w = lead ? UiList::textWidth(lead, u, 1) + 4 * u : 0;
           for (size_t k = 0; k < r.size(); ++k) w += UiList::hintWidth(u, r[k].first, r[k].second) + (k + 1 < r.size() ? 5 * u : 0);
@@ -9085,12 +9137,12 @@ int main(int argc, char **argv) {
             for (int k = pg * 8; k < std::min(int(kSpells), pg * 8 + 8); ++k) {
               const bool known = village.spellKnown(k);
               lines.push_back(std::to_string(k - pg * 8 + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +
-                                                                    "  (" + std::to_string(kSpellCost[k]) + ")"
+                                                                    "  (" + std::to_string(village.spellCost(k)) + ")"
                                                               : kSpellCasts[k] >= 0 ? std::string("not yet learned - after ") + std::to_string(kSpellCasts[k]) + " spells cast (" + std::to_string(village.casts) + " so far)"
                                                               : kSpellLearn[k] < 0 ? std::string("not yet learned - a spirit may teach it")
                                                               : std::string("not yet learned - after ") + std::to_string(kSpellLearn[k]) + " brews"));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
-              cols.push_back(known && village.power >= kSpellCost[k] ? 0xe0c8ff : 0x8a8a8a);
+              cols.push_back(known && village.power >= village.spellCost(k) ? 0xe0c8ff : 0x8a8a8a);
             }
             if (lightT > 0.f) { lines.push_back("YOUR LIGHT IS SHINING"); cols.push_back(0xa0e0ff); }
             if (floatT > 0.f) { lines.push_back("YOU'RE LIGHT AS THISTLEDOWN"); cols.push_back(0xa0e0ff); }
@@ -9223,16 +9275,16 @@ int main(int argc, char **argv) {
             const int wk = forage.spots[size_t(nearWood)].kind;
             if (isMined(wk)) {
               lines.push_back(!village.pick ? (wk == kItemOre ? "IRON ORE IN THE ROCK - YOU'D NEED A PICK" : "GOOD STONE - YOU'D NEED A PICK")
-                              : village.bag[size_t(wk)] >= kBagMax ? std::string("NO ROOM FOR MORE ") + upperS(kErrandItems[wk][1])
+                              : village.bag[size_t(wk)] >= village.bagMax() ? std::string("NO ROOM FOR MORE ") + upperS(kErrandItems[wk][1])
                               : wk == kItemOre ? "E  DIG OUT THE IRON ORE" : "E  BREAK OFF SOME STONE");
               col = village.pick ? 0xc8ffe0 : 0x8a8a8a;
             } else {
-              lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= kBagMax ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
+              lines.push_back(!village.axe ? "DEADWOOD - YOU'D NEED AN AXE TO SPLIT IT" : village.bag[size_t(kItemFirewood)] >= village.bagMax() ? "NO ROOM FOR MORE FIREWOOD" : "E  SPLIT THE DEADWOOD");
               col = village.axe ? 0xc8ffe0 : 0x8a8a8a;
             }
           } else if (talkNpc < 0 && nearNpc < 0 && (fishCan || fishState != kFishOff)) {  // fishing: what E does now
             lines.push_back(fishState == kFishBite ? "A BITE!  E  PULL" : fishState != kFishOff ? "WAITING FOR A BITE...  E  REEL IN"
-                            : village.bag[size_t(kItemFish)] >= kBagMax ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
+                            : village.bag[size_t(kItemFish)] >= village.bagMax() ? "NO ROOM IN THE BAG FOR MORE FISH" : fishSpotIce ? "E  FISH THROUGH THE ICE" : "E  FISH");
             col = fishState == kFishBite ? 0xffd040 : 0xc8ffe0;
           } else if (talkNpc < 0 && nearNpc < 0 && nearPet < 0) {
             lines.push_back(nearFurn == kFurnBed ? "E  SLEEP" : nearFurn == kFurnChest ? "E  OPEN THE CHEST" : nearFurn == kFurnStove ? "E  COOK AT THE STOVE"

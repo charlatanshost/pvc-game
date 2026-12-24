@@ -26,6 +26,43 @@ inline int bodyPartSlot(const std::string &name) {
   if (name.find("tail") != std::string::npos) return kWTail;
   return kWBody;
 }
+// What a worn or carried item is good for (the player's: Village::gear, main.cpp's USE key). By its catalogue name.
+enum ItemUse { kUseNone, kUseHammer, kUseMusic, kUseMagic, kUseRacket, kUseBag, kUseCook, kUseHealer, kUseDive, kUseFish,
+               kUseGather, kUseBow, kUseMelee, kUseMagicHat, kNumUse };
+// what each does, shown under its row in the customizer (empty: nothing yet)
+static const char *kUseWhat[kNumUse] = {"", "BUILDS AND HELPS FASTER - I: HAMMER AWAY", "I: PLAY MUSIC - VILLAGERS DANCE", "SPELLS COST LESS - I: YOUR SPELLS",
+                                        "", "A BIGGER BAG: 12 OF EACH", "AN EXTRA DISH EVERY OTHER COOK", "", "", "FISH BITE SOONER", "PICKS TWO NOW AND THEN", "", "",
+                                        "ONE MORE SPELL A DAY"};
+inline int itemUse(int slot, const std::string &n) {
+  auto has = [&](const char *k) { return n.find(k) != std::string::npos; };
+  switch (slot) {
+    case kWCarry:
+      if (has("war_hammer")) return kUseMelee;
+      if (has("hammer")) return kUseHammer;
+      if (has("guitar") || has("microphone")) return kUseMusic;
+      if (has("sceptre") || has("scepter")) return kUseMagic;
+      if (has("racket")) return kUseRacket;
+      if (has("suitcase")) return kUseBag;
+      if (has("bow")) return kUseBow;
+      if (has("sword") || has("dagger") || has("claws") || has("kalistick") || has("weapon")) return kUseMelee;
+      return kUseNone;
+    case kWExtra:
+      if (has("bag") || has("purse")) return kUseBag;
+      if (has("apron")) return kUseCook;
+      if (has("stethoscope") || has("head_mirror")) return kUseHealer;
+      if (has("scuba")) return kUseDive;
+      return kUseNone;
+    case kWHat:
+      if (has("fishing")) return kUseFish;
+      if (has("chef")) return kUseCook;
+      if (has("wizard") || has("witch")) return kUseMagicHat;
+      return kUseNone;
+    case kWGlasses: return has("goggles") && !has("covid") ? kUseDive : kUseNone;
+    case kWGloves: return has("gloves_long") || has("gloves_medium") || has("gloves_short") ? kUseGather : kUseNone;
+    case kWMask: return has("plague") ? kUseHealer : kUseNone;
+    default: return kUseNone;
+  }
+}
 inline bool rigidWear(int s) { return s == kWBody || s == kWHorns || s == kWWings || s == kWTail; }  // (one piece: human.hpp attachRigid)
 // Shape targets from the packs (an animal's head or ears, a nose, cheeks, a whole animal body...): moves of the
 // body's own vertices, each at a strength (CharacterParams::shape, shapeAmt). In the catalogue as "shape_<key>"

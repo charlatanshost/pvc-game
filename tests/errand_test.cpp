@@ -425,6 +425,21 @@ int main() {
     }
     CHECK(products >= 5 && products <= 20);
   }
+  {  // what you have on that helps (Village::gear): a bag holds more, an apron an extra dish every other cook, a
+     // sceptre the dear spells cheaper, a magic hat one more spell a day
+    Village v; v.resize(4); v.needDay = 0;
+    CHECK(v.bagMax() == kBagMax);
+    v.bag[kItemDish] = kBagMax; v.bag[kItemMushrooms] = 2; v.bag[kItemVegetables] = 2;
+    CHECK(v.cook(0) == 2);  // full
+    v.gear = kGearBag; CHECK(v.bagMax() == kBagBig && v.cook(0) == 0 && v.bag[kItemDish] == kBagMax + 1);
+    v.gear = kGearCook; v.bag[kItemDish] = 0;
+    for (int k = 0; k < 4; ++k) { v.bag[kItemMushrooms] = 1; v.bag[kItemVegetables] = 1; CHECK(v.cook(0) == 0); }
+    CHECK(v.bag[kItemDish] == 6);  // four cooked, two extra
+    int dear = -1; for (int k = 0; k < kSpells && dear < 0; ++k) if (kSpellCost[k] > 1) dear = k;
+    CHECK(dear >= 0 && v.spellCost(dear) == kSpellCost[dear] && v.spellCost(0) == kSpellCost[0]);
+    v.gear = kGearSceptre; CHECK(v.spellCost(dear) == kSpellCost[dear] - 1 && v.spellCost(0) == kSpellCost[0]);
+    const int pm = v.powerMax(); v.gear = kGearMagicHat; CHECK(v.powerMax() == pm + 1);
+  }
   {  // cooking: a full bag refuses, a dish is a gift everyone likes, and meets a meal need given directly
     Village v; v.resize(4); v.needDay = 0; TalkSpecial s;
     v.bag[kItemMushrooms] = 2; v.bag[kItemVegetables] = 2; v.bag[kItemDish] = kBagMax;
@@ -1921,7 +1936,16 @@ int main() {
     v.askAbout(pc, 4, kAskFriends, s); CHECK(say(kNm[4], s));
     v.askAbout(pc, 14, kAskYou, s); CHECK(say(kNm[14], s) && s.written.find("barely") != std::string::npos);
     v.askAbout(pc, 14, kAskCourting, s); CHECK(say(kNm[14], s) && s.written.find("Lucia and Jonas, engaged") != std::string::npos);
-    v.askAbout(pc, 12, kAskCourting, s); CHECK(say(kNm[12], s) && s.written.find("Jonas and me") == 0);
+    v.askAbout(pc, 12, kAskCourting, s); CHECK(say(kNm[12], s) && s.written.find("Jonas and me - we're engaged") == 0);
+    {  // the married say so (a couple who married, a family's own pair, you), not "nobody"
+      Village o = v; o.couples.push_back({12, 13, kMarried, 25, -1}); o.couples.erase(o.couples.end() - 2);
+      o.askAbout(pc, 12, kAskCourting, s); CHECK(say(kNm[12], s) && s.written.find(std::string("married to ") + kNm[13]) != std::string::npos);
+      int fp = -1; for (int i = 0; i < pc.fam->n && fp < 0; ++i) if (pc.fam->partner[size_t(i)] >= 0 && !v.passed(i) && !v.passed(pc.fam->partner[size_t(i)])) fp = i;
+      CHECK(fp >= 0);
+      if (fp >= 0) { o.askAbout(pc, fp, kAskCourting, s); CHECK(say(kNm[fp], s) && s.written.find(std::string("married to ") + kNm[pc.fam->partner[size_t(fp)]]) != std::string::npos); }
+      o.sweet = 4; o.sweetStage = kMarried; o.askAbout(pc, 4, kAskCourting, s); CHECK(say(kNm[4], s) && s.written.find("married to you") != std::string::npos);
+      o.sweetStage = kEngaged; o.askAbout(pc, 4, kAskCourting, s); CHECK(say(kNm[4], s) && s.written.find("engaged") != std::string::npos);
+    }
     { Village o = v; o.sweet = 4; o.sweetStage = kMarried; o.askAbout(pc, 4, kAskFamily, s); CHECK(say(kNm[4], s) && s.written.find("there's you") != std::string::npos);
       o.askAbout(pc, 4, kAskYou, s); CHECK(say(kNm[4], s) && s.written.find("heart") != std::string::npos); }
     // a big family still fits in a breath
