@@ -976,6 +976,19 @@ class NpcCrowd {
   // Can a villager of village g walk from a to b? (On its walk grid; off it: yes.)
   bool canWalk(int g, V3 a, V3 b) { return g < 0 || size_t(g) >= walk_.size() || !walk_[size_t(g)].ok() || walk_[size_t(g)].reachable(a, b); }
   void clearDecks() { for (WalkGrid &g : walk_) g.clearDecks(); }
+  // House h's door moved (your home, rebuilt): its residents' way in and out, and the walk grids round it
+  void setHomeDoor(int h, V3 door, V3 out, float gridR) {
+    if (h < 0 || h >= int(homes_.size())) return;
+    homes_[size_t(h)].door = door; homes_[size_t(h)].out = out;
+    for (int i = 0; i < n_; ++i)
+      if (brains_[size_t(i)].house == h) {
+        NpcBrain &b = brains_[size_t(i)];
+        b.door = door + out * 1.4f; b.door.y = groundAt(b.door.x, b.door.z, b.home.y);
+        b.inside = door - out * 1.7f; b.inside.y = door.y;
+        b.doorOk = false;
+      }
+    for (WalkGrid &g : walk_) g.rebuildBox(q_, door.x, door.z, gridR);
+  }
   void setYard(const std::vector<WalkGrid::Block> &bs) {  // your yard's solid things
     for (size_t gi = 0; gi < walk_.size(); ++gi) {
       walk_[gi].yard(bs);

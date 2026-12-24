@@ -16,6 +16,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 constexpr float kHouseWall = 0.25f;   // wall thickness
@@ -207,6 +210,81 @@ inline HouseInfo houseInfo(uint32_t style) {
   return hi;
 }
 
+// A house's design: what the village's houses are made from (houseDesign(style)) and what you change in yours
+// (the home designer, main.cpp). Colors are indices into the palettes below; windows count per wall.
+constexpr int kHouseWallCols = 9, kHouseWoodCols = 5, kHouseRoofCols = 7;
+inline const V3 &houseWallCol(int k) {
+  static const V3 c[kHouseWallCols] = {{0.80f, 0.76f, 0.66f}, {0.78f, 0.66f, 0.45f}, {0.62f, 0.70f, 0.74f}, {0.80f, 0.60f, 0.52f}, {0.85f, 0.82f, 0.76f},
+                                       {0.62f, 0.72f, 0.56f}, {0.86f, 0.78f, 0.52f}, {0.70f, 0.62f, 0.76f}, {0.56f, 0.40f, 0.32f}};
+  return c[std::clamp(k, 0, kHouseWallCols - 1)];
+}
+inline const V3 &houseWoodCol(int k) {
+  static const V3 c[kHouseWoodCols] = {{0.20f, 0.12f, 0.07f}, {0.30f, 0.19f, 0.10f}, {0.14f, 0.10f, 0.08f}, {0.52f, 0.40f, 0.26f}, {0.16f, 0.22f, 0.30f}};
+  return c[std::clamp(k, 0, kHouseWoodCols - 1)];
+}
+inline const V3 &houseRoofCol(int k) {
+  static const V3 c[kHouseRoofCols] = {{0.45f, 0.17f, 0.10f}, {0.22f, 0.23f, 0.26f}, {0.33f, 0.20f, 0.12f}, {0.50f, 0.26f, 0.14f},
+                                       {0.20f, 0.30f, 0.20f}, {0.18f, 0.24f, 0.38f}, {0.55f, 0.46f, 0.30f}};
+  return c[std::clamp(k, 0, kHouseRoofCols - 1)];
+}
+inline const char *houseWallColName(int k) { static const char *n[kHouseWallCols] = {"Cream", "Ochre", "Blue grey", "Rose", "White", "Sage", "Yellow", "Lilac", "Brick"}; return n[std::clamp(k, 0, kHouseWallCols - 1)]; }
+inline const char *houseWoodColName(int k) { static const char *n[kHouseWoodCols] = {"Walnut", "Oak", "Ebony", "Pine", "Slate blue"}; return n[std::clamp(k, 0, kHouseWoodCols - 1)]; }
+inline const char *houseRoofColName(int k) { static const char *n[kHouseRoofCols] = {"Red tile", "Slate", "Brown tile", "Terracotta", "Moss green", "Blue slate", "Thatch"}; return n[std::clamp(k, 0, kHouseRoofCols - 1)]; }
+
+struct HouseDesign {
+  float w = 6.f, d = 5.f, h = 2.6f, rise = 1.8f, doorX = 0.f;  // footprint, wall height, roof rise above the walls, door along the front
+  int winFront = 1;   // beside the door: 0 none, 1 on the wider side, 2 both sides (where there's room)
+  int winBack = 2;    // 0..3 along the back wall
+  int winSide = 1;    // 0..2 in each side wall
+  int chimney = 1;    // 0 none, 1 on the left (-x), 2 on the right
+  int floor = 0;      // 0 the bare earth, 1 floorboards, 2 flagstones
+  int wallCol = 0, woodCol = 0, roofCol = 0;
+  bool operator==(const HouseDesign &o) const {
+    return w == o.w && d == o.d && h == o.h && rise == o.rise && doorX == o.doorX && winFront == o.winFront && winBack == o.winBack &&
+           winSide == o.winSide && chimney == o.chimney && floor == o.floor && wallCol == o.wallCol && woodCol == o.woodCol && roofCol == o.roofCol;
+  }
+  bool operator!=(const HouseDesign &o) const { return !(*this == o); }
+  bool sameShape(const HouseDesign &o) const {  // (colors aside)
+    HouseDesign a = *this; a.wallCol = o.wallCol; a.woodCol = o.woodCol; a.roofCol = o.roofCol; return a == o;
+  }
+  HouseInfo info() const { HouseInfo hi; hi.w = w; hi.d = d; hi.h = h; hi.doorX = doorX; return hi; }
+};
+inline HouseDesign houseDesign(uint32_t style) {
+  using namespace house_detail;
+  const HouseInfo hi = houseInfo(style);
+  HouseDesign g;
+  g.w = hi.w; g.d = hi.d; g.h = hi.h; g.doorX = hi.doorX;
+  g.rise = 1.5f + 0.7f * houseRand(style, 5);
+  g.chimney = houseRand(style, 6) < 0.5f ? 1 : 2;
+  g.wallCol = int(hh(style * 3u + 1u) % 5); g.woodCol = int(hh(style * 5u + 2u) % 3); g.roofCol = int(hh(style * 7u + 3u) % 4);
+  return g;
+}
+// The home designer's limits: the door and windows must fit (and the ground was levelled for the house as it was)
+// A design as text, for the save's "homedesign" line and PVC_HOMEDESIGN:
+// "w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol"
+inline std::string houseDesignText(const HouseDesign &g) {
+  char t[160];
+  snprintf(t, sizeof t, "%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d", g.w, g.d, g.h, g.rise, g.doorX, g.winFront, g.winBack, g.winSide,
+           g.chimney, g.floor, g.wallCol, g.woodCol, g.roofCol);
+  return t;
+}
+inline bool parseHouseDesign(const char *s, HouseDesign &g) {
+  HouseDesign o = g; int a[8];
+  if (!s || sscanf(s, "%f,%f,%f,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d", &o.w, &o.d, &o.h, &o.rise, &o.doorX, &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6], &a[7]) != 13) return false;
+  o.winFront = a[0]; o.winBack = a[1]; o.winSide = a[2]; o.chimney = a[3]; o.floor = a[4]; o.wallCol = a[5]; o.woodCol = a[6]; o.roofCol = a[7];
+  g = o; return true;
+}
+constexpr float kHomeMaxW = 9.f, kHomeMaxD = 7.4f;  // the largest home you can design (its ground is leveled for it)
+inline HouseDesign houseDesignClamp(HouseDesign g) {
+  g.w = std::clamp(g.w, 4.6f, kHomeMaxW); g.d = std::clamp(g.d, 4.f, kHomeMaxD); g.h = std::clamp(g.h, 2.3f, 3.2f); g.rise = std::clamp(g.rise, 0.9f, 3.f);
+  const float lim = g.w * 0.5f - kHouseWall - kHouseDoorW * 0.5f - 0.15f;
+  g.doorX = std::clamp(g.doorX, -lim, lim);
+  g.winFront = std::clamp(g.winFront, 0, 2); g.winBack = std::clamp(g.winBack, 0, 3); g.winSide = std::clamp(g.winSide, 0, 2);
+  g.chimney = std::clamp(g.chimney, 0, 2); g.floor = std::clamp(g.floor, 0, 2);
+  g.wallCol = std::clamp(g.wallCol, 0, kHouseWallCols - 1); g.woodCol = std::clamp(g.woodCol, 0, kHouseWoodCols - 1); g.roofCol = std::clamp(g.roofCol, 0, kHouseRoofCols - 1);
+  return g;
+}
+
 // The door lantern (a lamp light, main.cpp): local position, beside the door on the side with room.
 inline V3 houseLantern(const HouseInfo &hi) {
   float sx = hi.doorX + 0.95f < hi.w * 0.5f - 0.3f ? 0.95f : -0.95f;
@@ -228,16 +306,63 @@ inline bool houseWreathX(const HouseInfo &hi, float &x) {
   return false;
 }
 
-inline std::vector<Tri> makeHouse(uint32_t style, MaterialSet &ms, HouseInfo &info) {
-  using namespace house_detail;
-  auto R = [&](uint32_t k) { return houseRand(style, k); };
-  HouseInfo hi = houseInfo(style);
-  const float rise = 1.5f + 0.7f * R(5), ovZ = 0.45f, ovX = 0.3f, th = 0.18f;
+// The home designer's rows (main.cpp): a label, the value as shown, and a step left or right (dir -1, 1).
+// Returns false when the value can't go further that way. (Sizes in steps that keep the clamps' bounds.)
+constexpr int kDesignRows = 13;
+inline const char *houseDesignLabel(int row) {
+  static const char *k[kDesignRows] = {"Width", "Depth", "Wall height", "Roof pitch", "Door", "Front windows", "Back windows",
+                                       "Side windows", "Chimney", "Floor", "Walls", "Timber", "Roof"};
+  return row >= 0 && row < kDesignRows ? k[row] : "";
+}
+inline std::string houseDesignValue(const HouseDesign &g, int row) {
+  char t[64] = "";
+  static const char *kFront[3] = {"None", "Beside the door", "Both sides"}, *kSide[3] = {"None", "One each", "Two each"};
+  static const char *kChim[3] = {"None", "Left", "Right"}, *kFloor[3] = {"Bare earth", "Floorboards", "Flagstones"};
+  switch (row) {
+    case 0: snprintf(t, sizeof t, "%.1f m", g.w); break;
+    case 1: snprintf(t, sizeof t, "%.1f m", g.d); break;
+    case 2: snprintf(t, sizeof t, "%.2f m", g.h); break;
+    case 3: snprintf(t, sizeof t, "%s (%.1f m)", g.rise < 1.4f ? "Low" : g.rise < 2.1f ? "Medium" : g.rise < 2.6f ? "Steep" : "Very steep", g.rise); break;
+    case 4: snprintf(t, sizeof t, "%s", std::fabs(g.doorX) < 0.15f ? "Centered" : g.doorX < 0.f ? "Left" : "Right");
+            if (std::fabs(g.doorX) >= 0.15f) snprintf(t + strlen(t), sizeof t - strlen(t), " (%.1f m)", std::fabs(g.doorX)); break;
+    case 5: snprintf(t, sizeof t, "%s", kFront[std::clamp(g.winFront, 0, 2)]); break;
+    case 6: snprintf(t, sizeof t, "%d", g.winBack); break;
+    case 7: snprintf(t, sizeof t, "%s", kSide[std::clamp(g.winSide, 0, 2)]); break;
+    case 8: snprintf(t, sizeof t, "%s", kChim[std::clamp(g.chimney, 0, 2)]); break;
+    case 9: snprintf(t, sizeof t, "%s", kFloor[std::clamp(g.floor, 0, 2)]); break;
+    case 10: snprintf(t, sizeof t, "%s", houseWallColName(g.wallCol)); break;
+    case 11: snprintf(t, sizeof t, "%s", houseWoodColName(g.woodCol)); break;
+    case 12: snprintf(t, sizeof t, "%s", houseRoofColName(g.roofCol)); break;
+  }
+  return t;
+}
+inline bool houseDesignStep(HouseDesign &g, int row, int dir) {
+  const HouseDesign was = g;
+  auto cyc = [&](int &v, int n) { v = (v + dir + n) % n; };
+  switch (row) {
+    case 0: g.w += 0.4f * dir; break;
+    case 1: g.d += 0.4f * dir; break;
+    case 2: g.h += 0.1f * dir; break;
+    case 3: g.rise += 0.3f * dir; break;
+    case 4: g.doorX += 0.3f * dir; break;
+    case 5: g.winFront += dir; break;
+    case 6: g.winBack += dir; break;
+    case 7: g.winSide += dir; break;
+    case 8: g.chimney += dir; break;
+    case 9: g.floor += dir; break;
+    case 10: cyc(g.wallCol, kHouseWallCols); break;
+    case 11: cyc(g.woodCol, kHouseWoodCols); break;
+    case 12: cyc(g.roofCol, kHouseRoofCols); break;
+  }
+  g = houseDesignClamp(g);
+  return g != was;
+}
 
-  // materials (linear colors; the textures add the detail)
-  static const V3 kWalls[] = {{0.80f, 0.76f, 0.66f}, {0.78f, 0.66f, 0.45f}, {0.62f, 0.70f, 0.74f}, {0.80f, 0.60f, 0.52f}, {0.85f, 0.82f, 0.76f}};
-  static const V3 kRoofs[] = {{0.45f, 0.17f, 0.10f}, {0.22f, 0.23f, 0.26f}, {0.33f, 0.20f, 0.12f}, {0.50f, 0.26f, 0.14f}};
-  static const V3 kWood[] = {{0.20f, 0.12f, 0.07f}, {0.30f, 0.19f, 0.10f}, {0.14f, 0.10f, 0.08f}};
+// The materials a house is built from, in this order: plaster, timber, roof, stone, glass, floorboards, flagstones
+// (their indices in ms; the home designer recolors its own in place).
+struct HouseMats { int m[7]; };
+inline HouseMats makeHouseMats(const HouseDesign &g, MaterialSet &ms) {
+  using namespace house_detail;
   int tex[4];
   for (int k = 0; k < 4; ++k) tex[k] = makeTex(ms, k);
   auto add = [&](V3 col, float rough, int t) {
@@ -245,36 +370,64 @@ inline std::vector<Tri> makeHouse(uint32_t style, MaterialSet &ms, HouseInfo &in
     ms.mats.push_back(m);
     return int(ms.mats.size()) - 1;
   };
-  Builder B;
-  B.mat[kPlaster] = add(kWalls[hh(style * 3u + 1u) % 5], 0.95f, tex[0]);
-  B.mat[kTimber] = add(kWood[hh(style * 5u + 2u) % 3], 0.8f, tex[1]);
-  B.mat[kRoof] = add(kRoofs[hh(style * 7u + 3u) % 4], 0.75f, tex[2]);
-  B.mat[kStone] = add({0.42f, 0.40f, 0.37f}, 0.9f, tex[3]);
-  B.mat[kGlass] = add({0.04f, 0.05f, 0.06f}, 0.08f, -1);
-  hi.glassMat = B.mat[kGlass];
+  HouseMats hm;
+  hm.m[kPlaster] = add(houseWallCol(g.wallCol), 0.95f, tex[0]);
+  hm.m[kTimber] = add(houseWoodCol(g.woodCol), 0.8f, tex[1]);
+  hm.m[kRoof] = add(houseRoofCol(g.roofCol), 0.75f, tex[2]);
+  hm.m[kStone] = add({0.42f, 0.40f, 0.37f}, 0.9f, tex[3]);
+  hm.m[kGlass] = add({0.04f, 0.05f, 0.06f}, 0.08f, -1);
+  hm.m[5] = add({0.46f, 0.32f, 0.19f}, 0.7f, tex[1]);   // floorboards
+  hm.m[6] = add({0.50f, 0.48f, 0.44f}, 0.85f, tex[3]);  // flagstones
+  return hm;
+}
+// A design's colors into its materials (the home designer: recolored in place, then uploaded)
+inline void houseRecolor(const HouseDesign &g, const HouseMats &hm, MaterialSet &ms) {
+  using namespace house_detail;
+  ms.mats[size_t(hm.m[kPlaster])].baseColor = houseWallCol(g.wallCol);
+  ms.mats[size_t(hm.m[kTimber])].baseColor = houseWoodCol(g.woodCol);
+  ms.mats[size_t(hm.m[kRoof])].baseColor = houseRoofCol(g.roofCol);
+}
 
+// A design's triangles (local space, see the top of this file), with the given materials
+inline std::vector<Tri> buildHouse(const HouseDesign &g, const HouseMats &hm) {
+  using namespace house_detail;
+  const HouseInfo hi = g.info();
+  const float rise = g.rise, ovZ = 0.45f, ovX = 0.3f, th = 0.18f;
+  Builder B;
+  for (int k = 0; k < 5; ++k) B.mat[k] = hm.m[k];
   const float W = hi.w * 0.5f, D = hi.d * 0.5f, t = kHouseWall, H = hi.h, y0 = -kHouseFound;
   const float slope = rise / D;
   const float winY0 = 0.95f, winY1 = 1.85f;
   // front (+z, with the door), back (-z): full width, they own the corners
   {
     std::vector<Opening> o{{hi.doorX - kHouseDoorW * 0.5f, hi.doorX + kHouseDoorW * 0.5f, y0, kHouseDoorH}};
-    std::vector<bool> g{false};
-    // a window on the wider side of the door
+    std::vector<bool> gl{false};
     float left = (hi.doorX - kHouseDoorW * 0.5f) - (-W + t), right = (W - t) - (hi.doorX + kHouseDoorW * 0.5f);
-    float wc = left > right ? (-W + t + left * 0.5f) : (hi.doorX + kHouseDoorW * 0.5f + right * 0.5f);
-    if (std::max(left, right) > 1.4f) { o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); g.push_back(true); }
-    wall(B, 0, -W, W, D - t, D, y0, H, true, o, g);
+    if (g.winFront == 1) {  // a window on the wider side of the door
+      float wc = left > right ? (-W + t + left * 0.5f) : (hi.doorX + kHouseDoorW * 0.5f + right * 0.5f);
+      if (std::max(left, right) > 1.4f) { o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); gl.push_back(true); }
+    } else if (g.winFront == 2) {  // one each side, where there's room
+      if (left > 1.4f) { const float wc = -W + t + left * 0.5f; o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); gl.push_back(true); }
+      if (right > 1.4f) { const float wc = hi.doorX + kHouseDoorW * 0.5f + right * 0.5f; o.push_back({wc - 0.45f, wc + 0.45f, winY0, winY1}); gl.push_back(true); }
+    }
+    wall(B, 0, -W, W, D - t, D, y0, H, true, o, gl);
   }
   {
-    std::vector<Opening> o{{-W * 0.5f - 0.4f, -W * 0.5f + 0.4f, winY0, winY1}, {W * 0.5f - 0.4f, W * 0.5f + 0.4f, winY0, winY1}};
-    wall(B, 0, -W, W, -D, -D + t, y0, H, true, o, {true, true});
+    std::vector<Opening> o; std::vector<bool> gl;
+    std::vector<float> at;
+    if (g.winBack == 1) at = {0.f};
+    else if (g.winBack == 2) at = {-W * 0.5f, W * 0.5f};
+    else if (g.winBack == 3) at = {-W * 0.62f, 0.f, W * 0.62f};
+    for (float c : at) { o.push_back({c - 0.4f, c + 0.4f, winY0, winY1}); gl.push_back(true); }
+    wall(B, 0, -W, W, -D, -D + t, y0, H, true, o, gl);
   }
-  // sides (+-x), between the front and back walls: one window each
+  // sides (+-x), between the front and back walls
   for (int s = 0; s < 2; ++s) {
     float x0 = s ? W - t : -W, x1 = s ? W : -W + t;
-    std::vector<Opening> o{{-0.45f, 0.45f, winY0, winY1}};
-    wall(B, 2, -D + t, D - t, x0, x1, y0, H, false, o, {true});
+    std::vector<Opening> o; std::vector<bool> gl;
+    if (g.winSide == 1) { o.push_back({-0.45f, 0.45f, winY0, winY1}); gl.push_back(true); }
+    else if (g.winSide == 2) for (float c : {-D * 0.45f, D * 0.45f}) { o.push_back({c - 0.4f, c + 0.4f, winY0, winY1}); gl.push_back(true); }
+    wall(B, 2, -D + t, D - t, x0, x1, y0, H, false, o, gl);
     // gable: the triangle under the roof, timber boards
     B.prismX({{-D, H}, {D, H}, {0.f, H + rise}}, x0, x1, kTimber);
   }
@@ -291,21 +444,33 @@ inline std::vector<Tri> makeHouse(uint32_t style, MaterialSet &ms, HouseInfo &in
     B.prismX({{-ze, ye}, {0.f, H + rise}, {ze, ye}, {ze, ye + tv}, {0.f, H + rise + tv}, {-ze, ye + tv}}, -W - ovX, W + ovX, kRoof, 1);
   }
   // chimney: through the back slope (overlaps the slab a little; only inside the roof)
-  {
-    float cx = (R(6) < 0.5f ? -1.f : 1.f) * W * 0.45f, cz = -D * 0.45f;
+  if (g.chimney > 0) {
+    float cx = (g.chimney == 1 ? -1.f : 1.f) * W * 0.45f, cz = -D * 0.45f;
     float ybase = H + rise - (std::fabs(cz) + 0.3f) * slope;
     B.box({cx - 0.3f, ybase, cz - 0.3f}, {cx + 0.3f, H + rise + 0.7f, cz + 0.3f}, kStone);
   }
   // the door, swung open against the inside of the front wall (hinged on the +x side)
   {
     float hx = hi.doorX + kHouseDoorW * 0.5f, zi = D - t;
-    B.box({hx - 0.06f, 0.f, zi - kHouseDoorW + 0.05f}, {hx, kHouseDoorH - 0.03f, zi - 0.01f}, kTimber);
+    B.box({hx - 0.06f, g.floor > 0 ? 0.02f : 0.f, zi - kHouseDoorW + 0.05f}, {hx, kHouseDoorH - 0.03f, zi - 0.01f}, kTimber);  // (on the floor, if any: pieces never overlap)
   }
   // the lantern's bracket: an arm from the wall to above the bulb
   {
     V3 L = houseLantern(hi);
     B.box({L.x - 0.03f, L.y + 0.09f, D}, {L.x + 0.03f, L.y + 0.15f, L.z + 0.03f}, kTimber);
   }
-  info = hi;
+  // a floor inside the walls (boards or flags, a little above the ground)
+  if (g.floor > 0) {
+    B.mat[5] = hm.m[g.floor == 1 ? 5 : 6]; B.tile[5] = g.floor == 1 ? 1.2f : 0.9f;
+    B.box({-W + t, -0.05f, -D + t}, {W - t, 0.02f, D - t}, 5);
+  }
   return std::move(B.tris);
+}
+
+inline std::vector<Tri> makeHouse(uint32_t style, MaterialSet &ms, HouseInfo &info, HouseMats *matsOut = nullptr) {
+  const HouseDesign g = houseDesign(style);
+  const HouseMats hm = makeHouseMats(g, ms);
+  if (matsOut) *matsOut = hm;
+  info = g.info(); info.glassMat = hm.m[house_detail::kGlass];
+  return buildHouse(g, hm);
 }

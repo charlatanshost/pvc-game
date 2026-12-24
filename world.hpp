@@ -208,7 +208,7 @@ class World {
 
   // ground(x, z): terrain height, for entries placed on the "ground"
   World(sycl::queue &q, const std::vector<SceneEntry> &entries, int bakeRes, std::function<float(float, float)> ground = nullptr)
-      : q_(q), ground_(std::move(ground)) {
+      : q_(q), ground_(std::move(ground)), bakeRes_(bakeRes) {
     auto t0 = std::chrono::steady_clock::now();
     // 1. load each distinct file once (materials accumulate in one MaterialSet)
     for (const SceneEntry &e : entries) if (!e.terrain && !e.lamp && !e.path && !e.poi && !e.npc && !e.fire) loadModel(e.file);
@@ -231,10 +231,71 @@ class World {
     // drawn instances first: scene() only loops over those
     std::stable_partition(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; });
     state.nRender = int(std::count_if(state.props, state.props + state.nProps, [](const PropInstance &p) { return p.kind == kPropRender; }));
+    if (homeHouse >= 0)  // (the partition moved it)
+      for (int k = 0; k < state.nProps; ++k) if (state.props[k].bake == homeBake_ && homeBake_ >= 0) homeProp = k;
     printf("World: %zu entries, %zu models, %d bakes, %zu traced triangles, %d SDF instances, in %.0f ms\n", entries.size(),
            models_.size(), nBakes_, tracedTris.size(), state.nProps,
            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
+  // ---- your home, rebuilt from a design (the home designer, main.cpp) ----
+  int homeHouse = -1;          // houses[homeHouse]: the home (-1: none)
+  int homeProp = -1;           // state.props[homeProp]: its collision instance
+  HouseDesign homeDesign{};    // what it's built from now
+  int homeBakeSlot() const { return homeBake_; }
+  // Rebuild the home from design g: its triangles in tracedTris, its materials' colors (uploaded), its collision
+  // bake and instance, and houses[homeHouse]'s measures and door. The caller re-uploads state.bakes[homeBakeSlot()]
+  // and state.props[homeProp] to the device and rebuilds the traced mesh. False: no home to rebuild.
+  bool rebuildHome(const HouseDesign &g) {
+    if (homeHouse < 0 || homeTri0_ < 0) return false;
+    HousePlaced &hp = houses[size_t(homeHouse)];
+    std::vector<Tri> tris = buildHouse(g, homeMats_);
+    houseRecolor(g, homeMats_, materials);
+    q_.memcpy(mats_, materials.mats.data(), sizeof(Material) * materials.mats.size()).wait();
+    V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (auto &t : tris) for (V3 v : {t.v0, t.v1, t.v2}) { lo = vmin(lo, v); hi = vmax(hi, v); }
+    const V3 c = (lo + hi) * 0.5f, half = (hi - lo) * 0.5f;
+    for (auto &t : tris) { t.v0 = t.v0 - c; t.v1 = t.v1 - c; t.v2 = t.v2 - c; }
+    const float cy = std::cos(hp.yaw), sy = std::sin(hp.yaw);
+    const V3 center = hp.center + V3{cy * c.x + sy * c.z, c.y, -sy * c.x + cy * c.z};  // (hp.center: the floor's middle)
+    // collision: a new bake in the same slot
+    if (homeBake_ >= 0) {
+      q_.wait();
+      MeshHost mh; mh.tris = tris;
+      buildBVH(mh);
+      std::vector<TriPos> pos = makeTriPos(mh.tris, materials.mats);
+      BVHNode *nodes = sycl::malloc_device<BVHNode>(mh.nodes.size(), q_);
+      TriPos *dpos = sycl::malloc_device<TriPos>(pos.size(), q_);
+      Tri *dtris = sycl::malloc_device<Tri>(mh.tris.size(), q_);
+      q_.memcpy(nodes, mh.nodes.data(), sizeof(BVHNode) * mh.nodes.size());
+      q_.memcpy(dpos, pos.data(), sizeof(TriPos) * pos.size());
+      q_.memcpy(dtris, mh.tris.data(), sizeof(Tri) * mh.tris.size()).wait();
+      bakes_[size_t(homeBake_)] = std::make_unique<BakedSDF>(q_, MeshView{nodes, dpos, dtris, 1, matView}, half * -1.f, half, bakeRes_);
+      for (void *p : {(void *)nodes, (void *)dpos, (void *)dtris}) sycl::free(p, q_);
+      state.bakes[homeBake_] = bakes_[size_t(homeBake_)]->view();
+    }
+    if (homeProp >= 0) { PropInstance &pi = state.props[homeProp]; pi.pos = center; pi.radius = len(half); }
+    // the traced triangles: the home's range replaced (in world space, its windows its own glass)
+    std::vector<Tri> world;
+    world.reserve(tris.size());
+    for (Tri t : tris) {
+      if (t.mat == homeMats_.m[house_detail::kGlass]) t.mat = hp.glassMat;
+      auto P = [&](V3 v) { return V3{center.x + cy * v.x + sy * v.z, center.y + v.y, center.z - sy * v.x + cy * v.z}; };
+      auto N = [&](V3 n) { return V3{cy * n.x + sy * n.z, n.y, -sy * n.x + cy * n.z}; };
+      t.v0 = P(t.v0); t.v1 = P(t.v1); t.v2 = P(t.v2); t.n0 = N(t.n0); t.n1 = N(t.n1); t.n2 = N(t.n2);
+      world.push_back(t);
+    }
+    tracedTris.erase(tracedTris.begin() + homeTri0_, tracedTris.begin() + homeTri0_ + homeTriN_);
+    tracedTris.insert(tracedTris.begin() + homeTri0_, world.begin(), world.end());
+    homeTriN_ = int(world.size());
+    // its measures and door
+    const int glass = hp.glassMat;
+    hp.info = g.info(); hp.info.glassMat = glass;
+    const V3 dl{g.doorX, 0.f, g.d * 0.5f};
+    hp.door = {hp.center.x + cy * dl.x + sy * dl.z, hp.center.y, hp.center.z - sy * dl.x + cy * dl.z};
+    homeDesign = g;
+    return true;
+  }
+
   ~World() {
     q_.wait();
     bakes_.clear();
@@ -254,6 +315,10 @@ class World {
   std::vector<std::unique_ptr<BakedSDF>> bakes_;
   int nBakes_ = 0;
   std::map<std::string, HouseInfo> houseInfo_;
+  std::map<std::string, HouseMats> houseMats_;
+  int bakeRes_ = 0;
+  int homeTri0_ = -1, homeTriN_ = 0, homeBake_ = -1;
+  HouseMats homeMats_{};
   std::vector<int> houseGlass_;
   Material *mats_ = nullptr; TexInfo *texs_ = nullptr; uint32_t *texels_ = nullptr;
 
@@ -264,7 +329,7 @@ class World {
     std::vector<Tri> tris;
     auto endsWith = [&](const char *x) { size_t n = strlen(x); return file.size() >= n && !strcasecmp(file.c_str() + file.size() - n, x); };
     if (file.rfind("house:", 0) == 0) {
-      tris = makeHouse(uint32_t(atoi(file.c_str() + 6)), materials, houseInfo_[file]);
+      tris = makeHouse(uint32_t(atoi(file.c_str() + 6)), materials, houseInfo_[file], &houseMats_[file]);
     } else if (file == "knot" || file.rfind("knot:", 0) == 0) {
       int k = file.size() > 5 ? std::max(1, atoi(file.c_str() + 5)) : 1;
       tris = makeTorusKnot(1024 * k, 32 * k);
@@ -344,6 +409,11 @@ class World {
       hp.out = {s, 0.f, c};
       hp.home = e.home; hp.vacant = e.vacant;
       glass = hp.glassMat = houseGlass_[houses.size()];
+      if (e.home && homeHouse < 0) {  // (the designer rebuilds it: where its triangles and bake are)
+        homeHouse = int(houses.size()); homeMats_ = houseMats_[e.file]; homeBake_ = m.bake;
+        homeTri0_ = int(tracedTris.size()); homeTriN_ = int(m.local.size());
+        homeDesign = houseDesign(uint32_t(e.seed));
+      }
       houses.push_back(hp);
     }
     PropInstance inst{center, scale, c, s, len(m.half) * scale, m.bake, e.traced ? kPropCollide : kPropRender};

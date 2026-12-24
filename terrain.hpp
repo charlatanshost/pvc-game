@@ -348,10 +348,14 @@ inline ErosionResult erodeIsland(sycl::queue &q, uint32_t seed, float x0, float 
 // ---- the bake -----------------------------------------------------------------
 // A building's footprint: the ground under and around it is leveled, and inside it
 // is bare earth (it joins the path map, so no grass or trees).
-struct TerrainPad { float x, z, hx, hz, c, s; };  // center, half extents, rotation (local x = c dx - s dz)
-static inline float padDist(const TerrainPad &p, float x, float z) {  // signed distance to the footprint
+struct TerrainPad {  // center, half extents, rotation (local x = c dx - s dz),
+  float x, z, hx, hz, c, s;
+  float lx = 0.f, lz = 0.f;  // the leveled ground's half extents, when bigger (your home: room to redesign it)
+};
+static inline float padDist(const TerrainPad &p, float x, float z, bool level = false) {  // signed distance to the footprint
   float dx = x - p.x, dz = z - p.z;
-  float lx = sycl::fabs(p.c * dx - p.s * dz) - p.hx, lz = sycl::fabs(p.s * dx + p.c * dz) - p.hz;
+  const float hx = level ? sycl::fmax(p.hx, p.lx) : p.hx, hz = level ? sycl::fmax(p.hz, p.lz) : p.hz;
+  float lx = sycl::fabs(p.c * dx - p.s * dz) - hx, lz = sycl::fabs(p.s * dx + p.c * dz) - hz;
   float ox = sycl::fmax(lx, 0.f), oz = sycl::fmax(lz, 0.f);
   return sycl::sqrt(ox * ox + oz * oz) + sycl::fmin(sycl::fmax(lx, lz), 0.f);
 }
@@ -456,13 +460,16 @@ class Terrain {
         }
         return hh;
       };
-      float hh = base(x, z);
+      float hh = base(x, z), sunk = 0.f;
       for (int k = 0; k < nPads; ++k) {  // level the ground under a building, blending out over 5 m
-        float pd = padDist(padDev[k], x, z);
+        float pd = padDist(padDev[k], x, z, true);
         if (pd < 6.f) hh = tmix(base(padDev[k].x, padDev[k].z), hh, tsmooth(1.f, 6.f, pd));
+        // a pad leveled past its footprint (your home): all of it as low as the floor, which sits
+        // in the path trough below, so a bigger home you design never has ground above its floor
+        if (padDev[k].lx > 0.f) sunk = sycl::fmax(sunk, 1.f - tsmooth(0.f, 1.f, pd));
       }
       // paths: a shallow trough, worn a little deeper in the middle
-      if (hh > water + 0.3f) hh -= 0.12f * (1.f - tsmooth(0.3f, kPathHalfWidth + 0.5f, pathAt(x, z)));
+      if (hh > water + 0.3f) hh -= 0.12f * sycl::fmax(sunk, 1.f - tsmooth(0.3f, kPathHalfWidth + 0.5f, pathAt(x, z)));
       h[size_t(j) * res + i] = hh;
     });
     // 2. gradients (central differences)

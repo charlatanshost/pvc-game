@@ -361,6 +361,17 @@ static inline bool isCraft(int item) { return item >= kItemCraft && item < kItem
 static inline bool isPotion(int item) { return potionOf(item) >= 0; }
 // Recipes, one per dish (kItemDish + k): up to 3 ingredients and how many of each.
 struct Recipe { int in[3], n[3]; const char *words; };  // words: the ingredients, as said ("mushrooms and vegetables")
+// Rebuilding your home (the workbench's home designer): colors are free. A new shape costs two firewood,
+// more of it and stone for every extra square meter of floor, stone for a new chimney or flagstones and
+// wood for floorboards (each at most a bagful).
+inline Recipe homeBuildCost(float area0, float area1, bool reshaped, bool chimneyAdded, int floor0, int floor1) {
+  const float grow = std::max(0.f, area1 - area0);
+  int wood = reshaped ? 2 + int(std::ceil(grow / 6.f)) : 0, stone = int(std::ceil(grow / 8.f));
+  if (floor1 == 1 && floor0 != 1) wood += 2;
+  if (floor1 == 2 && floor0 != 2) stone += 3;
+  if (chimneyAdded) stone += 3;
+  return {{kItemFirewood, kItemStone, -1}, {std::min(wood, kBagMax), std::min(stone, kBagMax), 0}, "firewood and stone"};
+}
 static const Recipe kRecipes[kDishCount] = {
     {{kItemMushrooms, kItemVegetables, -1}, {1, 1, 0}, "mushrooms and vegetables"},
     {{kItemBerries, 2, -1}, {2, 1, 0}, "berries and eggs"},
@@ -1468,6 +1479,8 @@ struct Village {
   int millStage = -1, millGot[2] = {}, millReadyDay = -1, millTold = 0, millDay = -1;
   int millMorning = 0;  // (not saved: what newDay did, for main.cpp to say: 1 a stage stood, 2 a loaf left you)
   int flourDay = -1;    // the day you last took flour at the mill's door
+  std::string homeDesign;  // your home as you rebuilt it (house.hpp houseDesignText; empty: as it was built)
+  int homeBuiltDay = -1;   // the day you last rebuilt it (villagers remark on it for a few days)
   static constexpr int kFlourADay = 3;
   int flourADay() const { return kFlourADay + ((millerTold & 2) ? 1 : 0); }  // (the miller sets a fourth by for a friend)
   int takeFlour(int day) {  // E at the finished mill's door: the day's flour (how many; 0: had it today, or no room)
@@ -2417,6 +2430,7 @@ struct Village {
     if (lossLine(c, i, s)) return true;       // someone has passed on
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
     if (coupleAnnivLine(c, i, s)) return true;  // their own wedding anniversary
+    if (rebuiltLine(c, i, s)) return true;       // you rebuilt your home: they've seen it
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -4624,6 +4638,22 @@ struct Village {
     return true;
   }
   // A married villager on their own wedding anniversary (a wedding you saw come about: couples), once that day
+  // Your home rebuilt (the home designer): those who know you remark on it once, for a few days after
+  std::vector<int> homeSeen;  // (the build day each has remarked on; not saved: a reload may hear it again)
+  static constexpr int kHomeTalkDays = 3;
+  bool rebuiltLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (homeBuiltDay < 0 || c.day - homeBuiltDay > kHomeTalkDays || size_t(i) >= mem.size() || mem[size_t(i)].talks < 1) return false;
+    if (homeSeen.size() < mem.size()) homeSeen.resize(mem.size(), -1);
+    if (homeSeen[size_t(i)] == homeBuiltDay) return false;
+    homeSeen[size_t(i)] = homeBuiltDay;
+    static const char *kSay[4] = {"I walked past your house - you've rebuilt it! It looks wonderful.",
+                                  "Your new house is the talk of the village. Built it yourself, didn't you?",
+                                  "I saw your house this morning. All that work! It suits you.",
+                                  "You've made your house over! I'd love to see inside one day."};
+    s = {kSay[talkHash(uint32_t(i) * 31u + uint32_t(homeBuiltDay)) % 4u],
+         "the traveller rebuilt their house with their own hands; you saw it and admire it. Say so warmly.", {"house"}, -1};
+    return true;
+  }
   bool coupleAnnivLine(const VillageCtx &c, int i, TalkSpecial &s) {
     NpcMemory &m = mem[size_t(i)];
     if (m.talks < 1 || m.annivTold == c.day) return false;

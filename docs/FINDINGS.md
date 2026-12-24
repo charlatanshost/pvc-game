@@ -794,6 +794,12 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
 - Try prompts outside the game with `tests/llm_try.sh`: 16 situations, the model's line next to the written one, and pass/fail; then errand memories and gossip.
 - **Errands: the model swaps roles** (2026-12-08). Asked to offer an errand, Bonsai 8B sometimes has the villager accept it ("Give that book to Tomas? I'll do it."), thanks itself for a delivery ("You're welcome, traveler. Hugo made that jar of honey for you."), or talks about "the traveller" to the traveller's face. Fact checks can't see that. So the lines the player acts on (offers, reminders, thanks) are always written; the model words memories and gossip, with required words (names, item, place, "thank") and a list of role-swap phrases that send a reply back to the written line. 12 of 16 of those pass; one wrong-way-round line in 16 still slipped through.
 
+
+- **Rebuilding the home at runtime costs about 55 ms (2026-12-24).** That's for the home designer, with 60,774 traced triangles in the scene. The time goes to the home's mesh, its 128^3 SDF bake, a full BVH rebuild, the Embree scene, the furniture layout and the walk grid round the house. The preview waits 8 frames after the last key press, so holding A/D doesn't rebuild every frame. Two things went wrong with a bigger house on the old pad:
+  - Grass blades grew up through the floor.
+  - The ground poked above the floor along the new walls: paths and pads are sunk 12 cm (the trough), and only the old footprint was.
+
+  The fix doesn't rebuild the terrain (too slow for a live preview). Instead the home's pad is levelled and sunk at startup for the largest design (`TerrainPad::lx, lz`), and `inHomeFoot` (scene.hpp) keeps grass and green out of the home's box. The default home's surroundings changed slightly: the levelled ring is wider and its stone footing shows a few cm more. The two `inHomeFoot` checks cost nothing measurable: 11.38 ms against 11.37 ms a frame (1080p, the view of the home, shade 1.31 against 1.29 ms), alternating runs of each build.
 ## Testing workflow
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the

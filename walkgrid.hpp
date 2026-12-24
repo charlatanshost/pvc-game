@@ -50,6 +50,43 @@ class WalkGrid {
   std::vector<int> region;                 // connected region, -1: not walkable
 
   bool ok() const { return n > 0; }
+  // One cell: the ground's height there (kNone: nobody can stand there) and the room at waist height
+  static inline void cellAt(float x, float z, float &hOut, float &roomOut) {
+    const WorldState &w = gWorld.get();
+    const float th = terrainH(w.terrain, x, z);
+    const float y = npcGround(V3{x, th + 1.f, z}, 0.f);  // (from under tree crowns and door lintels)
+    const float room = collideDist(V3{x, y + 0.9f, z}, 0.f);
+    const bool walk = th >= w.terrain.water + 0.15f && room > 0.3f && y > th - 1.5f;
+    hOut = walk ? y : kNone;
+    roomOut = room;
+  }
+  // The cells within r of (cx, cz) found again (something there was rebuilt: your home), your yard's kept
+  void rebuildBox(sycl::queue &q, float cx, float cz, float r) {
+    if (!ok() || cx + r < x0 || cz + r < z0 || cx - r > x0 + n * cell || cz - r > z0 + n * cell) return;
+    const std::vector<Block> yb = yardBlocks_;
+    yard({});  // (its cells given back first)
+    const int i0 = std::max(int(std::floor((cx - r - x0) / cell)), 0), i1 = std::min(int(std::floor((cx + r - x0) / cell)), n - 1);
+    const int j0 = std::max(int(std::floor((cz - r - z0) / cell)), 0), j1 = std::min(int(std::floor((cz + r - z0) / cell)), n - 1);
+    const int wi = i1 - i0 + 1, wj = j1 - j0 + 1;
+    if (wi <= 0 || wj <= 0) { yard(yb); return; }
+    const size_t M = size_t(wi) * size_t(wj);
+    float *hd = sycl::malloc_device<float>(2 * M, q);
+    const float X0 = x0, Z0 = z0, C = cell;
+    q.parallel_for(sycl::range<1>(M), [=](sycl::id<1> id) {
+      const int k = int(id[0]), i = i0 + k % wi, j = j0 + k / wi;
+      cellAt(X0 + (i + 0.5f) * C, Z0 + (j + 0.5f) * C, hd[k], hd[M + k]);
+    }).wait();
+    std::vector<float> hh(2 * M);
+    q.memcpy(hh.data(), hd, sizeof(float) * 2 * M).wait();
+    sycl::free(hd, q);
+    for (int j = 0; j < wj; ++j)
+      for (int i = 0; i < wi; ++i) {
+        const size_t k = size_t(j0 + j) * n + size_t(i0 + i), m = size_t(j) * wi + i;
+        h[k] = hh[m]; clr[k] = hh[M + m];
+      }
+    yard(yb);
+    stale_ = true;
+  }
   // Built on the GPU around (cx, cz), `half` meters each way (the open world's terrain must be in gWorld).
   void build(sycl::queue &q, float cx, float cz, float half, float cellSize = 0.5f) {
     cell = cellSize; n = int(std::ceil(2.f * half / cell));
@@ -59,14 +96,7 @@ class WalkGrid {
     const float X0 = x0, Z0 = z0, C = cell; const int nn = n;
     q.parallel_for(sycl::range<1>(N), [=](sycl::id<1> id) {
       const int k = int(id[0]), i = k % nn, j = k / nn;
-      const float x = X0 + (i + 0.5f) * C, z = Z0 + (j + 0.5f) * C;
-      const WorldState &w = gWorld.get();
-      const float th = terrainH(w.terrain, x, z);
-      const float y = npcGround(V3{x, th + 1.f, z}, 0.f);  // (from under tree crowns and door lintels)
-      const float room = collideDist(V3{x, y + 0.9f, z}, 0.f);
-      const bool walk = th >= w.terrain.water + 0.15f && room > 0.3f && y > th - 1.5f;
-      hd[k] = walk ? y : kNone;
-      hd[N + k] = room;
+      cellAt(X0 + (i + 0.5f) * C, Z0 + (j + 0.5f) * C, hd[k], hd[N + k]);
     }).wait();
     h.resize(N); clr.resize(N);
     q.memcpy(h.data(), hd, sizeof(float) * N);
@@ -152,6 +182,7 @@ class WalkGrid {
   struct Block { V3 a, b; float r; };
   void yard(const std::vector<Block> &bs) {
     if (!ok()) return;
+    yardBlocks_ = bs;
     for (auto u = yardUndo_.rbegin(); u != yardUndo_.rend(); ++u) h[u->first] = u->second;
     yardUndo_.clear();
     for (const Block &bl : bs) {
@@ -213,7 +244,8 @@ class WalkGrid {
   std::vector<Deck> decks_;
   struct Undo { size_t k; float h, clr; uint8_t wet; };
   std::vector<Undo> undo_;  // the cells the decks changed, as they were
-  std::vector<std::pair<size_t, float>> yardUndo_;  // the cells your yard blocked, and their heights
+  std::vector<std::pair<size_t, float>> yardUndo_;
+  std::vector<Block> yardBlocks_;  // (the last set: rebuildBox puts them back)  // the cells your yard blocked, and their heights
   bool onADeck(float x, float z) const {
     for (const Deck &e : decks_) {
       const float dx = x - e.c.x, dz = z - e.c.z;

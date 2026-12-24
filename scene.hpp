@@ -2978,6 +2978,13 @@ static inline void seasonSurface(SurfaceProps &s, int mat, V3 p, V3 n) {
     }
   }
 }
+// Inside the player's home footprint (and a hand beyond its walls): no grass grows
+// through the floor, even where a redesigned home covers meadow past its old pad.
+static inline bool inHomeFoot(const WorldState &w, V3 p) {
+  if (w.homeHW <= 0.f) return false;
+  const V3 hp = p - w.homeC;
+  return sycl::fabs(dot(hp, w.homeSide)) < w.homeHW + 0.3f && sycl::fabs(dot(hp, w.homeOut)) < w.homeHD + 0.3f;
+}
 static inline float grassCover(const TerrainView &tv, V3 p, V3 n, float n1, float n2) {
   float a = tsmooth(0.8f, 0.9f, n.y);
   sycl::float2 wr = terrainWear(tv, p.x, p.z);
@@ -3007,6 +3014,7 @@ PVC_INLINE static inline V3 terrainAlbedo(V3 p) {
   c = vlerp(c, seasonGrass(V3{0.1f, 0.17f, 0.04f}, 0.5f), 0.6f * grassCover(tv, p, n, n1, n2));
   // paths: packed brown earth, small pale stones in the middle
   float pd = pathDist(tv, p.x, p.z);
+  if (inHomeFoot(gWorld.get(), p)) pd = -1.f;  // bare earth under your home, whatever its size
   if (pd < kPathHalfWidth + 0.8f) {
     float pe = 1.f - tsmooth(kPathHalfWidth - 0.2f, kPathHalfWidth + 0.4f, pd + 0.2f * n2);
     float pebble = tsmooth(0.6f, 0.8f, gnoise(p.x * 9.f, p.z * 9.f, 85u) + 0.3f * (1.f - tsmooth(0.f, 0.5f, pd)));
@@ -3206,6 +3214,7 @@ static inline bool grassOnRay(V3 o, V3 d, float tEnd, int mat, V3 nEnd, float ti
   const WorldState &w = gWorld.get();
   if (!w.open || w.sky.grassR <= 0.f) return false;
   const TerrainView &tv = w.terrain;
+  if (inHomeFoot(w, o) || inHomeFoot(w, o + d * tEnd)) return false;
   // starts inside the layer: walk out of it
   float g0 = terrainH(tv, o.x, o.z);
   if (o.y - g0 < kGrassH && len(o - w.sky.cam) < w.sky.grassR) {

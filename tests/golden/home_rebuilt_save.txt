@@ -1,0 +1,18 @@
+# test fixture for tests/golden.sh (home_rebuilt): home_save's view of your own house, rebuilt with the home designer
+# (wider and deeper, three back windows, floorboards: the homedesign line)
+pos -7.22 3.2 37.03
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 11
+weather 1
+fly 0
+thirdperson 0
+view 0.785 -0.3
+discovered 0
+bag 0 0 1 0 0 0 0 0 1 2 0 2 1 1 0 0 0 0 0 0
+home 0
+chest 2 0 0 1 0 0 0 0 0 0 0 0 3 0 5 0 0 0 0 0
+visit -1 -1 0
+homedesign 8.50,6.80,2.90,2.40,1.50,2,3,2,2,1,5,3,4 0

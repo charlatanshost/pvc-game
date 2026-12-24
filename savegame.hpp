@@ -123,6 +123,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "project %d %d %d %.3f %d\n", v.projStage, v.projGot[0], v.projGot[1], v.projWork, v.projDay);
   if (v.millStage >= 0)  // the tinker's mill: stage, what's been brought, the day the last of it came, stages remarked on, the day it was done
     fprintf(f, "mill %d %d %d %d %d %d %d\n", v.millStage, v.millGot[0], v.millGot[1], v.millReadyDay, v.millTold, v.millDay, v.flourDay);
+  if (!v.homeDesign.empty())  // your home as you rebuilt it (house.hpp houseDesignText), and the day
+    fprintf(f, "homedesign %s %d\n", v.homeDesign.c_str(), v.homeBuiltDay);
   {
     const LifeStats &l = v.life;
     fprintf(f, "life %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", l.cooked, l.dishes, l.dishGifts, l.meals, l.guests, l.peace, l.gathered,
@@ -305,6 +307,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "project")) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %f %d", &vg.projStage, &vg.projGot[0], &vg.projGot[1], &vg.projWork, &vg.projDay);
+    }
+    else if (!strcmp(key, "homedesign")) {
+      char t[160] = ""; int day = -1;
+      if (sscanf(v, "%159s %d", t, &day) >= 1) { d.village.homeDesign = t; d.village.homeBuiltDay = day; }
     }
     else if (!strcmp(key, "mill")) {
       Village &vg = d.village;

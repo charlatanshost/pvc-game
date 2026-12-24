@@ -3216,6 +3216,26 @@ int main() {
         VillageCtx dc = hc; dc.day = 30 + 3 * kYearDays;
         CHECK(q.coupleAnnivLine(dc, a, s) && say(kNm[a], s) && s.written.find(kNm[b]) != std::string::npos && s.written.find("three years") != std::string::npos);
         CHECK(!q.coupleAnnivLine(dc, a, s)); dc.day += 1; CHECK(!q.coupleAnnivLine(dc, b, s)); }
+      { Village q; wed(q);  // you rebuilt your home: those who've talked with you remark on it once, for a few days
+        for (auto &m : q.mem) m.talks = 0;
+        q.mem[size_t(i)].talks = 2; q.homeBuiltDay = 50;
+        VillageCtx dc = hc; dc.day = 51;
+        const int j = i == 0 ? 1 : 0;
+        CHECK(q.rebuiltLine(dc, i, s) && s.written.find("house") != std::string::npos);
+        CHECK(!q.rebuiltLine(dc, i, s));   // once
+        CHECK(!q.rebuiltLine(dc, j, s));   // not from a stranger
+        q.homeBuiltDay = 60; dc.day = 60 + Village::kHomeTalkDays + 1; CHECK(!q.rebuiltLine(dc, i, s));  // too long ago
+        dc.day = 61; CHECK(q.rebuiltLine(dc, i, s)); }  // rebuilt again: news again
+      {  // what rebuilding costs: colors free; a new shape firewood; a bigger floor stone too; at most a bagful
+        Recipe c = homeBuildCost(30.f, 30.f, false, false, 0, 0); CHECK(c.n[0] == 0 && c.n[1] == 0);
+        c = homeBuildCost(30.f, 30.f, true, false, 0, 0); CHECK(c.n[0] == 2 && c.n[1] == 0);
+        c = homeBuildCost(30.f, 46.f, true, false, 0, 0); CHECK(c.n[0] == 2 + 3 && c.n[1] == 2);
+        c = homeBuildCost(46.f, 30.f, true, false, 0, 0); CHECK(c.n[0] == 2 && c.n[1] == 0);  // smaller: just the work
+        c = homeBuildCost(30.f, 30.f, true, true, 0, 2); CHECK(c.n[1] == 6);   // a chimney and flagstones
+        c = homeBuildCost(20.f, 67.f, true, true, 0, 2); CHECK(c.n[0] <= kBagMax && c.n[1] <= kBagMax);
+        Village v; v.bag.assign(size_t(kItemKinds), 0); c = homeBuildCost(30.f, 46.f, true, false, 0, 0);
+        CHECK(!v.canMake(c)); v.bag[size_t(kItemFirewood)] = 5; v.bag[size_t(kItemStone)] = 2; CHECK(v.canMake(c));
+        v.use(c); CHECK(v.bag[size_t(kItemFirewood)] == 0 && v.bag[size_t(kItemStone)] == 0); }
     }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);

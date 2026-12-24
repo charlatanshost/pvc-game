@@ -53,7 +53,7 @@ Three in-order SYCL queues on the PVC:
 | `crowns.hpp` | Oak and birch crowns: built from lobes and leaf clumps on the host, baked into 3D distance and shade grids on the GPU, looked up by `objectSDF` |
 | `sky.hpp` | Atmosphere (single scattering) sky table on the GPU, time of day → sun/moon/light/exposure |
 | `world.hpp` | Scene files: loads each model once, bakes it, places `model` (traced) and `prop` (baked SDF) entries |
-| `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures |
+| `house.hpp` | Procedural village houses: a triangle mesh of non-overlapping boxes and prisms, materials and small detail textures; `HouseDesign` (what the home designer changes), its rows and its text form |
 | `game.hpp` | `GameState`, player physics, camera collision, orb pickups |
 | `staging.hpp` | Pinned (USM host) staging ring for per-frame uploads: `stage(&x, n)` so a `q.memcpy` doesn't block the CPU |
 | `ui.hpp` | GPU UI: Noto Sans glyph atlas (assets/ui_font.bin), per-frame draw list (rounded rects, panels, keycaps, text) binned into tiles and drawn by one kernel, immediate-mode widgets (slider, button, swatch) |
@@ -118,6 +118,22 @@ The world is two things traced together:
    - `kPropRender` (props) is drawn and solid in `sceneSolid`.
    - `kPropCollide` (traced models) is only a collision proxy, used by `collideDist`.
    - Drawn instances come first in the array, so `scene()` loops only over those.
+
+**Rebuilding your home at runtime** (the home designer). `HouseDesign` (house.hpp) holds a house's
+measures, windows, chimney, floor and colors. `houseDesign(style)` gives the village's random houses
+exactly as before, and `buildHouse(design, mats)` makes the mesh. `World::rebuildHome(design)` does
+the rest: it rebuilds the home's triangles, splices them into `tracedTris` in place, rebakes its SDF
+into the same bake slot, moves its collision `PropInstance`, and recolors its own materials.
+main.cpp's `applyHomeDesign` then:
+- re-uploads that bake and instance, rebuilds the BVH and the Embree scene (`rebuildMesh`);
+- lays out the furniture again (`layoutHome`), and moves the lanterns, the home's indoor box
+  (`WorldState::homeC..homeH`) and the garden beds;
+- returns pieces that no longer fit, and rebuilds the walk grid round the house
+  (`NpcCrowd::setHomeDoor`, `WalkGrid::rebuildBox`).
+
+The terrain is not rebuilt. The home's pad (`TerrainPad::lx, lz`) is levelled and sunk at startup
+for the largest design (`kHomeMaxW` x `kHomeMaxD`). Inside the walls, `inHomeFoot` (scene.hpp)
+keeps grass out and the ground bare.
 
 **Dynamic world data lives in one device global**, `gWorld` (`WorldState` in
 scene.hpp): baked grids and their instances, the orb bitmask, and the character. Kernels

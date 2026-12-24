@@ -72,6 +72,8 @@ VIEWS=(
   "work|PVC_GAME=0 PVC_ATWORK=1 PVC_CAM=13.81,4.20,41.09,-35.0,-10.4 PVC_DUMP_FRAMES=90"
   "firelight|GOLDEN_SAVE=tests/golden/firelight_save.txt PVC_DUMP_FRAMES=60"
   "home|GOLDEN_SAVE=tests/golden/home_save.txt"
+  "home_designer|GOLDEN_SAVE=tests/golden/home_save.txt PVC_DESIGNER=3 PVC_HOMEDESIGN=8.5,6.8,2.9,2.4,1.5,2,3,2,2,1,5,3,4 PVC_DUMP_FRAMES=50"
+  "home_rebuilt|GOLDEN_SAVE=tests/golden/home_rebuilt_save.txt"
   "wardrobe|GOLDEN_SAVE=tests/golden/wardrobe_save.txt PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=3 PVC_WARDROBE=1"
   "chest|GOLDEN_SAVE=tests/golden/chest_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"
   "craft|GOLDEN_SAVE=tests/golden/craft_save.txt PVC_AUTOTALK=1 PVC_DUMP_FRAMES=60"

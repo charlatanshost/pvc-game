@@ -67,7 +67,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
 | Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
-| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces, then to the inventions, 1-2); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
+| 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces, then to the inventions, 1-2); H at the workbench: design your home (W/S, A/D, Q/E, Enter, Esc); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
 | F5 / F9 | save / load the game (it is also saved when you quit, each morning, and when you sleep) |
 | P | path tracing / fast raymarch preview |
@@ -244,6 +244,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSITE` | off | test aid: press E at the bridge's building site every 90 frames (bring what it wants, then lend a hand) |
 | `PVC_CRAFTYARD` | unset | test aid: the workbench opens at the yard's page; `n` (1-6): make yard piece n a moment after |
 | `PVC_CRAFTTINKER` | unset | test aid: the workbench opens at the inventions page; `n` (1-2): make invention n a moment after |
+| `PVC_HOMEDESIGN` | unset | test aid: your home rebuilt on the second frame from a design, `w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol` (the save's `homedesign` line) |
+| `PVC_DESIGNER` | unset | test aid: the home designer open, row `n` chosen (with `PVC_HOMEDESIGN`: that design in it, shown, unbuilt) |
+| `PVC_DESIGNBUILD` | unset | test aid: the designer's design built (ENTER) on frame 20, and the game saved |
 | `PVC_PICK` | unset | test aid: the tinker's pick is yours; `n`: what they've taught, in bits (1 the music box, 2 the telescope, 4 the clock, 8 the weathervane, 16 the cart; 31 all) |
 | `PVC_AUTOINVENT` | off | test aid: press E at the invention in reach on frame 40 (plays the music box, looks through the telescope, sets the clock, reads the weathervane, gazes into the crystal ball, asks the mirror) |
 | `PVC_SHOP` | unset | test aid: the tinker's workshop up already (once the mill's done) |
@@ -1059,6 +1062,34 @@ arbor. Q beside a piece picks it up again (E too, except for the bench).
 
 A villager you're FRIENDLY with who's talked to you before mentions each kind of thing in your
 yard once, the newest first. It's the Homesteader life goal.
+
+**Design your home.** Press H at the open workbench to redesign the house itself. The view
+moves outside to the path, and a panel lists what you can change. W/S choose a row, A/D change
+it, and the house is rebuilt to match a moment later, so you see it as you go. Q/E turn the
+view.
+
+| Row | Choices |
+|-----|---------|
+| Width, depth | 4.6-9 m wide, 4-7.4 m deep, in 0.4 m steps |
+| Wall height | 2.3-3.2 m |
+| Roof pitch | low to very steep (0.9-3 m from the eaves to the ridge) |
+| Door | where along the front wall |
+| Front windows | none, one beside the door, or one each side |
+| Back windows | 0-3 |
+| Side windows | none, one or two in each side wall |
+| Chimney | none, left or right |
+| Floor | bare earth, floorboards or flagstones |
+| Walls, timber, roof | 9 plaster colors, 5 timber colors, 7 roofs (tile, slate, moss green, thatch...) |
+
+ENTER builds it; ESC puts everything back as it was. Changing only the colors is free. A new
+shape takes 2 firewood and the work. Every extra 6 square meters of floor take another firewood,
+and every extra 8 a chunk of stone. A new chimney or flagstones take 3 stone, floorboards 2
+firewood, and no build takes more than a bagful (9) of either. The panel shows the cost in green
+when your bag has it. Once it's built you step outside to see it. Your furniture follows the
+walls. Anything you put down that's now in a wall, or a yard piece now under the house, comes
+back to you to put down again. The garden beds stay either side of the door. Villagers you've
+talked to remark on your rebuilt house, once each, in the three days after. The design is
+saved with the game.
 
 **The tinker, stone and iron ore.** One grown villager of the first village is its tinker: the
 most practical (then the curious, then the wise), a retired one if there's a choice (the startup

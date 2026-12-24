@@ -473,7 +473,9 @@ int main(int argc, char **argv) {
       if (e.house) {
         HouseInfo hi = houseInfo(e.seed);
         float a = e.yaw * 3.14159265f / 180.f;
-        pads.push_back({e.pos.x, e.pos.z, hi.w * 0.5f, hi.d * 0.5f, std::cos(a), std::sin(a)});
+        TerrainPad pad{e.pos.x, e.pos.z, hi.w * 0.5f, hi.d * 0.5f, std::cos(a), std::sin(a)};
+        if (e.home) { pad.lx = kHomeMaxW * 0.5f; pad.lz = kHomeMaxD * 0.5f; hi.w = std::max(hi.w, kHomeMaxW); hi.d = std::max(hi.d, kHomeMaxD); }
+        pads.push_back(pad);
         clear.push_back({e.pos.x, std::hypot(hi.w * 0.5f + 0.3f, hi.d * 0.5f + 0.45f) + 3.f, e.pos.z});
       }
     terrain = std::make_unique<Terrain>(q, terrainEntry->seed, res, 2048.f / res, clear, paths, pads);  // always a 2 km island
@@ -531,6 +533,7 @@ int main(int argc, char **argv) {
   // sampled lights: lamps from the scene file first (drawn analytically), then the orbs
   int homeLight = -1;  // the lantern inside your home (lights[homeLight]), -1: none
   int houseLight0 = -1;  // the lanterns inside the villagers' houses: lights[houseLight0 + h] for house h (off by day)
+  int doorLantern0 = -1;  // the lanterns beside the doors: lights[doorLantern0 + h] for house h
   int handLight = -1;  // the lantern you carry after dark (lights[handLight]; emit 0 while not carried)
   constexpr int kFestLanterns = 12;
   constexpr int kNpcLanterns = 4;  // villagers' lanterns lit as lights: the nearest ones (each lamp costs every ray)
@@ -650,6 +653,7 @@ int main(int argc, char **argv) {
       if (ws.fireLight < 0) ws.fireLight = ws.nLights;  // (smoke: the first fire's)
       ws.lights[ws.nLights++] = L;
     }
+    doorLantern0 = ws.nLights;
     for (const HousePlaced &h : world.houses) {  // a lantern on the wall beside each door
       if (ws.nLights >= kMaxLights) break;
       V3 side{h.out.z, 0.f, -h.out.x}, lp = houseLantern(h.info);  // local: x along side, z along out
@@ -1110,10 +1114,12 @@ int main(int argc, char **argv) {
   int walkWho = -1; float walkT = 0.f, walkSayT = 0.f, walkFindT = 0.f; uint32_t walkPois = 0; uint64_t walkMet = 0; int walkLine = 0;
   int walkEnd = 0;             // 1: sent home (talk choice 6), said already
   std::vector<int> walkedDay;  // per villager: the day of your last walk together
-  for (int h = 0; h < int(world.houses.size()); ++h) {
-    const HousePlaced &hp = world.houses[size_t(h)];
-    if (!hp.home || homeIdx >= 0 || !terrain) continue;
-    homeIdx = h;
+  // your home's layout from its walls: the furniture that came with it, the wreath, the porch, its frame (again when
+  // the home designer rebuilds it)
+  auto layoutHome = [&]() {
+    if (homeIdx < 0 || !terrain) return;
+    const HousePlaced &hp = world.houses[size_t(homeIdx)];
+    homeFixed.clear();
     const V3 side{hp.out.z, 0.f, -hp.out.x};
     const float W = hp.info.w * 0.5f - kHouseWall, D = hp.info.d * 0.5f - kHouseWall;  // inside the walls
     auto at = [&](float lx, float lz) { return hp.center + side * lx + hp.out * lz; };  // house-local x (along the door wall), z (out)
@@ -1121,7 +1127,7 @@ int main(int argc, char **argv) {
     furn[kFurnChest] = {at(W - 0.5f, -D + 0.32f), hp.yaw, 15, 1.5f};                    // the chest in the other,
     furn[kFurnStove] = {at(0.5f * ((-W + 2.f) + (W - 1.f)), -D + 0.35f), hp.yaw, 16, 1.5f};  // the stove between them
     furn[kFurnWardrobe] = {at(0.5f * ((-W + 1.96f) + (0.5f * ((-W + 2.f) + (W - 1.f)) - 0.33f)), -D + 0.3f), hp.yaw, 47, 1.4f};  // the wardrobe between the bed and the stove
-    furn[kFurnShelf] = {at(-W + 0.15f, 1.15f), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
+    furn[kFurnShelf] = {at(-W + 0.15f, world.homeDesign.winSide == 2 ? 0.f : 1.15f), std::atan2(side.x, side.z), 21, 1.4f};             // the shelf on the other side wall (towards the door, clear of its window), facing in
     float wx;  // the wreath: beside the door at eye height (else over the doorway), outside
     wreathP = houseWreathX(hp.info, wx) ? at(wx, hp.info.d * 0.5f + 0.06f) + V3{0.f, 1.3f, 0.f} : hp.door + hp.out * 0.06f + V3{0.f, 2.15f, 0.f};
     wreathYaw = hp.yaw;
@@ -1141,7 +1147,10 @@ int main(int argc, char **argv) {
     fixed(furn[kFurnStove], 0.33f, 0.3f); fixed(furn[kFurnBench], 0.68f, 0.34f); fixed(furn[kFurnWardrobe], 0.5f, 0.31f);
     homeFixed.push_back({homeDoorX, D - 0.5f, 0.f, 0.6f, 0.5f});  // keep the doorway clear
     if (getenv("PVC_LIST_OBJ")) printf("home frame: center %.2f %.2f %.2f, inside %.2f x %.2f, door at x %.2f\n", homeC.x, homeC.y, homeC.z, 2.f * W, 2.f * D, homeDoorX);
-  }
+  };
+  for (int h = 0; h < int(world.houses.size()); ++h)
+    if (world.houses[size_t(h)].home && homeIdx < 0 && terrain) homeIdx = h;
+  layoutHome();
   // the villagers' houses, furnished (seen through the windows and the door): a bed and a stove along the back
   // wall, a table and a chair under the front window, on the side away from the door (the open door swings
   // in on its other side). Drawn as items, the nearest few houses only (main.cpp uploadItems).
@@ -1794,6 +1803,114 @@ int main(int argc, char **argv) {
     }
     if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG")) printf("yard: %zu pieces, %d solids, %d lamps\n", nPieces, ss.n, lamps);
     return true;
+  };
+  // ---- your home, rebuilt from a design (the home designer) ----
+  // The traced mesh again from world.tracedTris: our BVH and the hardware-RT scene (a few tens of ms, so only when
+  // a design is built or previewed), then everything laid out from the walls, the lights by them, the villagers'
+  // door and the walk grids round it. Pieces of yours that no longer fit go back to you.
+  bool homeRebuilt = false;  // (this frame: the picture's history starts over)
+  // the home designer (the workbench, H): your home's shape and colors, shown as you change them (a moment
+  // after the last change), built with ENTER (homeBuildCost), put back with ESC
+  bool designOpen = false; int designSel = 0, designWait = -1; float designOrbit = 0.f;
+  HouseDesign designEdit{}, designOrig{};
+  const HouseDesign homeDesign0 = world.homeDesign;  // as the island built it
+  std::string homeDesignShown;  // the save's design that's standing now (village.homeDesign)
+  auto rebuildMesh = [&]() {
+    q.wait(); copyQ.wait();
+    meshHost = MeshHost{}; meshHost.tris = world.tracedTris;
+    buildBVH(meshHost);
+    if (devNodes) { free(devNodes, q); free(devTris, q); free(devPos, q); }
+    devNodes = malloc_device<BVHNode>(meshHost.nodes.size(), q);
+    devTris = malloc_device<Tri>(meshHost.tris.size(), q);
+    std::vector<TriPos> triPos = makeTriPos(meshHost.tris, materials.mats);
+    devPos = malloc_device<TriPos>(triPos.size(), q);
+    q.memcpy(devPos, triPos.data(), sizeof(TriPos) * triPos.size());
+    q.memcpy(devNodes, meshHost.nodes.data(), sizeof(BVHNode) * meshHost.nodes.size());
+    q.memcpy(devTris, meshHost.tris.data(), sizeof(Tri) * meshHost.tris.size());
+    q.wait();
+    meshView = {devNodes, devPos, devTris, 1, world.matView};
+#ifdef PVC_HAVE_EMBREE
+    if (embree) {
+      embree.reset();
+      embree = std::make_unique<EmbreeScene>(q, world.tracedTris, meshView.mats, materials.mats);
+      wf->setEmbree(embree->view());
+      if (studio) studio->tracer().setEmbree(embree->view());
+    }
+#endif
+  };
+  auto applyHomeDesign = [&](const HouseDesign &g0) -> bool {
+    if (homeIdx < 0 || world.homeHouse != homeIdx) return false;
+    const HouseDesign g = houseDesignClamp(g0);
+    q.wait(); copyQ.wait();
+    const auto t0 = std::chrono::steady_clock::now();
+    const V3 door0 = world.houses[size_t(homeIdx)].door;
+    if (!world.rebuildHome(g)) return false;
+    WorldState &ws = world.state;
+    if (const int bs = world.homeBakeSlot(); bs >= 0)
+      q.memcpy(gWorld, stage(&ws.bakes[bs], sizeof ws.bakes[bs]), sizeof ws.bakes[bs], offsetof(WorldState, bakes) + sizeof(BakedSDFView) * size_t(bs));
+    if (world.homeProp >= 0)
+      q.memcpy(gWorld, stage(&ws.props[world.homeProp], sizeof(PropInstance)), sizeof(PropInstance), offsetof(WorldState, props) + sizeof(PropInstance) * size_t(world.homeProp));
+    rebuildMesh();
+    layoutHome();
+    const HousePlaced &hp = world.houses[size_t(homeIdx)];
+    auto putLight = [&](int k) { if (k >= 0 && k < ws.nLights) q.memcpy(gWorld, stage(&ws.lights[k], sizeof(PointLight)), sizeof(PointLight), offsetof(WorldState, lights) + sizeof(PointLight) * size_t(k)); };
+    if (doorLantern0 >= 0 && doorLantern0 + homeIdx < ws.nLights) {  // the lantern beside the door
+      const V3 side{hp.out.z, 0.f, -hp.out.x}, lp = houseLantern(hp.info);
+      PointLight &L = ws.lights[doorLantern0 + homeIdx];
+      L.pos = hp.door + side * (lp.x - hp.info.doorX) + hp.out * (lp.z - hp.info.d * 0.5f) + V3{0.f, lp.y, 0.f}; L.postY = L.pos.y;
+      putLight(doorLantern0 + homeIdx);
+    }
+    for (int k : {homeLight, houseLight0 >= 0 ? houseLight0 + homeIdx : -1})  // the lanterns hanging inside
+      if (k >= 0 && k < ws.nLights) { ws.lights[k].pos = hp.center + V3{0.f, hp.info.h - 0.55f, 0.f}; ws.lights[k].postY = ws.lights[k].pos.y; putLight(k); }
+    ws.homeHW = hp.info.w * 0.5f - 0.08f; ws.homeHD = hp.info.d * 0.5f - 0.08f; ws.homeH = hp.info.h + g.rise + 0.7f;
+    q.memcpy(gWorld, stage(&ws.homeC, offsetof(WorldState, homeH) + sizeof(float) - offsetof(WorldState, homeC)),
+             offsetof(WorldState, homeH) + sizeof(float) - offsetof(WorldState, homeC), offsetof(WorldState, homeC));
+    q.wait();
+    // pieces of yours that are now in a wall, outside, or under the house: back to you
+    for (HomePiece &pc : village.pieces) {
+      if (!pc.placed) continue;
+      const bool yard = pieceYard(pc.kind);
+      const bool inside = std::fabs(pc.x) < homeW - 0.2f && std::fabs(pc.z) < homeD - 0.2f;
+      const bool under = std::fabs(pc.x) < hp.info.w * 0.5f + 0.5f && std::fabs(pc.z) < hp.info.d * 0.5f + 0.5f;
+      if (yard ? under : !inside) pc.placed = false;
+    }
+    if (crowd) crowd->setHomeDoor(homeIdx, hp.door, hp.out, std::hypot(hp.info.w, hp.info.d) * 0.5f + 3.f);
+    for (StoryThing &b : gardenBeds) {  // the garden keeps its place either side of the door
+      b.p = b.p + (hp.door - door0);
+      if (terrain) b.p.y = terrain->heightAt(b.p.x, b.p.z) - 0.02f;
+    }
+    homeRebuilt = true;
+    if (getenv("PVC_LIST_OBJ") || getenv("PVC_TALKLOG"))
+      printf("home rebuilt: %.2f x %.2f, %zu traced triangles, in %.0f ms\n", g.w, g.d, world.tracedTris.size(),
+             std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    return true;
+  };
+  // the home designer: open (from the workbench), build (pay, keep, step outside to see it), close (put it back)
+  auto designOpenNow = [&]() {
+    designOpen = true; craftOpen = false; designSel = 0; designWait = -1; designOrbit = 0.f;
+    designOrig = designEdit = world.homeDesign;
+  };
+  auto designCost = [&](const HouseDesign &a, const HouseDesign &b) {
+    return homeBuildCost(a.w * a.d, b.w * b.d, !a.sameShape(b), a.chimney == 0 && b.chimney > 0, a.floor, b.floor);
+  };
+  auto designClose = [&](bool keep) {
+    designOpen = false; designWait = -1;
+    if (!keep && world.homeDesign != designOrig) applyHomeDesign(designOrig);
+  };
+  auto designBuild = [&]() {
+    if (designEdit == designOrig) { designClose(false); return; }
+    const Recipe c = designCost(designOrig, designEdit);
+    if (!village.canMake(c)) { say("YOU NEED " + std::to_string(c.n[0]) + " FIREWOOD AND " + std::to_string(c.n[1]) + " STONE TO BUILD THAT", 3.f); return; }
+    village.use(c);
+    if (world.homeDesign != houseDesignClamp(designEdit)) applyHomeDesign(designEdit);
+    const bool reshaped = !designOrig.sameShape(designEdit);
+    village.homeDesign = houseDesignText(world.homeDesign); homeDesignShown = village.homeDesign;
+    if (reshaped) {  // out of the door, to see it from the path
+      village.homeBuiltDay = day;
+      warp = true; warpTo = homeDoor + homeOut * 4.5f; warpTo.y = terrain ? terrain->heightAt(warpTo.x, warpTo.z) + 0.05f : homeDoor.y;
+    }
+    say(reshaped ? "YOUR HOME IS REBUILT - STEP BACK AND LOOK AT IT" : "YOUR HOME IS FRESHLY PAINTED", 4.f);
+    designClose(true);
   };
   V3 wedAt{0.f, -1e9f, 0.f}; float wedYaw = 0.f;  // the wedding's arbor on the green (y -1e9: none today)
   std::array<int, 4> petLookNow{2, 1, 5, 3};  // your pets' coats for the items (pet.hpp: the dog's color and markings, the cat's)
@@ -4224,6 +4341,17 @@ int main(int argc, char **argv) {
           else if (ks == XK_Return || ks == XK_KP_Enter || ks == XK_Escape) finishName();
           continue;
         }
+        if (designOpen && down) {  // the home designer: W/S choose, A/D change, Q/E turn the view, Enter builds, Esc puts it back
+          const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
+          if (ks == XK_w || ks == XK_Up) designSel = (designSel + kDesignRows - 1) % kDesignRows;
+          else if (ks == XK_s || ks == XK_Down) designSel = (designSel + 1) % kDesignRows;
+          else if (lf || rt) { if (houseDesignStep(designEdit, designSel, lf ? -1 : 1)) designWait = 8; }
+          else if (ks == XK_q) designOrbit -= 0.35f;
+          else if (ks == XK_e) designOrbit += 0.35f;
+          else if (ks == XK_Return || ks == XK_KP_Enter) designBuild();
+          else if (ks == XK_Escape) designClose(false);
+          continue;
+        }
         if (ks == XK_Escape && down && menusOn) {  // Esc: closes what's open, else the pause menu
           if (customizing) { customizing = wardrobeOpen = false; resetAccum = true; }
           else if (bookOpen || craftOpen || charmOpen || spellOpen || emoteMode || cookOpen || chestOpen || shelfOpen) bookOpen = craftOpen = charmOpen = spellOpen = emoteMode = cookOpen = chestOpen = shelfOpen = false;
@@ -4286,6 +4414,7 @@ int main(int argc, char **argv) {
           else craftYard = true;
         }
         if (down && ks == XK_0 && !craftOpen) zeroKey = true;
+        if (down && ks == XK_h && craftOpen && homeIdx >= 0 && world.homeHouse == homeIdx) designOpenNow();
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
         if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; spellPg = 0; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
@@ -4342,6 +4471,24 @@ int main(int argc, char **argv) {
     }
     if (menu != kMenuNone && !menuScenic) dt = 0.f;  // (paused: the world waits)
     if (menuReset) { menuReset = false; resetAccum = resetHistory = true; }
+    { static const char *hd = getenv("PVC_HOMEDESIGN");  // test: your home rebuilt from a design on frame 2
+      static const bool dz = getenv("PVC_DESIGNER") != nullptr;  // test: the designer open (the design above in it, unbuilt; PVC_DESIGNER=n: row n chosen)
+      // "w,d,h,rise,doorX,winFront,winBack,winSide,chimney,floor,wallCol,woodCol,roofCol"
+      if (frames == 2 && dz && homeIdx >= 0) { designOpenNow(); designSel = std::clamp(atoi(getenv("PVC_DESIGNER")), 0, kDesignRows - 1); }
+      if (hd && frames == 2) {
+        HouseDesign g = world.homeDesign;
+        if (parseHouseDesign(hd, g)) { if (designOpen) { designEdit = houseDesignClamp(g); designWait = 0; } else applyHomeDesign(g); }
+      } }
+    if (frames >= 1 && !designOpen && village.homeDesign != homeDesignShown) {  // a save's home (loaded, or a new game's: as built)
+      HouseDesign g = homeDesign0;
+      if (!village.homeDesign.empty()) parseHouseDesign(village.homeDesign.c_str(), g);
+      if (houseDesignClamp(g) != world.homeDesign) applyHomeDesign(g);
+      homeDesignShown = village.homeDesign;
+    }
+    if (designOpen && designWait >= 0 && designWait-- == 0 && houseDesignClamp(designEdit) != world.homeDesign) applyHomeDesign(designEdit);
+    { static const bool db = getenv("PVC_DESIGNBUILD") != nullptr;  // test: the designer's design built (ENTER) on frame 20, the game saved
+      if (db && frames == 20 && designOpen) { designBuild(); saveGame(); } }
+    if (homeRebuilt) { homeRebuilt = false; resetAccum = resetHistory = true; }
     if (!animPaused) tAnim += dt;
     if (openWorld && dayCycle && !animPaused && !customizing) {
       hour += dt * 24.f / dayLength;
@@ -4416,7 +4563,7 @@ int main(int argc, char **argv) {
       static const int autoWalkN = getenv("PVC_AUTOWALK_FRAMES") ? atoi(getenv("PVC_AUTOWALK_FRAMES")) : 1 << 30;
       static int autoWalkF = 0;
       const bool autoWalk = autoWalkOn && autoWalkF++ < autoWalkN;
-      if (!customizing && sitPiece < 0 && !bookOpen) {  // (sitting: a move key stands you up first; the book: W/S choose)
+      if (!customizing && sitPiece < 0 && !bookOpen && !designOpen) {  // (sitting: a move key stands you up first; the book: W/S choose)
         if (keys['w'] || autoWalk) wish = wish + fw;
         if (keys['s']) wish = wish - fw;
         if (keys['d']) wish = wish + rt;
@@ -4426,7 +4573,7 @@ int main(int argc, char **argv) {
       // the customizer freezes the game (dt 0: no movement, the timer stops). Queued early (tickEarly),
       // the step is the next frame's: this frame's dt stands in for its own, and the clock runs ahead by it
       const float tA = early && !animPaused ? tAnim + dt : tAnim;
-      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0 && !bookOpen) ? 1 : 0, fly ? 1 : 0,
+      GameInput in{wish, customizing ? 0.f : dt, tA, (jumpPressed && !customizing && sitPiece < 0 && !bookOpen && !designOpen) ? 1 : 0, fly ? 1 : 0,
                    keys[' '] && !customizing ? 1 : 0, keys['c'] && !customizing ? 1 : 0, cam.yaw, cam.pitch, thirdPerson ? 3.2f : 0.f,
                    moveSpeed, spawn};
       if (village.featherDay == day) { in.jumpV = 11.f; in.gravity = 9.f; }  // the featherleaf draught: high, and down like a leaf
@@ -4476,6 +4623,13 @@ int main(int argc, char **argv) {
       if (lendAmt > 0.f && !customizing) {  // lending a hand: the view follows you to the work
         const float a = lendAmt * lendAmt * (3.f - 2.f * lendAmt);
         cam.pos = cam.pos + (lendAt - gameHost->pos) * a;
+      }
+      if (designOpen && homeIdx >= 0) {  // the home designer: the view from the path, turned with Q/E
+        const HousePlaced &hp = world.houses[size_t(homeIdx)];
+        const float r = std::max(hp.info.w, hp.info.d) * 1.15f + 5.5f, a = std::atan2(hp.out.x, hp.out.z) + 0.45f + designOrbit;
+        const V3 dir{std::sin(a), 0.f, std::cos(a)}, target = hp.center + V3{0.f, hp.info.h * 0.55f, 0.f};
+        cam.pos = target + dir * r + V3{0.f, r * 0.32f, 0.f};
+        cam.yaw = a + 3.14159265f - 0.3f; cam.pitch = -std::atan2(r * 0.32f, r);  // (looking a little aside: the house right of the panel)
       }
       if (scopeT > 0.f && !customizing) {  // through the telescope: up at the sky (a move key, or its time, ends it; your own view back)
         const bool moved = keys['w'] || keys['a'] || keys['s'] || keys['d'] || keys[' '];
@@ -7981,14 +8135,13 @@ int main(int argc, char **argv) {
         const int rowH = 11 * u;
         int tw = std::max(rowW(r1, lead), rowW(r2, nullptr)), by = H - 12 - 2 * rowH - 3 * u;
         int bottomTop = by;  // the top of what's along the bottom (controls, bag): the talk box stays above it
-        L.panel(12, by, tw + 6 * u, 2 * rowH + 3 * u, 175);
+        if (!designOpen) L.panel(12, by, tw + 6 * u, 2 * rowH + 3 * u, 175);  // (the designer has its own keys)
         auto drawRow = [&](const std::vector<Hint> &r, int y, const char *ld) {
           int x = 12 + 3 * u;
           if (ld) x += L.bold(x, y, u, ld, uicol::kGold) + 4 * u;
           for (const Hint &h : r) x += L.hint(x, y, h.first, h.second, 0xd0d6e0) + 5 * u;
         };
-        drawRow(r1, by + 3 * u, lead);
-        drawRow(r2, by + 3 * u + rowH, nullptr);
+        if (!designOpen) { drawRow(r1, by + 3 * u, lead); drawRow(r2, by + 3 * u + rowH, nullptr); }
         // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
         struct Waypoint { V3 p; uint32_t col; std::string label; };
         std::vector<Waypoint> waypoints;  // (also marked where they are in the view, below)
@@ -8540,7 +8693,7 @@ int main(int argc, char **argv) {
           }
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
-        if (game && village.bagSlot(0) >= 0 && !bookOpen && scopeT <= 0.f) {  // (not at the telescope's eyepiece)
+        if (game && village.bagSlot(0) >= 0 && !bookOpen && !designOpen && scopeT <= 0.f) {  // (not at the telescope's eyepiece)
           const char *head = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE" : "BAG";
           struct Slot { std::string key, what; };
           std::vector<Slot> sl;
@@ -8770,6 +8923,7 @@ int main(int argc, char **argv) {
               cols.push_back(village.canMakePiece(k) && village.pieceCount(k) < kPieceMax[k] ? 0xc8ffe0 : 0x8a8a8a);
             }
             lines.push_back(craftTinker || (craftYard && !(village.tinkerTold & 1) && !village.enchantKnown()) ? "0  BACK TO THINGS FOR THE HOUSE" : craftYard ? "0  INVENTIONS" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
+            lines.push_back("H  DESIGN YOUR HOME"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;
@@ -9092,7 +9246,41 @@ int main(int argc, char **argv) {
           L.bold(cx - tw2 / 2, ly + 3 * u, u, ts.c_str(), 0xffffff);
           if (!ts2.empty()) L.bold(cx - tw2 / 2, ly + 13 * u, u, ts2.c_str(), 0xffffff);
         }
-        if (!thirdPerson) {  // crosshair
+        if (designOpen) {  // the home designer: its rows on the left, what building it costs below them
+          using namespace uicol;
+          const int rh = std::clamp((H - 77 * u) / kDesignRows, 8 * u, 12 * u);  // (rows closer in a small window: it all fits)
+          const int costW = UiList::textWidth("Costs 9 firewood, 9 stone (you have 99, 99)", u);
+          const int pw = std::max(168 * u, costW + 22 * u), ph = 50 * u + kDesignRows * rh, x = 10 * u, y0 = std::max(4 * u, (H - ph - 19 * u) / 2);
+          L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
+          L.panel(x, y0, pw, ph, 235);
+          L.bold(x + 8 * u, y0 + 7 * u, u, "Design your home", kGold);
+          int y = y0 + 22 * u;
+          for (int r = 0; r < kDesignRows; ++r, y += rh) {
+            if (ui.hover(x + 4 * u, y, pw - 8 * u, rh)) designSel = r;
+            const bool sel = r == designSel;
+            if (sel) { L.round(x + 4 * u, y, pw - 8 * u, rh, 2 * u, 0x34567a, 0x24405e, 235, std::max(1, u / 2), 0x7aa8d8, 200); L.rect(x + 6 * u, y + 3 * u, std::max(2, u), rh - 6 * u, kGold); }
+            const bool changed = houseDesignValue(designEdit, r) != houseDesignValue(designOrig, r);
+            L.text(x + 11 * u, y + (rh - 7 * u) / 2, u, houseDesignLabel(r), sel ? 0xffffff : kText);
+            const std::string v = sel ? "< " + houseDesignValue(designEdit, r) + " >" : houseDesignValue(designEdit, r);
+            L.text(x + pw - 9 * u - UiList::textWidth(v.c_str(), u), y + (rh - 7 * u) / 2, u, v.c_str(), changed ? 0xffe0a0 : sel ? 0xc8d4e4 : kMuted);
+          }
+          y += 6 * u;
+          char t[128];
+          snprintf(t, sizeof t, "Floor %.0f square meters", designEdit.w * designEdit.d);
+          L.text(x + 10 * u, y, u, t, kMuted); y += 11 * u;
+          const Recipe c = designCost(designOrig, designEdit);
+          if (designEdit == designOrig) snprintf(t, sizeof t, "As it stands");
+          else if (!c.n[0] && !c.n[1]) snprintf(t, sizeof t, "Colors only: free");
+          else snprintf(t, sizeof t, "Costs %d firewood, %d stone (you have %d, %d)", c.n[0], c.n[1], village.have(kItemFirewood), village.have(kItemStone));
+          L.text(x + 10 * u, y, u, t, designEdit == designOrig ? kMuted : village.canMake(c) ? 0x8fd18f : 0xe0a070);
+          const int fy = y0 + ph + 8 * u;
+          int fx = x, fw = 0;
+          const std::pair<const char *, const char *> hs[5] = {{"W S", "Choose"}, {"A D", "Change"}, {"Q E", "Turn"}, {"ENTER", "Build"}, {"ESC", "Cancel"}};
+          for (auto &h : hs) fw += UiList::hintWidth(u, h.first, h.second) + 6 * u;
+          L.panel(fx, fy - 3 * u, fw + 2 * u, 14 * u, 200); fx += 4 * u;
+          for (auto &h : hs) fx += L.hint(fx, fy, h.first, h.second, 0xc8d0dc) + 6 * u;
+        }
+        if (!thirdPerson && !designOpen) {  // crosshair
           int cx = W / 2, cy = H / 2;
           L.rect(cx - 9, cy - 1, 6, 2, 0xffffff); L.rect(cx + 3, cy - 1, 6, 2, 0xffffff);
           L.rect(cx - 1, cy - 9, 2, 6, 0xffffff); L.rect(cx - 1, cy + 3, 2, 6, 0xffffff);
