@@ -198,6 +198,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 182_bonds.png | Relations and actions, stage 3: the new bonds on the social menu - best friends, learning a trade, sharing your home |
 | 183_love_letter.png | Relationships round 2, stage 1: a love letter from Hugo, your sweetheart, in the villager book - he said I love you first, and calls you "darling" |
 | 184_couple_date.png | Relationships round 2, stage 2: villagers' own love lives - Signe and Rosa, courting, on a date by the fire of an evening, dancing close |
+| 185_question.png | Relationships round 2, stage 3: Hugo comes over with a question about you - where you were before the island - four answers; he remembers, and tells his friends |
+| 186_inside_joke.png | Relationships round 2, stage 3: the villager book's YOU TWO - a running joke with Hugo (the singing frog) and what he knows of you |
 | 178_romance.png | Relationships, stage 3: a cuddle on the grass with your sweetheart, your arm round their shoulders |
 | 177_date.png | Relationships, stage 2: on a moonlit walk by the lake, the first of three moments and its choices |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |

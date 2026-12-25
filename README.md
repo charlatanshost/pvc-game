@@ -268,6 +268,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/184_couple_date.png"><img src="screenshots/thumbs/184_couple_date.jpg" alt="Signe and Rosa, a courting couple, dancing by the village fire at night"></a><br>Villagers' dates</td>
+<td><a href="screenshots/life_sim/185_question.png"><img src="screenshots/thumbs/185_question.jpg" alt="Hugo asks where you were before you came to the island, with four answers"></a><br>Questions about you</td>
+<td><a href="screenshots/life_sim/186_inside_joke.png"><img src="screenshots/thumbs/186_inside_joke.jpg" alt="The villager book: a running joke with Hugo and what he knows of you"></a><br>Inside jokes</td>
 </tr>
 </table>
 

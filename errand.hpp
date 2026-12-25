@@ -38,6 +38,7 @@
 #pragma once
 #include "dialogue.hpp"
 #include "expr.hpp"
+#include "wardrobe.hpp"  // (ItemUse: what villagers make of what you carry)
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -126,6 +127,10 @@ struct NpcMemory {
   int dateDay = -1;              // the last day you went on a date or outing together (one a day; not saved)
   int heartDay = -1, heartBy = -1, heartSaid = 0;  // their heart broken (the day, for whom; -1 a parting), spoken of (saved: broke)
   int youSaid = 0;             // sweet on you, as is another: they've let it show (saved: broke)
+  // talking and reactions (saved: talkq): your answers they know (bits, kQ; asked or heard), the ones they've spoken of,
+  // whom they asked your opinion of (-1: not yet); an inside joke with you (kJokes, -1 none), how often it's come up
+  int knowBits = 0, saidBits = 0, opinionOf = -1, jokeK = -1, jokeN = 0;
+  int qDay = -1, aboutDay = -1, jokeDay = -1, reactDay = -1, reactK = -1, comfortDay = -1, wavedDay = -1;  // (the last day of each; not saved)
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
@@ -156,7 +161,7 @@ struct NpcMemory {
   // at kUpsetAt they're upset with you (upsetDay, why: a kSoc act, kWhyDeclined or kWhyGift) until you
   // say sorry and they accept, or they let it go
   int hurt = 0, upsetDay = -1, upsetWhy = 0, amends = 0;
-  int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes;
+  int tasteKnown = 0;          // what they've let you know of their tastes in things to do (bits: 1 the one they love, 2 the one they can't abide; 4 how their heart goes; 256 what they're proud of (prideOf);
                                // 8 they've told you about themselves (age, nature); 16 their favorite color; 32 how they like your company;
                                // 64 they're not the jealous sort)
   int jealousOf = -1;          // your sweetheart saw you being sweet on this villager (jealousLine; saved with hurt)
@@ -206,9 +211,48 @@ constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be
 static_assert(kSocKinds <= 48, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
-enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent };
-static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskGodparent; }
-[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT"};
+enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion };
+static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskQuestion; }
+[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION"};
+// Talking and reactions (relationships round 2, stage 3). Questions villagers ask about you (Village::youAns: your
+// answers, known to whoever asked and to those they tell); the last is about someone, asked by each villager once.
+enum { kQFrom = 0, kQSeason, kQHope, kQPets, kQSpirits, kQOpinion, kQKinds };
+constexpr int kQGlobal = kQOpinion;  // (the questions about you: answered once, for everyone)
+[[maybe_unused]] static const char *kQText[kQKinds] = {
+    "Can I ask - where were you, before you came over the water?", "Tell me something. What's your favourite time of year?",
+    "What brought you here, really? What are you hoping for?", "Important question. Cats or dogs? Be honest.",
+    "Do you believe in the spirits? Some say they walk the hills at night.", "What do you make of %s?"};
+[[maybe_unused]] static const char *kQOpt[kQKinds][4] = {
+    {"A CITY ACROSS THE SEA", "A FARM INLAND", "THE MOUNTAINS", "I'D RATHER NOT SAY"}, {"SPRING", "SUMMER", "AUTUMN", "WINTER"},
+    {"A HOME OF MY OWN", "TO LEARN MAGIC", "TO FIND LOVE", "TO SEE EVERY CORNER OF IT"}, {"CATS", "DOGS", "BOTH!", "NEITHER"},
+    {"I DO", "NOT REALLY", "I'VE MET THEM", "I'M NOT SURE"}, {"A GOOD SORT", "HARD TO READ", "NOT MY FAVOURITE", "I DON'T KNOW THEM YET"}};
+// what they know of you, said in the villager book after "you" ("came from the mountains")
+[[maybe_unused]] static const char *kQFact[kQGlobal][4] = {
+    {"came from a city across the sea", "grew up on a farm", "came from the mountains", "keep your past to yourself"},
+    {"love spring", "love summer", "love autumn", "love winter"},
+    {"hope for a home", "hope to learn magic", "hope to find love", "mean to see every corner"},
+    {"are a cat person", "are a dog person", "love cats and dogs", "don't care for pets"},
+    {"believe in the spirits", "doubt the spirits", "have met the spirits", "aren't sure about the spirits"}};
+// Compliments and teasing on a topic (main.cpp: the social menu asks "on what?"; Village::socTopic); what each is proud of
+enum { kTopicLooks = 0, kTopicCook, kTopicWork, kTopicMagic, kTopics };
+[[maybe_unused]] static const char *kTopicName[kTopics] = {"THEIR LOOKS", "THEIR COOKING", "THEIR WORK", "THEIR WAY WITH MAGIC"};
+// Inside jokes (NpcMemory::jokeK): what it's about, recalled, and once it's a running joke (jokeN >= kJokeRunning)
+constexpr int kJokes = 12, kJokeRunning = 3;
+[[maybe_unused]] static const char *kJokeName[kJokes] = {"the goose", "the soup", "the wobbly bench", "the runaway hat", "the singing frog", "the lost boot",
+                                                          "the turnip", "the bucket", "the rain dance", "the stuck door", "the sneezing cow", "the upside-down boat"};
+[[maybe_unused]] static const char *kJokeRecall[kJokes][2] = {
+    {"Seen any geese lately? Ha! I still think about that goose.", "Mind your back - goose! Ha ha! Never gets old, that one."},
+    {"Ha - I made soup last night. Didn't think of you at all. Ha ha!", "Fancy some soup? Ha! Oh, your face - every time."},
+    {"I sat on a bench today and thought of you. Ha! It held, this time.", "Careful where you sit! Ha ha! The bench, remember?"},
+    {"Got a good grip on your hat today? Ha!", "Hold onto your hat! Ha ha! Oh, I'll never let that go."},
+    {"Heard a frog singing by the lake. Thought of you! Ha!", "Shh - is that a frog singing? Ha ha! Oh, our frog."},
+    {"Both boots on today, I see? Ha! Just checking.", "Count your boots! Ha ha! Two? Good, good."},
+    {"I saw a turnip today and laughed out loud. People stared. Your fault! Ha!", "Turnip! Ha ha! That's all I have to say. Turnip."},
+    {"Watch out for buckets today! Ha!", "Ha - bucket! Oh, I'm sorry. Bucket. Ha ha!"},
+    {"Ha - looks like rain. Going to do your dance?", "Do the rain dance! Go on! Ha ha! Oh, I'll never forget it."},
+    {"Doors behaving themselves today? Ha!", "Push, don't pull! Ha ha! Our door, remember?"},
+    {"A cow sneezed at me today and I thought of you. Ha!", "Bless you! Ha ha! Oh - not you. The cow. Ha!"},
+    {"Boats the right way up today? Ha!", "Which way up does a boat go again? Ha ha! I'm only teasing."}};
 // Their problems, and the three things you can tell them (a fourth: you don't know what to say)
 enum { kProbQuarrel = 0, kProbCrush, kProbWork, kProbLonely, kProbKinds };
 static const char *kProbOpt[kProbKinds][3] = {{"SAY SORRY FIRST", "GIVE IT A FEW DAYS", "YOU'RE BETTER OFF WITHOUT THEM"},
@@ -1277,6 +1321,9 @@ struct VillageCtx {
   int collected = 0, orbsLeft = 0;
   uint32_t seed = 1;                 // varies the choices
   int swapped = -1;                  // the body swap spell: the villager wearing your looks (and you theirs), else -1
+  // what villagers see of you (reactLine): what's in your hands (wardrobe.hpp kUse, 0 nothing) and its name ("guitar"),
+  // the unusual about you (bits: 1 horns, 2 wings, 4 a tail, 8 a mask), soaked from the lake
+  int youCarry = 0; std::string youCarryName; int youOdd = 0; bool youWet = false;
   std::vector<float> poiX, poiZ;     // where the points of interest are (fetch; empty: no fetch errands)
   std::vector<float> npcX, npcZ;     // where the villagers are now (fetch: places near the giver first)
   float px = 0.f, pz = 0.f;          // the player
@@ -1432,6 +1479,9 @@ struct Village {
   std::vector<int> godchildren;
   std::vector<std::string> lifeNews;
   int lifeGift = -1, lifeGiftFrom = -1, forceAsk = -1;
+  int youAns[kQGlobal] = {-1, -1, -1, -1, -1}, youAnsBy[kQGlobal] = {-1, -1, -1, -1, -1};  // your answers to their questions (kQOpt), and who asked (saved: youans)
+  int socTopic = -1;  // a compliment or tease on this (kTopic; main.cpp sets it for the next social; -1: none)
+  int forceQ = -1;    // (tests: PVC_QUESTION, the question asked next)
   // bonds (stage 3): your housemate, since; your teacher in each trade (kJob; -1 none) and the lessons learned;
   // your best friend's next present (the day; not saved); rolls for your trade's bonus (not saved)
   int housemate = -1, housemateDay = -1, bestGiftDay = -1, skillRolls = 0;
@@ -2281,6 +2331,7 @@ struct Village {
     relNewDay(c);
     romanceNewDay(c);
     lovesNewDay(c);
+    answersNewDay(c);  // (word of what you told someone gets round)
     sweetNewDay(c);
     dramaNewDay(c);
     lifeNewDay(c);
@@ -2382,6 +2433,8 @@ struct Village {
     for (Triangle &t : triangles) { f(t.a); f(t.b); f(t.r); }
     f(youA); f(youB);
     for (NpcMemory &m : mem) if (m.heartBy >= 0) f(m.heartBy);
+    for (NpcMemory &m : mem) if (m.opinionOf >= 0) f(m.opinionOf);
+    for (int &y : youAnsBy) if (y >= 0) f(y);
     for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
     for (Expecting &e : expecting) { f(e.a); f(e.b); }
     for (Child &k : children) { f(k.pa); f(k.pb); }
@@ -2423,6 +2476,8 @@ struct Village {
     for (size_t k = triangles.size(); k-- > 0;)
       if (!who(triangles[k].a) || !who(triangles[k].b) || !who(triangles[k].r) || triangles[k].r == triangles[k].a || triangles[k].r == triangles[k].b || k >= 2) triangles.erase(triangles.begin() + long(k));
     if (!who(youA) || !who(youB) || youA == youB) youA = youB = -1;
+    for (int &y : youAnsBy) if (!who(y)) y = -1;
+    for (NpcMemory &m : mem) if (!who(m.opinionOf)) m.opinionOf = -1;
     garden.resize(size_t(kGardenBeds));
     auto ok = [&](const Errand &e) {
       switch (e.kind) {
@@ -3059,12 +3114,15 @@ struct Village {
       s.writtenOnly = true;
       return true;
     }
+    if (reactLine(c, i, s)) return true;   // what you carry, horns or wings, soaked, up late; your heartbreak
     if (outfitLine(c, i, s)) return true;  // your clothes: something they made you, or noticing what's new
     if (goalLine(c, i, s)) return true;    // a life goal you've finished: the talk of the village
     if (projLine(c, i, s)) return true;    // the village project: brought up, or a stage done
     if (yardLine(c, i, s)) return true;    // something new in your yard
     if (petLine(c, i, s)) return true;     // your pet, met; or word of a stray
     if (memoryLine(c, i, s)) return true;  // something you did together (every third day at most)
+    if (aboutYouLine(c, i, s)) return true;  // what you told them (or someone) about yourself
+    if (jokeLine(c, i, s)) return true;    // your inside joke
     const uint32_t hv = talkHash(uint32_t(m.talks) + 7u * uint32_t(i));
     if (friendLevel(m.friendship) >= 2 && (hv & 1u)) {
       if (friendLevel(m.friendship) == 3) s = {kCloseHello[c.traitOf(i) % 10], "greet the traveller, one of your closest friends, with real warmth.", {}, -1};
@@ -4013,6 +4071,32 @@ struct Village {
   }
   // Do something with villager i: how it goes, their reaction, the friendship and mood it brings.
   // invited: they asked you (propose): it nearly always goes well, and a picnic is their food.
+  // A compliment or a tease on a topic: what they say (proud: what they're proud of, prideOf), and a little more
+  // friendship either way when it's what they care about
+  void topicLine(const VillageCtx &c, int i, int act, int topic, bool proud, bool good, SocialResult &r) {
+    NpcMemory &m = mem[size_t(i)];
+    const int mt = magicTaste(c.traitOf(i) % 10);
+    if (act == kSocCompliment && good) {
+      static const char *kProud[kTopics] = {"You think so? ...I did take a bit of care this morning. Thank you!", "You liked it? Oh, cooking's my one real joy. I'll make you something special.",
+                                            "That means a lot. I do try to do it properly, whatever anyone says.", "Do you really think so? I've always felt... something. Out on the hills at night."};
+      static const char *kPlain[kTopics] = {"Oh! Thank you - I wasn't sure about this today.", "My cooking? Ha - you must have caught me on a good day.",
+                                            "My work? Oh, it's only work. But thank you.", "Ha! Me, magic? Well - I do have a knack for finding four-leaf clovers."};
+      r.line = proud ? kProud[topic] : kPlain[topic];
+      if (proud) { m.friendship = std::min(100, m.friendship + 2); r.friendDelta += 2; r.npcExpr = kExprLaugh; m.tasteKnown |= 256; }  // (now you know what they're proud of)
+    } else if (act == kSocCompliment) {
+      static const char *kBad[kTopics] = {"My looks? Hm. What are you after?", "Have you ever even tasted my cooking? Then don't flatter.",
+                                          "You don't know the first thing about my work.", "Magic? Don't be silly."};
+      r.line = topic == kTopicMagic && mt < 0 ? "Magic? I'll thank you not to say such things about me." : kBad[topic];
+    } else if (good) {
+      static const char *kTease[kTopics] = {"Oi! Ha - says you, with that hair!", "Ha! My cooking's not that bad! ...Is it?", "Ha! Lazy, am I? I'll show you lazy.", "Ha! Shall I turn you into a toad, then?"};
+      r.line = kTease[topic];
+    } else if (proud) {
+      static const char *kSting[kTopics] = {"That's... not funny. I thought I looked nice today.", "I worked hard on that. Thanks a lot.",
+                                            "My work's the one thing I'm good at. Leave it alone.", "Mock all you like. Some of us feel things you don't."};
+      r.line = kSting[topic];
+      m.friendship = std::max(0, m.friendship - 2); r.friendDelta -= 2; r.npcExpr = kExprSad;
+    }
+  }
   int social(const VillageCtx &c, int i, int act, SocialResult &r, bool invited = false) {
     r = SocialResult{};
     if (act == kSocSing || act == kSocDance || act == kSocCatch) doneInterest(act == kSocSing ? kIntMusic : act == kSocDance ? kIntDancing : kIntGames);
@@ -4020,6 +4104,8 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     if (m.socialDay != c.day) { m.socialDay = c.day; m.socialN = 0; m.socialGain = 0; for (int &t : m.socialTimes) t = 0; }
     act = std::clamp(act, 0, kSocKinds - 1);
+    const int topic = act == kSocCompliment || act == kSocTease ? socTopic : -1;  // (on what: kTopic)
+    socTopic = -1;
     const int tr = c.traitOf(i) % 10, lv = level(i);
     const Mood md = mood(c, i);
     const float now = float(c.day) * 24.f + c.hour;
@@ -4128,6 +4214,9 @@ struct Village {
         if (c.hour >= 18.f || c.hour < 1.f) p += 0.15f;  // (talk like that comes easier of an evening)
         break;
     }
+    const bool proud = topic >= 0 && topic == prideOf(c, i);
+    if (topic >= 0 && act == kSocCompliment) p += (proud ? 0.25f : 0.f) + (topic == kTopicMagic ? 0.15f * float(magicTaste(tr)) : 0.f);
+    if (topic >= 0 && act == kSocTease && proud) p += tr == kTraitJoker ? 0.1f : -0.25f;  // (teased on what they're proud of)
     const int love = loveAct(c, i), hate = hateAct(c, i);  // (their own tastes)
     if (act == love) p += 0.25f;
     if (act == hate && !invited) p -= 0.4f;
@@ -4456,6 +4545,8 @@ struct Village {
         r.line = tr == kTraitJoker ? "Whoa, heavy! Let's keep it light, eh?" : one({"I'd rather not get into all that today.", "Hm. Another time, maybe. I'm not in the mood for big questions."});
         break;
     }
+    if (topic >= 0) topicLine(c, i, act, topic, proud, good, r);
+    if (good && (act == kSocJoke || act == kSocTease || act == kSocPrank) && r.toast.empty()) r.toast = jokeGrows(c, i);  // (an inside joke)
     if (!invited && act == hate && kHateWords[act][0]) {  // what they can't abide: they say so
       if (!good) { r.line = std::string("I can't abide ") + kHateWords[act] + ", you know. Please don't."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
       else if (!(m.tasteKnown & 2) && act != kSocAsk) r.line = std::string("...I'll let it pass this once. I'm not one for ") + kHateWords[act] + ", truth be told.";
@@ -6550,7 +6641,288 @@ struct Village {
       const int p = adviceProblem(c, i, j);
       if (p >= 0) { line = adviceText(c, i, p, j); return kAskAdvice; }
     }
+    if (lv >= 1 && m.talks >= 2 && !young(c, i) && (m.qDay < 0 || c.day - m.qDay >= 3) && want(kAskQuestion, 4)) {
+      const int q = questionFor(c, i, j);
+      if (q >= 0) { line = questionText(c, q, j); return kAskQuestion; }
+    }
     return -1;
+  }
+  // Your answer k to their kAsk: their reply (line), a word on screen (toast), how they take it (good)
+  struct AskResult { std::string line, toast; bool good = false; };
+  // ---- talking and reactions (relationships round 2, stage 3) ----
+  // The question villager i would ask you now (kQ; j: whom, for kQOpinion), -1 none: one of yours not yet answered
+  // (in a hashed order), else what you make of someone they feel strongly about whom you know
+  int questionFor(const VillageCtx &c, int i, int &j) const {
+    j = -1;
+    if (size_t(i) >= mem.size()) return -1;
+    if (forceQ >= 0 && forceQ < kQGlobal) return forceQ;
+    const uint32_t h = talkHash(c.seed * 0x3C6EF372u + uint32_t(c.day) * 31u + uint32_t(i) * 7u);
+    for (int k = 0; k < kQGlobal && forceQ != kQOpinion; ++k) {
+      const int q = int((h + uint32_t(k)) % uint32_t(kQGlobal));
+      if (youAns[q] < 0) return q;
+    }
+    if (mem[size_t(i)].opinionOf >= 0 && forceQ != kQOpinion) return -1;
+    int best = -1, br = 0;
+    for (int o = 0; o < int(c.names.size()) && o < int(mem.size()); ++o) {
+      if (o == i || passed(o) || young(c, o) || c.spiritOf(o) >= 0 || !mem[size_t(o)].talks || c.groupOf(o) != c.groupOf(i)) continue;
+      if (c.fam && i < c.fam->n && o < c.fam->n && c.fam->kin(i, o) != kKinNone) continue;  // (not their own family)
+      const int rl = std::abs(rel(c, i, o));
+      if (rl > br) { br = rl; best = o; }
+    }
+    if (best < 0) return -1;
+    j = best;
+    return kQOpinion;
+  }
+  std::string questionText(const VillageCtx &c, int q, int j) const {
+    if (q != kQOpinion) return kQText[q];
+    char w[160];
+    snprintf(w, sizeof w, kQText[kQOpinion], size_t(j) < c.names.size() ? c.names[size_t(j)] : "them");
+    return w;
+  }
+  // Their own answer to a question about you (kQOpt index): to agree, or not
+  int theirAns(const VillageCtx &c, int i, int q) const {
+    const uint32_t h = talkHash(c.seed * 0x1B873593u + uint32_t(i) * 0x85EBCA6Bu + uint32_t(q) * 977u);
+    const int tr = c.traitOf(i) % 10;
+    if (q == kQSeason) {
+      static const int kSeasonFor[10] = {1, 3, 0, 2, 2, 1, 0, 1, 3, 0};  // (cheerful summer, grumpy winter, dreamy autumn...)
+      return h % 3u ? kSeasonFor[tr] : int(h >> 8) % 4;
+    }
+    if (q == kQSpirits) { const int mt = magicTaste(tr); return mt > 0 ? 0 : mt < 0 ? 1 : 3; }
+    if (q == kQPets) return int(h >> 4) % 2;
+    return int(h >> 4) % 4;
+  }
+  // Your answer k to their question: how they take it (AskResult); they know it, and may pass it on
+  AskResult questionAnswer(const VillageCtx &c, int i, int k) {
+    AskResult r;
+    NpcMemory &m = mem[size_t(i)];
+    int j = -1;
+    const int q = questionFor(c, i, j);
+    m.qDay = c.day;
+    if (q < 0) { r.line = "Ha - I've forgotten what I was going to ask. Never mind!"; return r; }
+    const float now = float(c.day) * 24.f + c.hour;
+    const int tr = c.traitOf(i) % 10, mt = magicTaste(tr), th = theirAns(c, i, q);
+    const char *jn = size_t(j) < c.names.size() ? c.names[size_t(j)] : "them";
+    char w[240];
+    int df = 1;
+    auto low = [](const char *x) { std::string o = x; for (char &ch : o) ch = char(std::tolower((unsigned char)ch)); return o; };
+    if (q == kQOpinion) {
+      m.opinionOf = j;
+      const int rl = rel(c, i, j);
+      if (k == 0) {
+        if (rl >= kRelFriend) { snprintf(w, sizeof w, "Isn't %s just? I'm glad you see it too.", jn); df = 3; r.good = true; }
+        else if (rl < 0) { snprintf(w, sizeof w, "Hm. You don't know %s like I do. Still - I'll take your word for it.", jn); df = -1; }
+        else { snprintf(w, sizeof w, "A good sort. Yes, I suppose %s is.", jn); r.good = true; }
+        if (size_t(j) < mem.size() && (talkHash(uint32_t(c.day) * 13u + uint32_t(i)) & 1u)) mem[size_t(j)].friendship = std::min(100, mem[size_t(j)].friendship + 2);  // (word gets back)
+      } else if (k == 1) { snprintf(w, sizeof w, "Ha! That's %s all over. Takes a while to get to know.", jn); r.good = true; }
+      else if (k == 2) {
+        if (rl < 0) { snprintf(w, sizeof w, "Oh, thank goodness - I thought it was just me! %s is hard work.", jn); df = 2; r.good = true; }
+        else if (rl >= kRelFriend) { snprintf(w, sizeof w, "That's my friend you're talking about. ...I'll pretend I didn't hear that."); df = -3; addLift(i, now, -8, kMoodCross); }
+        else snprintf(w, sizeof w, "No? Well, we can't all be friends with everyone.");
+        if (size_t(j) < mem.size() && mem[size_t(j)].talks && (talkHash(uint32_t(c.day) * 17u + uint32_t(i)) % 3u) != 0u) {  // (word gets back)
+          mem[size_t(j)].friendship = std::max(0, mem[size_t(j)].friendship - 3);
+          r.toast = std::string("WORD MAY GET BACK TO ") + jn;
+        }
+      } else snprintf(w, sizeof w, "You should! Go and say hello to %s - tell them I sent you.", jn);
+      r.line = w;
+      m.friendship = std::clamp(m.friendship + df, 0, 100);
+      return r;
+    }
+    youAns[q] = k; youAnsBy[q] = i;
+    m.knowBits |= 1 << q; m.saidBits |= 1 << q;
+    const std::string mine = low(kQOpt[q][th]), yours = low(kQOpt[q][k]);
+    switch (q) {
+      case kQFrom:
+        if (k == 3) snprintf(w, sizeof w, "%s", tr == kTraitCurious ? "Ooh, a mystery! I'll find out one day, you'll see." : tr == kTraitWise ? "Fair enough. What matters is that you're here now." : "Fair enough. We all came from somewhere.");
+        else {
+          static const char *kFrom[3] = {"A city! All those people - I'd be lost in a day. Do you miss it?", "A farm! Then you'll know your way round a garden better than most of us.",
+                                         "The mountains! No wonder you climb our hills as if they were nothing."};
+          snprintf(w, sizeof w, "%s", kFrom[k]); df = tr == kTraitCurious ? 3 : 2; r.good = true;
+        }
+        break;
+      case kQSeason:
+        if (k == th) { snprintf(w, sizeof w, "Me too! %c%s is the best of them, I always say.", char(std::toupper(yours[0])), yours.c_str() + 1); df = 3; r.good = true; }
+        else snprintf(w, sizeof w, "%c%s? Really? I'm a %s person myself. Still - each to their own.", char(std::toupper(yours[0])), yours.c_str() + 1, mine.c_str());
+        break;
+      case kQHope:
+        if (k == 1) snprintf(w, sizeof w, "%s", mt > 0 ? "Magic! Oh, I'd love to see that. Promise you'll show me?" : mt < 0 ? "Magic... well. Be careful with it, that's all I'll say." : "Magic! Ha - you'd better not turn me into a toad.");
+        else {
+          static const char *kHope[4] = {"A home of your own. That's a good thing to want. The best, maybe.", "", "Love! Ha - well, you've come to the right island. Or so they say.",
+                                         "Every corner? You'll want good boots. And to watch out for the wolves."};
+          snprintf(w, sizeof w, "%s", kHope[k]);
+        }
+        df = 2; r.good = mt >= 0 || k != 1;
+        if (k == 2 && i != sweet && canCourtYou(c, i) && m.friendship >= kSweetAsk - 10) { snprintf(w, sizeof w, "Love? Oh! ...Is that so. Well. Good luck with that. ...Really."); addLift(i, now, 6, kMoodHappy); }
+        break;
+      case kQPets:
+        if (k == th) { snprintf(w, sizeof w, "Exactly! I knew I liked you for a reason."); df = 3; r.good = true; }
+        else if (k == 2) { snprintf(w, sizeof w, "Ha! Can't choose? I suppose that's fair."); df = 2; r.good = true; }
+        else if (k == 3) snprintf(w, sizeof w, "Neither! Well. More room on the bench, I suppose.");
+        else snprintf(w, sizeof w, "%c%s? Hm. We'll have to agree to disagree. %c%s are better.", char(std::toupper(yours[0])), yours.c_str() + 1, char(std::toupper(mine[0])), mine.c_str() + 1);
+        break;
+      case kQSpirits: {
+        bool met = false;
+        for (int sp = 0; sp < kSpirits; ++sp) met = met || (spiritNpc[sp] >= 0 && size_t(spiritNpc[sp]) < mem.size() && mem[size_t(spiritNpc[sp])].talks > 0);
+        if (k == 2 && met) { snprintf(w, sizeof w, "%s", mt > 0 ? "You've MET them? Oh, you have to tell me everything. Everything!" : mt < 0 ? "You've met them. ...I'd rather not know more. Truly." : "You've met them! Well, I never."); df = mt >= 0 ? 3 : 0; r.good = mt >= 0; }
+        else if (k == 2) { snprintf(w, sizeof w, "Ha! You're pulling my leg."); df = 0; }
+        else if (k == th) { snprintf(w, sizeof w, "%s", th == 0 ? "So do I. You can feel them sometimes, can't you? Up on the hills." : th == 1 ? "Nor me. Stories for children, if you ask me." : "No, nor me. Who's to say?"); df = 3; r.good = true; }
+        else snprintf(w, sizeof w, "%s", mt > 0 ? "Oh, they're real. You'll see." : "Hm. Well, maybe you're right. I'll think about it.");
+        break;
+      }
+    }
+    r.line = w;
+    m.friendship = std::clamp(m.friendship + df, 0, 100);
+    if (r.good) addLift(i, now, 6, kMoodHappy);
+    return r;
+  }
+  // Word of your answers gets round: each morning, someone who knows one may tell a friend in their village
+  void answersNewDay(const VillageCtx &c) {
+    const int n = std::min(int(c.names.size()), int(mem.size()));
+    for (int q = 0; q < kQGlobal; ++q) {
+      if (youAns[q] < 0) continue;
+      for (int a = 0; a < n; ++a) {
+        if (!(mem[size_t(a)].knowBits >> q & 1) || passed(a)) continue;
+        for (int b = 0; b < n; ++b) {
+          if (b == a || (mem[size_t(b)].knowBits >> q & 1) || passed(b) || c.groupOf(b) != c.groupOf(a) || c.spiritOf(b) >= 0 || rel(c, a, b) < kRelFriend) continue;
+          if (talkHash(c.seed * 0x27D4EB2Fu + uint32_t(c.day) * 101u + uint32_t(a) * 31u + uint32_t(b) * 7u + uint32_t(q)) % 4u == 0u) mem[size_t(b)].knowBits |= 1 << q;
+        }
+      }
+    }
+  }
+  // What villager i knows of you (the villager book, after "you"): "came from the mountains, love winter"
+  std::string knownOfYou(int i) const {
+    if (size_t(i) >= mem.size()) return "";
+    std::string o;
+    for (int q = 0; q < kQGlobal; ++q)
+      if (youAns[q] >= 0 && (mem[size_t(i)].knowBits >> q & 1)) o += (o.empty() ? "You " : ", ") + std::string(kQFact[q][youAns[q]]);
+    return o;
+  }
+  // Their line about your answers (greetingLine): one they heard from someone else, once; or, from whoever asked,
+  // now and then, what you said and how it's going (your home, magic, love, the season you love)
+  bool aboutYouLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    char w[260], t[300];
+    for (int q = 0; q < kQGlobal; ++q) {
+      if (youAns[q] < 0 || !(m.knowBits >> q & 1) || (m.saidBits >> q & 1) || youAnsBy[q] == i) continue;
+      m.saidBits |= 1 << q;
+      const char *by = size_t(youAnsBy[q]) < c.names.size() && youAnsBy[q] >= 0 ? c.names[size_t(youAnsBy[q])] : "Someone";
+      const int k = youAns[q];
+      static const char *kHeard[kQGlobal][4] = {
+          {"%s tells me you came from a city across the sea! What's it like, a city?", "%s says you grew up on a farm. That explains the green fingers.",
+           "%s says you're from the mountains! Is it true the snow never melts up there?", "%s says you won't say where you came from. A mystery! I like a mystery."},
+          {"%s says spring's your favourite. Good choice - everything new.", "%s tells me you love the summer. Long evenings, warm nights - who doesn't?",
+           "%s says you're an autumn person. The colours! I quite agree.", "%s says you love winter! Brr. You're braver than me."},
+          {"%s says you're hoping for a home of your own here. I hope you find it.", "%s tells me you want to learn magic. Is that true?",
+           "%s says you came here looking for love! Ha - any luck?", "%s says you mean to see every corner of the island. Mind the wolves."},
+          {"%s says you're a cat person. Hm! I'll forgive you.", "%s tells me you're a dog person. Good!", "%s says you love cats and dogs both. Can't argue with that.",
+           "%s says you don't care for cats or dogs. Not even a little?"},
+          {"%s says you believe in the spirits. Do you really?", "%s says you don't believe in the spirits. Wise, maybe.", "%s says you've MET the spirits! Is it true?",
+           "%s says you're not sure about the spirits. Nor am I."}};
+      snprintf(w, sizeof w, kHeard[q][k], by);
+      snprintf(t, sizeof t, "%s told you something about the traveller (they %s); bring it up, curious and friendly.", by, kQFact[q][k]);
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    if (m.aboutDay >= 0 && c.day - m.aboutDay < 6) return false;
+    const uint32_t h = talkHash(uint32_t(c.day) * 0x2545F491u + uint32_t(i) * 37u);
+    if (h % 3u) return false;
+    for (int k2 = 0; k2 < kQGlobal; ++k2) {
+      const int q = int((h >> 4) + uint32_t(k2)) % kQGlobal;
+      if (youAnsBy[q] != i) continue;
+      const int k = youAns[q];
+      w[0] = 0;
+      if (q == kQSeason && seasonOf(c.day) == k) snprintf(w, sizeof w, "%s! Your favourite. You must be loving this.", k == 0 ? "Spring at last" : k == 1 ? "Summer" : k == 2 ? "Look at the leaves turning" : "Snow on the hills");
+      else if (q == kQHope && k == 0) snprintf(w, sizeof w, "%s", homeOwned() ? "You've your own home now, just as you hoped. I'm glad." : "Still hoping for a home of your own? Keep at it.");
+      else if (q == kQHope && k == 1) snprintf(w, sizeof w, "%s", magicAwake() ? "You've learned your magic, just like you wanted! I knew you would." : "Any closer to learning that magic of yours?");
+      else if (q == kQHope && k == 2) snprintf(w, sizeof w, "%s", sweet >= 0 && sweet != i ? "Found that love you were after, I see! Good for you." : sweet == i ? "You said you came looking for love. ...Did you find it?" : "Still looking for love? Don't give up.");
+      else if (q == kQFrom && k < 3) snprintf(w, sizeof w, "%s", k == 0 ? "Do you ever miss the city?" : k == 1 ? "Bet your old farm never grew turnips like ours." : "Miss the mountains? Our hills must seem small.");
+      if (!w[0]) continue;
+      m.aboutDay = c.day;
+      snprintf(t, sizeof t, "you remember what the traveller told you (they %s); bring it up warmly.", kQFact[q][k]);
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    return false;
+  }
+  // What each villager is proud of (a compliment there lands best; teasing there stings): by nature
+  int prideOf(const VillageCtx &c, int i) const {
+    static const int kPride[10] = {kTopicLooks, kTopicWork, kTopicLooks, kTopicMagic, kTopicMagic, kTopicWork, kTopicCook, kTopicLooks, kTopicMagic, kTopicCook};
+    const uint32_t h = talkHash(c.seed * 0x9E3779B9u + uint32_t(i) * 131u + 77u);
+    return h % 4u ? kPride[c.traitOf(i) % 10] : int(h >> 8) % kTopics;
+  }
+  // What they make of how you look (reactLine): what you carry, horns or wings, soaked, up at all hours; and
+  // your heartbreak, from friends. Once a day each, the same thing not again for five days.
+  bool reactLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.reactDay == c.day || !m.talks) return false;
+    char w[260], t[300];
+    const int tr = c.traitOf(i) % 10, mt = magicTaste(tr), lv = level(i);
+    if (sweet < 0 && sweetEndWho >= 0 && sweetEndWho != i && c.day - sweetEnd <= 3 && lv >= 1 && m.comfortDay != sweetEnd) {  // your heartbreak
+      m.comfortDay = sweetEnd; m.reactDay = c.day;
+      const char *x = size_t(sweetEndWho) < c.names.size() ? c.names[size_t(sweetEndWho)] : "them";
+      snprintf(w, sizeof w, tr == kTraitJoker ? "I heard about you and %s. ...I'd tell you a joke, but I think you need a hug more. Here." : tr == kTraitPractical ? "I heard about you and %s. Keep busy - it helps. And come by if you want company." : "I heard about you and %s. I'm so sorry. If you need anything - anything - you know where I am.", x);
+      snprintf(t, sizeof t, "the traveller's romance with %s just ended; comfort them kindly.", x);
+      m.friendship = std::min(100, m.friendship + 1);
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    const uint32_t h = talkHash(uint32_t(c.day) * 0x6A09E667u + uint32_t(i) * 53u);
+    if (h % 2u) return false;
+    int key = -1; w[0] = 0;
+    const char *nm = c.youCarryName.empty() ? "that" : c.youCarryName.c_str();
+    if (c.youWet) { key = 20; snprintf(w, sizeof w, "%s", tr == kTraitWorrier ? "You're soaked through! You'll catch your death - get by a fire!" : "You're dripping! Been swimming in the lake?"); }
+    else if (c.youOdd & 2) { key = 11; snprintf(w, sizeof w, "%s", tr == kTraitCurious ? "Wings! Can you actually fly with those? Go on, show me!" : tr == kTraitWorrier ? "Oh! Wings. ...Do they flap? Please don't flap them near me." : "Wings! Well, I never. They suit you."); }
+    else if (c.youOdd & 1) { key = 10; snprintf(w, sizeof w, "%s", tr == kTraitCurious ? "Are those horns real? Can I touch them? Just a little?" : tr == kTraitGrumpy ? "Horns now, is it. Mind you don't catch them on my washing line." : "Horns! That's a look. A bold one."); }
+    else if (c.youOdd & 4) { key = 12; snprintf(w, sizeof w, "%s", tr == kTraitJoker ? "Is that a tail? Ha! Does it wag when you're happy?" : "Is that... a tail? It suits you, oddly."); }
+    else if (c.youOdd & 8) { key = 13; snprintf(w, sizeof w, "Who's that under there? Oh - it's you! You gave me a turn."); }
+    else if (c.youCarry == kUseMusic) { key = 1; snprintf(w, sizeof w, tr == kTraitGrumpy ? "Don't you dare start strumming that %s at me." : tr == kTraitDreamy || tr == kTraitCheerful ? "Is that a %s? Play us something! Press I - go on!" : "A %s! Can you really play it?", nm); }
+    else if (c.youCarry == kUseMelee || c.youCarry == kUseBow) {
+      key = 2;
+      snprintf(w, sizeof w, tr == kTraitWorrier ? "Must you carry that %s about? It makes me nervous." : tr == kTraitPractical ? "Good to see you ready, with the wolves about. Keep that %s close." :
+                            tr == kTraitWarm ? "Off hunting with that %s? Be careful out there." : tr == kTraitWise ? "A %s is a tool like any other. Use it kindly." :
+                            tr == kTraitShy ? "Oh! That %s... you won't point it at anyone, will you?" : "Going hunting with that %s? Bring back a deer and I'll cook it.", nm);
+      if (tr == kTraitWorrier) m.friendship = std::max(0, m.friendship - 1);
+    }
+    else if (c.youCarry == kUseMagic) {
+      key = 3;
+      snprintf(w, sizeof w, "%s", mt > 0 ? "Is that a real sceptre? Show me a spell! Just a small one!" : mt < 0 ? "Put that sceptre away, would you? Magic's nothing to play with." : "A sceptre! Very grand. Are you royalty now?");
+      if (mt > 0) m.friendship = std::min(100, m.friendship + 1);
+    }
+    else if (c.youCarry == kUseHammer) { key = 4; snprintf(w, sizeof w, "%s", tr == kTraitPractical ? "Building something? Need a hand? I'm good with a hammer." : "A hammer! Building something, are you?"); }
+    else if (c.youCarry == kUseRacket) { key = 5; snprintf(w, sizeof w, "A racket! Fancy a game? Talk to me and we'll play."); }
+    else if (c.youCarryName == "contraption") { key = 7; snprintf(w, sizeof w, "%s", tr == kTraitCurious ? "What on earth is that contraption? Where did you get it? What does it do?" : "What is that thing you're carrying? It looks... unfriendly."); }
+    else if (c.youCarry == kUseBag) { key = 6; snprintf(w, sizeof w, "Off somewhere with that %s? Not leaving us, I hope!", nm); }
+    else if (c.hour >= 23.f || c.hour < 4.f) { key = 21; snprintf(w, sizeof w, "%s", tr == kTraitDreamy ? "You're up late too? The stars are lovely tonight." : "Still up? It's the middle of the night!"); }
+    if (key < 0 || !w[0] || (m.reactK == key && m.reactDay >= 0 && c.day - m.reactDay < 5)) return false;
+    m.reactDay = c.day; m.reactK = key;
+    snprintf(t, sizeof t, "react, by your nature, to how the traveller looks today (%s).", key >= 20 ? (key == 20 ? "soaked" : "up late") : key >= 10 ? "something unusual about them" : nm);
+    s = {w, t, {}, -1}; s.writtenOnly = true;
+    return true;
+  }
+  // An inside joke (born of a joke, a tease or a prank that went down well): brought up now and then, and once
+  // it's a running joke (kJokeRunning), with a laugh that warms them a little
+  bool jokeLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    if (m.jokeK < 0 || m.jokeK >= kJokes || (m.jokeDay >= 0 && c.day - m.jokeDay < 3)) return false;
+    if (talkHash(uint32_t(c.day) * 0x510E527Fu + uint32_t(i) * 29u) % 3u) return false;
+    m.jokeDay = c.day;
+    const bool running = m.jokeN >= kJokeRunning;
+    if (running && m.friendship < 100) m.friendship = std::min(100, m.friendship + 1);
+    char t[200];
+    snprintf(t, sizeof t, "bring up your inside joke with the traveller (%s), laughing.", kJokeName[m.jokeK]);
+    s = {kJokeRecall[m.jokeK][running], t, {}, -1}; s.writtenOnly = true;
+    return true;
+  }
+  // A joke landed (social): an inside joke starts (lv >= 1), or grows. Returns the word on screen, or "".
+  std::string jokeGrows(const VillageCtx &c, int i) {
+    NpcMemory &m = mem[size_t(i)];
+    if (level(i) < 1) return "";
+    if (m.jokeK < 0) {
+      m.jokeK = int(talkHash(c.seed * 0xA54FF53Au + uint32_t(i) * 61u + uint32_t(c.day)) % uint32_t(kJokes));
+      m.jokeN = 1; m.jokeDay = c.day;
+      return std::string("AN INSIDE JOKE WITH ") + c.names[size_t(i)] + ": " + kJokeName[m.jokeK];
+    }
+    if (m.jokeN < 9 && ++m.jokeN == kJokeRunning) return std::string(kJokeName[m.jokeK]) + " IS A RUNNING JOKE WITH " + c.names[size_t(i)] + " NOW";
+    return "";
   }
   // What you can say to a kAsk (the box's numbered lines)
   std::vector<std::string> lifeAskOpts(int ask, const VillageCtx &c, int i) const {
@@ -6560,12 +6932,17 @@ struct Village {
       if (p < 0) return {"I DON'T KNOW WHAT TO SAY"};
       return {kProbOpt[p][0], kProbOpt[p][1], kProbOpt[p][2], "I DON'T KNOW WHAT TO SAY"};
     }
+    if (ask == kAskQuestion) {
+      int j = -1;
+      const int q = questionFor(c, i, j);
+      if (q < 0) return {"NEVER MIND"};
+      return {kQOpt[q][0], kQOpt[q][1], kQOpt[q][2], kQOpt[q][3]};
+    }
     if (ask == kAskSupper) return {"I'D LOVE TO", "NOT TONIGHT"};
     if (ask == kAskParty) return {"I WOULDN'T MISS IT", "I CAN'T, SORRY"};
     return {"OF COURSE!", "I'M NOT SURE..."};
   }
-  // Your answer k to their kAsk: their reply (line), a word on screen (toast), how they take it (good)
-  struct AskResult { std::string line, toast; bool good = false; };
+  // Your answer k to their kAsk (lifeAskOpts) and how it went: AskResult
   AskResult lifeAnswer(const VillageCtx &c, int i, int ask, int k) {
     AskResult r;
     if (size_t(i) >= mem.size()) return r;
@@ -6591,6 +6968,7 @@ struct Village {
       r.toast = std::string("YOU GAVE ") + me + " YOUR ADVICE";
       return r;
     }
+    if (ask == kAskQuestion) return questionAnswer(c, i, k);
     if (ask == kAskSupper || ask == kAskParty) {
       m.supperAsked = c.day;
       if (k == 0) {

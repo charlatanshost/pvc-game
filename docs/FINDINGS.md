@@ -872,6 +872,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   Rosa, while the couple logged first, Jonas and Edda, had formed on their own in another village: log the date spot
   (`PVC_LOVELOG`) before framing a shot. The date couple stands 0.9 m apart (0.7 kept flipping in and out of `atDate`'s
   0.8 m as they swayed). Saved: `triangle`, `rivalsyou`, `broke`.
+- **Talking and reactions (2026-12-25).** CPU-side only (no re-measure). The question is a life ask
+  (kAskQuestion) so it reuses the numbered answer box; the question is re-derived from state
+  (questionFor) for the box and the answer, as advice does, so nothing needs storing between them.
+  Three test pitfalls: `run.sh`'s `PVC_CHAR_SEED` replaces the loaded character (so worn wings or a
+  carried guitar never reach `villageCtx`; run without it to check), `PVC_HUMAN=0` leaves the
+  wardrobe empty, and the key-row splitter in the talk box needs exactly four spaces between
+  entries (more and the row falls back to plain text). Saved: `youans`, `talkq`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

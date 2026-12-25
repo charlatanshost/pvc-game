@@ -3757,6 +3757,77 @@ int main() {
       CHECK(dates >= 12 && dates <= 28); printf("couple dates: %d of 30 evenings\n", dates);
       w.couples[0].wedDay = c.day; int a, b; CHECK(!w.coupleDate(c, 0, a, b)); }
   }
+  {  // talking and reactions: questions about you (answered, known, passed on, brought up), what they see of you, inside jokes, compliments by topic
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 32.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 5; c.day = 10; c.hour = 12.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitCurious, kTraitShy, kTraitCheerful, kTraitWorrier};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 55; v.mem[size_t(i)].talks = 5; v.mem[size_t(i)].lastTalkDay = c.day; }
+    v.couples.clear();
+    {  // a question: asked, answered, known; the next one is another
+      Village w = v; std::string line; w.forceAsk = kAskQuestion;
+      CHECK(w.lifeInvite(c, 2, line) == kAskQuestion && !line.empty());
+      int j = -1; const int q = w.questionFor(c, 2, j);
+      CHECK(q >= 0 && q < kQGlobal && w.lifeAskOpts(kAskQuestion, c, 2).size() == 4);
+      const int f0 = w.mem[2].friendship;
+      const Village::AskResult ar = w.lifeAnswer(c, 2, kAskQuestion, 0);
+      printf("question %d: %s -> %s\n", q, line.c_str(), ar.line.c_str());
+      CHECK(w.youAns[q] == 0 && w.youAnsBy[q] == 2 && (w.mem[2].knowBits >> q & 1) && w.mem[2].friendship >= f0 && !ar.line.empty());
+      int j2 = -1; CHECK(w.questionFor(c, 2, j2) != q);
+      CHECK(w.knownOfYou(2).find(kQFact[q][0]) != std::string::npos && w.knownOfYou(3).empty());
+      // word gets round to a friend in their village, who brings it up (once)
+      w.relAdd(c, 2, 3, 60); int heard = -1;
+      for (int d = 1; d <= 20 && heard < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.answersNewDay(cd); if (w.mem[3].knowBits >> q & 1) heard = d; }
+      CHECK(heard > 0);
+      TalkSpecial ts; CHECK(w.aboutYouLine(c, 3, ts) && ts.written.find("Ida") != std::string::npos); printf("heard: %s\n", ts.written.c_str());
+      CHECK(!w.aboutYouLine(c, 3, ts) || ts.written.find("Ida") == std::string::npos); }
+    {  // the season you love, in season: whoever asked says so
+      Village w = v; w.forceQ = kQSeason; const int sn = seasonOf(c.day);
+      w.lifeAnswer(c, 2, kAskQuestion, sn); w.forceQ = -1;
+      int said = -1; TalkSpecial ts;
+      for (int d = 0; d < 6 && said < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.mem[2].aboutDay = -1; if (w.aboutYouLine(cd, 2, ts) && seasonOf(cd.day) == sn) said = d; }
+      CHECK(said >= 0); printf("season: %s\n", ts.written.c_str()); }
+    {  // what you make of someone: agreeing with a friend's view; running down their friend stings, and word gets back
+      Village w = v; w.forceQ = kQOpinion; w.relAdd(c, 2, 3, 70);
+      int j = -1; CHECK(w.questionFor(c, 2, j) == kQOpinion && j == 3);
+      const int f0 = w.mem[2].friendship, g0 = w.mem[3].friendship;
+      Village::AskResult ar = w.lifeAnswer(c, 2, kAskQuestion, 2);
+      CHECK(w.mem[2].friendship < f0 && w.mem[2].opinionOf == 3);
+      printf("opinion: %s | %s (Lena %d -> %d)\n", ar.line.c_str(), ar.toast.c_str(), g0, w.mem[3].friendship);
+      Village w2 = v; w2.forceQ = kQOpinion; w2.relAdd(c, 2, 3, 70); ar = w2.lifeAnswer(c, 2, kAskQuestion, 0); CHECK(ar.good && w2.mem[2].friendship > f0); }
+    {  // reactions: a guitar, wings, soaked, up late; once a day; the same not again for five days
+      Village w = v; VillageCtx cr = c; TalkSpecial ts; int any = 0;
+      cr.youCarry = kUseMusic; cr.youCarryName = "guitar";
+      for (int d = 0; d < 8; ++d) { cr.day = c.day + d; w.mem[1].reactDay = -1; w.mem[1].reactK = -1; if (w.reactLine(cr, 1, ts)) { ++any; CHECK(ts.written.find("guitar") != std::string::npos); } }
+      CHECK(any >= 2); printf("guitar (grumpy): %s\n", ts.written.c_str());
+      { Village q = v; VillageCtx cw = c; cw.youOdd = 2; bool got = false; for (int d = 0; d < 8 && !got; ++d) { cw.day = c.day + d; got = q.reactLine(cw, 2, ts); } CHECK(got && ts.written.find("Wings") != std::string::npos); }
+      { Village q = v; VillageCtx cw = c; cw.youWet = true; bool got = false; for (int d = 0; d < 8 && !got; ++d) { cw.day = c.day + d; got = q.reactLine(cw, 5, ts); } CHECK(got && ts.written.find("soaked") != std::string::npos); }
+      { Village q = v; VillageCtx cw = c; cw.youCarry = kUseMelee; cw.youCarryName = "sword"; bool got = false; const int f0 = q.mem[5].friendship;
+        for (int d = 0; d < 8 && !got; ++d) { cw.day = c.day + d; got = q.reactLine(cw, 5, ts); } CHECK(got && ts.written.find("nervous") != std::string::npos && q.mem[5].friendship < f0); }
+      { Village q = v; VillageCtx cw = c; bool got = false; q.reactLine(cw, 2, ts); q.mem[2].reactDay = c.day; CHECK(!q.reactLine(cw, 2, ts)); (void)got; }  // (once a day)
+      { Village q = v; q.sweetEnd = c.day - 1; q.sweetEndWho = 1; q.mem[2].friendship = 70; CHECK(q.reactLine(c, 2, ts) && ts.written.find("Tomas") != std::string::npos);
+        printf("comfort: %s\n", ts.written.c_str()); q.mem[2].reactDay = -1; CHECK(!q.reactLine(c, 2, ts) || ts.written.find("Tomas") == std::string::npos); }
+    }
+    {  // inside jokes: a joke that lands starts one; it grows into a running joke; brought up now and then
+      Village w = v; w.socAlwaysGood = true; SocialResult r;
+      w.mem[2].friendship = 60;
+      CHECK(w.social(c, 2, kSocJoke, r) == 0 && w.mem[2].jokeK >= 0 && w.mem[2].jokeN == 1 && r.toast.find("INSIDE JOKE") != std::string::npos);
+      printf("joke: %s\n", r.toast.c_str());
+      VillageCtx c2 = c; c2.day += 1; w.social(c2, 2, kSocTease, r); c2.day += 1; w.social(c2, 2, kSocPrank, r);
+      CHECK(w.mem[2].jokeN == kJokeRunning && r.toast.find("RUNNING JOKE") != std::string::npos);
+      int said = 0; TalkSpecial ts; for (int d = 3; d < 40; ++d) { VillageCtx cd = c; cd.day = c.day + d; if (w.jokeLine(cd, 2, ts)) ++said; }
+      CHECK(said >= 3 && said <= 13); printf("running joke said %d times in 37 days: %s\n", said, ts.written.c_str()); }
+    {  // compliments and teasing by topic: on what they're proud of, more; teased there, it stings
+      Village w = v; w.socAlwaysGood = true; SocialResult r; const int pr = w.prideOf(c, 3);
+      const int f0 = w.mem[3].friendship;
+      w.socTopic = pr; w.social(c, 3, kSocCompliment, r);
+      CHECK(r.res == 0 && (w.mem[3].tasteKnown & 256) && w.mem[3].friendship - f0 == r.friendDelta && r.friendDelta >= 4); printf("proud compliment: %s\n", r.line.c_str());
+      Village w2 = v; w2.socTopic = (pr + 1) % kTopics; w2.socAlwaysGood = true; w2.social(c, 3, kSocCompliment, r); const int plain = r.friendDelta;
+      CHECK(plain < w.mem[3].friendship - f0 && w2.socTopic == -1);
+      Village w3 = v; w3.mem[3].friendship = 60; int stung = 0;
+      for (int d = 0; d < 20; ++d) { VillageCtx cd = c; cd.day = c.day + d; w3.mem[3].socialDay = -1; w3.socTopic = pr; w3.social(cd, 3, kSocTease, r); stung += r.res != 0; if (d == 0) printf("tease res %d: %s\n", r.res, r.line.c_str()); }
+      CHECK(stung >= 14); printf("teased on their pride: %d of 20 stung (shy)\n", stung); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

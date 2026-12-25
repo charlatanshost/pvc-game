@@ -155,6 +155,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (const Village::Couple &k : v.couples) fprintf(f, "couple %d %d %d %d %d\n", k.a, k.b, k.stage, k.day, k.wedDay);
   for (const Village::Triangle &t : v.triangles) fprintf(f, "triangle %d %d %d %d\n", t.a, t.b, t.r, t.day);  // (since 2026-12-25)
   if (v.youA >= 0) fprintf(f, "rivalsyou %d %d %d\n", v.youA, v.youB, v.youDay);
+  fprintf(f, "youans %d %d %d %d %d %d %d %d %d %d\n", v.youAns[0], v.youAns[1], v.youAns[2], v.youAns[3], v.youAns[4], v.youAnsBy[0], v.youAnsBy[1], v.youAnsBy[2], v.youAnsBy[3], v.youAnsBy[4]);
   if (v.match.stage > 0)
     fprintf(f, "match %d %d %d %d %d %d\n", v.match.a, v.match.b, v.match.stage, v.match.day, v.match.dateDay, v.match.result);
   for (size_t i = 0; i < v.mem.size(); ++i)
@@ -168,6 +169,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     const NpcMemory &m = v.mem[i];
     if (m.askNoDay >= 0 || m.romanceNo || m.sweetSeen || m.sweetGone) fprintf(f, "heart %zu %d %d %d %d %d\n", i, m.askNoDay, m.romanceNo, m.sweetSeen, m.sweetGone, m.youNoDay);
     if (m.heartDay >= 0 || m.youSaid) fprintf(f, "broke %zu %d %d %d %d\n", i, m.heartDay, m.heartBy, m.heartSaid, m.youSaid);
+    if (m.knowBits || m.saidBits || m.opinionOf >= 0 || m.jokeK >= 0) fprintf(f, "talkq %zu %d %d %d %d %d\n", i, m.knowBits, m.saidBits, m.opinionOf, m.jokeK, m.jokeN);
     if (m.kidHeard || m.kidBorn) fprintf(f, "kidnews %zu %d %d\n", i, m.kidHeard, m.kidBorn);
   }
   // children: those born in play (the island's own aren't saved: worked out at the start), in order;
@@ -483,6 +485,19 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "triangle")) {
       Village::Triangle t;
       if (sscanf(v, "%d %d %d %d", &t.a, &t.b, &t.r, &t.day) == 4 && t.a >= 0 && t.b >= 0 && t.r >= 0) d.village.triangles.push_back(t);
+    }
+    else if (!strcmp(key, "talkq")) {
+      int i = -1, kb = 0, sb = 0, op = -1, jk = -1, jn = 0;
+      if (sscanf(v, "%d %d %d %d %d %d", &i, &kb, &sb, &op, &jk, &jn) >= 2 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.knowBits = kb; m.saidBits = sb; m.opinionOf = op; m.jokeK = jk >= 0 && jk < kJokes ? jk : -1; m.jokeN = std::clamp(jn, 0, 9);
+      }
+    }
+    else if (!strcmp(key, "youans")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &vg.youAns[0], &vg.youAns[1], &vg.youAns[2], &vg.youAns[3], &vg.youAns[4], &vg.youAnsBy[0], &vg.youAnsBy[1], &vg.youAnsBy[2], &vg.youAnsBy[3], &vg.youAnsBy[4]);
+      for (int q = 0; q < kQGlobal; ++q) if (vg.youAns[q] < -1 || vg.youAns[q] > 3) vg.youAns[q] = -1;
     }
     else if (!strcmp(key, "rivalsyou")) sscanf(v, "%d %d %d", &d.village.youA, &d.village.youB, &d.village.youDay);
     else if (!strcmp(key, "broke")) {

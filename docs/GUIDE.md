@@ -67,7 +67,7 @@ Pick a window that fits your screen (the title bar needs some room too).
 | Q | beside a piece of furniture or a yard piece you made: pick it up (the only way to pick up a chair or garden bench, since E sits on it) |
 | E | talk to the villager in front of you (again: any news); beside the fire or your stove: recipes; at home: sleep in the bed, open the chest, work at the bench, your shelf, your wardrobe, sit on a chair or garden bench you made (E again, or a move key: stand up), pick up a table, rug or yard piece you made (carrying one: put it down); at a garden bed: plant, water, harvest; with the fisher's rod, looking at the water from the shore: fish, and pull when the float dips; a dog or cat in front of you (nothing else in reach): what you can do with it (see "Pets" below) |
 | 1-5, 8 | while talking: 1 what did you need, 2 any news, 3 what do you like, 4 give a gift (then 1-9 give that bag slot; E back), 5 goodbye, 8 do something together (then 1-8 choose, 9 the other page; E back); when a villager has come over to ask you something: 1 yes, 2 no thanks |
-| Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think (Z again closes). Villagers nearby look over; those who know you answer it or join in |
+| Z | emote: then 1 wave, 2 cheer, 3 dance, 4 clap, 5 laugh, 6 bow, 7 shrug, 8 think; 9 more: 1 blow a kiss, 2 beckon over, 3 nod, 4 shake a fist, 5 sing (Z again closes). Villagers nearby look over; those who know you answer it or join in |
 | I | use what's in your hands (MakeHuman people): a hammer hammers away, a guitar or microphone plays a tune that villagers nearby dance to (at your party too), a sceptre opens your spells, a stethoscope, head mirror or plague mask tends whoever you're by, a bow shoots the deer or rabbit you're looking at, a blade, war hammer or claws drives wolves off. Worn and carried items help too: see "Items that do things" below |
 | 1-9 | near a villager (not talking): give that bag slot; recipes open: cook; workbench open: make (5-7: furniture; 0 turns to the yard's page, where 1-6 make yard pieces, then to the inventions, 1-2); H at the workbench: design your home (W/S, A/D, Q/E, Enter, Esc); shelf open: put up or take down; chest open: put one of that bag slot in (Shift+1-9: take one of that chest slot out); a pet's menu open: 1 pet, 2 feed, 3 play, 4 stay / come along, 5 go home, 6 its looks, 7 its name |
 | F3 | frame-time graph (last 120 frames; lines at 60 and 30 fps) |
@@ -197,7 +197,11 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
 | `PVC_SOCMENU` | unset | test aid: with `PVC_AUTOTALK`, open the social menu at page n (1: the first) |
-| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent) when they can |
+| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question) when they can |
+| `PVC_QUESTION` | unset | test aid: with `PVC_LIFEASK=5`, the question (0 where you came from, 1 your season, 2 your hopes, 3 cats or dogs, 4 the spirits, 5 what you make of someone) |
+| `PVC_SOCTOPIC` | off | `n` with `PVC_AUTOSOCIAL` on a compliment or a tease: the topic (1 looks, 2 cooking, 3 work, 4 magic; test aid) |
+| `PVC_EMOTEPAGE` | off | `1` with `PVC_AUTOTALK`: the emote menu open at its second page on frame 60 (test view) |
+| `PVC_WAVEBACK` | off | `n`: answer the first villager who waves at you with emote n (as `PVC_EMOTE`; test aid) |
 | `PVC_SOCGOOD` | unset | test aid: with `PVC_AUTOSOCIAL`, the act always goes well |
 | `PVC_BYFIRE` | unset | test aid: count as by a fire (COOK TOGETHER) |
 | `PVC_AUTOSAY` | off | `text` with `PVC_AUTOTALK`: type this to them after the first line, once the model is ready (`\|` between lines: the next once they answer; `:` for a space; test aid) |
@@ -206,7 +210,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOABOUT` | off | `n` with `PVC_AUTOTALK`: after the first line, ask about (1-5, the ASK ABOUT... page in order; 9 only opens the page; test aid) |
 | `PVC_APPROACH` | off | `n` with `PVC_AUTOTALK`: villager n comes over to you with something in mind, on frame 30 (test aid; `PVC_AUTOTALK_N=0` counts frames without pressing E) |
 | `PVC_AUTOPROPOSE` | off | `1` or `2`: answer a villager who came over, yes or no thanks, 1.5 s after they ask (test aid) |
-| `PVC_EMOTE` | off | `n` with `PVC_AUTOTALK`: emote n (1-8, the Z menu's order) on frame 60 (test aid) |
+| `PVC_EMOTE` | off | `n` with `PVC_AUTOTALK`: emote n (1-8, the Z menu's order; 9-13 its second page) on frame 60 (test aid) |
 | `PVC_AUTOUSE` | off | `n` with `PVC_AUTOTALK`: press I (use what's in your hands) on frame n (test aid) |
 | `PVC_MEET` | off | `a,b`: villager a appears beside villager b and they stop to talk (test aid; game only) |
 | `PVC_QUARREL` | off | `1`: every chat between villagers ends in a quarrel (test aid) |
@@ -855,10 +859,36 @@ are still giddy about it, and later they talk of all the years together. The vil
 how long you've been married and when the anniversary is. Villagers who married each other in
 play mention their own anniversaries too.
 
-**Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are.
+**Emotes (Z).** Wave, cheer, dance, clap, laugh, bow, shrug or think, wherever you are; 9 for
+more: blow a kiss, beckon over, nod, shake a fist, sing.
 Villagers within about 12 m look over; those who know you answer: a wave back, a bow for a
 bow, cheering and clapping, and good friends (or anyone at a festival) dance along. Strangers
-might nod or clap; someone cross just looks.
+might nod or clap; someone cross just looks. A blown kiss: your sweetheart blows one back,
+friends giggle, the rest are taken aback. A shaken fist: the cross shake one back, everyone else
+is startled. Beckon: the friend you face, within 15 m, comes over to talk (if they're free).
+Friends who see you across the way sometimes wave (your sweetheart may blow you a kiss): answer
+with a wave, bow, nod or kiss in the next few seconds and they're pleased (a little friendship,
+once a day; the emote menu says who waved).
+
+**Talking and reactions.**
+- Questions: now and then someone you know comes over with a question about you: where you were
+  before the island, your favourite season, what you're hoping for here, cats or dogs, whether you
+  believe in the spirits, and (once each) what you make of someone they feel strongly about. Your
+  answer matters: the same favourite as theirs and they're delighted; run down their friend and
+  they're hurt, and word may get back. Whoever asked remembers (and brings it up: the season you
+  love when it comes round, the home or magic you hoped for), and it gets round to their friends
+  ("Ida tells me you're from the mountains!"). The villager book's YOU TWO says what each knows.
+- What they see: villagers react to what's in your hands (a guitar: "play us something"; a blade
+  or bow, by nature: the worried are nervous, the practical approve, given the wolves; a sceptre,
+  by how they feel about magic), to horns, wings, a tail or a mask, to your being soaked from the
+  lake, and to your being up in the small hours. After a parting, friends come to comfort you.
+- Inside jokes: a joke, a tease or a prank that goes down well with a friend can start one ("the
+  goose", "the soup", "the singing frog"...). It comes up now and then; three good laughs later
+  it's a running joke, and every time it comes up it warms them a little. Shown in the book.
+- Compliments and teasing on a topic: PAY A COMPLIMENT and TEASE ask "on what?": their looks,
+  their cooking, their work, their way with magic. Each villager is proud of one: compliment that
+  and it lands better and means more (and the book notes it, and the menu marks it after); tease
+  them about it and it stings, unless they're a joker.
 
 **Villagers among themselves.** Each pair gets on well or less well, from chance, living in
 the same village and their natures (a warm soul gets on with most; a joker and a grump

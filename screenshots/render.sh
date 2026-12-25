@@ -177,6 +177,8 @@ SHOTS=(
   "182_bonds|SAVE=tests/golden/bonds_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_SOCMENU=5 PVC_DUMP_FRAMES=90"
   "183_love_letter|SAVE=tests/golden/letter_save.txt PVC_BOOK=1 PVC_BOOKSEL=1"
   "184_couple_date|SAVE=tests/golden/couple_date_save.txt NOPAUSE=1 PVC_DAY=5 PVC_DUMP_FRAMES=800"
+  "185_question|SAVE=tests/golden/together_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_APPROACH=1 PVC_LIFEASK=5 PVC_QUESTION=0 PVC_DUMP_FRAMES=200"
+  "186_inside_joke|SAVE=tests/golden/knows_save.txt PVC_BOOK=1 PVC_BOOKSEL=1"
   "178_romance|SAVE=tests/golden/date_save.txt NOPAUSE=1 PVC_SWEET=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=24 PVC_DUMP_FRAMES=330"
   "177_date|SAVE=tests/golden/date_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTODATE=1 PVC_DATEHERE=1 PVC_DATECHOICE= PVC_DUMP_FRAMES=160"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"

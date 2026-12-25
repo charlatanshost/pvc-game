@@ -138,6 +138,7 @@ struct NpcBrain {
   int phase = kNpcOut;
   float wait = 0.f;           // standing for this long
   bool greet = false;         // has stopped for the player this visit
+  bool farWave = false;       // has seen you from across the way this time (a wave, a blown kiss, or not)
   int fails = 0;              // targets in a row that couldn't be reached
   V3 target; uint32_t serial = 0;
   uint32_t rng;
@@ -809,6 +810,8 @@ class NpcCrowd {
   }
   // The chats begun since the last call (main.cpp asks the village how each goes: meetResult)
   void takeMeets(std::vector<std::pair<int, int>> &out) { out.swap(meets_); meets_.clear(); }
+  // Who just waved at you (or blew you a kiss), to wave back to (-1: nobody since the last call)
+  int takeGreeting() { const int g = greeted_; greeted_ = -1; return g; }
   // How it went: a quarrel (both cross, jabbing fingers, then off their separate ways) or fine (a wave hello)
   void meetResult(int i, int j, bool quarrel) {
     if (i < 0 || j < 0 || i >= n_ || j >= n_) return;
@@ -937,6 +940,17 @@ class NpcCrowd {
         case kGestLaugh: if (fond && r < 0.7f) { e = kExprLaugh; g = kGestLaugh; t = 1.8f; } break;
         case kGestBow: if (fond || r < 0.6f) { e = kExprHappy; g = kGestBow; t = 2.f; } break;
         case kGestShrug: if (fond && r < 0.6f) { e = kExprNeutral; g = kGestShrug; t = 1.8f; } break;
+        case kGestKiss:  // a blown kiss: your sweetheart blows one back; friends giggle; the rest are taken aback
+          if (b.fond >= 4 && !cross) { e = kExprShy; g = kGestKiss; t = 2.f; }
+          else if (b.fond >= 2 && r < 0.6f) { e = kExprShy; g = kGestLaugh; t = 1.6f; }
+          else if (r < 0.5f) { e = kExprSurprised; g = kGestNone; t = 1.5f; }
+          break;
+        case kGestNod: if (fond || r < 0.4f) { e = kExprNeutral; g = kGestNod; t = 1.2f; } break;
+        case kGestBeckon: if (fond && r < 0.5f) { e = kExprHappy; g = kGestNod; t = 1.2f; } break;  // (main.cpp: one comes over)
+        case kGestArgue:  // a shaken fist: the cross (and some who don't know you) shake one back; the rest are startled
+          if (cross || (b.fond == 0 && r < 0.3f)) { e = kExprCross; g = kGestArgue; t = 2.f; }
+          else { e = kExprSurprised; g = r < 0.5f ? kGestShrug : kGestNone; t = 1.5f; }
+          break;
         case kGestSing:  // a song: friends (and everyone, at a gathering) sing along
           if ((fond || festive) && !cross && !b.atWork && r < 0.75f) { e = kExprHappy; g = kGestSing; t = 6.f + 3.f * npcRand(b.reactRng); }
           break;
@@ -1895,12 +1909,21 @@ class NpcCrowd {
       b.greet = true; b.wait = std::fmax(b.wait, 2.f + 3.f * npcRand(b.rng));
       if (b.reactT <= 0.f && !b.atWork && !b.seated) {  // hello: close friends and your sweetheart light up, friends wave, the rest nod
         const bool glad = b.moodExpr != kExprCross && b.moodExpr != kExprSad;
-        if (b.fond >= 3 && glad) { b.reactExpr = kExprLaugh; b.reactGest = kGestCheer; b.reactT = 2.2f; }
-        else if (b.fond >= 1 && glad) { b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 1.8f; }
+        if (b.fond >= 3 && glad) { b.reactExpr = kExprLaugh; b.reactGest = kGestCheer; b.reactT = 2.2f; greeted_ = i; }
+        else if (b.fond >= 1 && glad) { b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 1.8f; greeted_ = i; }
         else { b.reactExpr = b.moodExpr; b.reactGest = kGestNod; b.reactT = 0.9f; }
       }
     }
     else if (b.greet && pd > 3.f) b.greet = false;
+    if (!b.farWave && pd > 5.f && pd < 14.f && b.fond >= 2 && b.phase == kNpcOut && !talking && !b.atWork && !b.seated && !b.act && b.reactT <= 0.f) {
+      b.farWave = true;  // you, across the way: friends wave, now and then; your sweetheart may blow you a kiss
+      if (npcRand(b.reactRng) < 0.4f && b.moodExpr != kExprCross) {
+        const bool kiss = b.fond >= 4 && npcRand(b.reactRng) < 0.5f;
+        b.reactExpr = kiss ? kExprShy : kExprHappy; b.reactGest = kiss ? kGestKiss : kGestWave; b.reactT = 2.f;
+        b.faceT = std::fmax(b.faceT, 2.5f);
+        greeted_ = i;
+      }
+    } else if (b.farWave && pd > 22.f) b.farWave = false;
     if (b.approach && b.phase == kNpcOut && !talking) {  // coming over to you: beside you, facing you; after you if you move on
       c.walkSpeed *= 1.15f;
       b.approachT += dt;
@@ -2113,5 +2136,6 @@ class NpcCrowd {
   V3 player_{};      // where the player is (tick)
   std::vector<std::vector<int>> friends_;          // setFriends
   std::vector<std::pair<int, int>> meets_;         // chats begun (takeMeets)
+  int greeted_ = -1;                               // the last to wave (or blow a kiss) at you, since takeGreeting
   sycl::event lastEv_;
 };

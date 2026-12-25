@@ -166,6 +166,17 @@ static int carryUse(const CharacterParams &c) {
   const WearItem *g = wardrobe().item(kWGloves, c.wear[kWGloves]);  // (empty hands: claws on them are a weapon)
   return g && itemUse(kWGloves, g->name) == kUseMelee ? kUseMelee : kUseNone;
 }
+// What villagers call what's in your hands (Village::reactLine): "guitar"; something strange (a gun): "contraption"
+static std::string carryWord(const CharacterParams &c) {
+  const WearItem *it = wardrobe().item(kWCarry, c.wear[kWCarry]);
+  if (!it) return "";
+  const std::string &n = it->name;
+  static const std::pair<const char *, const char *> kW[] = {{"guitar", "guitar"}, {"microphone", "microphone"}, {"sword", "sword"}, {"dagger", "dagger"},
+      {"claws", "claws"}, {"kalistick", "fighting stick"}, {"war_hammer", "war hammer"}, {"hammer", "hammer"}, {"bow", "bow"}, {"suitcase", "suitcase"},
+      {"sceptre", "sceptre"}, {"racket", "racket"}};
+  for (const auto &[k, w] : kW) if (n.find(k) != std::string::npos) return w;
+  return "contraption";
+}
 static int gearOf(const CharacterParams &c) {
   const Wardrobe &W = wardrobe();
   int g = 0;
@@ -1122,6 +1133,7 @@ int main(int argc, char **argv) {
   // a date or outing (errand.hpp kDate*): the place menu, then going (1: they walk with you to dateSpot),
   // a moment's choice (2), their reaction to it (3); dateScore sums the moments
   int dateWho = -1, datePlace = 0, dateStage = 0, dateK = 0, dateScore = 0; bool dateMenu = false; V3 dateSpot{}; float dateT = 0.f;
+  int topicAct = -1;  // a compliment or a tease chosen: on what? (1-4, kTopic; -1 not asking)
   std::vector<int> walkedDay;  // per villager: the day of your last walk together
   // your home's layout from its walls: the furniture that came with it, the wreath, the porch, its frame (again when
   // the home designer rebuilds it)
@@ -1419,6 +1431,7 @@ int main(int argc, char **argv) {
   // in the water: swimming (deep), under (your head below the surface), breath left with goggles (the rig: no limit),
   // out of breath (up you come); the lake bed's spots searched (by a 4 m cell: the day), pearls found today
   bool swimming = false, underwater = false, outOfBreath = false; float breath = 1.f;
+  float wetT = 0.f;  // soaked from the lake: seconds till you're dry (villagers notice: Village::reactLine)
   std::unordered_map<int64_t, int> bedSearched; int pearlsToday = 0, pearlDay = -1;
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
@@ -1426,6 +1439,9 @@ int main(int argc, char **argv) {
   int socialPage = 0;                  // the social menu's page: 0 acts 0-7, 1 the next 8, 2 the deeper talks (9: the next page)
   constexpr int kSocPages = (kSocKinds + kSocPage - 1) / kSocPage;
   bool emoteMode = false;              // Z: the emote menu; 1-8 a gesture, and the villagers about answer it
+  int emotePage = 0;                   // (9: its second page)
+  int waveWho = -1; float waveT = 0.f; // the last who waved at you (or blew a kiss), a moment to answer with an emote
+  bool callBeckon = false;             // the one on their way was beckoned over (an emote), not called by the spell
   // villagers come to you (errand.hpp Village::propose): who's on the way over, and what they have in mind
   int approachWho = -1, proposeAct = -1, proposeWho = -1; float approachT = 0.f, approachCool = 30.f; std::string proposeLine;
   bool proposing = false;              // talking: their suggestion, 1 yes, 2 no thanks
@@ -1698,6 +1714,8 @@ int main(int argc, char **argv) {
       }
     }
     c.swapped = swapNpc;
+    c.youCarry = carryUse(charParams); c.youCarryName = carryWord(charParams); c.youWet = wetT > 0.f;
+    c.youOdd = (charParams.wear[kWHorns] ? 1 : 0) | (charParams.wear[kWWings] ? 2 : 0) | (charParams.wear[kWTail] ? 4 : 0) | (charParams.wear[kWMask] ? 8 : 0);
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
     c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
@@ -5516,6 +5534,7 @@ int main(int argc, char **argv) {
             }
           }
         } else swimming = underwater = false;
+        wetT = swimming ? 150.f : std::max(0.f, wetT - dt);
         // you were sweet on villager `other` (act: kSoc): your sweetheart sees it from within 30 m, or one close to
         // them (Village::telltale) within 15 m of you sees it and tells them. Returns who: 0 none, 1 they saw, 2 told
         auto sweetSees = [&](const VillageCtx &cx, int other, int act) {
@@ -6901,8 +6920,21 @@ int main(int argc, char **argv) {
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
           giveKey = -1;
           if (act == kSocDate && !village.socialCan(soc, w, act)) { dateMenu = true; socialMode = false; talkT = std::max(talkT, kTalkHold); }
+          else if ((act == kSocCompliment || act == kSocTease) && !village.socialCan(soc, w, act)) { topicAct = act; socialMode = false; talkT = std::max(talkT, kTalkHold); }
           else if (act >= 0) { doSocial(w, act, false); socialMode = false; }
         }
+        // a compliment or a tease: on what (1-4: their looks, cooking, work, way with magic); E back to the choices
+        static const int autoTopic = getenv("PVC_SOCTOPIC") ? atoi(getenv("PVC_SOCTOPIC")) : 0;  // test: the topic (1-4) when PVC_AUTOSOCIAL picks one
+        if (talkNpc < 0) topicAct = -1;
+        if (topicAct >= 0 && talkPressed) { topicAct = -1; socialMode = true; talkPressed = false; talkT = std::max(talkT, kTalkHold); }
+        if (topicAct >= 0 && autoTopic > 0 && giveKey < 0 && !talkReq) giveKey = autoTopic - 1;
+        if (topicAct >= 0 && giveKey >= 0 && giveKey < kTopics && !talkReq) {
+          const int a = topicAct;
+          topicAct = -1; village.socTopic = giveKey; giveKey = -1;
+          if (talkLog) printf("social topic: %s\n", kTopicName[village.socTopic]);
+          doSocial(talkNpc, a, false);
+        }
+        if (topicAct >= 0) giveKey = -1;
         // their suggestion (they came over to you): 1 yes, 2 no thanks; E talks instead
         if (proposing && (talkNpc != proposeWho || talkT <= 0.f)) proposing = false;
         static const int autoPropose = getenv("PVC_AUTOPROPOSE") ? atoi(getenv("PVC_AUTOPROPOSE")) : 0;  // test: answer their suggestion (1 yes, 2 no) a moment after
@@ -6915,7 +6947,8 @@ int main(int argc, char **argv) {
           if (giveKey < nOpt) {
             const Village::AskResult ar = village.lifeAnswer(soc, w, proposeAct, giveKey);
             talkText = ar.line; talkT = kTalkHold; proposing = false;
-            crowd->react(w, ar.good ? (proposeAct == kAskAdvice ? kExprHappy : kExprLaugh) : kExprSad, ar.good ? (proposeAct == kAskAdvice ? kGestNod : kGestCheer) : kGestShrug, 2.5f);
+            if (proposeAct == kAskQuestion) crowd->react(w, ar.good ? kExprHappy : kExprNeutral, ar.good ? kGestNod : kGestShrug, 2.f);  // (a question: interested either way)
+            else crowd->react(w, ar.good ? (proposeAct == kAskAdvice ? kExprHappy : kExprLaugh) : kExprSad, ar.good ? (proposeAct == kAskAdvice ? kGestNod : kGestCheer) : kGestShrug, 2.5f);
             if (!ar.toast.empty()) say(caps(ar.toast), 4.f);
             if (talkLog) printf("talk %s (%s, answer %d): %s%s%s\n", crowd->name(w), kAskWhat[proposeAct - kAskAdvice], giveKey + 1, talkText.c_str(),
                                 ar.toast.empty() ? "" : " | ", ar.toast.c_str());
@@ -6950,20 +6983,64 @@ int main(int argc, char **argv) {
         // Z: an emote, 1-8 (the villagers about look over; those who know you answer it, or join in)
         if (emoteMode && (talkNpc >= 0 || bookOpen)) emoteMode = false;
         if (emoteMode && talkPressed) { emoteMode = false; talkPressed = false; }
-        static const int autoEmote = getenv("PVC_EMOTE") ? atoi(getenv("PVC_EMOTE")) : 0;  // test: emote k (1-8) on frame 60
-        if (autoEmote > 0 && talkFrames == 60) { emoteMode = true; giveKey = autoEmote - 1; }
+        static const int autoEmote = getenv("PVC_EMOTE") ? atoi(getenv("PVC_EMOTE")) : 0;  // test: emote k (1-8; 9-13 the second page) on frame 60
+        if (autoEmote > 0 && talkFrames == 60) { emoteMode = true; emotePage = autoEmote > 8; giveKey = autoEmote > 8 ? autoEmote - 9 : autoEmote - 1; }
+        static const bool emoteMenu2 = getenv("PVC_EMOTEPAGE") != nullptr;  // test view: the emote menu open at its second page
+        if (emoteMenu2 && talkFrames == 60) { emoteMode = true; emotePage = 1; }
+        static const int autoWaveBack = getenv("PVC_WAVEBACK") ? atoi(getenv("PVC_WAVEBACK")) : 0;  // test: answer the first greeting with emote k (as PVC_EMOTE)
+        if (talkLog && talkFrames == 30) { const VillageCtx yc = villageCtx(); printf("you, as villagers see you: carrying %s (use %d), odd %d, wet %d\n", yc.youCarryName.empty() ? "nothing" : yc.youCarryName.c_str(), yc.youCarry, yc.youOdd, int(yc.youWet)); }
+        if (crowd) if (const int g = crowd->takeGreeting(); g >= 0) {
+          waveWho = g; waveT = 6.f;
+          if (talkLog) printf("greeted by %s\n", crowd->name(g));
+          static bool wavedBack = false;
+          if (autoWaveBack > 0 && !wavedBack && talkNpc < 0) { wavedBack = true; emoteMode = true; emotePage = autoWaveBack > 8; giveKey = autoWaveBack > 8 ? autoWaveBack - 9 : autoWaveBack - 1; }
+        }
+        waveT = std::max(0.f, waveT - dt);
+        if (emoteMode && giveKey == 8) { emotePage ^= 1; giveKey = -1; }  // 9: the other page
+        if (!emoteMode && !emoteMenu2) emotePage = 0;
         if (emoteMode && giveKey >= 0) {
-          if (giveKey < 8) {
-            static const int kEm[8] = {kGestWave, kGestCheer, kGestDance, kGestClap, kGestLaugh, kGestBow, kGestShrug, kGestThink};
-            static const int kEmFace[8] = {kExprHappy, kExprLaugh, kExprLaugh, kExprHappy, kExprLaugh, kExprNeutral, kExprNeutral, kExprNeutral};
-            const int gk = kEm[giveKey];
-            playerExpr = kEmFace[giveKey]; playerGest = gk; playerReactT = gk == kGestDance ? 6.f : gk == kGestThink ? 3.f : 2.2f; socialWho = -1;
+          if (giveKey < (emotePage ? 5 : 8)) {
+            static const int kEm[2][8] = {{kGestWave, kGestCheer, kGestDance, kGestClap, kGestLaugh, kGestBow, kGestShrug, kGestThink},
+                                          {kGestKiss, kGestBeckon, kGestNod, kGestArgue, kGestSing}};
+            static const int kEmFace[2][8] = {{kExprHappy, kExprLaugh, kExprLaugh, kExprHappy, kExprLaugh, kExprNeutral, kExprNeutral, kExprNeutral},
+                                              {kExprShy, kExprHappy, kExprNeutral, kExprCross, kExprHappy}};
+            const int gk = kEm[emotePage][giveKey];
+            playerExpr = kEmFace[emotePage][giveKey]; playerGest = gk; playerReactT = gk == kGestDance ? 6.f : gk == kGestThink || gk == kGestSing ? 3.f : 2.2f; socialWho = -1;
+            if (gk == kGestBeckon) {  // beckon: the friend you face (within 15 m) comes over
+              int best = -1; float bd = 1e30f;
+              const V3 fw{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+              for (int i = 0; i < crowd->count(); ++i) {
+                V3 d = crowd->body(i).pos - me; d.y = 0.f;
+                const float l = len(d);
+                if (l < 2.5f || l > 15.f || crowd->body(i).hidden || village.level(i) < 1 || village.spiritAt(i) >= 0 || dot(d, fw) < 0.75f * l) continue;
+                if (l < bd) { bd = l; best = i; }
+              }
+              if (best >= 0 && callWho < 0 && crowd->canCome(best)) {
+                crowd->setApproach(best, true); callWho = best; callT = 0.f; callBeckon = true;
+                crowd->react(best, kExprHappy, kGestNod, 1.2f);
+                say(caps(std::string(crowd->name(best)) + " SEES YOU BECKON, AND COMES OVER"), 2.5f);
+              } else say(best >= 0 ? caps(std::string(crowd->name(best)) + " CAN'T COME JUST NOW") : std::string("NO FRIEND THERE TO BECKON - FACE THEM"), 2.5f);
+              if (talkLog) printf("beckon: %s%s\n", best >= 0 ? crowd->name(best) : "nobody", best >= 0 && callWho == best ? " (comes)" : best >= 0 ? " (can't come)" : "");
+            }
+            if (waveT > 0.f && waveWho >= 0 && (gk == kGestWave || gk == kGestCheer || gk == kGestBow || gk == kGestKiss || gk == kGestNod) &&
+                std::hypot(crowd->body(waveWho).pos.x - me.x, crowd->body(waveWho).pos.z - me.z) < 25.f) {  // answering their wave (or kiss)
+              const int w = waveWho;
+              waveT = 0.f; waveWho = -1;
+              const bool sw = village.sweet == w;
+              crowd->react(w, gk == kGestKiss && sw ? kExprShy : kExprLaugh, gk == kGestKiss && sw ? kGestKiss : kGestLaugh, 1.8f);
+              if (size_t(w) < village.mem.size() && village.mem[size_t(w)].wavedDay != day) {
+                village.mem[size_t(w)].wavedDay = day;
+                village.mem[size_t(w)].friendship = std::min(100, village.mem[size_t(w)].friendship + 1);
+              }
+              say(caps(std::string(crowd->name(w)) + (gk == kGestKiss ? (sw ? " CATCHES YOUR KISS, AND BLOWS ONE BACK" : " LAUGHS AND BLUSHES") : " SMILES - YOU ANSWERED THEIR WAVE")), 2.5f);
+              if (talkLog) printf("answered %s's greeting (emote %d)\n", crowd->name(w), gk);
+            }
             const int n = crowd->playerEmote(gk, me, festive);
             if (n > 0 && (gk == kGestDance || gk == kGestCheer)) say(n == 1 ? "SOMEONE JOINS IN" : std::to_string(n) + " VILLAGERS JOIN IN", 2.f);
             if (gk == kGestDance && partyNow && std::hypot(me.x - partyAt.x, me.z - partyAt.z) < 10.f) ++village.partyDanced;  // (dancing at your party)
             else if (n > 0 && (gk == kGestWave || gk == kGestBow)) say(n == 1 ? "SOMEONE ANSWERS YOU" : std::to_string(n) + " VILLAGERS ANSWER YOU", 2.f);
             if (talkLog) printf("emote %d: %d villagers react\n", giveKey + 1, n);
-            emoteMode = false;
+            emoteMode = false; emotePage = 0;
           }
           giveKey = -1;
         }
@@ -7119,12 +7196,14 @@ int main(int argc, char **argv) {
           callT += dt;
           if (crowd->approached(w) && talkNpc < 0 && together.act < 0) {
             crowd->setApproach(w, false); callWho = -1;
-            talkNpc = w; talkText = village.calledLine(villageCtx(), w); talkT = kTalkHold; talkLine = 1; talkReq = 0;
+            talkNpc = w; talkText = callBeckon ? (talkHash(uint32_t(frameCounter) + uint32_t(w)) & 1u ? "You waved me over? Here I am - what is it?" : "You called? What's on your mind?")
+                                               : village.calledLine(villageCtx(), w);
+            callBeckon = false; talkT = kTalkHold; talkLine = 1; talkReq = 0;
             giftMode = false; socialMode = false; askMode = false; swapK = -1;
             crowd->react(w, kExprHappy, kGestWave, 1.5f);
             if (talkLog) printf("called %s: %s\n", crowd->name(w), talkText.c_str());
           } else if (callT > 90.f || crowd->body(w).hidden || village.passed(w) || !crowd->approaching(w)) {
-            crowd->setApproach(w, false); callWho = -1;
+            crowd->setApproach(w, false); callWho = -1; callBeckon = false;
             say(caps(std::string(crowd->name(w)) + " COULDN'T FIND THE WAY TO YOU"), 3.f);
             if (talkLog) printf("call: %s gives up\n", crowd->name(w));
           }
@@ -7164,7 +7243,9 @@ int main(int argc, char **argv) {
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
-              static const int forceAsk = getenv("PVC_LIFEASK") ? kAskAdvice + atoi(getenv("PVC_LIFEASK")) : -1;  // test: they come with this (0 advice, 1 supper, 2 party, 3 best friend, 4 godparent)
+              static const int forceAsk = getenv("PVC_LIFEASK") ? kAskAdvice + atoi(getenv("PVC_LIFEASK")) : -1;  // test: they come with this (0 advice, 1 supper, 2 party, 3 best friend, 4 godparent, 5 a question)
+              static const int forceQ = getenv("PVC_QUESTION") ? atoi(getenv("PVC_QUESTION")) : -1;  // test: (with PVC_LIFEASK=5) the question (0-5: kQ)
+              village.forceQ = forceQ;
               village.forceAsk = forceAsk;
               const int act = village.propose(soc, i, gath, fire, line);
               if (act >= 0) { pick = i; proposeAct = act; proposeLine = line; }
@@ -9518,6 +9599,9 @@ int main(int argc, char **argv) {
                   static const char *kHow[kTones] = {"You told them", "You were kind", "You were rude", "You flirted", "", "", ""};
                   tg.items.push_back({"", std::string(kHow[n.tone][0] ? kHow[n.tone] : "You said") + ": \"" + n.text + "\"", n.tone == kToneRude ? kBad : kBlue});
                 }
+                if (m.jokeK >= 0 && m.jokeK < kJokes) tg.items.push_back({"", std::string(m.jokeN >= kJokeRunning ? "A running joke: " : "An inside joke: ") + kJokeName[m.jokeK], kBlue});
+                if (const std::string kn = village.knownOfYou(i); !kn.empty()) tg.items.push_back({"Knows", kn});
+                if (m.tasteKnown & 256) { std::string pr = kTopicName[village.prideOf(vc, i)]; for (char &ch : pr) ch = char(std::tolower((unsigned char)ch)); tg.items.push_back({"Proud of", pr}); }
                 if (tg.items.empty()) tg.items.push_back({"", lv ? "Nothing much yet - do something together" : "You've only just met", kDim});
                 secs.push_back(tg);
               }
@@ -9630,8 +9714,14 @@ int main(int argc, char **argv) {
             }
           } else if (talkNpc < 0 && emoteMode) {  // Z: what to do (the villagers about will see)
             lines.push_back("EMOTE - PRESS A NUMBER    Z  CLOSE"); cols.push_back(0xffd040);
-            lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
-            lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
+            if (emotePage) {
+              lines.push_back("1  BLOW A KISS    2  BECKON OVER    3  NOD"); cols.push_back(0xc8ffe0);
+              lines.push_back("4  SHAKE A FIST    5  SING    9  BACK"); cols.push_back(0xc8ffe0);
+            } else {
+              lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
+              lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK    9  MORE"); cols.push_back(0xc8ffe0);
+            }
+            if (waveT > 0.f && waveWho >= 0) { lines.push_back(caps(std::string(crowd->name(waveWho))) + " WAVED AT YOU - ANSWER WITH A WAVE, BOW, NOD OR KISS"); cols.push_back(0xffd8a0); }
           } else if (talkNpc < 0 && together.act >= 0) {  // a game of catch, a picnic, a song: how long, and how to stop
             std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : together.act == kSocCuddle ? std::string("CUDDLING WITH ") : together.act == kSocSlow ? std::string("SLOW DANCING WITH ") :
                             together.act == kSocGame ? std::string("A BOARD GAME WITH ") : together.act == kSocSpar ? std::string("SPARRING WITH ") : together.act == kSocStories ? std::string("TELLING STORIES WITH ") :
@@ -9937,6 +10027,13 @@ int main(int argc, char **argv) {
               cols[nameAt] = 0xffd040;
               lines.push_back(std::string(kDateName[datePlace]) + "  " + std::to_string(dateK + 1) + "/3  E: LEAVE"); cols.push_back(0xffd040);
               for (int k = 0; k < 3; ++k) { lines.push_back(std::to_string(k + 1) + "  " + caps(kDateMoments[datePlace][dateK].opt[k])); cols.push_back(0xc8ffe0); }
+            } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
+              lines.push_back(std::string(topicAct == kSocTease ? "TEASE THEM ABOUT WHAT?" : "COMPLIMENT WHAT?") + "  E: BACK"); cols.push_back(0xffd040);
+              const bool known = village.mem.size() > size_t(talkNpc) && (village.mem[size_t(talkNpc)].tasteKnown & 256);
+              const int pr = village.prideOf(villageCtx(), talkNpc);
+              for (int k = 0; k < kTopics; ++k) { lines.push_back(std::to_string(k + 1) + "  " + kTopicName[k] + (known && k == pr ? " - THEIR PRIDE AND JOY" : "")); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && socialMode) {  // what to do together, 1-8 on this page, 9 the other page (grey: not now)
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
