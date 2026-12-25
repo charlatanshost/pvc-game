@@ -1382,6 +1382,17 @@ Each brings a little friendship the first time in a day and lifts their mood. Up
 sweetheart also comes to you with these, by heart: bold hearts more often with a kiss (and late at night, the night),
 slow hearts mostly with a hug or a hand to hold.
 
+**Deeper romance.** More for your sweetheart (the social menu's last page):
+- SAY "I LOVE YOU": the first time, it depends on whether they're ready (by heart: bold hearts after two days of
+  courting and friendship 70; most after five days and 85; slow hearts after nine and 92). Too soon and it falls
+  flat (give them three days); ready, and they say it back. Or, ready, they may say it first. From then on they call
+  you by a pet name, by their nature ("darling", "sunshine", "my heart"...), and saying it again warms them.
+- SLIP THEM A LOVE NOTE (once a day): the next morning their letter comes back. Read your letters in the villager book.
+- Surprises: every few days a sweetheart who's fond of you leaves wildflowers at your door, writes you a letter out of
+  the blue, or (married) makes you breakfast.
+- The honeymoon: the first three days of your marriage, everything you do together goes well and they seek you out.
+- RENEW YOUR VOWS (married a year or more, by a fire, once a year): everyone about claps and cheers.
+
 **Rivals and drama** (the Drama option, on unless you turn it off). On the social menu's last page,
 for anyone 16 or over you know:
 - ARGUE: a row. It costs friendship (8) and leaves them cross. The warm, the wise and the shy won't rise to it (they're hurt

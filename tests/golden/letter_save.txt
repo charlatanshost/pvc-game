@@ -1,0 +1,20 @@
+# golden fixture (book_letter, shot 183_love_letter): Hugo, your sweetheart, has written you a letter
+pos -13.6 3.0 21.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 19.6
+weather 1
+fly 0
+thirdperson 1
+view -1.2 -0.3
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1
+friend 1 92 -1 0 -1 -1 -1 -1
+villager 1 9 0 0 0 0 0 -1
+home 0
+sweet 1 0 0 -1
+love 0 2 -1 -1 -1 0 -1
+letter 1 0 Dearest darling, your note made my whole day. I've written this four times. I get tongue-tied when I see you, so I'm writing instead: I think about you all the time. All my love.

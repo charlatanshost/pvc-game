@@ -114,6 +114,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.dinnerWho >= 0 || v.myBirthday >= 0 || v.bestFriend >= 0)
     fprintf(f, "lifev %d %d %d %d %d %d\n", v.dinnerWho, v.dinnerDay, v.dinnerKind, v.myBirthday, v.bestFriend, v.bestDay);  // a supper said yes to, your birthday, your best friend
   for (int k : v.godchildren) fprintf(f, "godchild %d\n", k);
+  if (v.loveSaid >= 0 || v.loveTooSoon >= 0 || v.noteDay >= 0 || v.vowsDay >= 0 || v.gestureDay >= 0)  // deeper romance: I love you (day, by), too soon, your note, their reply, a surprise, vows
+    fprintf(f, "love %d %d %d %d %d %d %d\n", v.loveSaid, v.loveSaidBy, v.loveTooSoon, v.noteDay, v.replyDue, v.gestureDay, v.vowsDay);
+  for (const Village::Letter &e : v.letters) fprintf(f, "letter %d %d %s\n", e.from, e.day, e.text.c_str());  // their letters to you
   if (v.housemate >= 0 || v.mentor[1] >= 0 || v.mentor[2] >= 0 || v.mentor[3] >= 0 || v.mentor[4] >= 0)  // bonds: your housemate (since), your teachers and lessons by trade
     fprintf(f, "bonds %d %d %d %d %d %d %d %d %d %d\n", v.housemate, v.housemateDay, v.mentor[1], v.lessons[1], v.mentor[2], v.lessons[2], v.mentor[3], v.lessons[3], v.mentor[4], v.lessons[4]);  // drama: your rivals
   if (v.loveRival >= 0 || v.sweetLowDays) fprintf(f, "loverival %d %d %d\n", v.loveRival, v.loveRivalDay, v.sweetLowDays);  // this save's settings: no wolf attacks, magic without limit  // spells: power left, the day it came back, cast
@@ -551,6 +554,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %d %d %d %d %d %d %d", &vg.housemate, &vg.housemateDay, &vg.mentor[1], &vg.lessons[1], &vg.mentor[2], &vg.lessons[2], &vg.mentor[3], &vg.lessons[3], &vg.mentor[4], &vg.lessons[4]);
       for (int k = 1; k < kJobKinds; ++k) vg.lessons[k] = std::clamp(vg.lessons[k], 0, kLessonsFor[3]);
+    }
+    else if (!strcmp(key, "love")) { Village &vg = d.village; sscanf(v, "%d %d %d %d %d %d %d", &vg.loveSaid, &vg.loveSaidBy, &vg.loveTooSoon, &vg.noteDay, &vg.replyDue, &vg.gestureDay, &vg.vowsDay); }
+    else if (!strcmp(key, "letter")) {
+      Village::Letter e; int n = 0;
+      if (sscanf(v, "%d %d %n", &e.from, &e.day, &n) >= 2 && n > 0 && e.from >= 0) { e.text = v + n; while (!e.text.empty() && (e.text.back() == '\n' || e.text.back() == '\r')) e.text.pop_back(); d.village.letters.push_back(e); }
     }
     else if (!strcmp(key, "godchild")) { int k = -1; if (sscanf(v, "%d", &k) == 1 && k >= 0) d.village.godchildren.push_back(k); }
     else if (!strcmp(key, "loverival")) sscanf(v, "%d %d %d", &d.village.loveRival, &d.village.loveRivalDay, &d.village.sweetLowDays);

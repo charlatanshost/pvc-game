@@ -3668,6 +3668,40 @@ int main() {
       w.mem[0].lastTalkDay = c.day - 30; const int f0 = w.mem[0].friendship;
       VillageCtx cn = c; cn.day = c.day + 1; w.newDay(cn); CHECK(w.mem[0].friendship == f0); }
   }
+  {  // deeper romance: I love you (too soon, or said back; or they say it first), notes and letters, surprises, the honeymoon, vows
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 11; c.day = 10; c.hour = 12.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitShy, kTraitCheerful, kTraitPractical};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; v.mem[size_t(i)].lastTalkDay = c.day; }
+    v.sweet = 2; v.sweetStage = kCourting; v.sweetDay = c.day;  // (just started courting)
+    SocialResult r;
+    CHECK(v.socialCan(c, 0, kSocLoveYou) == 9 && v.socialCan(c, 2, kSocVows) == 25);
+    { Village w = v;  // too soon: it doesn't land; give them time
+      CHECK(!w.loveReady(c, 2) && w.social(c, 2, kSocLoveYou, r) == 1 && w.loveSaid < 0 && w.socialCan(c, 2, kSocLoveYou) == 28);
+      VillageCtx later = c; later.day = c.day + 12; w.mem[2].friendship = 95;
+      CHECK(w.loveReady(later, 2) && w.socialCan(later, 2, kSocLoveYou) == 0);
+      CHECK(w.social(later, 2, kSocLoveYou, r) == 0 && w.loveSaid == later.day && w.loveSaidBy == 1 && w.memoryOf(2, kMemLove) && r.toast.find("SAID IT BACK") != std::string::npos);
+      CHECK(w.social(later, 2, kSocLoveYou, r) == 0 && r.line.find(Village::petName(later, 2)) != std::string::npos); }  // (again: with their pet name for you)
+    { Village w = v; w.mem[2].friendship = 95; VillageCtx later = c; int said = -1;  // ready, they say it first one day
+      for (int d = 6; d < 40 && said < 0; ++d) { later.day = c.day + d; w.mem[2].sweetDay = -1; TalkSpecial ts; if (w.loveLine(later, 2, ts)) said = d; }
+      CHECK(said > 0 && w.loveSaidBy == 2); }
+    { Village w = v;  // a note: their letter the next morning, read in the book
+      CHECK(w.social(c, 2, kSocLoveNote, r) == 0 && w.socialCan(c, 2, kSocLoveNote) == 24 && w.replyDue == c.day + 1);
+      VillageCtx cn = c; cn.day = c.day + 1; w.lifeNews.clear(); w.newDay(cn);
+      CHECK(w.letters.size() == 1 && w.letters[0].from == 2 && w.letters[0].text.find("note") != std::string::npos);
+      bool news = false; for (const std::string &n : w.lifeNews) news = news || n.find("A LETTER FROM Ida") != std::string::npos;
+      CHECK(news); printf("love letter: %s\n", w.letters[0].text.c_str()); }
+    { Village w = v; w.mem[2].friendship = 90; int surprises = 0;  // surprises now and then (not every day)
+      for (int d = 1; d <= 30; ++d) { VillageCtx cd = c; cd.day = c.day + d; const size_t n0 = w.lifeNews.size(); w.newDay(cd); w.mem[2].friendship = 90; surprises += w.lifeNews.size() > n0; w.bag.assign(size_t(kItemKinds), 0); }
+      CHECK(surprises >= 3 && surprises <= 12); printf("love: %d surprises in 30 days\n", surprises); }
+    { Village w = v; VillageCtx cw = c; w.sweetStage = kEngaged; w.sweetMarry(cw);  // wed: the honeymoon (everything lands), then vows after a year by a fire
+      CHECK(w.honeymoon(c.day) && w.honeymoon(c.day + 2) && !w.honeymoon(c.day + kHoneymoonDays));
+      TalkSpecial ts; w.mem[2].sweetDay = -1; CHECK(w.loveLine(c, 2, ts) && ts.written.find("honeymoon") != std::string::npos);
+      CHECK(w.socialCan(c, 2, kSocVows) == 26);
+      VillageCtx cy = c; cy.day = c.day + kYearDays + 1; CHECK(w.socialCan(cy, 2, kSocVows) == 13);
+      cy.byFire = true; CHECK(w.social(cy, 2, kSocVows, r) == 0 && w.vowsDay == cy.day && w.memoryOf(2, kMemVows) && w.socialCan(cy, 2, kSocVows) == 27); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

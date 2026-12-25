@@ -3754,7 +3754,8 @@ int main(int argc, char **argv) {
       if (k == kSocPart && village.sweet != w) continue;
       if (k == kSocFamily && (village.sweet != w || village.sweetStage != kMarried)) continue;
       if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
-      if (socIntimate(k) && village.sweet != w) continue;  // (romance: your sweetheart's)
+      if ((socIntimate(k) || socLove(k)) && village.sweet != w) continue;  // (romance: your sweetheart's)
+      if (k == kSocVows && village.sweetStage != kMarried) continue;  // (vows: once wed)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
       if (k >= kSocGame && crowd && crowd->spirit(w)) continue;  // (a spirit has its own things to do)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
@@ -6638,6 +6639,12 @@ int main(int argc, char **argv) {
           }
           talkText = r.line; talkT = kTalkHold;
           if (!r.toast.empty()) say(caps(r.toast), 4.f);
+          if (act == kSocVows && r.res == 0)  // renewing your vows: those about clap and cheer
+            for (int i = 0; i < crowd->count(); ++i) {
+              if (i == w || village.passed(i) || crowd->body(i).hidden) continue;
+              V3 dv = crowd->body(i).pos - me; dv.y = 0.f;
+              if (len(dv) < 25.f) crowd->react(i, kExprHappy, i % 3 ? kGestClap : kGestCheer, 4.f);
+            }
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
           const float dur = r.res == 0 ? socialSecs(act) : 0.f;
           if (dur > 0.f) {
@@ -7150,7 +7157,7 @@ int main(int argc, char **argv) {
               V3 d = crowd->body(i).pos - me; d.y = 0.f;
               const bool missed = village.missing(soc, i) > 0;  // days apart: they come looking for you, from farther off
               if (forceApproach < 0 && (len(d) < 4.f || len(d) > (missed ? 45.f : 25.f))) continue;
-              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)) + (i == village.bestFriend ? 0.08f : 0.f))) continue;  // (your best friend: more often)
+              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)) + (i == village.bestFriend ? 0.08f : 0.f) + (i == village.sweet && village.honeymoon(day) ? 0.12f : 0.f))) continue;  // (your best friend, a honeymoon: more often)
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
@@ -8163,7 +8170,7 @@ int main(int argc, char **argv) {
                 playerExpr = kExprHappy; playerGest = kGestHug; playerReactT = 3.5f; socialWho = sw;
                 for (int i = 0; i < crowd->count(); ++i)
                   if (i != sw && crowd->groupOf(i) == crowd->groupOf(sw)) crowd->react(i, kExprHappy, i % 3 ? kGestClap : kGestCheer, 4.f);
-                say(caps("YOU AND " + std::string(crowd->name(sw)) + " ARE MARRIED!"), 5.f);
+                say(caps("YOU AND " + std::string(crowd->name(sw)) + " ARE MARRIED! - " + std::to_string(kHoneymoonDays) + " DAYS OF HONEYMOON"), 5.f);
                 if (loveLog) printf("wedding: you and %s are married\n", crowd->name(sw));
               }
             }
@@ -9419,6 +9426,17 @@ int main(int argc, char **argv) {
                 if (mt.a == i && mt.stage >= 1 && mt.stage <= 4) fa.items.push_back({"", "Sweet on " + std::string(crowd->name(mt.b)) + " - you're helping", kPink});
                 secs.push_back(fa);
               }
+              {  // their letters to you: the latest, in full
+                const Village::Letter *lt = nullptr;
+                int n = 0;
+                for (const Village::Letter &e : village.letters) if (e.from == i) { lt = &e; ++n; }
+                if (lt) {
+                  Sec le{n > 1 ? "LETTERS (" + std::to_string(n) + ")" : std::string("A LETTER"), {}};
+                  le.items.push_back({"", "The latest, " + (day - lt->day == 0 ? std::string("today") : day - lt->day == 1 ? std::string("yesterday") : std::to_string(day - lt->day) + " days ago") + ":", kMuted});
+                  le.items.push_back({"", lt->text, kPink});  // (the book wraps it)
+                  secs.push_back(le);
+                }
+              }
               if (!village.passed(i)) {  // how they get on with the others
                 Sec fr{"FRIENDS", {}};
                 const std::vector<int> fs = village.friendsOf(vc, i), rv = village.rivalsOf(vc, i);
@@ -9437,6 +9455,9 @@ int main(int argc, char **argv) {
                                          : std::string("Your partner - ") + (village.marriedYears(day) ? "married " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " year" : " years") : "married on day " + std::to_string(village.sweetDay + 1)) +
                                                (village.annivYears(day) ? (village.annivDone == day ? ", anniversary marked" : ", anniversary today!") : village.annivYears(day + 1) ? ", anniversary tomorrow" : ""), kPink});
                 if (village.bestFriend == i) tg.items.push_back({"", "Your best friend", kBlue});
+                if (village.sweet == i && village.loveSaid >= 0)
+                  tg.items.push_back({"", std::string(village.loveSaidBy == 2 ? "They said I love you first" : "You've said I love you") + " - they call you \"" + Village::petName(vc, i) + "\"" +
+                                          (village.honeymoon(day) ? " - on honeymoon" : ""), kPink});
                 if (village.housemate == i) tg.items.push_back({"", "Shares your home - waters the garden, cooks every other day", kBlue});
                 for (int jb = 1; jb < kJobKinds; ++jb)
                   if (village.mentor[jb] == i) {

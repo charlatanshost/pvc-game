@@ -194,6 +194,7 @@ VIEWS=(
   "together_game|GOLDEN_SAVE=tests/golden/together_save.txt NOPAUSE=1 PVC_SOCGOOD=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=29 PVC_DUMP_FRAMES=240"
   "life_advice|GOLDEN_SAVE=tests/golden/together_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_APPROACH=1 PVC_LIFEASK=0 PVC_DUMP_FRAMES=200"
   "social_bonds|GOLDEN_SAVE=tests/golden/bonds_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_SOCMENU=5 PVC_DUMP_FRAMES=90"
+  "book_letter|GOLDEN_SAVE=tests/golden/letter_save.txt GOLDEN_SIZE=960x540 PVC_BOOK=1 PVC_BOOKSEL=1"
   "drama_rival|GOLDEN_SAVE=tests/golden/rival_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=28 PVC_DUMP_FRAMES=100"
   "romance_kiss|GOLDEN_SAVE=tests/golden/date_save.txt PVC_SWEET=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=23 PVC_DUMP_FRAMES=110"
   "date_moment|GOLDEN_SAVE=tests/golden/date_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTODATE=1 PVC_DATEHERE=1 PVC_DATECHOICE= PVC_DUMP_FRAMES=160"
@@ -216,9 +217,10 @@ for v in "${VIEWS[@]}"; do
   fixture=$(sed -n 's/.*GOLDEN_SAVE=\([^ ]*\).*/\1/p' <<<"$envs")
   if [ -n "$fixture" ]; then cp "$fixture" "$OUT/save.txt"; newgame=; fi
   pause=PVC_PAUSE=1; [[ "$envs" == *NOPAUSE=1* ]] && pause=
+  w=$W; h=$H; size=$(sed -n 's/.*GOLDEN_SIZE=\([0-9]*\)x\([0-9]*\).*/\1 \2/p' <<<"$envs"); [ -n "$size" ] && read -r w h <<<"$size"  # (GOLDEN_SIZE=WxH: a bigger view)
   if ! env PVC_SCENE=assets/open.txt PVC_MODE=pt $pause PVC_DUMP_FRAMES=$FRAMES \
        PVC_DUMP="$img" PVC_SAVE="$OUT/save.txt" $newgame PVC_CHAR_SEED=1 PVC_LLM=0 PVC_DAY_MINUTES=12 PVC_HUMAN=0 PVC_HUMAN_SYNC=1 $envs \
-       timeout 180 ./pvcgame $W $H >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
+       timeout 180 ./pvcgame $w $h >"$OUT/$name.log" 2>&1 || [ ! -s "$img" ]; then
     echo "FAIL $name: render failed (log below)"; tail -5 "$OUT/$name.log"; fail=1; continue
   fi
   ref="tests/golden/$name.png"

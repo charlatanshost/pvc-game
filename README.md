@@ -264,6 +264,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/181_advice.png"><img src="screenshots/thumbs/181_advice.jpg" alt="Hugo asks your advice about his lonely evenings, with four answers to choose from"></a><br>Asking your advice</td>
 <td><a href="screenshots/life_sim/182_bonds.png"><img src="screenshots/thumbs/182_bonds.jpg" alt="The social menu with the new bonds: ask to be best friends, to learn their trade, to share your home"></a><br>New kinds of bond</td>
+<td><a href="screenshots/life_sim/183_love_letter.png"><img src="screenshots/thumbs/183_love_letter.jpg" alt="A love letter from Hugo in the villager book"></a><br>Love letters</td>
 </tr>
 </table>
 
