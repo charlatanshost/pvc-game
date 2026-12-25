@@ -104,7 +104,16 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);
   if (v.noWolves || v.freeMagic || v.noDrama) fprintf(f, "options %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama));
-  for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);  // drama: your rivals
+  for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);
+  for (size_t i = 0; i < v.mem.size(); ++i) {  // their lives: advice, suppers, best friends, godparents, birthdays
+    const NpcMemory &m = v.mem[i];
+    if (m.adviceDay >= 0 || m.supperAsked >= 0 || m.bestAsked >= 0 || m.stoodUp || m.godAsked || m.bdayWished >= 0 || m.bdayGift >= 0)
+      fprintf(f, "lives %zu %d %d %d %d %d %d %d %d %d %d %d\n", i, m.adviceDay, m.adviceProb, m.adviceChoice, m.adviceJ, m.adviceRes, m.supperAsked, m.bestAsked,
+              m.stoodUp, m.godAsked, m.bdayWished, m.bdayGift);
+  }
+  if (v.dinnerWho >= 0 || v.myBirthday >= 0 || v.bestFriend >= 0)
+    fprintf(f, "lifev %d %d %d %d %d %d\n", v.dinnerWho, v.dinnerDay, v.dinnerKind, v.myBirthday, v.bestFriend, v.bestDay);  // a supper said yes to, your birthday, your best friend
+  for (int k : v.godchildren) fprintf(f, "godchild %d\n", k);  // drama: your rivals
   if (v.loveRival >= 0 || v.sweetLowDays) fprintf(f, "loverival %d %d %d\n", v.loveRival, v.loveRivalDay, v.sweetLowDays);  // this save's settings: no wolf attacks, magic without limit  // spells: power left, the day it came back, cast
   if (v.brewed || v.charmsUsed || v.glowDay >= 0 || v.anglerDay >= 0)
     fprintf(f, "magic %d %d %d %d %d %d %d %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay, v.wildDay, v.laughDay, v.fleetDay, v.featherDay, v.luckDay, v.youthDrunk, v.enchanted);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
@@ -518,6 +527,25 @@ inline bool readSave(SaveData &d, const std::string &path) {
       int i = -1, k = 0, rd = -1;
       if (sscanf(v, "%d %d %d", &i, &k, &rd) >= 2 && i >= 0 && i < 256) { if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1); d.village.mem[size_t(i)].rival = std::clamp(k, 0, 2); d.village.mem[size_t(i)].rivalDay = rd; }
     }
+    else if (!strcmp(key, "lives")) {
+      int i = -1; NpcMemory t;
+      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d", &i, &t.adviceDay, &t.adviceProb, &t.adviceChoice, &t.adviceJ, &t.adviceRes, &t.supperAsked, &t.bestAsked,
+                 &t.stoodUp, &t.godAsked, &t.bdayWished, &t.bdayGift) == 12 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.adviceDay = t.adviceDay; m.adviceProb = std::clamp(t.adviceProb, -1, kProbKinds - 1); m.adviceChoice = std::clamp(t.adviceChoice, -1, 2);
+        if (m.adviceProb < 0 || m.adviceChoice < 0) { m.adviceProb = m.adviceChoice = -1; }
+        m.adviceJ = t.adviceJ; m.adviceRes = m.adviceProb >= 0 ? std::clamp(t.adviceRes, 0, 2) : 0;
+        m.supperAsked = t.supperAsked; m.bestAsked = t.bestAsked; m.stoodUp = std::clamp(t.stoodUp, 0, 2); m.godAsked = std::max(0, t.godAsked);
+        m.bdayWished = t.bdayWished; m.bdayGift = t.bdayGift;
+      }
+    }
+    else if (!strcmp(key, "lifev")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d", &vg.dinnerWho, &vg.dinnerDay, &vg.dinnerKind, &vg.myBirthday, &vg.bestFriend, &vg.bestDay);
+      vg.dinnerKind = std::clamp(vg.dinnerKind, 0, 1); vg.myBirthday = std::clamp(vg.myBirthday, -1, kYearDays - 1);
+    }
+    else if (!strcmp(key, "godchild")) { int k = -1; if (sscanf(v, "%d", &k) == 1 && k >= 0) d.village.godchildren.push_back(k); }
     else if (!strcmp(key, "loverival")) sscanf(v, "%d %d %d", &d.village.loveRival, &d.village.loveRivalDay, &d.village.sweetLowDays);
     else if (!strcmp(key, "magic")) { sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay, &d.village.wildDay, &d.village.laughDay,
                                                 &d.village.fleetDay, &d.village.featherDay, &d.village.luckDay, &d.village.youthDrunk, &d.village.enchanted);

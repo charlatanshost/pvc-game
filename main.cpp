@@ -1114,7 +1114,8 @@ int main(int argc, char **argv) {
   // now and then a word about where you are, and sometimes something they found for you
   int walkWho = -1; float walkT = 0.f, walkSayT = 0.f, walkFindT = 0.f; uint32_t walkPois = 0; uint64_t walkMet = 0; int walkLine = 0;
   bool walkHands = false;      // the walk is hand in hand (your sweetheart: HOLD HANDS), close beside you, till 11 pm
-  float nightT = -1.f; int nightWho = -1; bool nightDone = false;  // SPEND THE NIGHT: the fade to black (s), then morning
+  float nightT = -1.f; int nightWho = -1, nightKind = 0; bool nightDone = false;  // (nightKind 1: a supper or a party at theirs, an evening's fade)
+  int supperToldDay = -1;  // SPEND THE NIGHT: the fade to black (s), then morning
   int walkEnd = 0;             // 1: sent home (talk choice 6), said already
   // a date or outing (errand.hpp kDate*): the place menu, then going (1: they walk with you to dateSpot),
   // a moment's choice (2), their reaction to it (3); dateScore sums the moments
@@ -6703,7 +6704,7 @@ int main(int argc, char **argv) {
             if (walkWho == w) { walkHands = true; crowd->setCompanionGap(w, 0.56f); say(caps(std::string("HAND IN HAND WITH ") + crowd->name(w)), 3.f); }
             playerReactT = 0.f; socialWho = -1; talkT = 3.f;  // (their word, then off you go)
           }
-          if (act == kSocNight && r.res == 0) { nightT = 0.f; nightWho = w; nightDone = false; talkT = 3.f; }
+          if (act == kSocNight && r.res == 0) { nightT = 0.f; nightWho = w; nightKind = 0; nightDone = false; talkT = 3.f; }
           if (act == kSocKiss && r.res == 0 && village.memoryOf(w, kMemKiss) && village.memoryOf(w, kMemKiss)->day == day && village.memoryOf(w, kMemKiss)->n == 1)
             say(caps(std::string("YOUR FIRST KISS WITH ") + crowd->name(w)), 3.5f);
           else if (act == kSocRomance && r.res == 0 && village.sweet == w)  // you're walking out together, or engaged
@@ -6882,6 +6883,18 @@ int main(int argc, char **argv) {
         proposedT = proposing ? proposedT + dt : 0.f;
         if (proposing && autoPropose > 0 && proposedT > 1.5f && giveKey < 0) giveKey = autoPropose - 1;
         if (proposing && talkPressed) proposing = false;
+        if (proposing && giveKey >= 0 && !talkReq && isLifeAsk(proposeAct)) {  // their life: your answer (advice: 1-4; else 1 yes, 2 no)
+          const int w = proposeWho, nOpt = int(village.lifeAskOpts(proposeAct, soc, w).size());
+          if (giveKey < nOpt) {
+            const Village::AskResult ar = village.lifeAnswer(soc, w, proposeAct, giveKey);
+            talkText = ar.line; talkT = kTalkHold; proposing = false;
+            crowd->react(w, ar.good ? (proposeAct == kAskAdvice ? kExprHappy : kExprLaugh) : kExprSad, ar.good ? (proposeAct == kAskAdvice ? kGestNod : kGestCheer) : kGestShrug, 2.5f);
+            if (!ar.toast.empty()) say(caps(ar.toast), 4.f);
+            if (talkLog) printf("talk %s (%s, answer %d): %s%s%s\n", crowd->name(w), kAskWhat[proposeAct - kAskAdvice], giveKey + 1, talkText.c_str(),
+                                ar.toast.empty() ? "" : " | ", ar.toast.c_str());
+          }
+          giveKey = -1;
+        }
         if (proposing && giveKey >= 0 && !talkReq) {
           const int w = proposeWho;
           if (giveKey == 0) doSocial(w, proposeAct, true);
@@ -7103,7 +7116,7 @@ int main(int argc, char **argv) {
               const bool missed = village.missing(soc, w) > 0;
               village.cameToYou(villageCtx(), w);
               crowd->react(w, missed ? kExprLaugh : kExprHappy, missed ? kGestCheer : kGestWave, missed ? 2.2f : 1.5f);
-              if (talkLog) printf("propose %s (%s): %s\n", crowd->name(w), kSocName[proposeAct], proposeLine.c_str());
+              if (talkLog) printf("propose %s (%s): %s\n", crowd->name(w), isLifeAsk(proposeAct) ? kAskWhat[proposeAct - kAskAdvice] : kSocName[proposeAct], proposeLine.c_str());
             } else if (approachT > 40.f || len(d) > 40.f || crowd->body(w).hidden || (busy && talkNpc != w)) {
               crowd->setApproach(w, false); approachWho = -1; approachCool = 30.f;
               if (talkLog) printf("propose: %s gives up coming over\n", crowd->name(w));
@@ -7121,6 +7134,8 @@ int main(int argc, char **argv) {
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
+              static const int forceAsk = getenv("PVC_LIFEASK") ? kAskAdvice + atoi(getenv("PVC_LIFEASK")) : -1;  // test: they come with this (0 advice, 1 supper, 2 party, 3 best friend, 4 godparent)
+              village.forceAsk = forceAsk;
               const int act = village.propose(soc, i, gath, fire, line);
               if (act >= 0) { pick = i; proposeAct = act; proposeLine = line; }
               if (forceApproach >= 0) break;
@@ -7128,7 +7143,7 @@ int main(int argc, char **argv) {
             if (pick >= 0) {
               crowd->setApproach(pick, true);
               approachWho = pick; approachT = 0.f; proposeAt[size_t(pick)] = nowH;
-              if (talkLog) printf("propose: %s comes over (%s)\n", crowd->name(pick), kSocName[proposeAct]);
+              if (talkLog) printf("propose: %s comes over (%s)\n", crowd->name(pick), isLifeAsk(proposeAct) ? kAskWhat[proposeAct - kAskAdvice] : kSocName[proposeAct]);
             }
           }
         }
@@ -7919,7 +7934,47 @@ int main(int argc, char **argv) {
           if (talkLog) printf("drama news: %s\n", village.dramaNews.front().c_str());
           village.dramaNews.erase(village.dramaNews.begin());
         }
-        if (nightT >= 0.f) {  // the night together: their word, a fade to black, morning (then the fade lifts)
+        if (!village.lifeNews.empty() && toastT <= 0.f) {  // the morning's news: your birthday
+          say(village.lifeNews.front(), 5.f);
+          if (talkLog) printf("life news: %s\n", village.lifeNews.front().c_str());
+          village.lifeNews.erase(village.lifeNews.begin());
+        }
+        if (village.lifeGift >= 0) {  // a birthday present (already in the bag)
+          if (crowd && village.lifeGiftFrom >= 0 && village.lifeGiftFrom < crowd->count()) say(caps(std::string(crowd->name(village.lifeGiftFrom)) + " GAVE YOU " + kErrandItems[village.lifeGift][0] + " FOR YOUR BIRTHDAY"), 4.f);
+          village.lifeGift = village.lifeGiftFrom = -1;
+        }
+        {  // a supper (or birthday party) at a villager's you said yes to: a reminder at half past six, then come to their door
+          const VillageCtx sc = villageCtx();
+          const int w = village.dinnerWho;
+          if (gameHost && crowd && w >= 0 && w < crowd->count() && village.supperDue(sc) && nightT < 0.f) {
+            const V3 door = crowd->homeDoor(w);
+            V3 d = door - gameHost->pos; d.y = 0.f;
+            if (supperToldDay != day && toastT <= 0.f) {
+              supperToldDay = day;
+              say(caps(std::string(village.dinnerKind ? "THE PARTY AT " : "SUPPER AT ") + crowd->name(w) + "'S - THEIR DOOR IS " + std::to_string(int(len(d) + 0.5f)) + " M TO THE " + compassWord(d.x, d.z)), 5.f);
+              if (talkLog) printf("supper: reminder, %s's door at %.1f %.1f %.1f\n", crowd->name(w), door.x, door.y, door.z);
+            }
+            V3 dn = crowd->body(w).pos - gameHost->pos; dn.y = 0.f;
+            if ((len(d) < 4.5f || (len(dn) < 4.f && crowd->atHome(w, hour))) && talkNpc < 0 && together.act < 0) {
+              nightT = 0.f; nightWho = w; nightKind = 1; nightDone = false;
+              if (walkWho >= 0) walkEnd = 1;
+              if (talkLog) printf("supper: at %s's (%s)\n", crowd->name(w), village.dinnerKind ? "party" : "supper");
+            }
+          }
+        }
+        if (nightT >= 0.f && nightKind == 1) {  // an evening at theirs: a fade, two hours on, the fade lifts
+          nightT += dt;
+          if (nightT >= 3.f && !nightDone) {
+            nightDone = true;
+            int dish = -1;
+            const std::string t = village.supperHave(villageCtx(), dish);
+            hour = std::min(hour + 2.f, 23.8f); resetAccum = resetHistory = true;
+            if (!t.empty()) say(caps(t), 5.f);
+            if (talkLog) printf("supper: %s (hour %.1f)\n", t.c_str(), hour);
+          }
+          if (nightT > 6.5f) { nightT = -1.f; nightWho = -1; nightKind = 0; }
+        }
+        if (nightT >= 0.f && nightKind == 0) {  // the night together: their word, a fade to black, morning (then the fade lifts)
           nightT += dt;
           if (nightT >= 3.f && !nightDone) {
             nightDone = true;
@@ -9294,6 +9349,10 @@ int main(int argc, char **argv) {
                 } else ab.items.push_back({"Likes", q, kDim});
                 ab.items.push_back((m.tasteKnown & 1) ? It{"Loves", nice(kLoveWords[village.loveAct(vc, i)])} : It{"Loves", q, kDim});
                 ab.items.push_back((m.tasteKnown & 2) ? It{"Can't abide", nice(kHateWords[village.hateAct(vc, i)])} : It{"Can't abide", q, kDim});
+                if (vc.spiritOf(i) < 0 && (lv >= 1 || m.bdayWished >= 0)) {  // their birthday (once friendly)
+                  const int bd = village.birthdayOf(vc, i);
+                  ab.items.push_back({"Birthday", nice(Village::dayName(bd)) + (village.birthdayToday(vc, i) ? " - today!" : "")});
+                }
                 if (m.tasteKnown & 4) ab.items.push_back({"In love", nice(kHeartName[Village::heartOf(vc, i)])});
                 if (m.tasteKnown & 64) ab.items.push_back({"Jealousy", "Not the jealous sort"});
                 if (m.tasteKnown & 32) ab.items.push_back({"Company", nice(kCompanyName[Village::companyOf(vc, i)])});
@@ -9357,6 +9416,12 @@ int main(int argc, char **argv) {
                                          : village.sweetStage == kEngaged ? std::string("Engaged to you - the wedding is ") + (village.sweetWed == day ? "today at 3" : village.sweetWed == day + 1 ? "tomorrow at 3" : "in " + std::to_string(village.sweetWed - day) + " days")
                                          : std::string("Your partner - ") + (village.marriedYears(day) ? "married " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " year" : " years") : "married on day " + std::to_string(village.sweetDay + 1)) +
                                                (village.annivYears(day) ? (village.annivDone == day ? ", anniversary marked" : ", anniversary today!") : village.annivYears(day + 1) ? ", anniversary tomorrow" : ""), kPink});
+                if (village.bestFriend == i) tg.items.push_back({"", "Your best friend", kBlue});
+                for (int gk : village.godchildren)
+                  if (gk >= 0 && size_t(gk) < village.children.size() && village.parentOf(village.children[size_t(gk)], i))
+                    tg.items.push_back({"", "You're godparent to their " + std::string(village.children[size_t(gk)].woman ? "daughter " : "son ") + village.children[size_t(gk)].name, kBlue});
+                if (village.dinnerWho == i && village.dinnerDay == day)
+                  tg.items.push_back({"", std::string(village.dinnerKind ? "Their birthday party" : "Supper at theirs") + " tonight, from 7 - go to their door", kBlue});
                 for (const SharedMem *e : village.memories(i, 3)) { It t{"", nice(village.memoryTitle(vc, i, *e, true))}; t.bullet = true; tg.items.push_back(t); }
                 if (!m.told.empty()) {
                   const ChatNote &n = m.told.back();
@@ -9745,11 +9810,16 @@ int main(int argc, char **argv) {
               wrapIn("Say: " + t, 0);
               cols.resize(lines.size(), 0xffffff);
               lines.push_back("ENTER  Say it    ESC  Back"); cols.push_back(0xffd040);
-            } else if (!talkReq && proposing) {  // their suggestion: yes or no
+            } else if (!talkReq && proposing) {  // their suggestion: yes or no (their life: what you can say)
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
-              lines.push_back("1  YES!"); cols.push_back(0xc8ffe0);
-              lines.push_back("2  NO, THANKS"); cols.push_back(0xc8ffe0);
+              if (isLifeAsk(proposeAct)) {
+                const std::vector<std::string> o = village.lifeAskOpts(proposeAct, villageCtx(), proposeWho);
+                for (size_t q = 0; q < o.size(); ++q) { lines.push_back(std::to_string(q + 1) + "  " + o[q]); cols.push_back(0xc8ffe0); }
+              } else {
+                lines.push_back("1  YES!"); cols.push_back(0xc8ffe0);
+                lines.push_back("2  NO, THANKS"); cols.push_back(0xc8ffe0);
+              }
             } else if (!talkReq && dateMenu) {  // where to go: 1-4 (grey: not now, and why)
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;

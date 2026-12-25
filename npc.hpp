@@ -950,6 +950,8 @@ class NpcCrowd {
     return n;
   }
   // At home at their table: 0 no, 1 of an evening, 2 at breakfast (before they wake for the day).
+  // villager i's front door (no house: where they are)
+  V3 homeDoor(int i) const { const int h = house(i); return h >= 0 && size_t(h) < homes_.size() ? homes_[size_t(h)].door : host_[size_t(i)].pos; }
   int atHome(int i, float hour) const {
     const NpcBrain &b = brains_[i];
     if (b.phase != kNpcHome) return 0;

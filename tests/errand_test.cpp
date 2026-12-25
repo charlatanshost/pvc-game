@@ -1313,7 +1313,7 @@ int main() {
     { Village o = g; o.mem[2].friendship = 0; CHECK(!o.goalLine(cg, 2, s) && o.mem[2].goalHeard == o.goalsDone()); }
     // and through a greeting
     { Village o = g; o.mem[3].outfitSeen = o.outfitHash();  // (a close friend's present may come first)
-      for (int k = 0; k < 3 && o.mem[3].goalHeard != o.goalsDone(); ++k) CHECK(o.greeting(cg, 3, s));
+      for (int k = 0; k < 4 && o.mem[3].goalHeard != o.goalsDone(); ++k) CHECK(o.greeting(cg, 3, s));
       CHECK(o.mem[3].goalHeard == o.goalsDone()); printf("  greeting: %s\n", s.written.c_str()); }
     // a quiet catch-up (a loaded game): marked, no reward
     Village q; q.resize(4); q.bag.assign(size_t(kItemKinds), 0);
@@ -3525,6 +3525,99 @@ int main() {
       for (int d = 0; d < 30; ++d) { Village w = v; VillageCtx cd = ct; cd.day = 10 + d;
         shyGood += w.social(cd, 0, kSocSpar, r) == 0; jokerGood += w.social(cd, 3, kSocPrank, r) == 0; }
       CHECK(shyGood < jokerGood); }
+  }
+  {  // villagers bring you their lives: advice, supper, birthdays, a best friend, a godparent
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 11; c.day = 10; c.hour = 12.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitShy, kTraitCheerful, kTraitPractical};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; v.mem[size_t(i)].lastTalkDay = c.day; }
+    std::string line;
+    // birthdays: a day of the year each; on theirs, they say so once, and a present means more
+    { int seen[kYearDays] = {};
+      for (int i = 0; i < 6; ++i) { const int b = v.birthdayOf(c, i); CHECK(b >= 0 && b < kYearDays); ++seen[b]; }
+      const int b0 = v.birthdayOf(c, 0);
+      VillageCtx cb = c; cb.day = kYearDays + b0; CHECK(v.birthdayToday(cb, 0) && (!v.birthdayToday(c, 0)) == (Village::dayOfYear(c.day) != b0));
+      Village w = v; w.myBirthday = (b0 + 3) % kYearDays; TalkSpecial ts;
+      CHECK(w.lifeLine(cb, 0, ts) && ts.written.find("birthday") != std::string::npos && !w.lifeLine(cb, 0, ts));
+      Village g1 = w, g2 = w; g1.bag[size_t(kItemFlowers)] = 1; g2.bag[size_t(kItemFlowers)] = 1;
+      VillageCtx cn = cb; cn.day = cb.day + 1;
+      const int f0 = g1.mem[0].friendship;
+      CHECK(g1.give(cb, 0, kItemFlowers, ts) && ts.written.find("birthday") != std::string::npos);
+      CHECK(g2.give(cn, 0, kItemFlowers, ts));
+      CHECK(g1.mem[0].friendship - f0 > g2.mem[0].friendship - f0); }
+    // your birthday: news in the morning, and a friend has a present for you
+    { Village w = v; w.myBirthday = Village::dayOfYear(c.day + 1); VillageCtx cn = c; cn.day = c.day + 1; w.newDay(cn);
+      bool news = false; for (const std::string &n : w.lifeNews) news = news || n.find("BIRTHDAY") != std::string::npos;
+      CHECK(news); TalkSpecial ts;
+      const int had = w.bag[size_t(Village::likes(cn, 0))];
+      CHECK(w.lifeLine(cn, 0, ts) && ts.written.find("Happy birthday") != std::string::npos && w.lifeGift >= 0 && w.lifeGiftFrom == 0);
+      CHECK(w.bag[size_t(w.lifeGift)] == had + 1 && !w.lifeLine(cn, 0, ts)); }
+    // advice: a problem, your answer, and in two days how it went (they tell you)
+    { Village w = v; w.forceAsk = kAskAdvice;
+      int j = -1; const int p = w.adviceProblem(c, 2, j); CHECK(p >= 0);
+      CHECK(w.lifeInvite(c, 2, line) == kAskAdvice && line.find("What should I do?") != std::string::npos);
+      CHECK(w.lifeAskOpts(kAskAdvice, c, 2).size() == 4);
+      const int right = kProbRight[p][kTraitWarm];
+      const Village::AskResult ar = w.lifeAnswer(c, 2, kAskAdvice, right);
+      CHECK(ar.good && !ar.line.empty() && w.mem[2].adviceProb == p && w.mem[2].adviceChoice == right);
+      CHECK(w.lifeInvite(c, 2, line) != kAskAdvice);  // (one at a time)
+      if (p == kProbLonely && right == 2) w.mem[2].lastTalkDay = c.day + 1;
+      VillageCtx c1 = c; c1.day = c.day + 1; w.newDay(c1); CHECK(w.mem[2].adviceRes == 0);
+      VillageCtx c2 = c; c2.day = c.day + 2; w.newDay(c2); CHECK(w.mem[2].adviceRes == 1);
+      TalkSpecial ts; CHECK(w.lifeLine(c2, 2, ts) && !ts.written.empty() && w.mem[2].adviceProb < 0 && w.memoryOf(2, kMemAdvice));
+      printf("advice: problem %d, answer %d: %s\n", p, right, ts.written.c_str()); }
+    // a crush: tell them, and if it goes well they're courting
+    { Village w = v; w.couples.clear(); int cj = -1;
+      for (int k = 1; k < 6 && cj < 0; ++k) if (w.canCourt(c, 0, k)) cj = k;
+      CHECK(cj > 0); w.relAdd(c, 0, cj, 60);
+      w.mem[0].adviceProb = kProbCrush; w.mem[0].adviceChoice = 0; w.mem[0].adviceJ = cj; w.mem[0].adviceDay = c.day;
+      VillageCtx c2 = c; c2.day = c.day + 2; w.newDay(c2);
+      CHECK(w.mem[0].adviceRes == 1 && w.partnerOf(c2, 0) == cj); }  // (cheerful: telling suits them)
+    // "you're better off without them": a quarrel only gets worse
+    { Village w = v; const int r0 = w.rel(c, 1, 3);
+      w.mem[1].adviceProb = kProbQuarrel; w.mem[1].adviceChoice = 2; w.mem[1].adviceJ = 3; w.mem[1].adviceDay = c.day;
+      VillageCtx c2 = c; c2.day = c.day + 2; w.newDay(c2); CHECK(w.rel(c2, 1, 3) < r0); }
+    // supper: asked in the day, yes; at seven at their door, a good evening and leftovers; or missed, and they say so
+    { Village w = v; w.forceAsk = kAskSupper;
+      CHECK(w.lifeInvite(c, 2, line) == kAskSupper && line.find("supper") != std::string::npos);
+      { VillageCtx ce = c; ce.hour = 19.f; CHECK(w.lifeInvite(ce, 2, line) != kAskSupper); }  // (by day)
+      Village::AskResult ar = w.lifeAnswer(c, 2, kAskSupper, 0);
+      CHECK(ar.good && w.dinnerWho == 2 && w.dinnerDay == c.day && !w.supperDue(c));
+      VillageCtx ce = c; ce.hour = 19.f; CHECK(w.supperDue(ce));
+      Village miss = w;
+      const int f0 = w.mem[2].friendship; int dish = -1;
+      const std::string t = w.supperHave(ce, dish);
+      CHECK(t.find("SUPPER AT Ida'S") != std::string::npos && w.mem[2].friendship == f0 + 8 && dish >= 0 && w.bag[size_t(dish)] == 1 && w.dinnerWho < 0 && w.memoryOf(2, kMemSupper));
+      VillageCtx cn = c; cn.day = c.day + 1; miss.newDay(cn);
+      CHECK(miss.dinnerWho < 0 && miss.mem[2].friendship == f0 - 6);
+      TalkSpecial ts; CHECK(miss.lifeLine(cn, 2, ts) && ts.written.find("waited supper") != std::string::npos);
+      Village no = v; no.forceAsk = kAskSupper; ar = no.lifeAnswer(c, 2, kAskSupper, 1); CHECK(!ar.good && no.dinnerWho < 0 && no.mem[2].supperAsked == c.day);
+      no.forceAsk = -1; CHECK(no.lifeInvite(c, 2, line) != kAskSupper); }
+    // a party on their birthday: their friends there too
+    { Village w = v; w.forceAsk = kAskParty; const int b = w.birthdayOf(c, 2);
+      VillageCtx cb = c; cb.day = kYearDays + b; cb.hour = 10.f;
+      CHECK(w.lifeInvite(cb, 2, line) == kAskParty && (w.lifeInvite(c, 2, line) != kAskParty) == (Village::dayOfYear(c.day) != b));
+      w.relAdd(cb, 2, 3, 60);
+      w.lifeAnswer(cb, 2, kAskParty, 0); CHECK(w.dinnerKind == 1);
+      const int f3 = w.mem[3].friendship; int dish = -1; cb.hour = 19.f;
+      CHECK(w.supperHave(cb, dish).find("BIRTHDAY PARTY") != std::string::npos && w.mem[3].friendship == f3 + 2 && w.memoryOf(2, kMemBirthday)); }
+    // a best friend: a very close friend asks; one at a time; not your sweetheart
+    { Village w = v; w.forceAsk = kAskBest;
+      CHECK(w.lifeInvite(c, 1, line) != kAskBest);  // (not close enough)
+      w.mem[1].friendship = 95; w.mem[1].talks = 12;
+      CHECK(w.lifeInvite(c, 1, line) == kAskBest);
+      { Village q = w; q.sweet = 1; CHECK(q.lifeInvite(c, 1, line) != kAskBest); }
+      Village::AskResult ar = w.lifeAnswer(c, 1, kAskBest, 0);
+      CHECK(ar.good && w.bestFriend == 1 && ar.toast.find("BEST FRIEND") != std::string::npos && w.memoryOf(1, kMemBest));
+      w.mem[3].friendship = 95; w.mem[3].talks = 12; CHECK(w.lifeInvite(c, 3, line) != kAskBest); }
+    // godparent: their new baby
+    { Village w = v; w.forceAsk = kAskGodparent;
+      Child ch; ch.name = "Wren"; ch.woman = 1; ch.pa = 0; ch.pb = 5; ch.born = c.day - 1; w.children.push_back(ch);
+      CHECK(w.lifeInvite(c, 0, line) == kAskGodparent && line.find("Wren") != std::string::npos);
+      { VillageCtx late = c; late.day = c.day + kSeasonDays + 1; CHECK(w.lifeInvite(late, 0, line) != kAskGodparent); }
+      Village::AskResult ar = w.lifeAnswer(c, 0, kAskGodparent, 0);
+      CHECK(ar.good && w.godchildren.size() == 1 && w.godchildren[0] == int(w.children.size()) - 1 && w.lifeInvite(c, 0, line) != kAskGodparent); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

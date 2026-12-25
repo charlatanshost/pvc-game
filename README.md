@@ -261,6 +261,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/179_rival.png"><img src="screenshots/thumbs/179_rival.jpg" alt="Shoving Hugo, your rival: he stumbles back, upset with you"></a><br>Rivals</td>
 <td><a href="screenshots/life_sim/180_stories.png"><img src="screenshots/thumbs/180_stories.jpg" alt="Sharing stories with Hugo by the fire, sitting side by side"></a><br>Stories by the fire</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/181_advice.png"><img src="screenshots/thumbs/181_advice.jpg" alt="Hugo asks your advice about his lonely evenings, with four answers to choose from"></a><br>Asking your advice</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

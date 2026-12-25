@@ -196,6 +196,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
+| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent) when they can |
 | `PVC_SOCGOOD` | unset | test aid: with `PVC_AUTOSOCIAL`, the act always goes well |
 | `PVC_BYFIRE` | unset | test aid: count as by a fire (COOK TOGETHER) |
 | `PVC_AUTOSAY` | off | `text` with `PVC_AUTOTALK`: type this to them after the first line, once the model is ready (`\|` between lines: the next once they answer; `:` for a space; test aid) |
@@ -1405,6 +1406,23 @@ gentle. You can still end it yourself with END IT KINDLY.
   worriers and the wise would rather not.
 - PLAY A PRANK on someone grown of their village who knows you (never family, their sweetheart or yours): jokers love it,
   the warm and the wise don't. The victim thinks a little less of the prankster, and now and then works out it was you.
+
+**Villagers bring you their lives.** Friends come over with more than things to do:
+- **Advice**: a problem (a quarrel with someone, someone they're sweet on, work wearing them down, lonely evenings) and
+  three things you could tell them (or 4: you don't know what to say). What suits them depends on their nature: a shy
+  one with a crush would rather get to know them first, a cheerful one should just say it. Two days later they tell you
+  how it went, and it really happens: friends make up or fall out further, a crush can turn into courting. "I'll come
+  by more often" only works if you do.
+- **Supper**: an invitation by day to supper at their home at seven. Say yes and go to their door between half past six
+  and ten (a reminder at half past six says where it is): the evening fades by, two hours pass, and you come home a
+  better friend, often with leftovers in your bag. Forget, and they'll tell you they waited.
+- **Birthdays**: everyone has one (the villager book shows it once you're friendly). On the day they'll tell you, a
+  present means more, and friends may invite you to a party at their home that evening (their friends are there too:
+  they think a little better of you; bring a present for more). You have a birthday too: the morning says so, and
+  friends have a little something for you.
+- **Best friend**: a very close friend (friendship 90) may ask you to be their best friend. One at a time; shown in the
+  villager book.
+- **Godparent**: when a friend's baby is born, they may ask you to be its godparent.
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
