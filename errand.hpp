@@ -121,7 +121,8 @@ struct NpcMemory {
   int lift = 0, liftKind = 0;  // how much (-40..40), and the mood it brings (kMood)
   float liftAt = -1e9f;        // when (hours since the game began: day * 24 + hour)
   int socialDay = -1, socialN = 0, socialGain = 0;  // doing things together today: how many, the friendship from them
-  int socialTimes[16] = {};    // ... and how many times each (kSoc)
+  int socialTimes[24] = {};    // ... and how many times each (kSoc)
+  int spark = 0, sparkDay = -1;  // flirting that went well: readier to walk out with you (fades kSparkFade a day; not saved)
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
@@ -177,12 +178,15 @@ static_assert(kMoodKinds == 7, "dialogue.hpp TalkInfo::mood: the same moods");
 [[maybe_unused]] static const char *kMoodName[] = {"CONTENT", "HAPPY", "IN HIGH SPIRITS", "SAD", "CROSS", "TIRED", "UNWELL"};
 [[maybe_unused]] static const char *kMoodWords[] = {"content", "happy", "in high spirits", "a little low", "cross", "tired", "unwell"};
 enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kSocAsk, kSocTease,
-       kSocHighFive, kSocCatch, kSocSing, kSocPicnic, kSocPeace, kSocRomance, kSocPart, kSocFamily, kSocKinds };
-static_assert(kSocKinds <= 16, "NpcMemory::socialTimes");
+       kSocHighFive, kSocCatch, kSocSing, kSocPicnic, kSocPeace, kSocRomance, kSocPart, kSocFamily,
+       kSocFlirt, kSocSecret, kSocGossip, kSocDeep, kSocKinds };  // (the last four: deeper talks, the menu's third page)
+static_assert(kSocKinds <= 24, "NpcMemory::socialTimes");
+constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spark: at most, lost a day, a good flirt's
 [[maybe_unused]] static const char *kSocName[] = {"CHAT A WHILE", "TELL A JOKE", "PAY A COMPLIMENT", "HUG", "DANCE",
                                                   "CHEER THEM UP", "ASK HOW THEY ARE", "TEASE",
                                                   "HIGH FIVE", "PLAY CATCH", "SING A SONG", "HAVE A PICNIC", "MAKE PEACE",
-                                                  "ASK THEM OUT", "END IT KINDLY", "START A FAMILY"};  // (kSocRomance's name changes: Village::romanceName)
+                                                  "ASK THEM OUT", "END IT KINDLY", "START A FAMILY",
+                                                  "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE"};  // (kSocRomance's name changes: Village::romanceName)
 constexpr int kSocPage = 8;  // the social menu's first page: acts 0..7; the second: the rest
 // ASK ABOUT... in the talk menu (Village::askAbout): what you can ask a villager about, 1-5
 enum { kAskFamily = 0, kAskSelf, kAskFriends, kAskYou, kAskCourting, kAskKinds };
@@ -275,9 +279,11 @@ static const int kTraitHates[10][3] = {{kSocTease, kSocCompliment, kSocTease}, {
                                        {kSocTease, kSocJoke, kSocCatch}};
 // ...in words: "I love a good dance" / "I can't abide being teased"
 static const char *kLoveWords[kSocKinds] = {"a good long chat", "a good joke", "a kind word", "a hug", "a dance", "being cheered up", "being asked how I am",
-                                            "a bit of teasing", "a high five", "a game of catch", "a song", "a picnic", "", "", "", ""};
+                                            "a bit of teasing", "a high five", "a game of catch", "a song", "a picnic", "", "", "", "",
+                                            "a little flirting", "a secret shared", "a bit of gossip", "a real heart-to-heart"};
 static const char *kHateWords[kSocKinds] = {"idle chatter", "jokes", "flattery", "being hugged", "dancing", "being jollied along", "being fussed over",
-                                            "being teased", "high fives", "ball games", "singing", "picnics", "", "", "", ""};
+                                            "being teased", "high fives", "ball games", "singing", "picnics", "", "", "", "",
+                                            "flirting", "being told secrets", "gossip", "heavy talk"};
 // How long a nature takes to forgive after you say sorry (days), and how far hurt counts with them (percent)
 static const int kForgiveDays[10] = {0, 2, 1, 0, 1, 1, 0, 0, 1, 2};
 static const int kHurtTake[10] = {70, 120, 130, 90, 100, 100, 70, 80, 90, 130};
@@ -3853,6 +3859,8 @@ struct Village {
     }
     if (act == kSocFamily) return familyCan(c, i) ? 1 : 0;
     if (act == kSocPeace) return quarrelWith(i) < 0 ? 3 : lv < 1 ? 1 : 0;
+    if (act == kSocFlirt) return ageOf(c, i) < 18.f ? 8 : sweet == i ? 0 : lv < 1 ? 1 : 0;  // (never with the young)
+    if ((act == kSocSecret || act == kSocDeep) && lv < 2) return 1;
     if (act == kSocHug && lv < 2) return 1;
     if ((act == kSocTease || act == kSocDance || act == kSocCatch || act == kSocSing || act == kSocPicnic) && lv < 1) return 1;
     if (act == kSocCheer) { const int k = mood(c, i).kind; if (k != kMoodSad && k != kMoodCross && k != kMoodUnwell && k != kMoodTired) return 2; }
@@ -3886,6 +3894,10 @@ struct Village {
                                                                   "Once a night is plenty. The valley isn't going anywhere.", "The wind's moved on for tonight! Come back when it blows.", "She's set for tonight. Come again... if you'd like."};
                            r.line = kAgain[std::clamp(c.spiritOf(i), 0, kSpirits - 1)]; r.npcExpr = kExprHappy; }
       else if (can == 3) r.line = "Make peace? With whom? I've no quarrel with anyone.";
+      else if (can == 8) { r.line = "Ha! Off with you - I'm far too young for that sort of talk."; r.npcExpr = kExprShy; }
+      else if (act == kSocFlirt) { r.line = "Oh! Er... we've barely met."; r.npcExpr = kExprShy; }
+      else if (act == kSocSecret) r.line = "A secret? I'd want to know you a good deal better first.";
+      else if (act == kSocDeep) r.line = "That's a lot to get into with someone I hardly know.";
       else if (can == 4) r.line = act == kSocSing ? "Sing? Now? Ask me of an evening, by the fire." : c.rain ? "In this weather? Another day!" : "At this hour? Ha - another time.";
       else if (can == 5) { r.line = "A picnic with nothing to eat? Bring something and I'm yours."; r.npcExpr = kExprHappy; }
       else if (act == kSocHug) r.line = lv < 1 ? "Oh! We hardly know each other yet." : "Ha - let's not get ahead of ourselves. A handshake will do for now.";
@@ -3908,7 +3920,10 @@ struct Village {
       return r.res;
     }
     // the odds: the act, then friendship, their nature, their mood, and how much you've done today
-    static const float kBase[kSocKinds] = {0.85f, 0.55f, 0.75f, 0.75f, 0.55f, 0.65f, 1.f, 0.5f, 0.85f, 0.75f, 0.6f, 0.8f, 0.5f};
+    static const float kBase[kSocKinds] = {0.85f, 0.55f, 0.75f, 0.75f, 0.55f, 0.65f, 1.f, 0.5f, 0.85f, 0.75f, 0.6f, 0.8f, 0.5f, 0.f, 0.f, 0.f,
+                                           0.5f, 0.75f, 0.6f, 0.7f};
+    int taken = -1;  // flirting with someone spoken for (married, engaged or courting: not you)
+    if (act == kSocFlirt && sweet != i) taken = partnerOf(c, i);
     float p = kBase[act] + 0.07f * lv;
     auto tb = [&](int t, float v) { if (tr == t) p += v; };
     switch (act) {
@@ -3928,6 +3943,20 @@ struct Village {
         break;
       case kSocPicnic: tb(kTraitWarm, 0.1f); tb(kTraitDreamy, 0.05f); break;
       case kSocPeace: tb(kTraitWarm, 0.2f); tb(kTraitWise, 0.2f); tb(kTraitGrumpy, -0.2f); tb(kTraitWorrier, 0.1f); break;
+      case kSocFlirt: {  // by their nature and their heart; your sweetheart loves it; someone spoken for doesn't
+        tb(kTraitCheerful, 0.15f); tb(kTraitJoker, 0.15f); tb(kTraitDreamy, 0.1f); tb(kTraitWise, -0.15f); tb(kTraitGrumpy, -0.25f); tb(kTraitPractical, -0.1f);
+        const int hk = heartOf(c, i);
+        p += hk == kHeartBold ? 0.2f : hk == kHeartFriends ? -0.3f : hk == kHeartSlow ? -0.1f : 0.f;
+        if (sweet == i) p += 0.4f;
+        else if (taken >= 0 || !canCourtYou(c, i)) p -= 0.45f;
+        if (sweet >= 0 && sweet != i) p -= 0.15f;  // (they know you're spoken for)
+        break;
+      }
+      case kSocSecret: tb(kTraitWarm, 0.15f); tb(kTraitWise, 0.1f); tb(kTraitCurious, 0.1f); tb(kTraitShy, 0.05f); tb(kTraitJoker, -0.1f); break;
+      case kSocGossip: tb(kTraitCurious, 0.3f); tb(kTraitJoker, 0.15f); tb(kTraitCheerful, 0.05f); tb(kTraitWarm, -0.3f); tb(kTraitWise, -0.35f); tb(kTraitPractical, -0.1f); break;
+      case kSocDeep: tb(kTraitDreamy, 0.25f); tb(kTraitWise, 0.25f); tb(kTraitWarm, 0.1f); tb(kTraitJoker, -0.2f); tb(kTraitPractical, -0.15f);
+        if (c.hour >= 18.f || c.hour < 1.f) p += 0.15f;  // (talk like that comes easier of an evening)
+        break;
     }
     const int love = loveAct(c, i), hate = hateAct(c, i);  // (their own tastes)
     if (act == love) p += 0.25f;
@@ -3943,9 +3972,10 @@ struct Village {
     const bool anniv = i == sweet && annivYears(c.day) && annivDone != c.day && act != hate && act != kSocTease && act != kSocPeace && !upset(i);  // (they asked for it)
     const bool laugh = laughDay == c.day && (act == kSocJoke || act == kSocTease);  // (the laughing charm: it lands)
     const bool good = anniv || laugh || float(h & 0xffffu) / 65536.f < p;
-    static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5}, kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1};
-    static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20};
-    static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6};
+    static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5, 0, 0, 0, 3, 5, 2, 6};
+    static const int kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1, 0, 0, 0, -2, -1, -2, -1};
+    static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20, 0, 0, 0, 18, 16, 10, 14};
+    static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6, 0, 0, 0, -8, -3, -4, -2};
     int df = good ? kGood[act] + (act == love) : kBad[act] - 2 * (act == hate && !invited);
     if (act == kSocAsk && m.socialTimes[act] > 0) df = 0;  // (asking twice: no more than once)
     if (df > 0) df = std::min(df, std::max(0, kSocialFriendMax - m.socialGain));
@@ -3960,13 +3990,26 @@ struct Village {
       if (size_t(other) < mem.size()) mem[size_t(other)].friendship = std::min(100, mem[size_t(other)].friendship + 3);
     }
     if (good && act == kSocPicnic && !invited && (r.food = picnicFood()) >= 0) --bag[size_t(r.food)];
+    if (good && act == kSocFlirt) { m.spark = std::min(kSparkMax, sparkOf(c, i) + kSparkGain); m.sparkDay = c.day; }
+    // gossip and secrets: about whom (someone of theirs, grown and here: the one they like best, or least)
+    int fond = -1, odds = -1, fondR = kRelFriend - 1, oddsR = 0;
+    if (act == kSocGossip || act == kSocSecret)
+      for (int j = 0; j < int(c.names.size()); ++j) {
+        if (j == i || passed(j) || young(c, j) || c.groupOf(j) != c.groupOf(i) || c.spiritOf(j) >= 0) continue;
+        if (c.fam && i < c.fam->n && j < c.fam->n && c.fam->kin(i, j) != kKinNone) continue;  // (not their own family)
+        const int rl = rel(c, i, j);
+        if (rl > fondR) { fondR = rl; fond = j; }
+        if (rl < oddsR || (atOdds(i, j) && odds < 0)) { oddsR = rl; odds = j; }
+      }
+    if (good && act == kSocGossip && odds >= 0 && size_t(odds) < mem.size() && (h >> 12) % 5u == 0u)  // (word gets round: they hear you listened)
+      mem[size_t(odds)].friendship = std::max(0, mem[size_t(odds)].friendship - 2);
     if (good) addLift(i, now, kLift[act] + (act == love ? 10 : 0), kMoodHappy);
     if (!invited) {  // what they didn't like hurts (falling out: hurtBy); what they can't abide most of all
       const int hurt = !good ? (act == hate ? 30 : act == kSocTease ? 18 : -kSting[act]) : act == hate ? 8 : 0;
       if (hurt) hurtBy(c, i, hurt, act);
     }
     if (good) {  // worth remembering: a hug or cheering up when they were low, a joke, a dance, catch, a song, a picnic, making peace
-      static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1};
+      static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1, -1, -1, -1, -1};
       const bool low = md.kind == kMoodSad || md.kind == kMoodCross || md.kind == kMoodTired || md.kind == kMoodUnwell;
       if (kMemOf[act] >= 0 && (act != kSocHug || low) && (act != kSocPeace || other >= 0))
         remember(i, kMemOf[act], c.day, act == kSocPicnic ? r.food : -1, act == kSocPeace ? other : -1);
@@ -4050,6 +4093,59 @@ struct Village {
         r.npcExpr = kExprShy; r.npcGest = kGestNod; r.playerGest = kGestPat;
         r.line = std::string("...You're right. It was a silly thing. I'll go and make it up with ") + (size_t(other) < c.names.size() ? c.names[size_t(other)] : "them") + ".";
         break;
+      case kSocFlirt:
+        r.npcExpr = shy || tr == kTraitWorrier ? kExprShy : kExprHappy; r.npcGest = shy ? kGestNone : kGestLaugh; r.playerExpr = kExprHappy;
+        r.line = sweet == i ? one({"Oh, stop it. ...No, don't stop.", "You always know what to say to me.", "Keep looking at me like that and I'll forget what I was doing."})
+               : shy ? one({"Oh! I... um. That's... thank you.", "*goes pink* You can't just say things like that!"})
+               : tr == kTraitJoker ? one({"Smooth! Did you practise that one in the mirror?", "Ha! Careful, I might start believing you."})
+               : tr == kTraitDreamy ? one({"You say the loveliest things. Say another.", "Is it warm out, or is it you?"})
+               : heartOf(c, i) == kHeartBold ? one({"Well now. I was hoping you'd notice.", "Is that so? Then why don't you sit with me a while?"})
+               : one({"Oh, you charmer. Go on with you.", "Ha! Well, I won't say I mind.", "Flattery will get you... somewhere, maybe."});
+        break;
+      case kSocSecret: {
+        r.npcExpr = kExprHappy; r.npcGest = kGestNod; r.playerGest = kGestThink;
+        char w[220];
+        if (fond >= 0 && (h >> 9) % 3u == 0u && canCourtYou(c, i) && partnerOf(c, fond) < 0)
+          snprintf(w, sizeof w, "Since we're sharing... I've a soft spot for %s. Not a word, mind. Not one!", c.names[size_t(fond)]);
+        else if (odds >= 0 && (h >> 9) % 3u == 1u)
+          snprintf(w, sizeof w, "Then here's mine: I've never been able to warm to %s. Don't ask me why. Just between us.", c.names[size_t(odds)]);
+        else {
+          const std::string mine = tr == kTraitDreamy ? std::string("I'll tell you one back: some nights I go down to the shore and talk to the stars. Out loud.")
+                                 : tr == kTraitWorrier ? std::string("Mine's silly. I'm afraid of the dark. Still. At my age.")
+                                 : tr == kTraitGrumpy ? std::string("...Fine. I sing when nobody's about. Badly. Tell anyone and you're done for.")
+                                 : tr == kTraitPractical ? std::string("I'll trust you with one: I can't swim. Never learned. There.")
+                                 : one({"That stays with me, I promise. And here's one of mine: I once ate a whole pie meant for a wedding.",
+                                        "Your secret's safe. Mine? I keep every letter I've ever had, in a box under the bed."});
+          snprintf(w, sizeof w, "%s", mine.c_str());
+        }
+        r.line = w;
+        break;
+      }
+      case kSocGossip: {
+        r.npcExpr = kExprLaugh; r.npcGest = kGestLaugh; r.playerExpr = kExprLaugh;
+        static const char *kGossipOpen[3] = {"Have you heard? ", "Don't tell anyone, but ", "Well! Between you and me, "};
+        static const char *kGossipNews[4] = {" shouted at a goose at the market. A goose!", " has been sulking for three days over a lost hat.",
+                                             " thinks nobody saw them nap at work. Everybody saw.", " tried to bake bread and set the table on fire."};
+        char w[220];
+        if (odds >= 0) snprintf(w, sizeof w, "%s", (std::string(kGossipOpen[(h >> 5) % 3u]) + c.names[size_t(odds)] + kGossipNews[(h >> 7) % 4u]).c_str());
+        else if (fond >= 0) snprintf(w, sizeof w, "Oh, the only news is good news: %s has been in the best of moods. Somebody's sweet on somebody, I'd wager!", c.names[size_t(fond)]);
+        else snprintf(w, sizeof w, "Ooh, I wish I had something juicy. It's been so quiet round here!");
+        r.line = w;
+        break;
+      }
+      case kSocDeep:
+        r.npcExpr = kExprHappy; r.npcGest = kGestThink; r.playerGest = kGestNod;
+        r.line = tr == kTraitDreamy ? "I want to see the sea beyond the sea. Just once. Do you think about where you'd go, if you could go anywhere?"
+               : tr == kTraitWise ? "The older I get, the less I need. Good people, a warm hearth. The rest is weather."
+               : tr == kTraitWorrier ? "Sometimes I worry I'll look back and wish I'd been braver. Do you ever feel that?"
+               : tr == kTraitWarm ? "What matters most? The people. It's always been the people. You're one of mine now, you know."
+               : tr == kTraitCurious ? "I want to know how everything works - the tides, the stars, people. Especially people."
+               : tr == kTraitGrumpy ? "...Since you ask. I miss how things were. But this - talking like this - this isn't so bad."
+               : tr == kTraitShy ? "I've never said this aloud... I'd like to be braver. Talking with you helps, a little."
+               : tr == kTraitPractical ? "A roof that doesn't leak and a full larder. And maybe, one day, someone to share it with."
+               : tr == kTraitJoker ? "Honestly? I joke so I don't have to think about the big things. ...Thanks for asking, though."
+               : "To be happy, I think. Not grand. Just happy, day after day. Thank you for asking me that.";
+        break;
     } else switch (act) {
       case kSocChat:
         r.npcExpr = md.kind == kMoodTired ? kExprTired : kExprNeutral; r.npcGest = kGestShrug; r.playerExpr = kExprNeutral;
@@ -4099,6 +4195,25 @@ struct Village {
         r.npcExpr = kExprCross; r.npcGest = kGestNone; r.playerExpr = kExprShy;
         r.line = tr == kTraitWorrier ? "Do you really think so? Oh dear..." : one({"That's not very nice.", "Oh, very funny. Hmph."});
         if (tr == kTraitWorrier) r.npcExpr = kExprSad;
+        break;
+      case kSocFlirt:
+        r.npcExpr = taken >= 0 ? kExprCross : kExprSurprised; r.npcGest = kGestShrug; r.playerExpr = kExprShy;
+        r.line = taken >= 0 ? std::string("I'm spoken for, you know. ") + (size_t(taken) < c.names.size() ? c.names[size_t(taken)] : "My partner") + " wouldn't like that one bit."
+               : sweet >= 0 && sweet != i ? std::string("Aren't you walking out with ") + (size_t(sweet) < c.names.size() ? c.names[size_t(sweet)] : "someone") + "? Behave."
+               : heartOf(c, i) == kHeartFriends ? "Ha - no, no. I like you, but not like that."
+               : tr == kTraitGrumpy ? "Was that supposed to work on me?" : one({"...Was that a line? Oh dear.", "Um. Let's pretend you didn't say that.", "That was a bit much, don't you think?"});
+        break;
+      case kSocSecret:
+        r.npcExpr = tr == kTraitJoker || tr == kTraitCurious ? kExprLaugh : kExprNeutral; r.npcGest = kGestShrug; r.playerExpr = kExprShy;
+        r.line = tr == kTraitJoker || tr == kTraitCurious ? "Ooh! Wait till I tell... I mean - my lips are sealed. Probably." : "Oh. Er, I'm not sure that's something I needed to know.";
+        break;
+      case kSocGossip:
+        r.npcExpr = tr == kTraitWarm || tr == kTraitWise ? kExprCross : kExprNeutral; r.npcGest = kGestNone; r.playerExpr = kExprShy;
+        r.line = tr == kTraitWarm || tr == kTraitWise ? "I don't talk about people behind their backs. I'd thank you not to either." : "I'd rather not, if it's all the same to you.";
+        break;
+      case kSocDeep:
+        r.npcExpr = kExprNeutral; r.npcGest = kGestShrug; r.playerExpr = kExprNeutral;
+        r.line = tr == kTraitJoker ? "Whoa, heavy! Let's keep it light, eh?" : one({"I'd rather not get into all that today.", "Hm. Another time, maybe. I'm not in the mood for big questions."});
         break;
     }
     if (!invited && act == hate && kHateWords[act][0]) {  // what they can't abide: they say so
@@ -4292,6 +4407,12 @@ struct Village {
     return 0;
   }
   bool smitten(const VillageCtx &c, int i) const { return size_t(i) < loveDay.size() && loveDay[size_t(i)] == c.day; }
+  // the spark from flirting with villager i, now (it fades kSparkFade a day)
+  int sparkOf(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size() || mem[size_t(i)].sparkDay < 0) return 0;
+    const NpcMemory &m = mem[size_t(i)];
+    return std::max(0, m.spark - kSparkFade * std::max(0, c.day - m.sparkDay));
+  }
   int romanceCan(const VillageCtx &c, int i) const {
     if (size_t(i) >= mem.size()) return 1;
     const NpcMemory &m = mem[size_t(i)];
@@ -4305,7 +4426,7 @@ struct Village {
     if (!canCourtYou(c, i)) return 7;
     if (heartOf(c, i) == kHeartFriends) return 11;  // (not the courting kind)
     if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
-    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0);  // (a love potion today: they're readier)
+    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0) + sparkOf(c, i);  // (a love potion today, flirting lately: they're readier)
     if (heartOf(c, i) == kHeartSlow && f >= kSweetAsk && f < kSweetAsk + 8) return 12;  // (slow to warm: not yet)
     return f < kSweetAsk ? 1 : 0;
   }
@@ -4583,11 +4704,11 @@ struct Village {
   // (jealousyOf): some not at all.
   void jealous(const VillageCtx &c, int other, int act, int by = -1) {
     if (sweet < 0 || sweet == other || size_t(sweet) >= mem.size()) return;
-    if (act != kSocCompliment && act != kSocHug && act != kSocDance) return;
+    if (act != kSocCompliment && act != kSocHug && act != kSocDance && act != kSocFlirt) return;
     NpcMemory &m = mem[size_t(sweet)];
     m.jealousOf = other; m.jealousBy = by;
     const int pct = jealousyOf(c, sweet);
-    if (pct > 0) hurtBy(c, sweet, (act == kSocCompliment ? 14 : 20) * pct / (by >= 0 ? 200 : 100), kWhyJealous);
+    if (pct > 0) hurtBy(c, sweet, (act == kSocCompliment ? 14 : act == kSocFlirt ? 24 : 20) * pct / (by >= 0 ? 200 : 100), kWhyJealous);
   }
   // How jealous villager i is, in percent: one in twelve not at all (0); else by their heart: the bold 60, the
   // slow to warm 130, the steady 100

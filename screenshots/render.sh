@@ -170,6 +170,7 @@ SHOTS=(
   "173_head|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR_SEED=3 PVC_SPIN=0.95 PVC_CHARSET=top:2,hair:6,earpoint:1,earsout:0.6,ears:1.3,headshape:-0.6,cheekfull:0.5,chinheight:-0.4,freckles:0.5"
   "174_diving|SAVE=screenshots/fixtures/dive_save.txt NOPAUSE=1 PVC_HUMAN=1 PVC_AUTODIVE=1 PVC_DUMP_FRAMES=150 PVC_CHARSET=wear_extra:punkduck_diver_scuba_rig"
   "175_wolves|PVC_GAME=0 PVC_TIME=20.6 PVC_CAM=-584,3.2,-68.5,15,-12 PVC_DUMP_FRAMES=40"
+  "176_deeper_talks|SAVE=tests/golden/deeptalk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=24 PVC_DUMP_FRAMES=90"
   "137_spirit_night|SAVE=screenshots/fixtures/lake_spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=12 PVC_DUMP_FRAMES=220"
 )
 

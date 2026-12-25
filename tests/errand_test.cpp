@@ -3303,6 +3303,48 @@ int main() {
         v.use(c); CHECK(v.bag[size_t(kItemFirewood)] == 0 && v.bag[size_t(kItemStone)] == 0); }
     }
   }
+  {  // deeper talks (stage 1): flirting (never with the young; a spark that makes them readier, fading), secrets and
+     // talks about life for good friends, gossip about someone of theirs; each by nature, and they can go wrong
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f}; c.seed = 11; c.day = 5; c.hour = 19.f;
+    c.traits = {kTraitCheerful, kTraitJoker, kTraitWarm, kTraitCurious, kTraitCheerful};
+    Village v; v.resize(5); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    SocialResult r;
+    CHECK(v.socialCan(c, 4, kSocFlirt) == 8 && v.social(c, 4, kSocFlirt, r) == 2 && !r.line.empty());  // (a child: no)
+    CHECK(v.socialCan(c, 0, kSocFlirt) == 1 && v.socialCan(c, 0, kSocSecret) == 1 && v.socialCan(c, 0, kSocDeep) == 1);  // (strangers)
+    for (int i = 0; i < 4; ++i) v.mem[size_t(i)].friendship = 60;
+    CHECK(v.socialCan(c, 0, kSocFlirt) == 0 && v.socialCan(c, 2, kSocSecret) == 0 && v.socialCan(c, 2, kSocDeep) == 0);
+    int goodF = 0, sparked = 0, goodG = 0, goodD = 0, goodS = 0;
+    for (int d = 0; d < 30; ++d) {
+      VillageCtx cd = c; cd.day = 5 + d;
+      Village w = v;
+      if (w.social(cd, 0, kSocFlirt, r) == 0) { ++goodF; sparked += w.sparkOf(cd, 0) == kSparkGain; }
+      CHECK(!r.line.empty());
+      goodG += w.social(cd, 3, kSocGossip, r) == 0; CHECK(!r.line.empty());
+      goodD += w.social(cd, 2, kSocDeep, r) == 0; CHECK(!r.line.empty());
+      goodS += w.social(cd, 2, kSocSecret, r) == 0; CHECK(!r.line.empty());
+    }
+    printf("deeper talks: flirts %d/30 (sparked %d), gossip %d/30, life %d/30, secrets %d/30\n", goodF, sparked, goodG, goodD, goodS);
+    CHECK(goodF >= 8 && goodF < 30 && sparked == goodF && goodG >= 15 && goodD >= 20 && goodS >= 18);
+    {  // the spark fades a little each day; and it makes them readier to be asked out
+      Village w = v; VillageCtx cd = c;
+      w.mem[0].spark = 14; w.mem[0].sparkDay = 5;
+      cd.day = 6; CHECK(w.sparkOf(cd, 0) == 14 - kSparkFade);
+      cd.day = 20; CHECK(w.sparkOf(cd, 0) == 0);
+      w.mem[0].friendship = Village::kSweetAsk - 10; cd.day = 5;
+      CHECK(w.romanceCan(cd, 0) == 0 || w.romanceCan(cd, 0) == 12);  // (with the spark: ready, or slow to warm)
+      w.mem[0].spark = 0; CHECK(w.romanceCan(cd, 0) == 1);
+    }
+    {  // gossip from a warm soul: they don't hold with it (worse odds than the curious)
+      int warm = 0, cur = 0;
+      for (int d = 0; d < 40; ++d) { VillageCtx cd = c; cd.day = 5 + d; Village w = v; warm += w.social(cd, 2, kSocGossip, r) == 0; cur += w.social(cd, 3, kSocGossip, r) == 0; }
+      CHECK(warm < cur);
+    }
+    {  // flirting where your sweetheart can see: it counts
+      Village w = v; w.sweet = 1; w.sweetStage = kCourting;
+      w.jealous(c, 0, kSocFlirt); CHECK(w.mem[1].jealousOf == 0 || Village::jealousyOf(c, 1) == 0);
+    }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

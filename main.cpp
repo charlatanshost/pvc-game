@@ -1415,7 +1415,8 @@ int main(int argc, char **argv) {
   int socialWho = -1;                  // who it was with (a hug or a pat: you step in close)
   float socialClose = 0.f;             // how far in (0..1, eased)
   std::vector<int> moods;              // each villager's mood (errand.hpp kMood), every half second
-  int socialPage = 0;                  // the social menu's page: 0 acts 0-7, 1 the rest (9: the other page)
+  int socialPage = 0;                  // the social menu's page: 0 acts 0-7, 1 the next 8, 2 the deeper talks (9: the next page)
+  constexpr int kSocPages = (kSocKinds + kSocPage - 1) / kSocPage;
   bool emoteMode = false;              // Z: the emote menu; 1-8 a gesture, and the villagers about answer it
   // villagers come to you (errand.hpp Village::propose): who's on the way over, and what they have in mind
   int approachWho = -1, proposeAct = -1, proposeWho = -1; float approachT = 0.f, approachCool = 30.f; std::string proposeLine;
@@ -6691,7 +6692,7 @@ int main(int argc, char **argv) {
           }
           typeBuf.clear();
         }
-        if (socialMode && giveKey == 8) { socialPage ^= 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the other page
+        if (socialMode && giveKey == 8) { socialPage = (socialPage + 1) % kSocPages; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the next page
         if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
@@ -9510,7 +9511,7 @@ int main(int argc, char **argv) {
                 lines.push_back(std::to_string(q + 1) + "  " + village.socName(sc, talkNpc, k));
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
-              lines.push_back(socialPage ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
+              lines.push_back(socialPage == kSocPages - 1 ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
             } else if (!talkReq && askMode) {  // what to ask them about, 1-5
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;

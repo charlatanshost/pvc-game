@@ -746,6 +746,19 @@ facing the fire if there's one near, and friends nearby sing along. Walk off to 
 MAKE PEACE is for someone who has fallen out with another villager (below): talk them round
 and they make it up, and both are glad of it.
 
+**Deeper talks** (9 MORE... again: the third page). Each lands by their nature, their heart and their mood, and can go wrong:
+- FLIRT (FRIENDLY and up; never with anyone under 18). The cheerful, jokers, dreamers and bold hearts enjoy it; the grumpy,
+  the wise and those who'd rather stay friends don't; your sweetheart loves it. One who's spoken for (married, engaged or
+  courting someone else) says so, and if you have a sweetheart they take it worse. A good flirt leaves a spark: for a few days
+  they're readier to walk out with you (it adds to their friendship when you ASK THEM OUT, fading a little each day). Your
+  sweetheart can see you flirt with someone else, or hear of it, as with a hug or a dance (more jealous than for a compliment).
+- SHARE A SECRET (a FRIEND). They keep it and tell you one back: their own (by nature), sometimes who they have a soft spot
+  for, or who they can't warm to. Jokers and the curious may not keep it so well.
+- SWAP GOSSIP. They tell you the talk about someone of their village (one they don't get on with, or a happy bit of news).
+  The curious and jokers love it; the warm and the wise won't have it. Now and then word gets round, and the one you
+  gossiped about thinks a little less of you.
+- TALK ABOUT LIFE (a FRIEND). Their hopes and fears, by their nature; easier of an evening, and the most friendship of any talk.
+
 **They come to you.** Now and then (every few game hours at most) a villager who knows you
 and is free walks over and asks: a chat, a joke (they tell it), a high five on a good day,
 a game of catch, a picnic around midday (their food), a song by the fire of an evening, a
