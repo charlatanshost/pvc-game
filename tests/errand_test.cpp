@@ -3382,6 +3382,44 @@ int main() {
       CHECK(w.dateRomantic(c, 2) && w.dateEnd(c, 2, kDateStars, 8, l) == 0 && w.sparkOf(c, 2) == 0); }
     printf("dates: a joker on a dance: silly %d, quiet %d (30 nights)\n", funny, quiet);
   }
+  {  // romance (stage 3): only with your sweetheart; hours; the night waits for a home, and for slow hearts the wedding
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f}; c.seed = 11; c.day = 10; c.hour = 21.f;
+    c.traits = {kTraitCheerful, kTraitJoker, kTraitShy, kTraitCurious, kTraitCheerful};
+    Village v; v.resize(5); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 4; ++i) v.mem[size_t(i)].friendship = 92;
+    SocialResult r;
+    for (int a = kSocHands; a <= kSocNight; ++a) CHECK(v.socialCan(c, 0, a) == 9 && v.social(c, 0, a, r) == 2);  // (not your sweetheart)
+    v.sweet = 0; v.sweetStage = kCourting; v.sweetDay = 9;
+    CHECK(v.socialCan(c, 0, kSocKiss) == 0 && v.socialCan(c, 0, kSocCuddle) == 0 && v.socialCan(c, 0, kSocSlow) == 0 && v.socialCan(c, 0, kSocHands) == 0);
+    CHECK(v.intimateCan(c, 0, kSocNight) == 3);                  // (no home)
+    c.home = true; CHECK(v.intimateCan(c, 0, kSocNight) == 10);  // (a day into courting)
+    v.sweetDay = 2; const bool slow = Village::heartOf(c, 0) == kHeartSlow;
+    CHECK(v.intimateCan(c, 0, kSocNight) == (slow ? 10 : 0));
+    v.sweetStage = kMarried; CHECK(v.intimateCan(c, 0, kSocNight) == 0);
+    { VillageCtx cd = c; cd.hour = 12.f; CHECK(v.intimateCan(cd, 0, kSocNight) == 4 && v.intimateCan(cd, 0, kSocHands) == 0); cd.hour = 23.5f; CHECK(v.intimateCan(cd, 0, kSocHands) == 4 && v.intimateCan(cd, 0, kSocNight) == 0); }
+    { Village w = v; w.mem[0].upsetDay = c.day; w.mem[0].hurt = 40; CHECK(w.intimateCan(c, 0, kSocKiss) == 6); }
+    // the first kiss: remembered; friendship once a day per act
+    { Village w = v; const int f0 = w.mem[0].friendship;
+      CHECK(!w.memoryOf(0, kMemKiss) && w.social(c, 0, kSocKiss, r) == 0 && !r.line.empty() && r.npcGest == kGestKiss && w.memoryOf(0, kMemKiss));
+      const int f1 = w.mem[0].friendship; CHECK(f1 >= f0 && f1 <= f0 + 2);
+      CHECK(w.social(c, 0, kSocKiss, r) == 0 && w.mem[0].friendship == f1);
+      for (int a = kSocHands; a <= kSocNight; ++a) { CHECK(w.social(c, 0, a, r) == 0 && !r.line.empty()); } }
+    // a slow heart, courting: no night till the wedding (or engaged)
+    { Village w = v; w.sweet = 2; w.sweetStage = kEngaged;
+      CHECK(w.intimateCan(c, 2, kSocNight) == (Village::heartOf(c, 2) == kHeartSlow ? 10 : 0)); }
+    // what they come over with: one of the romance acts or a hug, never the night by day
+    int seen[kSocKinds] = {};
+    for (int d = 0; d < 40; ++d)
+      for (float hr : {10.f, 19.f, 22.f}) {
+        VillageCtx cd = c; cd.day = 10 + d; cd.hour = hr; std::string l;
+        const int a = v.sweetPropose(cd, 0, false, l);
+        CHECK(a == kSocHug || socIntimate(a)); CHECK(!l.empty()); CHECK(!(a == kSocNight && hr < 20.f));
+        ++seen[a];
+      }
+    CHECK(seen[kSocKiss] > 0 && seen[kSocHands] > 0 && seen[kSocCuddle] > 0);
+    printf("romance: sweetheart comes with hug %d, hands %d, kiss %d, cuddle %d, slow dance %d, night %d (120)\n", seen[kSocHug], seen[kSocHands], seen[kSocKiss], seen[kSocCuddle], seen[kSocSlow], seen[kSocNight]);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

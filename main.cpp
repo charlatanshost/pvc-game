@@ -1113,6 +1113,8 @@ int main(int argc, char **argv) {
   // setCompanion) till you send them home, go into your house, or it's getting dark (19:30);
   // now and then a word about where you are, and sometimes something they found for you
   int walkWho = -1; float walkT = 0.f, walkSayT = 0.f, walkFindT = 0.f; uint32_t walkPois = 0; uint64_t walkMet = 0; int walkLine = 0;
+  bool walkHands = false;      // the walk is hand in hand (your sweetheart: HOLD HANDS), close beside you, till 11 pm
+  float nightT = -1.f; int nightWho = -1; bool nightDone = false;  // SPEND THE NIGHT: the fade to black (s), then morning
   int walkEnd = 0;             // 1: sent home (talk choice 6), said already
   // a date or outing (errand.hpp kDate*): the place menu, then going (1: they walk with you to dateSpot),
   // a moment's choice (2), their reaction to it (3); dateScore sums the moments
@@ -3747,10 +3749,13 @@ int main(int argc, char **argv) {
       if (k == kSocPart && village.sweet != w) continue;
       if (k == kSocFamily && (village.sweet != w || village.sweetStage != kMarried)) continue;
       if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
+      if (socIntimate(k) && village.sweet != w) continue;  // (romance: your sweetheart's)
+      if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
       v.push_back(k);
     }
     return v;
   };
+  auto socLast = [&](int w) { int p = kSocPages - 1; while (p > 0 && shownActs(w, p).empty()) --p; return p; };  // (the last page with something on it)
   auto loadGame = [&](bool quiet) {
     SaveData d;
     if (!readSave(d, savePath)) { if (!quiet) say("NO SAVED GAME"); return false; }
@@ -5105,6 +5110,10 @@ int main(int argc, char **argv) {
         V3 d = together.spot - g.pos; d.y = 0.f;
         charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
       }
+      if (together.act == kSocCuddle && !customizing && crowd) {  // a cuddle: sitting side by side, facing the same way
+        V3 d = together.face - g.pos; d.y = 0.f;
+        charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
+      }
       if (animPaused) charAnim.sitAmt = charAnim.sit ? 1.f : 0.f;  // (paused test views: seated at once)
       playerReactT = std::fmax(playerReactT - dt, 0.f);
       charAnim.expr = playerReactT > 0.f ? playerExpr : kExprNeutral;
@@ -5183,17 +5192,17 @@ int main(int argc, char **argv) {
       }
       {  // doing something with a villager: facing them; a hug or a pat on the shoulder: a step in close
         const bool with = playerReactT > 0.f && socialWho >= 0 && crowd && socialWho < crowd->count() && !customizing && charAnim.sitAmt <= 0.f;
-        const bool close = with && (playerGest == kGestHug || playerGest == kGestPat || playerGest == kGestHighFive);
+        const bool close = with && (playerGest == kGestHug || playerGest == kGestPat || playerGest == kGestHighFive || playerGest == kGestKiss || playerGest == kGestSlow);
         socialClose = animPaused ? (close ? 1.f : 0.f) : socialClose + ((close ? 1.f : 0.f) - socialClose) * std::fmin(1.f, dt * 4.f);
         if (with || socialClose > 0.001f) {
           const V3 np = crowd->body(std::max(socialWho, 0)).pos;
           V3 d = drawAt - np; d.y = 0.f;
           if (len(d) > 1e-3f) {
             d = norm(d);
-            const float want = playerGest == kGestHug ? 0.42f : playerGest == kGestHighFive ? 0.78f : 0.6f, a = socialClose * socialClose * (3.f - 2.f * socialClose);
+            const float want = playerGest == kGestHug ? 0.42f : playerGest == kGestKiss || playerGest == kGestSlow ? 0.4f : playerGest == kGestHighFive ? 0.78f : 0.6f, a = socialClose * socialClose * (3.f - 2.f * socialClose);
             const V3 to = np + d * want;
             drawAt = drawAt + (V3{to.x, drawAt.y, to.z} - drawAt) * a;
-            if (with && together.act == kSocSing) { const V3 f = together.face - drawAt; drawYaw = std::atan2(f.x, f.z); charAnim.yaw = drawYaw; }  // (singing: side by side)
+            if (with && (together.act == kSocSing || together.act == kSocCuddle)) { const V3 f = together.face - drawAt; drawYaw = std::atan2(f.x, f.z); charAnim.yaw = drawYaw; }  // (singing: side by side)
             else if (with) { drawYaw = std::atan2(-d.x, -d.z); charAnim.yaw = drawYaw; }
           }
         }
@@ -6610,7 +6619,11 @@ int main(int argc, char **argv) {
             if (together.spirit >= 0) {  // a spirit's own thing: they stay where they are; you sit down facing them
               together.spot = crowd->brain(w).spiritAt; together.ready = true; together.said = 1;
             } else if (act == kSocCatch) together.spot = ground(me + d * (village.gear & kGearRacket ? 5.f : 2.6f));  // (tennis: further apart)
-            else if (act == kSocPicnic) {  // on a blanket, facing each other across it
+            else if (act == kSocSlow) together.spot = ground(me + d * 0.5f);  // (a slow dance: close, facing you)
+            else if (act == kSocCuddle) {  // side by side on the grass, at your right, both facing the camera
+              const V3 f = V3{-std::sin(cam.yaw), 0.f, -std::cos(cam.yaw)}, right{f.z, 0.f, -f.x};
+              together.face = me + f * 4.f; together.spot = ground(me + right * 0.5f);
+            } else if (act == kSocPicnic) {  // on a blanket, facing each other across it
               together.spot = ground(me + d * 1.9f);
               together.rug = ground(me + d * 0.95f); together.rugYaw = std::atan2(-d.z, d.x);
             } else {  // a song: side by side, facing the fire if there's one near, else you (the camera)
@@ -6622,7 +6635,7 @@ int main(int argc, char **argv) {
               if (dot(side, d) < 0.f) side = side * -1.f;
               together.spot = ground(me + side * 0.85f);
             }
-            if (together.spirit < 0) crowd->setActivity(w, true, together.spot, act == kSocSing ? together.spot + (together.face - me) : me, act == kSocPicnic);
+            if (together.spirit < 0) crowd->setActivity(w, true, together.spot, act == kSocSing || act == kSocCuddle ? together.spot + (together.face - me) : me, act == kSocPicnic || act == kSocCuddle);
             crowd->react(w, r.npcExpr, r.npcGest, dur + 30.f);  // (held until it's over)
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = dur + 30.f; socialWho = w;
             if (act == kSocSing && crowd->playerEmote(kGestSing, me, festive) > 0) say("OTHERS JOIN IN THE SONG", 2.5f);
@@ -6633,7 +6646,19 @@ int main(int argc, char **argv) {
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = secs(r.playerGest); socialWho = w;
             if (r.res == 0 && act == kSocDance) crowd->playerEmote(kGestDance, me, festive);  // (the others clap, or join in)
           }
-          if (act == kSocRomance && r.res == 0 && village.sweet == w)  // you're walking out together, or engaged
+          if (act == kSocHands && r.res == 0) {  // hand in hand: a walk, close beside you
+            if (walkWho != w) {
+              crowd->setPlayerHeading(V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)}, true);
+              crowd->setCompanion(w, true);
+              if (crowd->companion(w)) { walkWho = w; walkT = 0.f; walkSayT = 25.f; walkFindT = 45.f; walkPois = 0; walkMet = 0; walkLine = day; }
+            }
+            if (walkWho == w) { walkHands = true; crowd->setCompanionGap(w, 0.56f); say(caps(std::string("HAND IN HAND WITH ") + crowd->name(w)), 3.f); }
+            playerReactT = 0.f; socialWho = -1; talkT = 3.f;  // (their word, then off you go)
+          }
+          if (act == kSocNight && r.res == 0) { nightT = 0.f; nightWho = w; nightDone = false; talkT = 3.f; }
+          if (act == kSocKiss && r.res == 0 && village.memoryOf(w, kMemKiss) && village.memoryOf(w, kMemKiss)->day == day && village.memoryOf(w, kMemKiss)->n == 1)
+            say(caps(std::string("YOUR FIRST KISS WITH ") + crowd->name(w)), 3.5f);
+          else if (act == kSocRomance && r.res == 0 && village.sweet == w)  // you're walking out together, or engaged
             say(caps(st0 < 0 ? "YOU AND " + std::string(crowd->name(w)) + " ARE SWEETHEARTS"
                      : st0 == kCourting ? "ENGAGED! THE WEDDING IS IN " + std::to_string(village.sweetWed - day) + " DAYS, AT 3 ON THE GREEN"
                      : std::string(crowd->name(w)) + " BLUSHES"), 4.f);
@@ -6789,7 +6814,7 @@ int main(int argc, char **argv) {
           }
           typeBuf.clear();
         }
-        if (socialMode && giveKey == 8) { socialPage = (socialPage + 1) % kSocPages; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the next page
+        if (socialMode && giveKey == 8) { socialPage = socialPage >= socLast(talkNpc) ? 0 : socialPage + 1; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // 9: the next page
         if (socialMode && giveKey >= 0 && !talkReq) {  // doing something together: how it goes, and both of you react
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
@@ -6923,6 +6948,7 @@ int main(int argc, char **argv) {
             const char *nm = crowd->name(w);
             if (!walked) say(caps(together.spirit >= 0 ? std::string(kSpiritActDone[together.spirit]) + nm
                                   : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "A GOOD GAME OF TENNIS WITH " : "A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
+                                  : together.act == kSocCuddle ? std::string("A CUDDLE WITH ") + nm : together.act == kSocSlow ? std::string("A SLOW DANCE WITH ") + nm
                                   : std::string("YOU SANG TOGETHER WITH ") + nm), 3.f);
             if (talkLog && walked) printf("together: moved %.2f m, hidden %d\n", len(mv), int(crowd->body(w).hidden));
             if (talkLog) printf("together: %s with %s %s after %.1f s\n", village.socName(soc, w, together.act), nm, walked ? "stopped" : "done", together.t);
@@ -7719,7 +7745,7 @@ int main(int argc, char **argv) {
           std::string bye;
           if (walkEnd) bye = "-";
           else if (!crowd->companion(walkWho)) bye = "-";
-          else if (hour >= 19.5f || hour < 6.f) bye = "IT'S GETTING DARK - I'LL HEAD HOME. THANK YOU FOR THE WALK!";
+          else if (hour >= (walkHands ? 23.f : 19.5f) || hour < 6.f) bye = walkHands ? "IT'S LATE, LOVE - I'D BETTER GET SOME SLEEP." : "IT'S GETTING DARK - I'LL HEAD HOME. THANK YOU FOR THE WALK!";
           else if (inHome) bye = "I'LL LEAVE YOU AT YOUR DOOR. THANK YOU FOR THE WALK - LET'S GO AGAIN SOON.";
           else if (village.ailing(walkWho)) bye = "I DON'T FEEL SO WELL. I'D BETTER GO HOME.";
           if (!bye.empty()) {
@@ -7732,9 +7758,17 @@ int main(int argc, char **argv) {
             if (bye != "-") say(std::string(crowd->name(w)) + ": " + bye, 4.5f);
             for (char &ch : toast) ch = char(std::toupper((unsigned char)ch));
             if (talkLog) printf("walk: %s goes home after %.0f s%s\n", crowd->name(w), walkT, counts ? " (friendship up)" : "");
-            walkWho = -1; walkEnd = 0;
+            walkWho = -1; walkEnd = 0; walkHands = false;
           } else {
             walkT += ndt;
+            if (walkHands) {  // hand in hand: your hand and theirs, the sides you're on (once they're beside you)
+              const V3 fp0 = crowd->body(walkWho).pos;
+              const bool rgt = crowd->companionRight(walkWho), near = len(V3{fp0.x - me.x, 0.f, fp0.z - me.z}) < 1.2f && talkNpc != walkWho;
+              if (near) {
+                playerGest = rgt ? kGestHoldR : kGestHoldL; playerExpr = kExprHappy; playerReactT = std::max(playerReactT, 0.3f); socialWho = -1;
+                crowd->react(walkWho, kExprHappy, rgt ? kGestHoldL : kGestHoldR, 0.3f);
+              }
+            }
             const bool chatting = talkNpc == walkWho;
             const V3 fp = crowd->body(walkWho).pos;
             const bool close = len(V3{fp.x - me.x, 0.f, fp.z - me.z}) < 6.f;
@@ -7819,6 +7853,21 @@ int main(int argc, char **argv) {
             dateStage = 2; dateK = 0; dateT = 0.f;
             if (talkLog) printf("date: at %s with %s\n", kDateWhere[datePlace], crowd->name(w));
           }
+        }
+        if (nightT >= 0.f) {  // the night together: their word, a fade to black, morning (then the fade lifts)
+          nightT += dt;
+          if (nightT >= 3.f && !nightDone) {
+            nightDone = true;
+            if (hour >= 12.f) ++day;
+            hour = village.pieceCount(kPieceClock) > 0 ? float(village.wakeHour) : 7.f; resetAccum = resetHistory = true;
+            if (homeIdx >= 0 && village.homeOwned()) { warp = true; warpTo = homeDoor + homeOut * 1.5f; warpTo.y = terrain ? terrain->heightAt(warpTo.x, warpTo.z) + 0.05f : homeDoor.y; }
+            if (walkWho >= 0) walkEnd = 1;
+            talkNpc = -1; talkT = 0.f; socialMode = false;
+            const bool saved = saveOn && saveGame();
+            say(caps(std::string("THE NEXT MORNING") + (saved ? " - GAME SAVED" : "")), 3.5f);
+            if (talkLog) printf("night: with %s; morning, day %d hour %.1f%s\n", nightWho >= 0 ? crowd->name(nightWho) : "?", day, hour, saved ? " (saved)" : "");
+          }
+          if (nightT > 6.5f) { nightT = -1.f; nightWho = -1; }
         }
         {  // test aid: PVC_WALK=n villager n is out walking with you (beside you at once; also with the clock paused)
           static bool walkDone = false;
@@ -9363,7 +9412,7 @@ int main(int argc, char **argv) {
             lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
             lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
           } else if (talkNpc < 0 && together.act >= 0) {  // a game of catch, a picnic, a song: how long, and how to stop
-            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : std::string("SINGING WITH ")) +
+            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : together.act == kSocCuddle ? std::string("CUDDLING WITH ") : together.act == kSocSlow ? std::string("SLOW DANCING WITH ") : std::string("SINGING WITH ")) +
                             crowd->name(together.who) + "    WALK OFF TO STOP";
             for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(h); col = 0xffe0a0;
@@ -9659,7 +9708,7 @@ int main(int argc, char **argv) {
                 lines.push_back(std::to_string(q + 1) + "  " + village.socName(sc, talkNpc, k));
                 cols.push_back(village.socialCan(sc, talkNpc, k) ? 0x8a8a8a : 0xc8ffe0);
               }
-              lines.push_back(socialPage == kSocPages - 1 ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
+              lines.push_back(socialPage >= socLast(talkNpc) ? "9  BACK..." : "9  MORE..."); cols.push_back(0xc8ffe0);
             } else if (!talkReq && askMode) {  // what to ask them about, 1-5
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
@@ -9845,6 +9894,11 @@ int main(int argc, char **argv) {
           const float fr = std::fmin(chopSpot >= 0 ? chopT / kChopTime : lendT / kLendTime, 1.f);
           L.round(bx + 6 * u, by + 13 * u, tw, 4 * u, 2 * u, 0x2a303c, 0x343c4a);
           L.round(bx + 6 * u, by + 13 * u, std::max(4 * u, int(float(tw) * fr)), 4 * u, 2 * u, 0xa8f088, 0x6cc050);
+        }
+        if (nightT >= 1.5f) {  // the night together: black, a line, then the morning
+          const float a = nightT < 3.f ? (nightT - 1.5f) / 1.5f : nightT < 5.f ? 1.f : std::max(0.f, 1.f - (nightT - 5.f) / 1.5f);
+          L.rect(0, 0, W, H, 0x000000, int(255.f * a));
+          if (nightT > 2.2f && nightT < 5.f) { const char *t = "..."; L.bold(W / 2 - UiList::textWidth(t, u, 1) / 2, H / 2 - 5 * u, u, t, 0xc8c0d8); }
         }
         if (toastT > 0.f && !toast.empty()) {
           std::string ts = sent(toast), ts2;

@@ -998,6 +998,27 @@ inline void buildCharacter(const CharacterParams &cpIn, const CharacterAnim &an,
         bow += 0.55f * e * gw; nod += 0.2f * e * gw;
         break;
       }
+      case kGestKiss:  // hands on their upper arms, leaning in, the head tipped forward
+        for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.2f : -0.2f), -0.08f, 0.37f); gPole[k] = {k ? 1.f : -1.f, -0.8f, 0.f}; }
+        both(0.35f); bow += 0.1f * gw; nod += 0.22f * gw;
+        break;
+      case kGestCuddle:  // sitting close: the right arm round the shoulders of someone at your right, the left hand in the lap
+        gG[1] = P(0.4f, -0.08f, -0.1f); gPole[1] = {0.5f, -0.6f, -0.8f};
+        gG[0] = P(0.05f, -0.5f, 0.24f); gPole[0] = {-1.f, -1.f, 0.f};
+        both(0.3f); nod += 0.12f * gw; bow += 0.04f * gw;
+        break;
+      case kGestSlow: {  // a slow dance, close: the left hand at their waist, the right on their shoulder; a gentle sway
+        const float sw = std::sin(T * 1.6f);
+        gG[0] = P(-0.13f, -0.36f + 0.01f * sw, 0.34f); gPole[0] = {-1.f, -1.f, 0.f};
+        gG[1] = P(0.15f, 0.04f, 0.34f); gPole[1] = {1.f, -0.6f, 0.f};
+        both(0.3f); bow += (0.06f + 0.03f * sw) * gw; nod += 0.1f * gw;
+        break;
+      }
+      case kGestHoldL: case kGestHoldR: {  // a hand held by someone walking beside you: low, out to that side
+        const int k = an.gestKind == kGestHoldR ? 1 : 0;
+        gG[k] = P(k ? 0.33f : -0.33f, -0.5f, 0.06f); gPole[k] = {k ? 1.f : -1.f, -0.4f, -0.6f}; gW[k] = gw; gCurl[k] = 0.55f;
+        break;
+      }
       case kGestHug:  // both arms round someone just in front
         for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.09f : -0.09f), -0.16f, 0.4f); gPole[k] = {k ? 1.f : -1.f, -0.3f, 0.f}; }
         both(0.5f); nod += 0.08f * gw;

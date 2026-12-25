@@ -151,7 +151,7 @@ struct NpcBrain {
   V3 guestWay[8], guestSeat; int guestK = 0, guestN = 0; float guestYaw = 0.f, guestSeatH = 0.49f;
   // out for a walk with the player (setCompanion): a spot beside and a little behind them,
   // walked to (jogging, to keep up) whenever the player has moved on from it
-  bool companion = false, compRight = false; float compStuck = 0.f;
+  bool companion = false, compRight = false; float compStuck = 0.f, compGap = 1.3f;  // (gap: how far beside you; hand in hand, close)
   // work (setJob): a few spots to work at in turn during working hours, each with a point to face
   int work = kWorkNone;       // the pose at work (character.hpp)
   float workFrom = 0.f, workTo = 0.f;
@@ -740,11 +740,14 @@ class NpcCrowd {
         cmdHost_[i] = NpcCmd{p, kNpcAppear, p + f * 3.f, 1, b.walkSpeed, b.serial, {0, 0}};
       }
     } else if (!on && b.companion) {
-      b.companion = false; b.wait = 1.f + npcRand(b.rng);
+      b.companion = false; b.wait = 1.f + npcRand(b.rng); b.compGap = 1.3f;
       setTarget(b, host_[i].pos, false);
     }
   }
   bool companion(int i) const { return i >= 0 && i < n_ && brains_[i].companion; }
+  // hand in hand (close beside you, level with you) or a walk's arm's length; which side of you they're on
+  void setCompanionGap(int i, float gap) { if (i >= 0 && i < n_) brains_[i].compGap = gap; }
+  bool companionRight(int i) const { return i >= 0 && i < n_ && brains_[i].compRight; }
   // Where the player is heading (unit, horizontal; set each frame while someone walks with them).
   // speed: theirs (m/s); ashore: false while they're in the water (a companion waits on the shore).
   void setPlayerHeading(V3 fwd, bool moving, float speed = 0.f, bool ashore = true) {
@@ -1633,7 +1636,7 @@ class NpcCrowd {
     NpcCmd &c = cmdHost_[i];
     const V3 f = playerFwd_, right{f.z, 0.f, -f.x};  // (camera convention: forward (sin y, cos y), right (cos y, -sin y))
     const bool useRight = b.compRight;
-    auto spotAt = [&](float side) { V3 p = player + right * (side * 1.3f) - f * 0.5f; p.y = groundAt(p.x, p.z, player.y); return p; };
+    auto spotAt = [&](float side) { V3 p = player + right * (side * b.compGap) - f * (b.compGap < 1.f ? 0.f : 0.5f); p.y = groundAt(p.x, p.z, player.y); return p; };
     const float side = useRight ? 1.f : -1.f;
     V3 toP = player - s.pos; toP.y = 0.f;
     const float pd = len(toP);

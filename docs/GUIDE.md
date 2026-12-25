@@ -1357,6 +1357,21 @@ don't send you on errands, have jobs or call on you. From 13 they talk like anyo
 they stop growing at 18; then they're grown, and can take up work someone has handed on. A couple has three children at most, two years apart at least, and the
 island has room for 64 people (the nearest 28 are drawn at once).
 
+**Romance with your sweetheart.** Once you're courting, the social menu has these for your
+sweetheart only (the third and fourth pages):
+- HOLD HANDS (7 am to 11 pm): a walk hand in hand, close beside you, till 11 pm (a walk with a friend ends at dusk).
+  Send them home with 6 as for a walk.
+- KISS. The first is remembered ("Do you remember our first kiss?").
+- CUDDLE: you sit together on the grass, your arm round their shoulders, for a while. Walk off to stop.
+- SLOW DANCE: close, swaying, for a while (no music needed). Walk off to stop.
+- SPEND THE NIGHT (8 pm to 2 am): the screen fades to black, then it's the next morning (and the game saves); with a home
+  you own you wake at your door. It needs a house that can be yours. While courting, they want to be close (friendship 90)
+  and a few days in; slow hearts would rather wait until you're married.
+
+Each brings a little friendship the first time in a day and lifts their mood. Upset or cross, they'll say not now. Your
+sweetheart also comes to you with these, by heart: bold hearts more often with a kiss (and late at night, the night),
+slow hearts mostly with a hug or a hand to hold.
+
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
 ask again for a season). Yes, and a baby arrives 5 days later. Type a name for them, then Enter

@@ -256,6 +256,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/176_deeper_talks.png"><img src="screenshots/thumbs/176_deeper_talks.jpg" alt="The talk menu's third page with a friend: flirt, share a secret, swap gossip, talk about life"></a><br>Deeper talks</td>
 <td><a href="screenshots/life_sim/177_date.png"><img src="screenshots/thumbs/177_date.jpg" alt="A moonlit walk by the lake: the first moment of a date and its three choices"></a><br>Dates</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/178_romance.png"><img src="screenshots/thumbs/178_romance.jpg" alt="A cuddle on the grass with your sweetheart at night, your arm round their shoulders"></a><br>Romance</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
