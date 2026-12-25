@@ -9,7 +9,8 @@
 enum { kExprNeutral = 0, kExprHappy, kExprLaugh, kExprSad, kExprCross, kExprSurprised, kExprTired, kExprShy, kNumExpr };
 enum { kGestNone = 0, kGestWave, kGestCheer, kGestBow, kGestHug, kGestDance, kGestShrug, kGestLaugh, kGestClap, kGestPat,
        kGestNod, kGestThink, kGestHighFive, kGestCatch, kGestSing, kGestEat, kGestArgue, kGestBeckon,
-       kGestKiss, kGestCuddle, kGestSlow, kGestHoldL, kGestHoldR, kGestShove, kNumGest };  // (romance: a kiss, an arm round them, a slow dance, a hand held to the left or right)
+       kGestKiss, kGestCuddle, kGestSlow, kGestHoldL, kGestHoldR, kGestShove,
+       kGestStir, kGestSpar, kGestTell, kNumGest };  // (stirring a pot, sparring with fists up, telling a story with a hand)  // (romance: a kiss, an arm round them, a slow dance, a hand held to the left or right)
 // A game of catch (kGestCatch): one throw each per kCatchCycle seconds of gestT. Each tosses underarm
 // from their right hand over the first kCatchToss s, the ball flies kCatchFly s, and the other's
 // time runs kCatchCycle / 2 behind (main.cpp sets both, and draws the ball between the hands).

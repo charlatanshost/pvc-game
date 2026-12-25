@@ -1428,7 +1428,7 @@ int main(int argc, char **argv) {
   bool proposing = false;              // talking: their suggestion, 1 yes, 2 no thanks
   std::vector<float> proposeAt;        // per villager: when they last came over (game hours since the start)
   // something together that takes a while (catch, a picnic, a song: errand.hpp socialSecs). ready: they're in place.
-  struct Together { int act = -1, who = -1, spirit = -1, said = 0; float t = 0.f, dur = 0.f, wait = 0.f; bool ready = false; V3 from{}, spot{}, rug{}, face{}; float rugYaw = 0.f; };  // (spirit: a spirit's own thing, kSpiritAct; said: how many of its lines so far)
+  struct Together { int act = -1, who = -1, spirit = -1, said = 0, won = -1; float t = 0.f, dur = 0.f, wait = 0.f; bool ready = false; V3 from{}, spot{}, rug{}, face{}; float rugYaw = 0.f; };  // (spirit: a spirit's own thing, kSpiritAct; said: how many of its lines so far)
   Together together;
   V3 handW[2]{};                       // your palms in the world, last frame (the ball)
   V3 ballP{}, ballFrom{}; int ballLeg = -1;  // the ball: where, where its flight began, which leg of the throw
@@ -1677,8 +1677,10 @@ int main(int argc, char **argv) {
     }
   };
   auto charmList = [&]() { std::vector<int> v; for (int k = 0; k < kPotionCount; ++k) if (village.brewKnown(k) || village.have(potionItem(k)) > 0) v.push_back(k); return v; };
+  bool ctxByFire = false, ctxByGarden = false;  // you're by a fire or your stove; by your garden (set each frame)
   auto villageCtx = [&]() {
     VillageCtx c;
+    c.byFire = ctxByFire; c.byGarden = ctxByGarden;
     if (crowd) for (int i = 0; i < crowd->count(); ++i) { c.names.push_back(crowd->name(i)); c.ages.push_back(crowd->age(i)); }
     for (auto &p : pois) c.pois.push_back(titleCase(p.name));
     if (crowd) {  // the villages: who lives in which, their names, and which your house is in
@@ -2136,7 +2138,7 @@ int main(int argc, char **argv) {
     for (const V3 &f : fires) if (std::hypot(at.x - f.x, at.z - f.z) < 90.f) push(f.x, f.y - 0.02f, f.z, 0.4f, 13, -2);  // the cooking fires
     if (wedAt.y > -1e8f) push(wedAt.x, wedAt.y, wedAt.z, wedYaw, kPieceShape[kPieceArbor], -4);  // a wedding today: the arbor on the green
     if (together.act == kSocCatch) push(ballP.x, ballP.y - 0.055f * kItemScale, ballP.z, 0.f, 46, -5);  // the ball in play
-    if (together.act == kSocPicnic && together.spirit < 0) push(together.rug.x, together.rug.y + 0.005f, together.rug.z, together.rugYaw, 32, -3);  // the picnic blanket
+    if ((together.act == kSocPicnic || together.act == kSocGame) && together.spirit < 0) push(together.rug.x, together.rug.y + 0.005f, together.rug.z, together.rugYaw, 32, -3);  // the picnic blanket
     if (homeIdx >= 0 && village.homeOwned() && std::hypot(at.x - furn[0].p.x, at.z - furn[0].p.z) < 60.f) {
       int bits = 0;  // what's on the shelf (scene.hpp shape 21)
       for (int k = 1; k < kCraftCount; ++k) bits |= village.onShow[k] ? 1 << k : 0;
@@ -3751,6 +3753,7 @@ int main(int argc, char **argv) {
       if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
       if (socIntimate(k) && village.sweet != w) continue;  // (romance: your sweetheart's)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
+      if (k >= kSocGame && crowd && crowd->spirit(w)) continue;  // (a spirit has its own things to do)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
       v.push_back(k);
     }
@@ -5115,6 +5118,14 @@ int main(int argc, char **argv) {
         V3 d = together.spot - g.pos; d.y = 0.f;
         charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
       }
+      if (together.act == kSocGame && !customizing && crowd) {  // a board game: sitting across the rug from them
+        V3 d = together.spot - g.pos; d.y = 0.f;
+        charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
+      }
+      if (together.act == kSocStories && !customizing && crowd) {  // stories: sitting side by side, facing the fire
+        V3 d = together.face - g.pos; d.y = 0.f;
+        charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
+      }
       if (together.act == kSocCuddle && !customizing && crowd) {  // a cuddle: sitting side by side, facing the same way
         V3 d = together.face - g.pos; d.y = 0.f;
         charAnim.sit = true; charAnim.seatH = 0.02f; sitAt = g.pos; sitYaw = std::atan2(d.x, d.z);
@@ -5207,7 +5218,7 @@ int main(int argc, char **argv) {
             const float want = playerGest == kGestHug ? 0.42f : playerGest == kGestKiss || playerGest == kGestSlow ? 0.4f : playerGest == kGestHighFive ? 0.78f : 0.6f, a = socialClose * socialClose * (3.f - 2.f * socialClose);
             const V3 to = np + d * want;
             drawAt = drawAt + (V3{to.x, drawAt.y, to.z} - drawAt) * a;
-            if (with && (together.act == kSocSing || together.act == kSocCuddle)) { const V3 f = together.face - drawAt; drawYaw = std::atan2(f.x, f.z); charAnim.yaw = drawYaw; }  // (singing: side by side)
+            if (with && (together.act == kSocSing || together.act == kSocCuddle || together.act == kSocStories || together.act == kSocCook)) { const V3 f = together.face - drawAt; drawYaw = std::atan2(f.x, f.z); charAnim.yaw = drawYaw; }  // (singing: side by side)
             else if (with) { drawYaw = std::atan2(-d.x, -d.z); charAnim.yaw = drawYaw; }
           }
         }
@@ -5868,6 +5879,9 @@ int main(int argc, char **argv) {
           }
         }
         nearFire = nearFireAt(me.x, me.z, 2.4f) || nearFurn == kFurnStove;  // (the stove cooks like the fire)
+        ctxByFire = nearFireAt(me.x, me.z, 4.5f) || nearFurn == kFurnStove || (getenv("PVC_BYFIRE") != nullptr);
+        ctxByGarden = false;
+        if (village.homeOwned()) for (const auto &gb : gardenBeds) ctxByGarden = ctxByGarden || std::hypot(me.x - gb.p.x, me.z - gb.p.z) < 9.f;
         if (!nearFire) cookOpen = false;
         if (nearFurn != kFurnChest) chestOpen = false;
         if (nearFurn != kFurnBench) craftOpen = false;
@@ -6615,7 +6629,7 @@ int main(int argc, char **argv) {
           if (dur > 0.f) {
             if (together.act >= 0) { crowd->setActivity(together.who, false); crowd->setGestT(together.who, -1.f); }
             together = Together{};
-            together.act = act; together.who = w; together.dur = dur; together.from = me;
+            together.act = act; together.who = w; together.dur = dur; together.from = me; together.won = r.won;
             const V3 np = crowd->body(w).pos;
             V3 d = np - me; d.y = 0.f;
             d = len(d) > 1e-3f ? norm(d) : V3{0.f, 0.f, 1.f};
@@ -6625,6 +6639,17 @@ int main(int argc, char **argv) {
               together.spot = crowd->brain(w).spiritAt; together.ready = true; together.said = 1;
             } else if (act == kSocCatch) together.spot = ground(me + d * (village.gear & kGearRacket ? 5.f : 2.6f));  // (tennis: further apart)
             else if (act == kSocSlow) together.spot = ground(me + d * 0.5f);  // (a slow dance: close, facing you)
+            else if (act == kSocSpar) together.spot = ground(me + d * 1.5f);  // (a spar: squared up, a stride apart)
+            else if (act == kSocGame) {  // across a rug, facing each other, the board between
+              together.spot = ground(me + d * 1.5f);
+              together.rug = ground(me + d * 0.75f); together.rugYaw = std::atan2(-d.z, d.x);
+            } else if (act == kSocStories || act == kSocCook) {  // side by side, facing the fire if one's near (else the camera)
+              V3 f = V3{-std::sin(cam.yaw), 0.f, -std::cos(cam.yaw)};
+              float best = 15.f;
+              for (const V3 &fp : fires) { V3 e = fp - me; e.y = 0.f; if (len(e) < best && len(e) > 1.f) { best = len(e); f = norm(e); } }
+              const V3 right{f.z, 0.f, -f.x};
+              together.face = me + f * 4.f; together.spot = ground(me + right * (act == kSocStories ? 0.9f : 0.7f));
+            }
             else if (act == kSocCuddle) {  // side by side on the grass, at your right, both facing the camera
               const V3 f = V3{-std::sin(cam.yaw), 0.f, -std::cos(cam.yaw)}, right{f.z, 0.f, -f.x};
               together.face = me + f * 4.f; together.spot = ground(me + right * 0.5f);
@@ -6640,7 +6665,8 @@ int main(int argc, char **argv) {
               if (dot(side, d) < 0.f) side = side * -1.f;
               together.spot = ground(me + side * 0.85f);
             }
-            if (together.spirit < 0) crowd->setActivity(w, true, together.spot, act == kSocSing || act == kSocCuddle ? together.spot + (together.face - me) : me, act == kSocPicnic || act == kSocCuddle);
+            if (together.spirit < 0) crowd->setActivity(w, true, together.spot, act == kSocSing || act == kSocCuddle || act == kSocStories || act == kSocCook ? together.spot + (together.face - me) : me,
+                                                    act == kSocPicnic || act == kSocCuddle || act == kSocGame || act == kSocStories);
             crowd->react(w, r.npcExpr, r.npcGest, dur + 30.f);  // (held until it's over)
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = dur + 30.f; socialWho = w;
             if (act == kSocSing && crowd->playerEmote(kGestSing, me, festive) > 0) say("OTHERS JOIN IN THE SONG", 2.5f);
@@ -6687,6 +6713,9 @@ int main(int argc, char **argv) {
           else if (act == kSocPart && r.res == 1) say(caps("YOU AND " + std::string(crowd->name(w)) + " ARE FRIENDS AGAIN"), 3.5f);
           else if (act == kSocFamily && r.res == 0) say("A BABY ON THE WAY - IN " + std::to_string(Village::kExpectDays) + " DAYS", 4.f);
           else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
+          else if (r.res == 0 && r.food >= 0 && act == kSocCook) say(caps(std::string("YOU MADE ") + kErrandItems[r.food][0] + " WITH " + crowd->name(w)), 3.f);
+          else if (r.res == 0 && act == kSocGarden) say(caps(std::string(crowd->name(w)) + " HELPED WATER YOUR GARDEN (" + std::to_string(r.count) + (r.count == 1 ? " BED)" : " BEDS)")), 3.f);
+          else if (r.res == 0 && act == kSocPrank && r.target >= 0) say(caps(std::string("YOU AND ") + crowd->name(w) + " PRANKED " + crowd->name(r.target)), 3.f);
           else if (r.res == 0 && r.food >= 0) say(caps(std::string("YOU SHARED THE ") + kErrandItems[r.food][0]), 2.5f);
           else if (r.res == 0 && r.friendDelta > 0 && dur <= 0.f) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
           else if (r.res == 1 && r.friendDelta < 0 && !socDrama(act)) say("THAT DIDN'T GO DOWN WELL", 2.5f);
@@ -6698,6 +6727,7 @@ int main(int argc, char **argv) {
         static const int autoSocial = getenv("PVC_AUTOSOCIAL") ? atoi(getenv("PVC_AUTOSOCIAL")) : 0;  // test: do something (1-13: kSoc + 1) after the first line
         if (autoTalk && autoSocial > 0 && talkFrames == 70 && talkNpc >= 0) {
           socialMode = true; socialPage = (autoSocial - 1) / kSocPage;
+          village.socAlwaysGood = getenv("PVC_SOCGOOD") != nullptr;
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
           giveKey = int(std::find(sh.begin(), sh.end(), autoSocial - 1) - sh.begin());
         }
@@ -6976,6 +7006,9 @@ int main(int argc, char **argv) {
             if (!walked) say(caps(together.spirit >= 0 ? std::string(kSpiritActDone[together.spirit]) + nm
                                   : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "A GOOD GAME OF TENNIS WITH " : "A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm
                                   : together.act == kSocCuddle ? std::string("A CUDDLE WITH ") + nm : together.act == kSocSlow ? std::string("A SLOW DANCE WITH ") + nm
+                                  : together.act == kSocGame ? std::string("A BOARD GAME WITH ") + nm + (together.won == 1 ? " - YOU WON" : together.won == 2 ? " - A DRAW" : " - " + std::string(nm) + " WON")
+                                  : together.act == kSocSpar ? std::string("A GOOD SPAR WITH ") + nm + (together.won == 1 ? " - YOU WON" : " - " + std::string(nm) + " WON")
+                                  : together.act == kSocStories ? std::string("STORIES BY THE FIRE WITH ") + nm : together.act == kSocCook ? std::string("YOU COOKED TOGETHER WITH ") + nm
                                   : std::string("YOU SANG TOGETHER WITH ") + nm), 3.f);
             if (talkLog && walked) printf("together: moved %.2f m, hidden %d\n", len(mv), int(crowd->body(w).hidden));
             if (talkLog) printf("together: %s with %s %s after %.1f s\n", village.socName(soc, w, together.act), nm, walked ? "stopped" : "done", together.t);
@@ -9445,7 +9478,9 @@ int main(int argc, char **argv) {
             lines.push_back("1  WAVE      2  CHEER     3  DANCE     4  CLAP"); cols.push_back(0xc8ffe0);
             lines.push_back("5  LAUGH     6  BOW       7  SHRUG     8  THINK"); cols.push_back(0xc8ffe0);
           } else if (talkNpc < 0 && together.act >= 0) {  // a game of catch, a picnic, a song: how long, and how to stop
-            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : together.act == kSocCuddle ? std::string("CUDDLING WITH ") : together.act == kSocSlow ? std::string("SLOW DANCING WITH ") : std::string("SINGING WITH ")) +
+            std::string h = (together.spirit >= 0 ? std::string(kSpiritActDoing[together.spirit]) : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "PLAYING TENNIS WITH " : "PLAYING CATCH WITH ") : together.act == kSocPicnic ? std::string("A PICNIC WITH ") : together.act == kSocCuddle ? std::string("CUDDLING WITH ") : together.act == kSocSlow ? std::string("SLOW DANCING WITH ") :
+                            together.act == kSocGame ? std::string("A BOARD GAME WITH ") : together.act == kSocSpar ? std::string("SPARRING WITH ") : together.act == kSocStories ? std::string("TELLING STORIES WITH ") :
+                            together.act == kSocCook ? std::string("COOKING WITH ") : std::string("SINGING WITH ")) +
                             crowd->name(together.who) + "    WALK OFF TO STOP";
             for (char &ch : h) ch = char(std::toupper((unsigned char)ch));
             lines.push_back(h); col = 0xffe0a0;

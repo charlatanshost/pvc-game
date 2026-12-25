@@ -3482,6 +3482,50 @@ int main() {
       for (int d = 11; d < 30; ++d) { VillageCtx cd = c; cd.day = d; x.newDay(cd); x.mem[1].friendship = 80; }
       CHECK(x.sweet == 1); }
   }
+  {  // things to do together: a board game, stories by the fire, cooking, the garden, a spar, a prank
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 11; c.day = 10; c.hour = 15.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitJoker, kTraitCheerful, kTraitPractical};
+    Village v; v.resize(6); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 40; v.mem[size_t(i)].talks = 3; }
+    SocialResult r;
+    // when they can't: stories by day, cooking away from a fire or with nothing to cook, the garden away from it or all watered, a child sparring
+    CHECK(v.socialCan(c, 0, kSocStories) == 4);
+    { VillageCtx ce = c; ce.hour = 20.f; CHECK(v.socialCan(ce, 0, kSocStories) == 0); }
+    CHECK(v.socialCan(c, 0, kSocCook) == 13);
+    { VillageCtx cf = c; cf.byFire = true; CHECK(v.socialCan(cf, 0, kSocCook) == 5); }
+    CHECK(v.socialCan(c, 0, kSocGarden) == 14);
+    { VillageCtx cg = c; cg.byGarden = true; CHECK(v.socialCan(cg, 0, kSocGarden) == 15); }
+    CHECK(v.socialCan(c, 4, kSocSpar) == 8 && v.socialCan(c, 0, kSocSpar) == 0);
+    { Village w = v; w.mem[0].talks = 0; w.mem[0].friendship = 0; CHECK(w.socialCan(c, 0, kSocGame) == 1); }
+    // cooking: a bag ingredient becomes a dish
+    { Village w = v; w.socAlwaysGood = true; VillageCtx cf = c; cf.byFire = true;
+      w.bag.assign(size_t(kItemKinds), 0); w.bag[size_t(kItemMushrooms)] = 1;
+      const int rc = w.cookTogetherRecipe(); CHECK(rc >= 0 && w.socialCan(cf, 0, kSocCook) == 0);
+      CHECK(w.social(cf, 0, kSocCook, r) == 0 && r.food == dishItem(rc) && w.bag[size_t(kItemMushrooms)] == 0 && w.bag[size_t(dishItem(rc))] == 1); }
+    // the garden: they water the thirsty beds (not the ripe one)
+    { Village w = v; w.socAlwaysGood = true; VillageCtx cg = c; cg.byGarden = true;
+      w.garden.assign(3, GardenBed{}); w.garden[0].crop = w.garden[1].crop = w.garden[2].crop = kItemCarrots; w.garden[2].grown = kGardenGrow;
+      CHECK(w.gardenThirsty(c.day) == 2 && w.socialCan(cg, 0, kSocGarden) == 0);
+      CHECK(w.social(cg, 0, kSocGarden, r) == 0 && r.count == 2 && w.garden[0].watered == c.day && w.gardenThirsty(c.day) == 0); }
+    // a prank: on someone grown of their village who knows you, never themselves, a child or your sweetheart
+    { const int t = v.prankTarget(c, 3); CHECK(t >= 0 && t != 3 && t != 4);
+      Village w = v; w.sweet = t; const int t2 = w.prankTarget(c, 3); CHECK(t2 != t && t2 != 4);
+      w = v; w.socAlwaysGood = true; CHECK(w.social(c, 3, kSocPrank, r) == 0 && r.target == t); }
+    // games and spars: who won (0 you, 1 them, 2 a draw for the game)
+    { int g[3] = {}, sp[2] = {};
+      for (int d = 0; d < 30; ++d) { Village w = v; w.socAlwaysGood = true; VillageCtx cd = c; cd.day = 10 + d; cd.hour = 20.f;
+        w.social(cd, 0, kSocGame, r); CHECK(r.won >= 0 && r.won <= 2); ++g[r.won];
+        w.social(cd, 5, kSocSpar, r); CHECK(r.won == 0 || r.won == 1); ++sp[r.won]; }
+      CHECK(g[0] && g[1] && sp[0] && sp[1]);
+      printf("together: games you won %d, they won %d, drawn %d; spars won %d, lost %d (30)\n", g[0], g[1], g[2], sp[0], sp[1]); }
+    // tastes: the shy dislike sparring, a joker loves a prank
+    { VillageCtx ct = c; ct.traits = {kTraitShy, kTraitGrumpy, kTraitWarm, kTraitJoker, kTraitCheerful, kTraitPractical};
+      int shyGood = 0, jokerGood = 0;
+      for (int d = 0; d < 30; ++d) { Village w = v; VillageCtx cd = ct; cd.day = 10 + d;
+        shyGood += w.social(cd, 0, kSocSpar, r) == 0; jokerGood += w.social(cd, 3, kSocPrank, r) == 0; }
+      CHECK(shyGood < jokerGood); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

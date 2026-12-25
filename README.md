@@ -259,6 +259,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/178_romance.png"><img src="screenshots/thumbs/178_romance.jpg" alt="A cuddle on the grass with your sweetheart at night, your arm round their shoulders"></a><br>Romance</td>
 <td><a href="screenshots/life_sim/179_rival.png"><img src="screenshots/thumbs/179_rival.jpg" alt="Shoving Hugo, your rival: he stumbles back, upset with you"></a><br>Rivals</td>
+<td><a href="screenshots/life_sim/180_stories.png"><img src="screenshots/thumbs/180_stories.jpg" alt="Sharing stories with Hugo by the fire, sitting side by side"></a><br>Stories by the fire</td>
 </tr>
 </table>
 

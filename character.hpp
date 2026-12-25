@@ -1019,6 +1019,28 @@ inline void buildCharacter(const CharacterParams &cpIn, const CharacterAnim &an,
         gG[k] = P(k ? 0.33f : -0.33f, -0.5f, 0.06f); gPole[k] = {k ? 1.f : -1.f, -0.4f, -0.6f}; gW[k] = gw; gCurl[k] = 0.55f;
         break;
       }
+      case kGestStir: {  // stirring a pot low in front: the right hand circling, the left steadying the pot's rim
+        const float a = T * 4.f;
+        gG[1] = P(0.06f + 0.06f * std::cos(a), -0.5f, 0.36f + 0.06f * std::sin(a)); gPole[1] = {1.f, -1.f, 0.f};
+        gG[0] = P(-0.16f, -0.52f, 0.34f); gPole[0] = {-1.f, -1.f, 0.f};
+        both(0.6f); gCurl[0] = 0.3f; bow += 0.12f * gw; nod += 0.15f * gw;
+        break;
+      }
+      case kGestSpar: {  // fists up, jabbing in turn, a bob
+        const float ph = T * 5.f;
+        for (int k = 0; k < 2; ++k) {
+          const float jab = std::fmax(0.f, std::sin(ph + 3.14159f * k));
+          gG[k] = P(k ? 0.12f : -0.12f, 0.02f, 0.2f + 0.22f * jab * jab); gPole[k] = {k ? 1.f : -1.f, -1.f, -0.3f};
+        }
+        both(0.95f); bow += (0.08f + 0.03f * std::sin(ph * 2.f)) * gw; nod += 0.1f * gw;
+        break;
+      }
+      case kGestTell: {  // telling a story: the right hand open, moving with the words; the left resting
+        const float sw = std::sin(T * 1.7f), sw2 = std::sin(T * 2.9f + 1.f);
+        gG[1] = P(0.24f + 0.06f * sw, -0.3f + 0.08f * sw2, 0.3f); gPole[1] = {1.f, -1.f, -0.2f};
+        gW[1] = gw; gCurl[1] = 0.05f; nod += 0.04f * sw2 * gw;
+        break;
+      }
       case kGestShove: {  // both hands thrust forward at someone's chest, a lean into it; then back
         const float e = sm(T / 0.15f) * (1.f - sm((T - 0.7f) / 0.4f)), out = sm(T / 0.18f) - 0.5f * sm((T - 0.35f) / 0.3f);
         for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.16f : -0.16f), -0.12f, 0.2f + 0.3f * out); gPole[k] = {k ? 1.f : -1.f, -0.8f, -0.2f}; }

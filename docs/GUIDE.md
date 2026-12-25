@@ -195,7 +195,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
-| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-13, both pages of the menu in order; test aid) |
+| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
+| `PVC_SOCGOOD` | unset | test aid: with `PVC_AUTOSOCIAL`, the act always goes well |
+| `PVC_BYFIRE` | unset | test aid: count as by a fire (COOK TOGETHER) |
 | `PVC_AUTOSAY` | off | `text` with `PVC_AUTOTALK`: type this to them after the first line, once the model is ready (`\|` between lines: the next once they answer; `:` for a space; test aid) |
 | `PVC_TYPEBOX` | off | `text` with `PVC_AUTOTALK`: open the typing line with this typed, no model needed (`:` for a space; test view) |
 | `PVC_PROMPTLOG` | off | print the last turn of every prompt sent to the language model (test aid) |
@@ -1390,6 +1392,19 @@ sweetheart often and keep them close (friendship 70) or they may leave you for t
 up. **When your partner has had enough**: married, if they're unhappy with you (friendship under 40, or upset with you)
 day after day, they leave you and go back to their own house: after 3 days for a bold heart, 5 for most, 2 more for the
 gentle. You can still end it yourself with END IT KINDLY.
+
+**More to do together.** The social menu's later pages also have these, for anyone you know (not the spirits):
+- PLAY A BOARD GAME: you sit across a rug from each other for a while; you win, they win, or it's a draw. The
+  practical and the wise enjoy it; dreamers find it dull.
+- SHARE STORIES (evenings, from 5 pm, or at a festival): you sit side by side facing the nearest fire and swap tales.
+  Dreamers, the wise and the warm love it.
+- COOK TOGETHER (by a cooking fire or your stove): one of your ingredients becomes a dish, as at the stove (mushrooms
+  become soup, and so on); it needs something to cook.
+- TEND THE GARDEN (by your own garden): they help water the beds that still need it today, which counts as watering.
+- SPAR: a friendly bout, fists up, for a while (14 or over). The cheerful, the practical and bold hearts enjoy it; the shy,
+  worriers and the wise would rather not.
+- PLAY A PRANK on someone grown of their village who knows you (never family, their sweetheart or yours): jokers love it,
+  the warm and the wise don't. The victim thinks a little less of the prankster, and now and then works out it was you.
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
