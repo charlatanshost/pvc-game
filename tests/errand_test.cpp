@@ -3886,6 +3886,55 @@ int main() {
       Village p = v; p.joinStart(c, 4, 5, line); const int r45 = p.rel(c, 4, 5); const Village::AskResult a2 = p.lifeAnswer(c, 4, kAskJoin, 2);
       CHECK(p.rel(c, 4, 5) > r45 && a2.good); printf("even-handed: %s\n", a2.line.c_str()); }
   }
+  {  // family life: your own child (play, a story, lessons, praise, telling off), holding the baby, milestones, their nature
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Vide"}; c.ages = {30.f, 32.f, 5.f}; c.seed = 9; c.day = 40; c.hour = 15.f;
+    c.traits = {kTraitWarm, kTraitGrumpy, kTraitPractical};
+    Village v; v.resize(3); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 3; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; }
+    v.couples.clear(); v.children.clear();
+    Child kid; kid.name = "Vide"; kid.pa = 0; kid.pb = kYou; kid.born = c.day - 35; kid.seed = 1234u; kid.npc = 2; kid.firsts = kFirstWord | kFirstSteps;
+    v.children.push_back(kid);
+    CHECK(v.yourChildK(2) == 0 && v.yourChildK(0) < 0);
+    {  // the acts: only with your own; lessons from four, once a day; a skill grows, faster by nature (practical: fishing)
+      Village w = v; SocialResult r;
+      CHECK(w.socialCan(c, 1, kSocPlay) == 18 && w.socialCan(c, 2, kSocPlay) == 0);
+      CHECK(w.social(c, 2, kSocPlay, r) == 0 && r.friendDelta == 3); printf("play: %s\n", r.line.c_str());
+      w.social(c, 2, kSocRead, r); CHECK(r.res == 0 && r.toast.find("STORY") != std::string::npos); printf("read: %s\n", r.line.c_str());
+      w.socTopic = kKidFish; CHECK(w.social(c, 2, kSocTeach, r) == 0 && w.children[0].skill[kKidFish] == 2); printf("teach: %s | %s\n", r.line.c_str(), r.toast.c_str());
+      CHECK(w.socialCan(c, 2, kSocTeach) == 20);
+      w.socTopic = kKidMagic; VillageCtx c2 = c; c2.day += 1; CHECK(w.social(c2, 2, kSocTeach, r) == 2 && w.children[0].skill[kKidMagic] == 0);  // (no magic to teach)
+      Village y = v; y.children[0].born = c.day - 14; CHECK(y.socialCan(c, 2, kSocTeach) == 19);  // (two: too little)
+      VillageCtx cn = c; cn.hour = 22.f; CHECK(w.socialCan(cn, 2, kSocPlay) == 4); }
+    {  // telling off: fair on a day they've been up to something; else it stings
+      int fair = -1, unfair = -1;
+      for (int d = 0; d < 30 && (fair < 0 || unfair < 0); ++d) { VillageCtx cd = c; cd.day = c.day + d; (v.mischief(cd, 0) >= 0 ? fair : unfair) = cd.day; }
+      CHECK(fair >= 0 && unfair >= 0);
+      Village w = v; SocialResult r; VillageCtx cf = c; cf.day = fair;
+      const int f0 = w.mem[2].friendship;
+      CHECK(w.social(cf, 2, kSocScold, r) == 0 && w.mem[2].friendship == f0 - 1 && w.mischief(cf, 0) < 0); printf("told off (fair): %s\n", r.line.c_str());
+      Village u = v; VillageCtx cu = c; cu.day = unfair; const int g0 = u.mem[2].friendship;
+      CHECK(u.social(cu, 2, kSocScold, r) == 1 && u.mem[2].friendship <= g0 - 5); printf("told off (unfair): %s\n", r.line.c_str());
+      int days = 0; for (int d = 0; d < 60; ++d) { VillageCtx cd = c; cd.day = c.day + d; days += v.mischief(cd, 0) >= 0; }
+      CHECK(days >= 6 && days <= 24); printf("mischief days in 60: %d\n", days);
+      Village p = v; VillageCtx cp = c; cp.day = unfair; for (int k = 0; k < 3; ++k) p.social(cp, 2, kSocPraise, r); CHECK(r.line == "You always say that."); }
+    {  // holding the baby: from your partner's arms and back; care given counts towards the first word
+      Village w = v; w.children[0].born = c.day - 2; w.children[0].npc = -1; w.children[0].firsts = 0;
+      CHECK(w.yourBabyWith(c, 0) == 0 && w.socialCan(c, 0, kSocHold) == 0 && w.socialCan(c, 1, kSocHold) == 17);
+      SocialResult r;
+      CHECK(w.social(c, 0, kSocHold, r) == 0 && w.holdKid == 0 && w.children[0].care == 3 && !strcmp(w.socName(c, 0, kSocHold), "HAND THE BABY BACK"));
+      w.social(c, 0, kSocHold, r); CHECK(w.holdKid == -1);
+      w.children[0].care = 12; VillageCtx c4 = c; c4.day = w.children[0].born + 4; c4.youWoman = true;
+      w.familyNews(c4); CHECK(w.famNews.size() == 1 && w.famNews[0].find("MAMA") != std::string::npos); printf("milestone: %s\n", w.famNews[0].c_str());
+      w.familyNews(c4); CHECK(w.famNews.empty());
+      VillageCtx c7 = c; c7.day = w.children[0].born + 7; w.familyNews(c7); CHECK(w.famNews.size() == 1 && w.famNews[0].find("FIRST STEPS") != std::string::npos);
+      Village z = v; z.children[0].born = c.day - 2; z.children[0].npc = -1; z.children[0].firsts = 0; VillageCtx c5 = c; c5.day = z.children[0].born + 4;
+      z.familyNews(c5); CHECK(z.famNews.size() == 1 && z.famNews[0].find("ROSA") != std::string::npos); }
+    {  // their nature: often a parent's
+      int likeA = 0, likeB = 0, own = 0;
+      for (uint32_t sd = 0; sd < 400; ++sd) { Child k; k.seed = sd * 2654435761u + 5u; const int n = childNature(k, kTraitWarm, kTraitGrumpy); likeA += n == kTraitWarm; likeB += n == kTraitGrumpy; own += n != kTraitWarm && n != kTraitGrumpy; }
+      CHECK(likeA > 140 && likeB > 100 && own > 60); printf("natures of 400: like A %d, like B %d, others %d\n", likeA, likeB, own); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

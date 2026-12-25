@@ -176,7 +176,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   // name, girl, looks seed, parents (-2 you), village, house, the day born. Babies on the way.
   fprintf(f, "kids %d %d\n", v.kidsBegun, v.familyNo);
   for (const Child &k : v.children)
-    if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born);
+    if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d %d %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born,
+                           k.skill[0], k.skill[1], k.skill[2], k.skill[3], k.firsts, k.care);
   for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
   // newcomers (name, surname, woman, looks seed, age on arrival, village, house, the day, partner: index among them) and
   // grown children who moved into a house of their own (villager, house, day); what each villager has said of them
@@ -476,7 +477,13 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "kids")) sscanf(v, "%d %d", &d.village.kidsBegun, &d.village.familyNo);
     else if (!strcmp(key, "child")) {
       Child k; char nm[32] = {};
-      if (sscanf(v, "%31s %d %u %d %d %d %d %d", nm, &k.woman, &k.seed, &k.pa, &k.pb, &k.group, &k.house, &k.born) == 8 && nm[0]) { k.name = nm; d.village.children.push_back(k); }
+      int n = 0;
+      if (sscanf(v, "%31s %d %u %d %d %d %d %d%n", nm, &k.woman, &k.seed, &k.pa, &k.pb, &k.group, &k.house, &k.born, &n) == 8 && nm[0]) {
+        k.name = nm;
+        sscanf(v + n, "%d %d %d %d %d %d", &k.skill[0], &k.skill[1], &k.skill[2], &k.skill[3], &k.firsts, &k.care);  // (yours: taught, milestones, care; older saves: none)
+        for (int &q : k.skill) q = std::clamp(q, 0, kKidSkillMax);
+        d.village.children.push_back(k);
+      }
     }
     else if (!strcmp(key, "expect")) {
       Expecting e;

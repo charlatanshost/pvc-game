@@ -634,8 +634,12 @@ class NpcCrowd {
     b.inside.y = hm.door.y;
     b.doorOk = false;
   }
-  const char *trait(int i) const { return npcTrait(talkHash(uint32_t(i) * 7919u + seed_)); }
-  int traitKind(int i) const { return int(talkHash(uint32_t(i) * 7919u + seed_) % 10u); }  // (npcTrait's index: errand.hpp kTrait)
+  const char *trait(int i) const { return npcTrait(uint32_t(traitKind(i))); }
+  int traitKind(int i) const {
+    if (i >= 0 && size_t(i) < traitOv_.size() && traitOv_[size_t(i)] >= 0) return traitOv_[size_t(i)];  // (a child born here: a nature from their parents)
+    return int(talkHash(uint32_t(i) * 7919u + seed_) % 10u);
+  }
+  void setTrait(int i, int k) { if (i < 0) return; if (traitOv_.size() <= size_t(i)) traitOv_.resize(size_t(i) + 1, -1); traitOv_[size_t(i)] = k; }  // (npcTrait's index: errand.hpp kTrait)
   // the nearest NPC out of doors within maxDist of p (-1: nobody)
   int nearest(V3 p, float maxDist) const {
     int best = -1; float bd = maxDist;
@@ -829,6 +833,13 @@ class NpcCrowd {
     const int j = b.meet;
     if (j < 0 || j >= n_ || brains_[size_t(j)].meet != i || b.meetGo || brains_[size_t(j)].meetGo) return -1;
     return len(host_[size_t(j)].pos - host_[size_t(i)].pos) < 2.6f ? j : -1;
+  }
+  // (test aid) villager i stands at p, waiting there a while
+  void placeAt(int i, V3 p) {
+    if (i < 0 || i >= n_) return;
+    NpcBrain &b = brains_[size_t(i)];
+    p.y = groundAt(p.x, p.z, host_[i].pos.y);
+    host_[i].pos = p; setTarget(b, p, false); b.wait = 60.f;
   }
   // (test aid, PVC_MEET) villager i appears beside j, and the two stop to talk (with the clock running)
   void startMeet(int i, int j) {
@@ -2144,6 +2155,7 @@ class NpcCrowd {
   V3 player_{};      // where the player is (tick)
   std::vector<std::vector<int>> friends_;          // setFriends
   std::vector<std::pair<int, int>> meets_;         // chats begun (takeMeets)
+  std::vector<int> traitOv_;                       // natures set (setTrait), -1: the hashed one
   int greeted_ = -1;                               // the last to wave (or blow a kiss) at you, since takeGreeting
   sycl::event lastEv_;
 };

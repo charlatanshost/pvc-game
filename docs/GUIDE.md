@@ -290,6 +290,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_SWEET` | unset | test aid: `i[,stage]`: villager i is your sweetheart (`1` engaged, the wedding today; `2` married) |
 | `PVC_EXPECT` | unset | test aid: `a,b[,d]`: villagers a and b (`-2`: you) have a baby on the way, born in d days (`0` at the next new day, `-1` at once) |
 | `PVC_BABY` | unset | test aid: `a,b,d`: a child of a and b (`-2`: you) born d days ago (7 days a year) |
+| `PVC_BABYNEAR` | off | `1`: with `PVC_BABY`, the child stands before you |
+| `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
 | `PVC_ROUTE` | unset | `x0,z0,x1,z1,...`: print the ground along those points every 10 m: the lowest point (WET under the water) and the steepest step (STEEP) |
 | `PVC_ROUTEFIND` | unset | `x0,z0,x1,z1`: print the gentlest dry way between, as a scene `path` line (a 10 m grid, no water, no step steeper than 1 in 2) |
@@ -1522,6 +1524,26 @@ on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no 
 ask again for a season). Yes, and a baby arrives 5 days later. Type a name for them, then Enter
 (or Enter alone keeps the one suggested). Your partner carries the baby for its first year, and
 then your child lives in your house with you both.
+
+**Being a parent.** With your own child (talk to them, then Do something):
+- HOLD THE BABY (ask your partner, while the baby's under one): the baby in your arms till you
+  talk to your partner again (HAND THE BABY BACK), wander off, or they go indoors. Babies you've
+  held often say "Mama" or "Papa" as their first word; otherwise it's your partner's name.
+- PLAY TOGETHER: peekaboo and tickles when little, a game of catch from five. Not at night.
+- READ A STORY: you sit side by side for a story (the curious and the dreamy love them most;
+  at bedtime they beg for it again).
+- TEACH THEM (from four, once a day): fishing, cooking, gardening or magic (if you know some),
+  each to 10. It goes faster for the one their nature suits (fishing for the practical, cooking
+  for the warm, gardening for the shy, magic for the dreamy), and a little joker sometimes won't
+  sit still. They boast about what they've learned, and the villager book lists it.
+- PRAISE THEM: more than twice a day and it means less ("you always say that").
+- TELL THEM OFF: some days they've been up to mischief (drawn on the wall, let the goat into
+  the garden, eaten all the honey...). They may own up when you say hello, and the book says so.
+  Told off on such a day, they're sorry and good for the rest of it; out of the blue, it hurts.
+- Milestones are told in the morning: their first word, their first steps, and at three their
+  nature, often a parent's ("Vide is a dreamer - just like Anton"). Children born in the game get
+  their nature this way; the island's own young keep theirs.
+- You know all about your own child: the villager book shows their age, tastes and color.
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

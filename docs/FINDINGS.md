@@ -886,6 +886,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   villagers within 15 m, nearest first), `nearFree` and `gathering`; test aids `PVC_GATHER`
   (always a gathering) and `PVC_WAVEOVER` (every chatting pair waves); `PVC_MEET=a,b` stages a chat
   to join. Not saved: the joined pair, today's introduction and speech.
+- **Being a parent (2026-12-25).** CPU-side only (no re-measure). A child's nature now comes from
+  `childNature` (a parent's, often) through an override in npc.hpp (`setTrait`), for children born
+  in the game only: the island's own young keep their hashed trait, so goldens and old dialogue
+  don't shift. Note this also changes the nature of children born in older saves. Reading reuses
+  the stories pose and catch the catch game (`Together::orig` keeps the act for the toasts);
+  doSocial logs the act's name taken before `social()`, since holding the baby renames its menu
+  entry. Saved: six numbers at the end of each `child` line (skills, milestones, care); older
+  saves read without them. Test aids: `PVC_BABYNEAR`, `PVC_TALKTO`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.
