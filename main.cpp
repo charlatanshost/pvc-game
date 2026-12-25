@@ -3783,7 +3783,7 @@ int main(int argc, char **argv) {
     if (crowd && village.base > 0 && village.base < crowd->baseCount()) village.shiftFrom(village.base, crowd->baseCount() - village.base);  // (villages added since)
     if (crowd) village.base = crowd->baseCount();
     syncKids(true);  // (the children of this save, walking in the order they did)
-    if (getenv("PVC_TALKLOG")) printf("load: %d villagers (base %d), spirits joined day %d as %d %d %d, day %d\n", crowd ? crowd->count() : 0, crowd ? crowd->baseCount() : 0, village.spiritJoin, village.spiritNpc[0], village.spiritNpc[1], village.spiritNpc[2], day);
+    if (getenv("PVC_TALKLOG")) printf("load: %zu triangles, %d villagers (base %d), spirits joined day %d as %d %d %d, day %d\n", village.triangles.size(), crowd ? crowd->count() : 0, crowd ? crowd->baseCount() : 0, village.spiritJoin, village.spiritNpc[0], village.spiritNpc[1], village.spiritNpc[2], day);
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
     applyMoves();      // (grown children in houses of their own)
@@ -7089,11 +7089,14 @@ int main(int argc, char **argv) {
             int r = village.chatTogether(soc, i, j);
             if (forceQuarrel && r == 0) { village.quarrels.push_back(Village::Quarrel{std::min(i, j), std::max(i, j), day}); village.addGossip(kGossipQuarrel, i, j, day); r = 1; }
             crowd->meetResult(i, j, r == 1);
-            if (r == 0 && village.partnerOf(soc, i) == j) { crowd->react(i, kExprHappy, kGestHug, 2.5f); crowd->react(j, kExprHappy, kGestHug, 2.5f); }  // sweethearts
+            if (r == 0 && village.partnerOf(soc, i) == j) {  // sweethearts: a hug, a kiss, by turns
+              const int g = (talkHash(uint32_t(frameCounter) + uint32_t(i) * 31u) & 1u) ? kGestKiss : kGestHug;
+              crowd->react(i, kExprHappy, g, 2.5f); crowd->react(j, kExprHappy, g, 2.5f);
+            }
             if (r == 1) {
               crowd->setFriends(i, village.friendsOf(soc, i)); crowd->setFriends(j, village.friendsOf(soc, j));
               V3 d = crowd->body(i).pos - me; d.y = 0.f;
-              if (len(d) < 20.f) say(caps(std::string(crowd->name(i)) + " AND " + crowd->name(j) + " ARE QUARRELLING"), 3.f);
+              if (len(d) < 20.f) say(caps(std::string(crowd->name(i)) + " AND " + crowd->name(j) + (village.partnerOf(soc, i) == j ? " ARE HAVING A LOVERS' TIFF" : " ARE QUARRELLING")), 3.f);
             }
             if (talkLog || getenv("PVC_NPCLOG")) printf("chat: %s and %s %s (now %d)\n", crowd->name(i), crowd->name(j), r == 1 ? "quarrel" : r == 0 ? "get on" : "won't talk", village.rel(soc, i, j));
           }
@@ -8267,6 +8270,36 @@ int main(int argc, char **argv) {
             crowd->setDate(dateOn[0], false); crowd->setDate(dateOn[1], false); dateOn[0] = dateOn[1] = -1;
           }
         }
+        {  // villagers' own dates: a couple by their village's fire of an evening (kCoupleDateFrom to kCoupleDateTo), dancing close
+          static std::vector<std::pair<int, int>> on;
+          static int toldDay = -1;
+          std::vector<std::pair<int, int>> now;
+          if (hour >= kCoupleDateFrom && hour < kCoupleDateTo && fp != 3 && festPhase != 3 && mwPhase != 3)
+            for (int g = 0; g < int(groupFire.size()); ++g) {
+              int a, b;
+              V3 at, side;
+              if (!village.coupleDate(lc, g, a, b) || a >= crowd->count() || b >= crowd->count() || !byFire(a, 4.2f, at, side)) continue;
+              crowd->setDate(a, true, at - side * 0.45f, at + side * 0.45f, kCoupleDateTo);
+              crowd->setDate(b, true, at + side * 0.45f, at - side * 0.45f, kCoupleDateTo);
+              now.push_back({a, b});
+              const bool both = crowd->atDate(a) && crowd->atDate(b);
+              static float sway = 0.f;
+              if (both && (sway += dt) > 6.f) {  // (a slow dance, a kiss now and then)
+                sway = 0.f;
+                const int gg = (talkHash(uint32_t(frameCounter)) % 3u) ? kGestSlow : kGestKiss;
+                crowd->react(a, kExprHappy, gg, 5.f); crowd->react(b, kExprHappy, gg, 5.f);
+              }
+              const V3 me = game ? gameHost->pos : cam.pos;
+              if (both && toldDay != day && std::hypot(me.x - at.x, me.z - at.z) < 25.f) {
+                toldDay = day;
+                say(caps(std::string(crowd->name(a)) + " AND " + crowd->name(b) + " ARE ON A DATE BY THE FIRE"), 4.f);
+              }
+              if (loveLog) { static float lt = 0.f; if ((lt += dt) > 5.f) { lt = 0.f; printf("couple date: %s and %s %s (at %.1f %.1f)\n", crowd->name(a), crowd->name(b), both ? "there" : "on the way", at.x, at.z); } }
+            }
+          for (auto [a, b] : on)
+            if (std::find(now.begin(), now.end(), std::make_pair(a, b)) == now.end()) { crowd->setDate(a, false); crowd->setDate(b, false); }
+          on = now;
+        }
         crowd->setWinter(snowCover > 0.3f);  // coats on while the snow lies (last frame's season)
         crowd->setLanterns(lampsNow > 0.35f);  // and lanterns out after dark, like yours
       }
@@ -9424,6 +9457,14 @@ int main(int argc, char **argv) {
                 } else if (p >= 0 && wed) fa.items.push_back({"", "Newly married to " + std::string(crowd->name(p)), kPink});
                 const Village::Match &mt = village.match;
                 if (mt.a == i && mt.stage >= 1 && mt.stage <= 4) fa.items.push_back({"", "Sweet on " + std::string(crowd->name(mt.b)) + " - you're helping", kPink});
+                if (const int tk = village.triangleOf(i); tk >= 0 && village.mem[size_t(i)].talks) {  // a love triangle
+                  const Village::Triangle &t = village.triangles[size_t(tk)];
+                  fa.items.push_back({"", t.r == i ? "Sweet on " + std::string(crowd->name(t.a)) + ", who's courting " + crowd->name(t.b)
+                                          : t.a == i ? std::string(crowd->name(t.r)) + " is sweet on them too"
+                                                     : std::string(crowd->name(t.r)) + " is sweet on " + crowd->name(t.a) + " - a love triangle", kBad});
+                }
+                if ((i == village.youA || i == village.youB) && village.sweet < 0) fa.items.push_back({"", "Sweet on you - and so is " + std::string(crowd->name(i == village.youA ? village.youB : village.youA)), kPink});
+                if (village.mem[size_t(i)].heartDay >= 0 && day - village.mem[size_t(i)].heartDay <= 3) fa.items.push_back({"", "Heartbroken", kBad});
                 secs.push_back(fa);
               }
               {  // their letters to you: the latest, in full

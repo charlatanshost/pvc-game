@@ -266,6 +266,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/182_bonds.png"><img src="screenshots/thumbs/182_bonds.jpg" alt="The social menu with the new bonds: ask to be best friends, to learn their trade, to share your home"></a><br>New kinds of bond</td>
 <td><a href="screenshots/life_sim/183_love_letter.png"><img src="screenshots/thumbs/183_love_letter.jpg" alt="A love letter from Hugo in the villager book"></a><br>Love letters</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/184_couple_date.png"><img src="screenshots/thumbs/184_couple_date.jpg" alt="Signe and Rosa, a courting couple, dancing by the village fire at night"></a><br>Villagers' dates</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

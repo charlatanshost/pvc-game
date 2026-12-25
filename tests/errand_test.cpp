@@ -3702,6 +3702,61 @@ int main() {
       VillageCtx cy = c; cy.day = c.day + kYearDays + 1; CHECK(w.socialCan(cy, 2, kSocVows) == 13);
       cy.byFire = true; CHECK(w.social(cy, 2, kSocVows, r) == 0 && w.vowsDay == cy.day && w.memoryOf(2, kMemVows) && w.socialCan(cy, 2, kSocVows) == 27); }
   }
+  {  // villagers' own love lives: triangles that settle (left for / stayed), heartbreak, two sweet on you, the ex who asks again, couples' dates
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 32.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 7; c.day = 10; c.hour = 12.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitShy, kTraitCheerful, kTraitPractical};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    v.couples.clear(); v.triangles.clear(); v.gossip.clear(); v.youA = v.youB = -1;
+    v.startCourting(c, 0, 1, c.day);
+    auto settle = [&](Village &w) { for (int d = 1; d <= 8 && !w.triangles.empty(); ++d) { VillageCtx cd = c; cd.day = c.day + d; w.lovesNewDay(cd); } };
+    {  // Rosa leaves Tomas for Bo
+      Village w = v; w.triangles.push_back({0, 1, 5, c.day}); w.relAdd(c, 0, 5, 60); w.relAdd(c, 0, 1, -40);
+      settle(w);
+      CHECK(w.partnerOf(c, 0) == 5 && w.partnerOf(c, 1) < 0 && w.mem[1].heartDay > c.day && w.mem[1].heartBy == 5);
+      CHECK(!w.gossip.empty() && w.gossip.back().kind == kGossipLeftFor && w.gossip.back().c == 5);
+      VillageCtx cd = c; cd.day = w.mem[1].heartDay; w.mem[1].talks = 5; w.mem[1].friendship = 60; TalkSpecial ts;
+      CHECK(w.lovesLine(cd, 1, ts) && ts.written.find("Bo") != std::string::npos); printf("heartbreak: %s\n", ts.written.c_str());
+      CHECK(!w.lovesLine(cd, 1, ts));  // (once)
+      w.mem[3].heardGossip = 0; CHECK(w.relGossip(cd, 3, ts) && ts.written.find("left") != std::string::npos); printf("gossip: %s\n", ts.written.c_str()); }
+    {  // Rosa stays with Tomas; Bo's heart is broken
+      Village w = v; w.triangles.push_back({0, 1, 5, c.day}); w.relAdd(c, 0, 1, 60); w.relAdd(c, 0, 5, -40);
+      settle(w);
+      CHECK(w.partnerOf(c, 0) == 1 && w.mem[5].heartDay > c.day && w.gossip.back().kind == kGossipStayed); }
+    {  // lovers' tiff gossip (partners), plain quarrel otherwise
+      Village w = v; w.addGossip(kGossipQuarrel, 0, 1, c.day); w.mem[3].heardGossip = 0; TalkSpecial ts;
+      CHECK(w.relGossip(c, 3, ts) && ts.written.find("lovers' tiff") != std::string::npos);
+      w.addGossip(kGossipQuarrel, 2, 5, c.day); CHECK(w.relGossip(c, 3, ts) && ts.written.find("tiff") == std::string::npos); }
+    {  // a new triangle forms now and then (someone single, fond of one of them)
+      Village w = v; w.relAdd(c, 5, 0, 50); int formed = -1;
+      for (int d = 1; d <= 30 && formed < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.lovesNewDay(cd); if (!w.triangles.empty()) formed = d; }
+      CHECK(formed > 0 && w.triangles[0].r != 0 && w.triangles[0].r != 1 && w.triangles[0].a <= 1); }
+    {  // two sweet on you: each lets it show; you court one and the other's heart breaks
+      Village w = v; w.couples.clear();
+      for (int i = 0; i < 6; ++i) { w.mem[size_t(i)].friendship = i == 1 || i == 5 ? 85 : 20; w.mem[size_t(i)].talks = 5; }
+      int d = 1; for (; d <= 30 && w.youA < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.lovesNewDay(cd); }
+      CHECK(w.youA >= 0 && ((w.youA == 1 && w.youB == 5) || (w.youA == 5 && w.youB == 1)));
+      if (w.youA >= 0) {
+        VillageCtx cd = c; cd.day = w.youDay; TalkSpecial ts; const int a = w.youA, b = w.youB;
+        CHECK(w.lovesLine(cd, a, ts) && ts.written.find(c.names[size_t(b)]) != std::string::npos); printf("sweet on you: %s\n", ts.written.c_str());
+        w.sweet = a; w.sweetStage = kCourting; cd.day += 1; w.lovesNewDay(cd);
+        CHECK(w.youA < 0 && w.mem[size_t(b)].heartDay == cd.day && w.mem[size_t(b)].heartBy == a);
+        CHECK(w.lovesLine(cd, b, ts) && ts.written.find("So it's") != std::string::npos); }
+    }
+    {  // your ex asks to try again (after a season; not if you ended it)
+      Village w = v; w.mem[2].friendship = 80; w.mem[2].talks = 5; w.sweetEnd = c.day; w.sweetEndWho = 2; w.sweetEndBy = 0;
+      int asked = -1; std::string line;
+      for (int d = kSeasonDays; d < kSeasonDays + 60 && asked < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; if (w.romanceInvite(cd, 2, line) == kSocRomance && line.find("try again") != std::string::npos) asked = d; }
+      CHECK(asked > 0);
+      w.sweetEndBy = 1; bool any = false;
+      for (int d = kSeasonDays; d < kSeasonDays + 60; ++d) { VillageCtx cd = c; cd.day = c.day + d; any = any || (w.romanceInvite(cd, 2, line) == kSocRomance && line.find("try again") != std::string::npos); }
+      CHECK(!any); }
+    {  // couples' dates: most evenings, not on their wedding day
+      Village w = v; int dates = 0;
+      for (int d = 0; d < 30; ++d) { VillageCtx cd = c; cd.day = c.day + d; int a, b; if (w.coupleDate(cd, 0, a, b)) { ++dates; CHECK((a == 0 && b == 1) || (a == 1 && b == 0)); } }
+      CHECK(dates >= 12 && dates <= 28); printf("couple dates: %d of 30 evenings\n", dates);
+      w.couples[0].wedDay = c.day; int a, b; CHECK(!w.coupleDate(c, 0, a, b)); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

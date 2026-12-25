@@ -124,6 +124,8 @@ struct NpcMemory {
   int socialTimes[48] = {};    // ... and how many times each (kSoc)
   int spark = 0, sparkDay = -1;  // flirting that went well: readier to walk out with you (fades kSparkFade a day; not saved)
   int dateDay = -1;              // the last day you went on a date or outing together (one a day; not saved)
+  int heartDay = -1, heartBy = -1, heartSaid = 0;  // their heart broken (the day, for whom; -1 a parting), spoken of (saved: broke)
+  int youSaid = 0;             // sweet on you, as is another: they've let it show (saved: broke)
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
@@ -264,13 +266,14 @@ static inline float socialSecs(int act) {
 // How villagers get on among themselves (Village::rel, -100..100): kRelFriend and up seek each other
 // out for a chat; below kRelRival they're at odds.
 constexpr int kRelFriend = 35, kRelRival = -20, kRelClose = 70;
-enum { kGossipQuarrel = 0, kGossipMadeUp, kGossipFriends, kGossipCourting, kGossipEngaged, kGossipParted };
+enum { kGossipQuarrel = 0, kGossipMadeUp, kGossipFriends, kGossipCourting, kGossipEngaged, kGossipParted, kGossipTriangle, kGossipLeftFor, kGossipStayed };
 // Love (Village::couples): courting, then engaged (the wedding kEngagedDays on, on the green from
 // kWedFrom to kWedTo), then married. Courting may lead on after kCourtDays.
 enum { kCourting = 0, kEngaged, kMarried };
 constexpr int kCourtDays = 4, kEngagedDays = 3;
 constexpr float kWedFrom = 15.f, kWedVows = 15.6f, kWedTo = 17.5f;
-constexpr float kDateFrom = 18.5f, kDateAsk = 20.5f, kDateTo = 21.5f;  // the evening by the fire (kStoryCrush)
+constexpr float kDateFrom = 18.5f, kDateAsk = 20.5f, kDateTo = 21.5f;
+constexpr float kCoupleDateFrom = 19.f, kCoupleDateTo = 21.f;  // villager couples' own dates by the fire (Village::coupleDate)  // the evening by the fire (kStoryCrush)
 constexpr int kFriendMatch = 12;  // the two you brought together: this much more, each
 constexpr int kSocialFriendMax = 8;  // friendship from doing things together: at most this much a day, each
 constexpr float kMoodFade = 6.f;     // game hours for a lift to wear off
@@ -2277,6 +2280,7 @@ struct Village {
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
     romanceNewDay(c);
+    lovesNewDay(c);
     sweetNewDay(c);
     dramaNewDay(c);
     lifeNewDay(c);
@@ -2375,6 +2379,9 @@ struct Village {
       relD.swap(o); relN += d;
     }
     for (Couple &k : couples) { f(k.a); f(k.b); }
+    for (Triangle &t : triangles) { f(t.a); f(t.b); f(t.r); }
+    f(youA); f(youB);
+    for (NpcMemory &m : mem) if (m.heartBy >= 0) f(m.heartBy);
     for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
     for (Expecting &e : expecting) { f(e.a); f(e.b); }
     for (Child &k : children) { f(k.pa); f(k.pb); }
@@ -2413,6 +2420,9 @@ struct Village {
     if (sweet >= 0) for (size_t k = couples.size(); k-- > 0;) if (couples[k].a == sweet || couples[k].b == sweet) couples.erase(couples.begin() + long(k));
     if (sweet < 0) sweetWed = -1;
     if (!who(sweetEndWho)) sweetEndWho = -1;
+    for (size_t k = triangles.size(); k-- > 0;)
+      if (!who(triangles[k].a) || !who(triangles[k].b) || !who(triangles[k].r) || triangles[k].r == triangles[k].a || triangles[k].r == triangles[k].b || k >= 2) triangles.erase(triangles.begin() + long(k));
+    if (!who(youA) || !who(youB) || youA == youB) youA = youB = -1;
     garden.resize(size_t(kGardenBeds));
     auto ok = [&](const Errand &e) {
       switch (e.kind) {
@@ -2645,6 +2655,7 @@ struct Village {
     if (storyGreeting(c, i, s)) return true;  // a story moves on
     if (jealousLine(c, i, s)) return true;    // your sweetheart saw you with someone
     if (loveLine(c, i, s)) return true;       // your sweetheart: I love you, the honeymoon
+    if (lovesLine(c, i, s)) return true;      // their heartbreak; sweet on you, as is another
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
@@ -4015,7 +4026,16 @@ struct Village {
     const uint32_t h = talkHash(c.seed * 0x2C1B3C6Du + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u + uint32_t(act) * 613u + uint32_t(m.socialN) * 31u);
     auto one = [&](std::initializer_list<const char *> l) { return std::string(*(l.begin() + (h >> 20) % l.size())); };
     r.npcMood = md.kind;
-    if (act == kSocRomance) return romanceAct(c, i, r, invited);
+    if (act == kSocRomance) {
+      const bool ex = i == sweetEndWho && sweet < 0;
+      const int res = romanceAct(c, i, r, invited);
+      if (ex && res == 0 && sweet == i) {  // back together with your ex
+        r.line = invited ? "You'll give us another go? Oh - I'll do better this time. I promise." : "Try again? ...Yes. I've missed you more than I let on.";
+        r.toast = std::string("BACK TOGETHER WITH ") + c.names[size_t(i)];
+        sweetEndWho = -1;
+      }
+      return res;
+    }
     if (act == kSocPart) return romancePart(c, i, r);
     if (act == kSocFamily) return familyAct(c, i, r, invited);
     if (socIntimate(act)) return intimateAct(c, i, act, r, invited);
@@ -4546,6 +4566,7 @@ struct Village {
       const Couple &e = couples[k];
       if (e.stage == kCourting && atOdds(e.a, e.b) && rel(c, e.a, e.b) < 15) {
         addGossip(kGossipParted, e.a, e.b, c.day);
+        heartbreak(c, e.a, -1); heartbreak(c, e.b, -1);
         couples.erase(couples.begin() + long(k));
       }
     }
@@ -5153,6 +5174,10 @@ struct Village {
     }
     const int hk = heartOf(c, i);
     if (hk == kHeartFriends) return -1;  // (not the courting kind)
+    if (i == sweetEndWho && sweet < 0 && sweetEndBy != 1 && c.day - sweetEnd >= kSeasonDays && m.youNoDay < sweetEnd && m.friendship >= 60 && canCourtYou(c, i) && !(h % 6u)) {
+      line = "I've been thinking about us. A lot. ...I was wrong to let it end. Could we try again?";  // (your ex: once a parting)
+      return kSocRomance;
+    }
     if (sweet >= 0 || !canCourtYou(c, i) || m.friendship < (hk == kHeartBold ? kSweetAsk : hk == kHeartSlow ? kSweetAsk + 15 : kSweetAsk + 5) || (h & 7u)) return -1;
     if (m.romanceNo) {  // asked before: only the bold, very fond of you, after a while
       if (!romanceBold(c, i) || m.romanceNo >= kBoldTries || m.friendship < kSweetBold || c.day - m.youNoDay < kBoldWait * m.romanceNo) return -1;
@@ -5990,6 +6015,128 @@ struct Village {
     familyNo = c.day;
     addLift(i, float(c.day) * 24.f + c.hour, -6, kMoodSad);
     return "All right. There's no hurry. I'm happy as we are, truly.";
+  }
+
+  // ---- villagers' own love lives (relationships round 2, stage 2) ----
+  // A love triangle among them: a courts b, and r is sweet on a too (since day); two of them both sweet on you
+  // (youA, youB, since youDay); your ex asking to try again (the day; once a parting)
+  struct Triangle { int a = -1, b = -1, r = -1, day = 0; };
+  std::vector<Triangle> triangles;
+  int youA = -1, youB = -1, youDay = -1;
+  // Who's in a triangle with i (as the one wanted, the partner or the rival): its index, -1 none
+  int triangleOf(int i) const { for (size_t k = 0; k < triangles.size(); ++k) if (triangles[k].a == i || triangles[k].b == i || triangles[k].r == i) return int(k); return -1; }
+  // heartbreak: villager i lost their sweetheart (to whom: by, -1 nobody) on day; they'll speak of it once
+  void heartbreak(const VillageCtx &c, int i, int by) {
+    if (size_t(i) >= mem.size()) return;
+    NpcMemory &m = mem[size_t(i)];
+    m.heartDay = c.day; m.heartBy = by; m.heartSaid = 0;
+    addLift(i, float(c.day) * 24.f + 7.f, -25, kMoodSad);
+  }
+  // One couple's date by their village's fire this evening (from kCoupleDateFrom; none on wedding days): false none
+  bool coupleDate(const VillageCtx &c, int g, int &a, int &b) const {
+    a = b = -1;
+    const uint32_t h = talkHash(c.seed * 0x45D9F3Bu + uint32_t(c.day) * 131u + uint32_t(g) * 17u);
+    if (h % 3u == 0u) return false;  // (not every evening)
+    std::vector<int> can;
+    for (size_t k = 0; k < couples.size(); ++k) {
+      const Couple &e = couples[k];
+      if (e.wedDay == c.day || c.groupOf(e.a) != g || passed(e.a) || passed(e.b) || atOdds(e.a, e.b)) continue;
+      if (match.stage > 0 && match.stage < 6 && (e.a == match.a || e.b == match.a || e.a == match.b || e.b == match.b)) continue;
+      can.push_back(int(k));
+    }
+    if (can.empty()) return false;
+    const Couple &e = couples[size_t(can[(h >> 4) % uint32_t(can.size())])];
+    a = e.a; b = e.b;
+    return true;
+  }
+  // Each morning: triangles start, sour and settle; two of them sweet on you; heartbreak when that's over
+  void lovesNewDay(const VillageCtx &c) {
+    const int n = int(c.names.size());
+    bool settled = false;
+    // settling the triangles: after a few days, the one wanted chooses
+    for (size_t k = triangles.size(); k-- > 0;) {
+      Triangle t = triangles[k];
+      const int pk = [&] { for (size_t q = 0; q < couples.size(); ++q) if ((couples[q].a == t.a && couples[q].b == t.b) || (couples[q].a == t.b && couples[q].b == t.a)) return int(q); return -1; }();
+      if (pk < 0 || passed(t.a) || passed(t.b) || passed(t.r) || partnerOf(c, t.r) >= 0) { triangles.erase(triangles.begin() + long(k)); continue; }
+      relAdd(c, t.r, t.b, -2);  // (no love lost between those two)
+      const uint32_t h = talkHash(c.seed * 0x7FEB352Du + uint32_t(c.day) * 59u + uint32_t(t.a) * 31u + uint32_t(t.r));
+      if (c.day - t.day < 4 || (c.day - t.day < 7 && h % 3u)) continue;
+      const int stay = rel(c, t.a, t.b) + int(h >> 8 & 15u), go = rel(c, t.a, t.r) + int(h >> 12 & 15u) + (couples[size_t(pk)].stage == kCourting ? 0 : -30);
+      triangles.erase(triangles.begin() + long(k));
+      settled = true;
+      if (go > stay) {  // a leaves b for r
+        couples.erase(couples.begin() + pk);
+        heartbreak(c, t.b, t.r);
+        if (canCourt(c, t.a, t.r)) startCourting(c, t.a, t.r, c.day);
+        addGossip(kGossipLeftFor, t.a, t.b, c.day, t.r);
+      } else {  // a stays with b; r's heart is broken
+        relAdd(c, t.a, t.b, 8);
+        heartbreak(c, t.r, t.b);
+        addGossip(kGossipStayed, t.a, t.b, c.day, t.r);
+      }
+    }
+    // a new triangle now and then: someone single and fond of one of a courting couple
+    if (!settled && triangles.size() < 2 && talkHash(c.seed * 0x2F0F3E3u + uint32_t(c.day) * 97u) % 5u == 0u)
+      for (const Couple &e : couples) {
+        if (e.stage != kCourting) continue;
+        bool done = false;
+        for (int s = 0; s < 2 && !done; ++s) {
+          const int a = s ? e.b : e.a, b = s ? e.a : e.b;
+          if (triangleOf(a) >= 0 || triangleOf(b) >= 0) continue;
+          int best = -1, br = kRelFriend + 10;
+          for (int r = 0; r < n; ++r) {
+            if (r == a || r == b || r == sweet || passed(r) || c.groupOf(r) != c.groupOf(a) || c.spiritOf(r) >= 0 || ageOf(c, r) < 20.f || partnerOf(c, r) >= 0 || triangleOf(r) >= 0) continue;
+            if (size_t(r) < mem.size() && mem[size_t(r)].heartDay >= 0 && c.day - mem[size_t(r)].heartDay < kSeasonDays) continue;  // (still mending)
+            if (heartOf(c, r) == kHeartFriends || std::fabs(ageOf(c, r) - ageOf(c, a)) > 15.f || (c.fam && c.fam->blood(a, r))) continue;
+            if (rel(c, r, a) > br) { br = rel(c, r, a); best = r; }
+          }
+          if (best >= 0) { triangles.push_back({a, b, best, c.day}); relAdd(c, best, b, -10); addGossip(kGossipTriangle, a, b, c.day, best); done = true; }
+        }
+        if (done) break;
+      }
+    // two of them sweet on you (you single): they each let it show; choose one and the other's heart breaks
+    if (youA >= 0) {
+      const bool over = sweet >= 0 || c.day - youDay > 2 * kSeasonDays || passed(youA) || passed(youB);
+      if (over) {
+        for (int w : {youA, youB})
+          if (!passed(w) && w != sweet && size_t(w) < mem.size()) {
+            if (sweet >= 0) { heartbreak(c, w, sweet); mem[size_t(w)].friendship = std::max(0, mem[size_t(w)].friendship - 5); }
+          }
+        youA = youB = -1;
+      }
+    } else if (sweet < 0 && talkHash(c.seed * 0x1E35A7BDu + uint32_t(c.day) * 13u) % 4u == 0u) {
+      int a = -1, b = -1;
+      for (int i = 0; i < n && i < int(mem.size()); ++i) {
+        if (!canCourtYou(c, i) || heartOf(c, i) == kHeartFriends || mem[size_t(i)].friendship < kSweetAsk - 10 || triangleOf(i) >= 0) continue;
+        if (a < 0 || mem[size_t(i)].friendship > mem[size_t(a)].friendship) { b = a; a = i; }
+        else if (b < 0 || mem[size_t(i)].friendship > mem[size_t(b)].friendship) b = i;
+      }
+      if (a >= 0 && b >= 0) { youA = a; youB = b; youDay = c.day; mem[size_t(a)].youSaid = mem[size_t(b)].youSaid = 0; }
+    }
+  }
+  // Their first words today about love: their heartbreak; their rival for you
+  bool lovesLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    NpcMemory &m = mem[size_t(i)];
+    char w[240], t[280];
+    if (m.heartDay >= 0 && !m.heartSaid && c.day - m.heartDay <= 3 && level(i) >= 1) {
+      m.heartSaid = 1;
+      const char *by = m.heartBy >= 0 && size_t(m.heartBy) < c.names.size() ? c.names[size_t(m.heartBy)] : nullptr;
+      if (by && m.heartBy == sweet) snprintf(w, sizeof w, "So it's %s, then. ...I hope they know how lucky they are. I'll be all right. Eventually.", by);
+      else if (by) snprintf(w, sizeof w, "You'll have heard, I expect. It's %s now. ...I'm fine. I'm not fine. Don't look at me like that.", by);
+      else snprintf(w, sizeof w, "We're not courting any more. ...I'm all right. Some days.");
+      snprintf(t, sizeof t, "your heart was broken (%s); tell the traveller, trying to be brave.", by ? by : "a parting");
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    if ((i == youA || i == youB) && !m.youSaid && sweet < 0) {
+      m.youSaid = 1;
+      const int o = i == youA ? youB : youA;
+      snprintf(w, sizeof w, "I saw you with %s the other day. You two seemed... close. Not that it's any of my business. ...Is it?", c.names[size_t(o)]);
+      snprintf(t, sizeof t, "you're sweet on the traveller, and so is %s; let it show, a little jealous and hopeful.", c.names[size_t(o)]);
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    return false;
   }
 
   // ---- deeper romance (relationships round 2, stage 1) ----
@@ -7919,7 +8066,7 @@ struct Village {
   // now and then a chat goes wrong and they quarrel (a Quarrel: at odds, both cross, the village
   // talks), and a day or two later they make up, or sooner if you talk them round (kSocPeace).
   struct Quarrel { int a = -1, b = -1, day = 0; };
-  struct Gossip { int id = 0, kind = 0, a = -1, b = -1, day = 0; };
+  struct Gossip { int id = 0, kind = 0, a = -1, b = -1, day = 0, c = -1; };  // (c: a third, in a love triangle)
   std::vector<int> relD; int relN = 0;  // relD[i * relN + j] == relD[j * relN + i]
   std::vector<Quarrel> quarrels;
   std::vector<Gossip> gossip; int gossipId = 0;  // the latest few (not saved)
@@ -7992,8 +8139,8 @@ struct Village {
     for (auto &p : v) o.push_back(p.second);
     return o;
   }
-  void addGossip(int kind, int a, int b, int day) {
-    gossip.push_back(Gossip{++gossipId, kind, a, b, day});
+  void addGossip(int kind, int a, int b, int day, int third = -1) {
+    gossip.push_back(Gossip{++gossipId, kind, a, b, day, third});
     if (gossip.size() > 4) gossip.erase(gossip.begin());
   }
   // Villagers i and j have stopped for a chat: 0 they got on, 1 they quarrelled, -1 they won't (at odds).
@@ -8061,12 +8208,29 @@ struct Village {
     for (auto it = gossip.rbegin(); it != gossip.rend(); ++it) {
       const Gossip &g = *it;
       if (g.id <= m.heardGossip) break;
-      if (g.a == i || g.b == i || c.day - g.day > 1 || size_t(std::max(g.a, g.b)) >= c.names.size()) continue;
+      if (g.a == i || g.b == i || g.c == i || c.day - g.day > 1 || size_t(std::max(std::max(g.a, g.b), g.c)) >= c.names.size()) continue;
       m.heardGossip = gossipId;
       const char *a = c.names[size_t(g.a)], *b = c.names[size_t(g.b)];
       char w[220], t[260];
       const uint32_t h = talkHash(uint32_t(g.id) * 977u + uint32_t(i));
-      if (g.kind == kGossipQuarrel) {
+      const char *r3 = g.c >= 0 ? c.names[size_t(g.c)] : "";
+      const bool lovers = partnerOf(c, g.a) == g.b;
+      if (g.kind == kGossipTriangle) {
+        snprintf(w, sizeof w, "You didn't hear it from me, but %s is sweet on %s. And %s's courting %s! It'll end in tears, mark my words.", r3, a, a, b);
+        snprintf(t, sizeof t, "tell the traveller, as juicy gossip, that %s is sweet on %s, who is courting %s.", r3, a, b);
+      } else if (g.kind == kGossipLeftFor) {
+        snprintf(w, sizeof w, "Have you heard? %s has left %s - for %s! Poor %s. I knew it would come to this.", a, b, r3, b);
+        snprintf(t, sizeof t, "tell the traveller, shocked gossip, that %s left %s for %s.", a, b, r3);
+      } else if (g.kind == kGossipStayed) {
+        snprintf(w, sizeof w, "%s has chosen %s, and that's that. Poor %s's heart is broken - be kind to them.", a, b, r3);
+        snprintf(t, sizeof t, "tell the traveller that %s chose %s over %s, whose heart is broken.", a, b, r3);
+      } else if (g.kind == kGossipQuarrel && lovers) {
+        snprintf(w, sizeof w, h & 1u ? "%s and %s had a lovers' tiff on the green. Over nothing, by the sound of it." : "Steer clear of %s and %s today - a lovers' tiff. They'll make up.", a, b);
+        snprintf(t, sizeof t, "tell the traveller, as gossip, that sweethearts %s and %s had a lovers' tiff.", a, b);
+      } else if (g.kind == kGossipMadeUp && lovers) {
+        snprintf(w, sizeof w, "%s and %s have kissed and made up. Billing and cooing again, the pair of them.", a, b);
+        snprintf(t, sizeof t, "tell the traveller, amused, that sweethearts %s and %s made up after their tiff.", a, b);
+      } else if (g.kind == kGossipQuarrel) {
         static const char *kW[] = {"Did you hear? %s and %s had words earlier. Right there on the green!",
                                    "%s and %s have fallen out. I hope it blows over soon.",
                                    "Don't mention %s to %s today. They've had a falling out."};

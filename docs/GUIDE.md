@@ -1393,6 +1393,21 @@ slow hearts mostly with a hug or a hand to hold.
 - The honeymoon: the first three days of your marriage, everything you do together goes well and they seek you out.
 - RENEW YOUR VOWS (married a year or more, by a fire, once a year): everyone about claps and cheers.
 
+**Villagers' own love lives.** The village's romances play out where you can see them:
+- Most evenings (19:00-21:00) one courting or married couple in each village goes on a date by its fire: a slow
+  dance, a kiss now and then. Walk by within 25 m and you're told who it is.
+- Couples kiss or hug when they meet; a quarrel between sweethearts is a lovers' tiff, and the gossip says so
+  (and that they've kissed and made up).
+- Love triangles: now and then someone single grows sweet on one of a courting couple. The village gossips; the
+  villager book shows it ("Sweet on Signe, who's courting Rosa"). After four to seven days the one wanted chooses:
+  they leave their sweetheart for the newcomer, or stay (closer than before) and the other's heart breaks.
+- Heartbreak: anyone who loses a sweetheart is low for a few days, tells you about it once, bravely, and the book
+  says "Heartbroken".
+- Two sweet on you: while you're single, two villagers who are both fond of you may each let it show ("I saw you with
+  Bo the other day..."). Court one and the other's heart breaks.
+- Your ex: if they ended it (not you), after a season apart one still fond of you may ask to try again. Say yes and
+  you're back together.
+
 **Rivals and drama** (the Drama option, on unless you turn it off). On the social menu's last page,
 for anyone 16 or over you know:
 - ARGUE: a row. It costs friendship (8) and leaves them cross. The warm, the wise and the shy won't rise to it (they're hurt

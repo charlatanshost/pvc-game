@@ -1,0 +1,13 @@
+# test fixture (shot 184_couple_date): Signe and Rosa courting, an evening by the fire
+pos -16.5 3.0 25.4
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 19.95
+weather 1
+fly 0
+thirdperson 0
+view -2.31 -0.1
+discovered 0
+couple 2 4 0 1 -1
