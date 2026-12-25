@@ -82,10 +82,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemSpirit, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemSpirit, kMemDate, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY", "A NIGHT TOGETHER"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY", "A NIGHT TOGETHER", "A DATE"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 // Something you typed to them that they remember (Village::noteSaid): your words, the day, how it came
 // across (dialogue.hpp chatTone), and whether they've brought it up since (toldLine)
@@ -123,6 +123,7 @@ struct NpcMemory {
   int socialDay = -1, socialN = 0, socialGain = 0;  // doing things together today: how many, the friendship from them
   int socialTimes[24] = {};    // ... and how many times each (kSoc)
   int spark = 0, sparkDay = -1;  // flirting that went well: readier to walk out with you (fades kSparkFade a day; not saved)
+  int dateDay = -1;              // the last day you went on a date or outing together (one a day; not saved)
   int heardGossip = 0;         // the latest gossip about villagers among themselves they've passed on (Village::gossip id; not saved)
   int proposeDay = -1;         // the last day they came to you with something to do (not saved)
   uint32_t outfitSeen = 0;     // what you wore when they last saw you (Village::outfitHash; 0: not yet)
@@ -179,14 +180,38 @@ static_assert(kMoodKinds == 7, "dialogue.hpp TalkInfo::mood: the same moods");
 [[maybe_unused]] static const char *kMoodWords[] = {"content", "happy", "in high spirits", "a little low", "cross", "tired", "unwell"};
 enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kSocAsk, kSocTease,
        kSocHighFive, kSocCatch, kSocSing, kSocPicnic, kSocPeace, kSocRomance, kSocPart, kSocFamily,
-       kSocFlirt, kSocSecret, kSocGossip, kSocDeep, kSocKinds };  // (the last four: deeper talks, the menu's third page)
+       kSocFlirt, kSocSecret, kSocGossip, kSocDeep, kSocDate, kSocKinds };  // (the last five: deeper talks and dates, the menu's third page)
 static_assert(kSocKinds <= 24, "NpcMemory::socialTimes");
 constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spark: at most, lost a day, a good flirt's
 [[maybe_unused]] static const char *kSocName[] = {"CHAT A WHILE", "TELL A JOKE", "PAY A COMPLIMENT", "HUG", "DANCE",
                                                   "CHEER THEM UP", "ASK HOW THEY ARE", "TEASE",
                                                   "HIGH FIVE", "PLAY CATCH", "SING A SONG", "HAVE A PICNIC", "MAKE PEACE",
                                                   "ASK THEM OUT", "END IT KINDLY", "START A FAMILY",
-                                                  "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE"};  // (kSocRomance's name changes: Village::romanceName)
+                                                  "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE"};
+// Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
+// (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
+enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
+enum { kStyleSweet = 0, kStyleFunny, kStyleDeep, kStyleBold, kStyleQuiet, kStyles };
+[[maybe_unused]] static const char *kDateName[kDatePlaces] = {"A MOONLIT WALK BY THE LAKE", "STARGAZING ON THE HILL", "DINNER AT YOUR HOME", "A DANCE BY THE FIRE"};
+[[maybe_unused]] static const char *kDateWhere[kDatePlaces] = {"THE LAKE SHORE", "THE HILLTOP", "YOUR HOME", "THE FIRE"};
+static const float kOutFrom[kDatePlaces] = {18.5f, 20.f, 17.f, 18.f}, kOutTo[kDatePlaces] = {1.f, 3.f, 22.5f, 23.5f};
+struct DateMoment { const char *scene; const char *opt[3]; int style[3]; };
+static const DateMoment kDateMoments[kDatePlaces][3] = {
+    {{"The lake lies silver under the moon.", {"Take their hand", "Skip a stone and make a wish", "Say what the moon makes you think of"}, {kStyleSweet, kStyleFunny, kStyleDeep}},
+     {"A cool breeze comes in off the water.", {"Offer them your coat", "Dare them to dip their toes in", "Walk on in easy silence"}, {kStyleSweet, kStyleBold, kStyleQuiet}},
+     {"You come to the end of the shore path.", {"Tell them you're glad they came", "Race them back", "Ask what they want from life"}, {kStyleSweet, kStyleFunny, kStyleDeep}}},
+    {{"You lie back in the grass, side by side.", {"Name the stars you know", "Make up silly constellations", "Just look up, quietly"}, {kStyleDeep, kStyleFunny, kStyleQuiet}},
+     {"A shooting star streaks across the sky!", {"Make a wish together", "Tell them your wish out loud", "Pretend to catch it"}, {kStyleSweet, kStyleBold, kStyleFunny}},
+     {"The hill grows cold as the night goes on.", {"Sit shoulder to shoulder for warmth", "Wonder aloud what's out there", "Hum a quiet tune"}, {kStyleSweet, kStyleDeep, kStyleQuiet}}},
+    {{"You set the table and serve the meal.", {"Light a candle", "Tell how the cooking nearly went wrong", "Let the food speak for itself"}, {kStyleSweet, kStyleFunny, kStyleQuiet}},
+     {"They take the first bite.", {"Ask what they really think", "Say you made it just for them", "Ask about the meals of their childhood"}, {kStyleBold, kStyleSweet, kStyleDeep}},
+     {"The plates are empty and the fire is low.", {"Raise a toast to the evening", "Do the washing-up with a splash fight", "Talk late into the night"}, {kStyleSweet, kStyleFunny, kStyleDeep}}},
+    {{"Music drifts over from the fire.", {"Pull them into a lively reel", "Ask them to dance with a bow", "Dance badly on purpose"}, {kStyleBold, kStyleSweet, kStyleFunny}},
+     {"A slow tune begins.", {"Dance close", "Sway gently, saying nothing", "Twirl them till they're dizzy"}, {kStyleSweet, kStyleQuiet, kStyleFunny}},
+     {"The fire burns down to embers.", {"Sit and watch the sparks rise", "Tell them it was a perfect night", "One more dance!"}, {kStyleDeep, kStyleSweet, kStyleBold}}}};
+// how each nature (kTrait) takes each style: sweet, funny, deep, bold, quiet
+static const int kStyleTaste[10][kStyles] = {{1, 2, 0, 1, 0}, {0, 0, 1, -1, 2}, {1, 0, 1, -2, 2}, {0, 1, 2, 1, 0}, {2, 0, 2, 0, 1},
+                                             {-1, 1, 0, 1, 1}, {2, 1, 1, 0, 1}, {0, 3, -1, 1, -1}, {0, 0, 3, -1, 1}, {1, 0, 1, -2, 2}};  // (kSocRomance's name changes: Village::romanceName)
 constexpr int kSocPage = 8;  // the social menu's first page: acts 0..7; the second: the rest
 // ASK ABOUT... in the talk menu (Village::askAbout): what you can ask a villager about, 1-5
 enum { kAskFamily = 0, kAskSelf, kAskFriends, kAskYou, kAskCourting, kAskKinds };
@@ -280,10 +305,10 @@ static const int kTraitHates[10][3] = {{kSocTease, kSocCompliment, kSocTease}, {
 // ...in words: "I love a good dance" / "I can't abide being teased"
 static const char *kLoveWords[kSocKinds] = {"a good long chat", "a good joke", "a kind word", "a hug", "a dance", "being cheered up", "being asked how I am",
                                             "a bit of teasing", "a high five", "a game of catch", "a song", "a picnic", "", "", "", "",
-                                            "a little flirting", "a secret shared", "a bit of gossip", "a real heart-to-heart"};
+                                            "a little flirting", "a secret shared", "a bit of gossip", "a real heart-to-heart", ""};
 static const char *kHateWords[kSocKinds] = {"idle chatter", "jokes", "flattery", "being hugged", "dancing", "being jollied along", "being fussed over",
                                             "being teased", "high fives", "ball games", "singing", "picnics", "", "", "", "",
-                                            "flirting", "being told secrets", "gossip", "heavy talk"};
+                                            "flirting", "being told secrets", "gossip", "heavy talk", ""};
 // How long a nature takes to forgive after you say sorry (days), and how far hurt counts with them (percent)
 static const int kForgiveDays[10] = {0, 2, 1, 0, 1, 1, 0, 0, 1, 2};
 static const int kHurtTake[10] = {70, 120, 130, 90, 100, 100, 70, 80, 90, 130};
@@ -3861,6 +3886,7 @@ struct Village {
     if (act == kSocPeace) return quarrelWith(i) < 0 ? 3 : lv < 1 ? 1 : 0;
     if (act == kSocFlirt) return ageOf(c, i) < 18.f ? 8 : sweet == i ? 0 : lv < 1 ? 1 : 0;  // (never with the young)
     if ((act == kSocSecret || act == kSocDeep) && lv < 2) return 1;
+    if (act == kSocDate) return ageOf(c, i) < 18.f ? 8 : c.spiritOf(i) >= 0 ? 7 : lv < 2 ? 1 : 0;
     if (act == kSocHug && lv < 2) return 1;
     if ((act == kSocTease || act == kSocDance || act == kSocCatch || act == kSocSing || act == kSocPicnic) && lv < 1) return 1;
     if (act == kSocCheer) { const int k = mood(c, i).kind; if (k != kMoodSad && k != kMoodCross && k != kMoodUnwell && k != kMoodTired) return 2; }
@@ -3921,7 +3947,7 @@ struct Village {
     }
     // the odds: the act, then friendship, their nature, their mood, and how much you've done today
     static const float kBase[kSocKinds] = {0.85f, 0.55f, 0.75f, 0.75f, 0.55f, 0.65f, 1.f, 0.5f, 0.85f, 0.75f, 0.6f, 0.8f, 0.5f, 0.f, 0.f, 0.f,
-                                           0.5f, 0.75f, 0.6f, 0.7f};
+                                           0.5f, 0.75f, 0.6f, 0.7f, 0.f};
     int taken = -1;  // flirting with someone spoken for (married, engaged or courting: not you)
     if (act == kSocFlirt && sweet != i) taken = partnerOf(c, i);
     float p = kBase[act] + 0.07f * lv;
@@ -3972,10 +3998,10 @@ struct Village {
     const bool anniv = i == sweet && annivYears(c.day) && annivDone != c.day && act != hate && act != kSocTease && act != kSocPeace && !upset(i);  // (they asked for it)
     const bool laugh = laughDay == c.day && (act == kSocJoke || act == kSocTease);  // (the laughing charm: it lands)
     const bool good = anniv || laugh || float(h & 0xffffu) / 65536.f < p;
-    static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5, 0, 0, 0, 3, 5, 2, 6};
-    static const int kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1, 0, 0, 0, -2, -1, -2, -1};
-    static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20, 0, 0, 0, 18, 16, 10, 14};
-    static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6, 0, 0, 0, -8, -3, -4, -2};
+    static const int kGood[kSocKinds] = {1, 3, 3, 4, 4, 5, 2, 3, 2, 4, 4, 5, 5, 0, 0, 0, 3, 5, 2, 6, 0};
+    static const int kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1, 0, 0, 0, -2, -1, -2, -1, 0};
+    static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20, 0, 0, 0, 18, 16, 10, 14, 0};
+    static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6, 0, 0, 0, -8, -3, -4, -2, 0};
     int df = good ? kGood[act] + (act == love) : kBad[act] - 2 * (act == hate && !invited);
     if (act == kSocAsk && m.socialTimes[act] > 0) df = 0;  // (asking twice: no more than once)
     if (df > 0) df = std::min(df, std::max(0, kSocialFriendMax - m.socialGain));
@@ -4009,7 +4035,7 @@ struct Village {
       if (hurt) hurtBy(c, i, hurt, act);
     }
     if (good) {  // worth remembering: a hug or cheering up when they were low, a joke, a dance, catch, a song, a picnic, making peace
-      static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1, -1, -1, -1, -1};
+      static const int kMemOf[kSocKinds] = {-1, kMemJoke, -1, kMemHug, kMemDance, kMemCheer, -1, -1, -1, kMemCatch, kMemSong, kMemPicnic, kMemPeace, -1, -1, -1, -1, -1, -1, -1, -1};
       const bool low = md.kind == kMoodSad || md.kind == kMoodCross || md.kind == kMoodTired || md.kind == kMoodUnwell;
       if (kMemOf[act] >= 0 && (act != kSocHug || low) && (act != kSocPeace || other >= 0))
         remember(i, kMemOf[act], c.day, act == kSocPicnic ? r.food : -1, act == kSocPeace ? other : -1);
@@ -4386,6 +4412,7 @@ struct Village {
     if (act == kSocRomance) return romanceName(i);
     if (act == kSocPicnic && c.spiritOf(i) >= 0) return kSpiritAct[c.spiritOf(i)];
     if (act == kSocCatch && (gear & kGearRacket)) return "PLAY TENNIS";  // (a racket in your hand: catch becomes tennis)
+    if (act == kSocDate && !dateRomantic(c, i)) return "GO ON AN OUTING";
     return kSocName[std::clamp(act, 0, kSocKinds - 1)];
   }
   const char *romanceName(int i) const {
@@ -4407,6 +4434,90 @@ struct Village {
     return 0;
   }
   bool smitten(const VillageCtx &c, int i) const { return size_t(i) < loveDay.size() && loveDay[size_t(i)] == c.day; }
+  // Dates and outings. Romantic (a date) with your sweetheart, or one who could court you and is the courting kind;
+  // else an outing with a friend.
+  bool dateRomantic(const VillageCtx &c, int i) const { return sweet == i || (canCourtYou(c, i) && heartOf(c, i) != kHeartFriends); }
+  static bool dateHour(int p, float hour) { return kOutFrom[p] < kOutTo[p] ? hour >= kOutFrom[p] && hour < kOutTo[p] : hour >= kOutFrom[p] || hour < kOutTo[p]; }
+  // Can you ask villager i out to place p now? 0 yes; 1 not a FRIEND yet; 2 not the hour; 3 no home of your own (dinner);
+  // 4 nothing cooked in your bag (dinner); 5 you've been out together today; 6 upset with you; 7 unwell; 8 too young
+  int dateCan(const VillageCtx &c, int i, int p) const {
+    if (size_t(i) >= mem.size() || p < 0 || p >= kDatePlaces) return 1;
+    if (ageOf(c, i) < 18.f) return 8;
+    if (upset(i)) return 6;
+    if (level(i) < 2) return 1;
+    if (ailing(i)) return 7;
+    if (mem[size_t(i)].dateDay == c.day) return 5;
+    if (!dateHour(p, c.hour)) return 2;
+    if (p == kDateDinner && !c.home) return 3;
+    if (p == kDateDinner) { bool dish = false; for (int r = 0; r < kDishCount && !dish; ++r) dish = size_t(dishItem(r)) < bag.size() && bag[size_t(dishItem(r))] > 0; if (!dish) return 4; }
+    return 0;
+  }
+  static const char *dateWhyNot(int why) {
+    static const char *k[] = {"", "NOT CLOSE ENOUGH YET", "NOT THE HOUR FOR IT", "YOU NEED A HOME OF YOUR OWN", "COOK A DISH FIRST", "YOU'VE BEEN OUT TODAY", "THEY'RE UPSET WITH YOU", "THEY'RE UNWELL", "TOO YOUNG"};
+    return k[std::clamp(why, 0, 8)];
+  }
+  // Their answer (dateCan 0 first): true yes. A cross mood says no; one spoken for turns a date into an outing.
+  bool dateAsk(const VillageCtx &c, int i, int p, std::string &line) {
+    const int tr = c.traitOf(i) % 10;
+    const bool rom = dateRomantic(c, i), taken = sweet != i && partnerOf(c, i) >= 0;
+    if (mood(c, i).kind == kMoodCross) { line = "Not tonight. I'm in no mood for company, I'm sorry."; return false; }
+    mem[size_t(i)].dateDay = c.day;
+    static const char *kWhere[kDatePlaces] = {"the lake", "the hill", "your place", "the fire"};
+    char w[200];
+    if (taken) snprintf(w, sizeof w, "As friends, mind - I'm spoken for. But %s sounds lovely. Lead the way!", kWhere[p]);
+    else if (rom && tr == kTraitShy) snprintf(w, sizeof w, "A... a date? With me? I mean - yes. Yes! %s, then.", p == kDateDinner ? "Your place" : p == kDateDance ? "The fire" : p == kDateStars ? "The hill" : "The lake");
+    else if (rom && sweet == i) snprintf(w, sizeof w, "%s with you? I was hoping you'd ask. Let's go.", p == kDateWalk ? "A walk by the lake" : p == kDateStars ? "Stars" : p == kDateDinner ? "Dinner" : "Dancing");
+    else if (rom) snprintf(w, sizeof w, "Is this what I think it is? Then yes - %s it is.", kWhere[p]);
+    else snprintf(w, sizeof w, "What a good idea! %s it is - lead on.", p == kDateWalk ? "The lake" : p == kDateStars ? "The hill" : p == kDateDinner ? "Your place" : "The fire");
+    line = w;
+    return true;
+  }
+  // Moment k (0-2) at place p: choice o (0-2). Returns how it went (-3..5: 2 and up good, under 0 badly); their line.
+  int dateMoment(const VillageCtx &c, int i, int p, int k, int o, std::string &line) const {
+    p = std::clamp(p, 0, kDatePlaces - 1); k = std::clamp(k, 0, 2); o = std::clamp(o, 0, 2);
+    const int st = kDateMoments[p][k].style[o], tr = c.traitOf(i) % 10, hk = heartOf(c, i), md = mood(c, i).kind;
+    const bool rom = dateRomantic(c, i), taken = sweet != i && partnerOf(c, i) >= 0;
+    int s = kStyleTaste[tr][st] + 1;
+    if (st == kStyleBold) s += hk == kHeartBold ? 1 : hk == kHeartSlow ? -1 : 0;
+    if (st == kStyleQuiet && hk == kHeartSlow) s += 1;
+    if (st == kStyleSweet) s += taken ? -3 : !rom ? -1 : sweet == i ? 1 : 0;
+    if (md == kMoodSad && (st == kStyleSweet || st == kStyleQuiet)) s += 1;
+    if (md == kMoodSad && st == kStyleFunny) s -= 1;
+    if (md == kMoodHappy || md == kMoodElated) s += st == kStyleFunny || st == kStyleBold ? 1 : 0;
+    const uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 31u + uint32_t(i) * 977u + uint32_t(p * 9 + k * 3 + o) * 131u);
+    s += int(h % 3u) - 1;  // (a little luck)
+    s = std::clamp(s, -3, 5);
+    static const char *kGood[kStyles][2] = {{"*smiles, and doesn't let go* I was hoping you would.", "That's... really sweet of you. Thank you."},
+                                            {"Ha! You're ridiculous. I love it.", "*laughing* Stop, stop - I can't breathe!"},
+                                            {"I've never thought of it like that. Tell me more.", "You see things so clearly. I like that about you."},
+                                            {"Ha! Go on then - I'm not scared if you're not.", "You're full of surprises tonight."},
+                                            {"*leans in a little* This is nice. Just this.", "Mm. No need to say anything at all."}};
+    static const char *kOk[kStyles][2] = {{"Oh - that's kind.", "*a small smile*"}, {"Heh. Good one.", "*chuckles*"}, {"Hm. Maybe so.", "That's a thought."},
+                                          {"Well... all right.", "If you like."}, {"*nods*", "It's peaceful, isn't it."}};
+    static const char *kBad[kStyles][2] = {{"Oh... um. Let's not.", "That's a bit much, don't you think?"}, {"...Right. Was that a joke?", "Hm. Not really the moment for that."},
+                                           {"That's rather heavy for tonight.", "Let's keep it light, eh?"}, {"No! Are you mad? Not a chance.", "I'd rather not, thank you."},
+                                           {"...Is something wrong? You've gone very quiet.", "It's getting a bit awkward, isn't it?"}};
+    line = s >= 2 ? kGood[st][h >> 9 & 1u] : s >= 0 ? kOk[st][h >> 9 & 1u] : kBad[st][h >> 9 & 1u];
+    return s;
+  }
+  // The end of it: score (the moments' sum) -> 0 wonderful, 1 nice, 2 awkward; friendship, spark (a date), a memory.
+  int dateEnd(const VillageCtx &c, int i, int p, int score, std::string &line) {
+    if (size_t(i) >= mem.size()) mem.resize(size_t(i) + 1);
+    NpcMemory &m = mem[size_t(i)];
+    const bool rom = dateRomantic(c, i);
+    const int res = score >= 7 ? 0 : score >= 2 ? 1 : 2;
+    const float now = float(c.day) * 24.f + c.hour;
+    static const int kFriend[3] = {8, 4, -1}, kSpark[3] = {12, 6, 0};
+    m.friendship = std::clamp(m.friendship + kFriend[res], 0, 100);
+    if (rom && kSpark[res] && sweet != i) { m.spark = std::min(kSparkMax, sparkOf(c, i) + kSpark[res]); m.sparkDay = c.day; }
+    if (res < 2) { addLift(i, now, res == 0 ? 30 : 15, kMoodHappy); remember(i, kMemDate, c.day, p); }
+    else addLift(i, now, -6, kMoodSad);
+    static const char *kRom[3] = {"Tonight was wonderful. Truly. I don't want it to end.", "That was lovely. Thank you for asking me.", "Well... thank you. I'd better be getting home."};
+    static const char *kOut[3] = {"What a night! We have to do that again.", "That was fun. Thanks for thinking of me.", "Hm. Well. Goodnight, then."};
+    line = rom ? kRom[res] : kOut[res];
+    if (res == 0 && rom && sweet == i && sweetStage == kMarried) line = "Even after all this time, you still sweep me off my feet.";
+    return res;
+  }
   // the spark from flirting with villager i, now (it fades kSparkFade a day)
   int sparkOf(const VillageCtx &c, int i) const {
     if (size_t(i) >= mem.size() || mem[size_t(i)].sparkDay < 0) return 0;
@@ -6387,6 +6498,7 @@ struct Village {
     std::string t = kMemName[std::clamp(e.kind, 0, kMemKinds - 1)];
     if (e.kind == kMemPicnic && e.n > 1) t = "PICNICS";
     else if (e.kind == kMemSpirit && e.a >= 0 && e.a < kSpirits) t = kSpiritActMem[e.a];
+    else if (e.kind == kMemDate && e.a >= 0 && e.a < kDatePlaces) t = kDateName[e.a];
     else if (e.kind == kMemGift && e.a >= 0 && e.a < kItemKinds) t = std::string("THE ") + kErrandItems[e.a][0];
     else if ((e.kind == kMemPeace || e.kind == kMemMatch) && e.b >= 0 && size_t(e.b) < c.names.size())
       t += std::string(" WITH ") + c.names[size_t(e.b)];
@@ -6481,6 +6593,18 @@ struct Village {
         snprintf(t, sizeof t, "the traveller did you a favor %s and you haven't forgotten it.", wn);
         must = {"help"};
         break;
+      case kMemDate: {
+        static const char *kSay[kDatePlaces] = {"Our walk by the lake %s, under the moon... I think about it more than I should.",
+                                                "The night we lay on the hill and watched the stars, %s. I still look up and think of you.",
+                                                "That dinner at yours %s! Nobody's ever cooked for me like that.",
+                                                "Dancing by the fire with you %s - my feet still remember it."};
+        static const char *kDid[kDatePlaces] = {"walked by the lake under the moon", "watched the stars from the hill", "had dinner at the traveller's home", "danced by the fire"};
+        const int k = std::clamp(e.a, 0, kDatePlaces - 1);
+        snprintf(w, sizeof w, kSay[k], wn);
+        snprintf(t, sizeof t, "you %s with the traveller %s. Remember it warmly.", kDid[k], wn);
+        must = {};
+        break;
+      }
       case kMemWalk:
         snprintf(w, sizeof w, many ? "I do like our walks. That one %s especially. Shall we go again soon?" : "That walk we took %s was lovely. We should go again some time.", wn);
         snprintf(t, sizeof t, "you went for a walk with the traveller %s. Say you'd like to go again.", wn);

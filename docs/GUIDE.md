@@ -758,6 +758,19 @@ and they make it up, and both are glad of it.
   The curious and jokers love it; the warm and the wise won't have it. Now and then word gets round, and the one you
   gossiped about thinks a little less of you.
 - TALK ABOUT LIFE (a FRIEND). Their hopes and fears, by their nature; easier of an evening, and the most friendship of any talk.
+- ASK ON A DATE (a FRIEND, 18 and over): with your sweetheart, or someone who could court you; with anyone else it's
+  GO ON AN OUTING, as friends. Then pick where (greyed, with the reason, when you can't):
+  - A MOONLIT WALK BY THE LAKE (6:30 pm to 1 am): the nearest shore.
+  - STARGAZING ON THE HILL (8 pm to 3 am): the highest ground nearby.
+  - DINNER AT YOUR HOME (5 pm to 10:30 pm): needs a home of your own and a cooked dish in your bag (they eat it).
+  - A DANCE BY THE FIRE (6 pm to 11:30 pm): the nearest fire.
+
+  If they say yes (not when they're cross; one who's spoken for comes as a friend) they walk beside you, and a magenta
+  marker on the compass shows the way. When you're both there, three moments follow. Each has three choices, keys 1-3:
+  sweet, funny, deep, bold or quiet. Each nature takes them differently (a joker loves the silly one; the shy don't like
+  bold), and so do their heart and mood. Then it ends WONDERFUL, NICE or AWKWARD: friendship (+8, +4 or -1), a memory of it,
+  and, if it was a date, a spark like a flirt's. E leaves early (it goes worse), and so does walking off. Once a day with each
+  person. Asking someone else out while you have a sweetheart counts for jealousy like a flirt.
 
 **They come to you.** Now and then (every few game hours at most) a villager who knows you
 and is free walks over and asks: a chat, a joke (they tell it), a high five on a good day,

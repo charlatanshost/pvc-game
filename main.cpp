@@ -1114,6 +1114,9 @@ int main(int argc, char **argv) {
   // now and then a word about where you are, and sometimes something they found for you
   int walkWho = -1; float walkT = 0.f, walkSayT = 0.f, walkFindT = 0.f; uint32_t walkPois = 0; uint64_t walkMet = 0; int walkLine = 0;
   int walkEnd = 0;             // 1: sent home (talk choice 6), said already
+  // a date or outing (errand.hpp kDate*): the place menu, then going (1: they walk with you to dateSpot),
+  // a moment's choice (2), their reaction to it (3); dateScore sums the moments
+  int dateWho = -1, datePlace = 0, dateStage = 0, dateK = 0, dateScore = 0; bool dateMenu = false; V3 dateSpot{}; float dateT = 0.f;
   std::vector<int> walkedDay;  // per villager: the day of your last walk together
   // your home's layout from its walls: the furniture that came with it, the wreath, the porch, its frame (again when
   // the home designer rebuilds it)
@@ -6655,6 +6658,100 @@ int main(int argc, char **argv) {
         static const int autoAbout = getenv("PVC_AUTOABOUT") ? atoi(getenv("PVC_AUTOABOUT")) : 0;  // test: ask about (1-5: kAsk + 1; 9: just open the page) after the first line
         if (autoTalk && autoAbout > 0 && talkFrames == 70 && talkNpc >= 0) { askMode = true; if (autoAbout <= kAskKinds) giveKey = autoAbout - 1; }
         if (talkPressed && askMode) { askMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        // a date or an outing: where to (1-4), then at the place three moments, 1-3 each
+        static const int autoDate = getenv("PVC_AUTODATE") ? atoi(getenv("PVC_AUTODATE")) : 0;  // test: ask them out to place n (1-4) after the first line
+        static const char *autoDateChoice = getenv("PVC_DATECHOICE");  // test: the moments' choices, e.g. 123
+        static const bool dateHere = getenv("PVC_DATEHERE") != nullptr;  // test: the place is where you stand
+        if (autoTalk && autoDate > 0 && talkFrames == 70 && talkNpc >= 0) { dateMenu = true; giveKey = autoDate - 1; }
+        if (talkNpc < 0) dateMenu = false;
+        if (dateMenu && talkPressed) { dateMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (dateMenu && giveKey >= 0 && giveKey < kDatePlaces && !talkReq) {
+          const int w = talkNpc, p = giveKey;
+          giveKey = -1;
+          const int can = walkWho >= 0 ? -1 : village.dateCan(soc, w, p);
+          std::string line;
+          if (can < 0) say("YOU'RE OUT WALKING WITH " + caps(crowd->name(walkWho)), 2.5f);
+          else if (can > 0) say(Village::dateWhyNot(can), 2.5f);
+          else {
+            dateMenu = false;
+            const bool rom = village.dateRomantic(soc, w);
+            const bool yes = village.dateAsk(soc, w, p, line);
+            talkText = line; talkT = kTalkHold;
+            V3 spot = me;
+            if (!dateHere && p == kDateWalk && terrain) {  // the nearest shore
+              const float wl = terrain->waterLevel();
+              bool found = false;
+              for (float r = 8.f; r <= 400.f && !found; r += 8.f)
+                for (int a = 0; a < 32 && !found; ++a) {
+                  const float an = float(a) * 6.2831853f / 32.f, x = me.x + r * std::sin(an), z = me.z + r * std::cos(an), h = terrain->heightAt(x, z);
+                  if (h > wl + 0.3f && h < wl + 1.4f) { spot = {x, h, z}; found = true; }
+                }
+            } else if (!dateHere && p == kDateStars && terrain) {  // the highest ground near
+              float best = -1e30f;
+              for (float x = -150.f; x <= 150.f; x += 10.f)
+                for (float z = -150.f; z <= 150.f; z += 10.f) {
+                  const float h = terrain->heightAt(me.x + x, me.z + z);
+                  if (h > best) { best = h; spot = {me.x + x, h, me.z + z}; }
+                }
+            } else if (!dateHere && p == kDateDinner) spot = porch;
+            else if (!dateHere && p == kDateDance) {
+              float best = 1e30f;
+              for (const V3 &f : fires) if (len(f - me) < best) { best = len(f - me); spot = f; }
+            }
+            if (yes) {
+              crowd->setPlayerHeading(V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)}, true);
+              crowd->setCompanion(w, true);
+              if (crowd->companion(w)) {
+                dateWho = w; datePlace = p; dateStage = 1; dateK = dateScore = 0; dateSpot = spot; dateT = 0.f;
+                say(caps(std::string(crowd->name(w)) + (rom ? " SAID YES - " : " IS COMING - ") + kDateWhere[p]), 3.5f);
+                crowd->react(w, rom ? kExprShy : kExprHappy, kGestNod, 2.f);
+                if (rom && village.sweet >= 0 && village.sweet != w) {  // out courting another: your sweetheart may hear of it
+                  const bool upset0 = village.upset(village.sweet);
+                  sweetSees(soc, w, kSocFlirt);
+                  if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + " HEARD YOU ASKED " + crowd->name(w) + " OUT - AND IS UPSET WITH YOU"), 3.5f);
+                }
+              } else talkText = "Oh - not just now. Another night?";
+            } else crowd->react(w, kExprCross, kGestShrug, 1.5f);
+            if (talkLog) printf("date: asked %s to %s (%s): %s -> %s at %.1f %.1f %.1f\n", crowd->name(w), kDateName[p], rom ? "a date" : "an outing", yes ? "yes" : "no", line.c_str(), spot.x, spot.y, spot.z);
+          }
+        }
+        if (dateMenu) giveKey = -1;
+        if (dateWho >= 0 && dateStage >= 2) {  // the moments: 1-3; E leaves early
+          const int w = dateWho;
+          talkNpc = w; talkT = std::max(talkT, kTalkHold); talkReq = 0;
+          if (autoDateChoice && dateStage == 2 && dateT > 1.5f && dateK < int(strlen(autoDateChoice))) giveKey = autoDateChoice[dateK] - '1';
+          const bool leave = talkPressed || len(V3{me.x - dateSpot.x, 0.f, me.z - dateSpot.z}) > 14.f;
+          talkPressed = false;
+          bool done = false;
+          if (leave) { dateScore -= 3; done = true; }
+          else if (dateStage == 2 && giveKey >= 0 && giveKey < 3) {
+            std::string line;
+            const int sc = village.dateMoment(soc, w, datePlace, dateK, giveKey, line);
+            dateScore += sc;
+            talkText = line; dateStage = 3; dateT = 0.f;
+            crowd->react(w, sc >= 2 ? (kDateMoments[datePlace][dateK].style[giveKey] == kStyleFunny ? kExprLaugh : kExprHappy) : sc >= 0 ? kExprNeutral : kExprCross,
+                         sc >= 2 ? (kDateMoments[datePlace][dateK].style[giveKey] == kStyleFunny ? kGestLaugh : kGestNod) : sc >= 0 ? kGestNone : kGestShrug, 3.f);
+            if (talkLog) printf("date moment %d: \"%s\" -> %d: %s\n", dateK + 1, kDateMoments[datePlace][dateK].opt[giveKey], sc, line.c_str());
+          } else if (dateStage == 3 && dateT > 4.f) {
+            if (++dateK >= 3) done = true;
+            else { dateStage = 2; dateT = 0.f; talkText = std::string("*") + kDateMoments[datePlace][dateK].scene + "*"; }
+          }
+          giveKey = -1;
+          dateT += dt;
+          if (done) {
+            std::string line;
+            const bool rom = village.dateRomantic(soc, w);
+            const int res = village.dateEnd(soc, w, datePlace, dateScore, line);
+            talkText = line; talkT = 6.f;
+            crowd->setActivity(w, false);
+            crowd->react(w, res == 0 ? kExprHappy : res == 1 ? kExprHappy : kExprSad, res == 0 ? (rom ? kGestHug : kGestCheer) : res == 1 ? kGestWave : kGestNone, 3.f);
+            static const char *kRes[3] = {"A WONDERFUL ", "A NICE ", "AN AWKWARD "};
+            say(caps(std::string(kRes[res]) + (rom ? "DATE WITH " : "OUTING WITH ") + crowd->name(w)), 4.f);
+            crowd->setFriends(w, village.friendsOf(soc, w));
+            if (talkLog) printf("date: over with %s, score %d -> %s%s\n", crowd->name(w), dateScore, kRes[res], line.c_str());
+            dateWho = -1; dateStage = 0;
+          }
+        }
         if (talkNpc < 0) askMode = false;
         if (askMode && giveKey >= 0 && !talkReq) {  // asking about their family, themselves, their friends, you, who's courting
           if (giveKey < kAskKinds) { ask = 10 + giveKey; askMode = false; }
@@ -6697,7 +6794,8 @@ int main(int argc, char **argv) {
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
           giveKey = -1;
-          if (act >= 0) { doSocial(w, act, false); socialMode = false; }
+          if (act == kSocDate && !village.socialCan(soc, w, act)) { dateMenu = true; socialMode = false; talkT = std::max(talkT, kTalkHold); }
+          else if (act >= 0) { doSocial(w, act, false); socialMode = false; }
         }
         // their suggestion (they came over to you): 1 yes, 2 no thanks; E talks instead
         if (proposing && (talkNpc != proposeWho || talkT <= 0.f)) proposing = false;
@@ -6903,7 +7001,7 @@ int main(int argc, char **argv) {
           }
         }
         {  // villagers come to you: now and then one who knows you comes over with something in mind
-          const bool busy = talkNpc >= 0 || together.act >= 0 || fishState != kFishOff || sitPiece >= 0 || lendWho >= 0 || chopSpot >= 0 || walkWho >= 0 ||
+          const bool busy = talkNpc >= 0 || together.act >= 0 || fishState != kFishOff || sitPiece >= 0 || lendWho >= 0 || chopSpot >= 0 || walkWho >= 0 || dateWho >= 0 ||
                             bookOpen || guestWho >= 0 || emoteMode;
           static const int forceApproach = getenv("PVC_APPROACH") ? atoi(getenv("PVC_APPROACH")) : -1;  // test: villager n comes over at once
           const float nowH = float(day) * 24.f + hour;
@@ -7016,7 +7114,7 @@ int main(int argc, char **argv) {
           else if (ch == 6 && crowd->atWork(talkNpc) && village.job(talkNpc) != kJobNone && lendWho != talkNpc) {  // lend a hand
             const int w = talkNpc;
             std::string r;
-            const bool busy = fishState != kFishOff || sitPiece >= 0 || (homeIdx >= 0 && village.carried() >= 0) || walkWho >= 0;
+            const bool busy = fishState != kFishOff || sitPiece >= 0 || (homeIdx >= 0 && village.carried() >= 0) || walkWho >= 0 || dateWho >= 0;
             if (busy) r = "Your hands look full already!";
             else if (village.lendOffer(villageCtx(), w, r)) {
               // where you stand: beside them, at the same work; for the woodcutter, round the trunk, facing it
@@ -7055,6 +7153,7 @@ int main(int argc, char **argv) {
             std::string r;
             if (walkWho == w) { r = "All right, I'll head back. Thank you - that was lovely."; walkEnd = 1; }
             else if (walkWho >= 0) r = std::string("Aren't you out walking with ") + crowd->name(walkWho) + "? Another day!";
+            else if (dateWho >= 0) r = "Aren't you meant to be somewhere tonight?";
             else if (crowd->spirit(w)) r = "I can't go far from my place, you know that. But stay here with me a while?";
             else if (village.ailing(w)) r = "I'm not well enough for a walk today. Another time?";
             else if (crowd->guest(w)) r = "Let's sit a while first.";
@@ -7686,6 +7785,39 @@ int main(int argc, char **argv) {
                 if (talkLog) printf("walk find: %s\n", kErrandItems[it][0]);
               }
             }
+          }
+        }
+        if (dateWho >= 0 && dateStage == 1) {  // on the way to a date: they walk beside you to the place
+          const GameState &gs = *gameHost;
+          const float spd = std::hypot(gs.vel.x, gs.vel.z);
+          const V3 me = gs.pos;
+          const bool ashore = !terrain || (terrain->heightAt(me.x, me.z) > terrain->waterLevel() - 0.3f && !onDeck(decksUp, me));
+          if (spd > 0.5f) crowd->setPlayerHeading(V3{gs.vel.x / spd, 0.f, gs.vel.z / spd}, true, spd, ashore);
+          else crowd->setPlayerHeading(V3{0, 0, 1}, false, 0.f, ashore);
+          const int w = dateWho;
+          dateT += dt;
+          std::string bye;
+          if (!crowd->companion(w)) bye = "-";
+          else if (village.ailing(w)) bye = "I DON'T FEEL SO WELL. ANOTHER NIGHT?";
+          else if (dateT > 420.f) bye = "IT'S GETTING LATE - WE'LL NEVER GET THERE. ANOTHER NIGHT?";
+          const V3 fp = crowd->body(w).pos;
+          const float toSpot = len(V3{me.x - dateSpot.x, 0.f, me.z - dateSpot.z}), toThem = len(V3{fp.x - me.x, 0.f, fp.z - me.z});
+          if (!bye.empty()) {
+            crowd->setCompanion(w, false);
+            if (bye != "-") say(caps(std::string(crowd->name(w)) + ": " + bye), 4.5f);
+            if (talkLog) printf("date: %s goes home before you got there\n", crowd->name(w));
+            dateWho = -1; dateStage = 0;
+          } else if (toSpot < (datePlace == kDateDinner ? 4.f : 7.f) && toThem < 6.f) {  // there: the first moment
+            crowd->setCompanion(w, false);
+            V3 f{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+            const V3 at = me + f * 1.3f;
+            crowd->setActivity(w, true, at, me, datePlace == kDateStars);
+            if (datePlace == kDateDinner)  // (the dish you cook for them)
+              for (int r = 0; r < kDishCount; ++r) if (village.bag[size_t(dishItem(r))] > 0) { --village.bag[size_t(dishItem(r))]; break; }
+            talkNpc = w; talkLine = 0; talkT = kTalkHold; talkReq = 0; giftMode = socialMode = askMode = false;
+            talkText = std::string("*") + kDateMoments[datePlace][0].scene + "*";
+            dateStage = 2; dateK = 0; dateT = 0.f;
+            if (talkLog) printf("date: at %s with %s\n", kDateWhere[datePlace], crowd->name(w));
           }
         }
         {  // test aid: PVC_WALK=n villager n is out walking with you (beside you at once; also with the clock paused)
@@ -8673,6 +8805,7 @@ int main(int argc, char **argv) {
               if ((nwT -= dt) <= 0.f || nw < 0 || !forage.available(nw, day)) { nw = forage.nearestOfKind(kItemFirewood, g.pos.x, g.pos.z, day, 400.f); nwT = 1.f; }
               if (nw >= 0) { const ForageSpot &f = forage.spots[size_t(nw)]; goalP = {f.x, f.y, f.z}; goal = true; gn = -1; }
             }
+            if (dateWho >= 0 && dateStage == 1) { goalP = dateSpot; goal = true; gn = -1; }  // a date: the place
             if (goal) {
               float r = rel(bearingTo(goalP));
               r = std::fmax(-86.f, std::fmin(86.f, r));  // pinned to the edge when behind
@@ -9500,6 +9633,21 @@ int main(int argc, char **argv) {
               cols[nameAt] = 0xffd040;
               lines.push_back("1  YES!"); cols.push_back(0xc8ffe0);
               lines.push_back("2  NO, THANKS"); cols.push_back(0xc8ffe0);
+            } else if (!talkReq && dateMenu) {  // where to go: 1-4 (grey: not now, and why)
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
+              const VillageCtx sc = villageCtx();
+              lines.push_back(village.dateRomantic(sc, talkNpc) ? "A DATE - WHERE TO?  E: BACK" : "AN OUTING - WHERE TO?  E: BACK"); cols.push_back(0xffd040);
+              for (int k = 0; k < kDatePlaces; ++k) {
+                const int why = village.dateCan(sc, talkNpc, k);
+                lines.push_back(std::to_string(k + 1) + "  " + kDateName[k] + (why ? std::string(" - ") + Village::dateWhyNot(why) : std::string()));
+                cols.push_back(why ? 0x8a8a8a : 0xc8ffe0);
+              }
+            } else if (!talkReq && dateWho == talkNpc && dateStage == 2) {  // a moment: what you do
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
+              lines.push_back(std::string(kDateName[datePlace]) + "  " + std::to_string(dateK + 1) + "/3  E: LEAVE"); cols.push_back(0xffd040);
+              for (int k = 0; k < 3; ++k) { lines.push_back(std::to_string(k + 1) + "  " + caps(kDateMoments[datePlace][dateK].opt[k])); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && socialMode) {  // what to do together, 1-8 on this page, 9 the other page (grey: not now)
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
@@ -9612,8 +9760,10 @@ int main(int argc, char **argv) {
           for (size_t k = 0; k < lines.size(); ++k) {
             const size_t at = lines[k].rfind("  E: BACK");
             if (at != std::string::npos && at + 9 == lines[k].size()) { back[k] = 1; lines[k] = lines[k].substr(0, at); }
+            const size_t lv = lines[k].rfind("  E: LEAVE");  // (or "Leave": a date)
+            if (lv != std::string::npos && lv + 10 == lines[k].size()) { back[k] = 2; lines[k] = lines[k].substr(0, lv); }
           }
-          const int backW = UiList::hintWidth(u, "E", "Back");
+          auto backW = [&](size_t k) { return UiList::hintWidth(u, "E", back[k] == 2 ? "Leave" : "Back"); };
           // the lines in capitals in sentence case (the keys stay as they are; not while typing a name)
           for (size_t k = 0; k < lines.size() && !naming; ++k) {
             if (talkNpc >= 0 && k == talkHead) continue;
@@ -9636,7 +9786,7 @@ int main(int argc, char **argv) {
             return w;
           };
           int tw = 0;
-          for (size_t k = 0; k < lines.size(); ++k) tw = std::max(tw, lineW(lines[k], k) + (back[k] ? backW + 8 * u : 0));
+          for (size_t k = 0; k < lines.size(); ++k) tw = std::max(tw, lineW(lines[k], k) + (back[k] ? backW(k) + 8 * u : 0));
           const bool petBox = talkNpc < 0 && (petOpen >= 0 || naming);  // (up on the left: the pet's on the ground near you, low on the screen)
           const int lh = 11 * u, headH = talkNpc >= 0 ? 4 * u : 0, bh = int(lines.size()) * lh + 5 * u + headH,
                     bx = petBox ? std::max(4 * u, W / 4 - tw / 2 - 6 * u) : W / 2 - tw / 2 - 6 * u,
@@ -9680,7 +9830,7 @@ int main(int argc, char **argv) {
               int x = bx + 6 * u;
               for (const auto &p2 : pr) x += (p2.first.empty() ? L.text(x, y, u, p2.second.c_str(), c) : L.hint(x, y + u / 2, p2.first.c_str(), p2.second.c_str(), c)) + 6 * u;
             } else if (!lines[k].empty()) L.text(bx + 6 * u, y, u, lines[k].c_str(), c);
-            if (back[k]) L.hint(bx + 6 * u + tw - backW, y + u / 2, "E", "Back", uicol::kMuted);
+            if (back[k]) L.hint(bx + 6 * u + tw - backW(k), y + u / 2, "E", back[k] == 2 ? "Leave" : "Back", uicol::kMuted);
             y += lh;
           }
         }

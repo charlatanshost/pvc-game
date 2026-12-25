@@ -3345,6 +3345,43 @@ int main() {
       w.jealous(c, 0, kSocFlirt); CHECK(w.mem[1].jealousOf == 0 || Village::jealousyOf(c, 1) == 0);
     }
   }
+  {  // dates and outings (stage 2): who can be asked where and when; three moments taken by nature; how it ends
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f}; c.seed = 11; c.day = 5; c.hour = 19.f;
+    c.traits = {kTraitCheerful, kTraitJoker, kTraitWarm, kTraitCurious, kTraitCheerful};
+    Village v; v.resize(5); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    v.bag.assign(size_t(kItemKinds), 0);
+    CHECK(v.socialCan(c, 4, kSocDate) == 8 && v.dateCan(c, 4, kDateWalk) == 8);  // (a child)
+    CHECK(v.socialCan(c, 0, kSocDate) == 1 && v.dateCan(c, 0, kDateWalk) == 1);  // (a stranger)
+    for (int i = 0; i < 4; ++i) v.mem[size_t(i)].friendship = 60;
+    CHECK(v.socialCan(c, 0, kSocDate) == 0);
+    CHECK(v.dateCan(c, 0, kDateWalk) == 0 && v.dateCan(c, 0, kDateDance) == 0);
+    CHECK(v.dateCan(c, 0, kDateStars) == 2);   // (the stars: from eight)
+    CHECK(v.dateCan(c, 0, kDateDinner) == 3);  // (no home of your own)
+    c.home = true; CHECK(v.dateCan(c, 0, kDateDinner) == 4);
+    v.bag[size_t(dishItem(0))] = 1; CHECK(v.dateCan(c, 0, kDateDinner) == 0);
+    { VillageCtx cn = c; cn.hour = 12.f; CHECK(v.dateCan(cn, 0, kDateWalk) == 2); cn.hour = 0.5f; CHECK(v.dateCan(cn, 0, kDateWalk) == 0 && v.dateCan(cn, 0, kDateStars) == 0); }
+    for (int why = 1; why <= 8; ++why) CHECK(Village::dateWhyNot(why)[0] != 0);
+    // every moment's every choice: a line, a score in range
+    for (int p = 0; p < kDatePlaces; ++p)
+      for (int k = 0; k < 3; ++k)
+        for (int o = 0; o < 3; ++o) { std::string l; const int sc = v.dateMoment(c, 1, p, k, o, l); CHECK(!l.empty() && sc >= -3 && sc <= 5); }
+    // a joker loves the silly choice and not the quiet one
+    int funny = 0, quiet = 0;
+    for (int d = 0; d < 30; ++d) { VillageCtx cd = c; cd.day = 5 + d; std::string l; funny += v.dateMoment(cd, 1, kDateDance, 0, 2, l); quiet += v.dateMoment(cd, 1, kDateDance, 1, 1, l); }
+    CHECK(funny > quiet);
+    { Village w = v; std::string l;  // yes (in a good mood): once a day
+      CHECK(w.dateAsk(c, 2, kDateWalk, l) && !l.empty() && w.dateCan(c, 2, kDateDance) == 5); }
+    { Village w = v; std::string l;  // a wonderful evening: friendship, a memory, a spark if it's a date
+      const int f0 = w.mem[2].friendship;
+      const bool rom = w.dateRomantic(c, 2);
+      CHECK(w.dateEnd(c, 2, kDateWalk, 9, l) == 0 && !l.empty() && w.mem[2].friendship == f0 + 8 && w.memoryOf(2, kMemDate));
+      CHECK(rom == (w.sparkOf(c, 2) > 0));
+      Village x = v; CHECK(x.dateEnd(c, 2, kDateWalk, 0, l) == 2 && x.mem[2].friendship == f0 - 1 && !x.memoryOf(2, kMemDate)); }
+    { Village w = v; w.sweet = 2; w.sweetStage = kCourting; std::string l;  // your sweetheart: always a date; no spark (they're yours already)
+      CHECK(w.dateRomantic(c, 2) && w.dateEnd(c, 2, kDateStars, 8, l) == 0 && w.sparkOf(c, 2) == 0); }
+    printf("dates: a joker on a dance: silly %d, quiet %d (30 nights)\n", funny, quiet);
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

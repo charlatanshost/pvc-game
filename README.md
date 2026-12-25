@@ -254,6 +254,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/175_wolves.png"><img src="screenshots/thumbs/175_wolves.jpg" alt="Two grey wolves on a moonlit shore by the woods"></a><br>Wolves at night</td>
 <td><a href="screenshots/life_sim/176_deeper_talks.png"><img src="screenshots/thumbs/176_deeper_talks.jpg" alt="The talk menu's third page with a friend: flirt, share a secret, swap gossip, talk about life"></a><br>Deeper talks</td>
+<td><a href="screenshots/life_sim/177_date.png"><img src="screenshots/thumbs/177_date.jpg" alt="A moonlit walk by the lake: the first moment of a date and its three choices"></a><br>Dates</td>
 </tr>
 </table>
 
