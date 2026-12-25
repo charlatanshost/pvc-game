@@ -822,6 +822,14 @@ class NpcCrowd {
     if (!quarrel) react(i, kExprHappy, kGestWave, 1.4f);
   }
   bool meeting(int i) const { return i >= 0 && i < n_ && brains_[size_t(i)].meet >= 0; }
+  // The friend villager i stands chatting with now (both arrived, close together), -1 none
+  int chatPartner(int i) const {
+    if (i < 0 || i >= n_) return -1;
+    const NpcBrain &b = brains_[size_t(i)];
+    const int j = b.meet;
+    if (j < 0 || j >= n_ || brains_[size_t(j)].meet != i || b.meetGo || brains_[size_t(j)].meetGo) return -1;
+    return len(host_[size_t(j)].pos - host_[size_t(i)].pos) < 2.6f ? j : -1;
+  }
   // (test aid, PVC_MEET) villager i appears beside j, and the two stop to talk (with the clock running)
   void startMeet(int i, int j) {
     if (i < 0 || j < 0 || i >= n_ || j >= n_ || i == j) return;
@@ -1947,7 +1955,7 @@ class NpcCrowd {
     // a friend standing about a little way off: now and then a wave across to you
     if (b.fond >= 2 && pd > 4.f && pd < 15.f && b.wait > 0.5f && !talking && !b.atWork && !b.atStall && b.reactT <= 0.f && chat < 0 && !b.seated &&
         b.phase == kNpcOut && clock_ - b.waveAt > 120.f && b.moodExpr != kExprCross && npcRand(b.reactRng) < dt * 0.05f) {
-      b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 2.f; b.faceT = 2.2f; b.waveAt = clock_;
+      b.reactExpr = kExprHappy; b.reactGest = kGestWave; b.reactT = 2.f; b.faceT = 2.2f; b.waveAt = clock_; greeted_ = i;
       b.wait = std::fmax(b.wait, 2.2f);
     }
     if (b.reactT <= 0.f && b.wait > 0.f && !talking && !b.atWork) {  // with company: a laugh, a nod, a shrug now and then

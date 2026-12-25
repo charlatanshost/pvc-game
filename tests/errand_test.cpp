@@ -3828,6 +3828,64 @@ int main() {
       for (int d = 0; d < 20; ++d) { VillageCtx cd = c; cd.day = c.day + d; w3.mem[3].socialDay = -1; w3.socTopic = pr; w3.social(cd, 3, kSocTease, r); stung += r.res != 0; if (d == 0) printf("tease res %d: %s\n", r.res, r.line.c_str()); }
       CHECK(stung >= 14); printf("teased on their pride: %d of 20 stung (shy)\n", stung); }
   }
+  {  // group moments: introductions, a picnic with friends, a few words to a gathering, joining two who are chatting
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 32.f, 35.f, 28.f, 40.f, 33.f}; c.seed = 7; c.day = 12; c.hour = 13.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitCurious, kTraitShy, kTraitWarm, kTraitJoker};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 55; v.mem[size_t(i)].talks = 5; v.mem[size_t(i)].lastTalkDay = c.day; }
+    v.couples.clear();
+    c.nearYou = {0, 2, 3, 4}; c.nearFree = {1, 1, 1, 1};
+    {  // introduce: someone you know who isn't close to them; they get on (or not); once a day
+      Village w = v; SocialResult r;
+      CHECK(w.socialCan(c, 0, kSocIntroduce) == 0 && w.introWho(c, 0) == 2);
+      const int r0 = w.rel(c, 0, 2);
+      w.social(c, 0, kSocIntroduce, r);
+      CHECK(r.res != 2 && r.group.size() == 1 && r.group[0] == 2 && w.rel(c, 0, 2) > r0 && !r.toast.empty());
+      printf("introduce: %s | %s\n", r.line.c_str(), r.toast.c_str());
+      CHECK(w.socialCan(c, 0, kSocIntroduce) == 32);
+      Village e = v; VillageCtx ce = c; ce.nearYou = {0}; ce.nearFree = {1}; CHECK(e.socialCan(ce, 0, kSocIntroduce) == 30);
+      Village f = v; f.relAdd(c, 0, 2, 80); f.relAdd(c, 0, 3, 80); f.relAdd(c, 0, 4, 80); CHECK(f.socialCan(c, 0, kSocIntroduce) == 31);
+      // a grumpy one and a joker rarely hit it off; two warm natures mostly do
+      int friendsJG = 0, friendsCW = 0;
+      for (int s = 0; s < 40; ++s) {
+        VillageCtx cs = c; cs.seed = uint32_t(100 + s);
+        Village a = v; a.mem[1].friendship = 55; VillageCtx cj = cs; cj.nearYou = {1, 5}; cj.nearFree = {1, 1}; a.social(cj, 1, kSocIntroduce, r); friendsJG += a.rel(cj, 1, 5) >= kRelFriend;
+        Village b = v; VillageCtx cw = cs; cw.nearYou = {0, 4}; cw.nearFree = {1, 1}; b.social(cw, 0, kSocIntroduce, r); friendsCW += b.rel(cw, 0, 4) >= kRelFriend;
+      }
+      CHECK(friendsJG < friendsCW); printf("introductions that made friends: joker+grumpy %d/40, cheerful+warm %d/40\n", friendsJG, friendsCW); }
+    {  // a picnic with friends: needs food and friends about; everyone closer
+      Village w = v; SocialResult r;
+      CHECK(w.socialCan(c, 0, kSocGroupPicnic) == 35);
+      w.bag[size_t(kItemBerries)] = 2;
+      CHECK(w.socialCan(c, 0, kSocGroupPicnic) == 0);
+      const int r23 = w.rel(c, 2, 3), f2 = w.mem[2].friendship;
+      CHECK(w.social(c, 0, kSocGroupPicnic, r) == 0 && r.group.size() == 3 && w.bag[size_t(kItemBerries)] == 0 && w.rel(c, 2, 3) > r23 && w.mem[2].friendship > f2);
+      printf("group picnic: %s | %s\n", r.line.c_str(), r.toast.c_str());
+      Village e = v; e.bag[size_t(kItemBerries)] = 1; VillageCtx cb = c; cb.nearFree = {1, 0, 0, 0}; CHECK(e.socialCan(cb, 0, kSocGroupPicnic) == 34); }
+    {  // a few words: only at a gathering, once a day; each takes it by nature
+      Village w = v; SocialResult r;
+      CHECK(w.socialCan(c, 0, kSocSpeech) == 36);
+      VillageCtx cg = c; cg.gathering = true;
+      CHECK(w.socialCan(cg, 0, kSocSpeech) == 0);
+      w.socTopic = kSpeechStory; w.social(cg, 0, kSocSpeech, r);
+      CHECK(r.group.size() + r.cool.size() == 4 && w.socialCan(cg, 0, kSocSpeech) == 37 && w.socTopic == -1);
+      printf("speech (a funny story): %zu loved it, %zu didn't: %s | %s\n", r.group.size(), r.cool.size(), r.line.c_str(), r.toast.c_str());
+      Village u = v; u.socTopic = kSpeechSong; u.social(cg, 0, kSocSpeech, r); CHECK(u.groupPick == kSpeechSong); }
+    {  // joining a chat: the topic, four answers; siding with one, the other may mind; once a day per pair
+      Village w = v; std::string line;
+      CHECK(w.joinStart(c, 2, 1, line) && line.find("Tomas") != std::string::npos);
+      const std::vector<std::string> o = w.lifeAskOpts(kAskJoin, c, 2);
+      CHECK(o.size() == 4 && o[1] == "I'M WITH TOMAS");
+      printf("join: %s\n", line.c_str());
+      const int fi = w.mem[2].friendship, fj = w.mem[1].friendship;
+      const Village::AskResult ar = w.lifeAnswer(c, 2, kAskJoin, 0);
+      CHECK(w.mem[2].friendship == fi + 3 && w.mem[1].friendship == fj - 1 && ar.toast.find("SIDED WITH Ida") != std::string::npos);
+      printf("sided: %s | %s\n", ar.line.c_str(), ar.toast.c_str());
+      CHECK(!w.joinStart(c, 1, 2, line));
+      Village p = v; p.joinStart(c, 4, 5, line); const int r45 = p.rel(c, 4, 5); const Village::AskResult a2 = p.lifeAnswer(c, 4, kAskJoin, 2);
+      CHECK(p.rel(c, 4, 5) > r45 && a2.good); printf("even-handed: %s\n", a2.line.c_str()); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -879,6 +879,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   carried guitar never reach `villageCtx`; run without it to check), `PVC_HUMAN=0` leaves the
   wardrobe empty, and the key-row splitter in the talk box needs exactly four spaces between
   entries (more and the row falls back to plain text). Saved: `youans`, `talkq`.
+- **Group moments (2026-12-25).** CPU-side only (no re-measure). A picnic with friends is a
+  picnic: after `social()` it becomes kSocPicnic for the together code (blanket, sitting, timer),
+  with the extras placed and released alongside. `social()` clears `socTopic` before group acts
+  run, so the speech's choice is copied first (`groupPick`). `VillageCtx` gains `nearYou` (known
+  villagers within 15 m, nearest first), `nearFree` and `gathering`; test aids `PVC_GATHER`
+  (always a gathering) and `PVC_WAVEOVER` (every chatting pair waves); `PVC_MEET=a,b` stages a chat
+  to join. Not saved: the joined pair, today's introduction and speech.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

@@ -890,6 +890,22 @@ once a day; the emote menu says who waved).
   and it lands better and means more (and the book notes it, and the menu marks it after); tease
   them about it and it stings, unless they're a joker.
 
+**Group moments.**
+- INTRODUCE A FRIEND (do something, page 6): you bring over the nearest villager you know who
+  isn't yet close to them. Whether they hit it off is luck and their natures (a warm or cheerful
+  soul gets on with most; a joker and a grump rarely do). Once a day.
+- PICNIC WITH FRIENDS: with food in your bag and friends about who are free, up to three of them
+  sit round the blanket with you and the one you asked. Everyone grows a little closer, to you
+  and to each other. Takes two portions of food if there are three or more of you.
+- SAY A FEW WORDS: only at a gathering (a festival, the feast, midwinter, your party or a
+  wedding). Choose a toast, a funny story, thanks or a song; everyone near takes it their own
+  way, cheering or shrugging. Once a day.
+- Joining a chat: talk (E) to someone who's standing chatting with a friend and they ask you to
+  settle what they were on about (the best season, the biggest pumpkin...). Side with one, call
+  it even, or tell a joke instead; the one you didn't side with may mind, unless they're easy
+  going. Once a day for each pair.
+- Waved over: friends chatting 4 to 12 m away sometimes wave you over to join them.
+
 **Villagers among themselves.** Each pair gets on well or less well, from chance, living in
 the same village and their natures (a warm soul gets on with most; a joker and a grump
 don't). Out and about, villagers now and then walk over to a friend who's standing nearby and
