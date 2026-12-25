@@ -3935,6 +3935,56 @@ int main() {
       for (uint32_t sd = 0; sd < 400; ++sd) { Child k; k.seed = sd * 2654435761u + 5u; const int n = childNature(k, kTraitWarm, kTraitGrumpy); likeA += n == kTraitWarm; likeB += n == kTraitGrumpy; own += n != kTraitWarm && n != kTraitGrumpy; }
       CHECK(likeA > 140 && likeB > 100 && own > 60); printf("natures of 400: like A %d, like B %d, others %d\n", likeA, likeB, own); }
   }
+  {  // growing up: teen moods, a first crush (asked about, how it went, getting over it), a calling, grown children helping, the children's games
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Elsa", "Ole", "Pip", "Ada"}; c.ages = {40.f, 44.f, 16.f, 16.f, 8.f, 9.f}; c.seed = 11; c.day = 120; c.hour = 15.f;
+    c.traits = {kTraitWarm, kTraitGrumpy, kTraitCheerful, kTraitShy, kTraitJoker, kTraitCurious}; c.group = {0, 0, 0, 0, 0, 0};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; }
+    v.couples.clear(); v.children.clear();
+    Child elsa; elsa.name = "Elsa"; elsa.woman = 1; elsa.pa = 0; elsa.pb = kYou; elsa.born = c.day - 112; elsa.seed = 777u; elsa.npc = 2; elsa.firsts = 7;
+    v.children.push_back(elsa);
+    {  // moody days: about one in three; then play and stories are refused
+      int moody = 0, day = -1;
+      for (int sd = 0; sd < 300; ++sd) { Village q = v; q.children[0].seed = uint32_t(sd) * 7u + 1u; moody += q.teenMoody(c, 0); }
+      for (int d = 0; d < 14 && day < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; if (v.teenMoody(cd, 0)) day = cd.day; }
+      CHECK(moody >= 70 && moody <= 130 && day >= 0); printf("moody teens of 300 today: %d\n", moody);
+      Village w = v; VillageCtx cm = c; cm.day = day; SocialResult r;
+      CHECK(w.mood(cm, 2).kind == kMoodCross && w.social(cm, 2, kSocPlay, r) == 1); printf("moody: %s\n", r.line.c_str()); }
+    {  // a first crush: falls for someone their age, comes to you; telling them goes one way or the other, told next morning
+      Village w = v; VillageCtx cc = c;
+      for (int d = 0; d < 40 && w.children[0].crushState == kCrushNone; ++d) { cc.day = c.day + d; w.familyNews(cc); }
+      CHECK(w.children[0].crushState == kCrushOn && w.children[0].crush == 3);
+      std::string line; CHECK(w.crushAsk(cc, 2, line) == kAskCrush && line.find("Ole") != std::string::npos);
+      CHECK(w.lifeAskOpts(kAskCrush, cc, 2).size() == 4);
+      int yes = 0, no = 0;
+      for (int k = 0; k < 2; ++k)
+        for (int sd = 0; sd < 40; ++sd) {
+          Village q = w; q.children[0].seed = 1000u + uint32_t(sd);
+          const Village::AskResult ar = q.lifeAnswer(cc, 2, kAskCrush, k);
+          CHECK(ar.good && (q.children[0].crushState == kCrushYes || q.children[0].crushState == kCrushNo));
+          VillageCtx cn = cc; cn.day += 1; q.familyNews(cn);
+          CHECK(q.famNews.size() == 1);
+          if (q.children[0].crushState == kCrushTogether) { ++yes; CHECK(q.rel(cn, 2, 3) >= kRelFriend && q.famNews[0].find("SWEETHEARTS") != std::string::npos); }
+          else { ++no; CHECK(q.children[0].crushState == kCrushBroken && q.heartbroken(cn, 0) && q.mood(cn, 2).kind == kMoodSad);
+                 VillageCtx c5 = cn; c5.day += 4; q.familyNews(c5); CHECK(q.children[0].crushState == kCrushOver); }
+        }
+      CHECK(yes > 10 && no > 10); printf("crush told: %d went well, %d didn't\n", yes, no);
+      Village t = w; const int f0 = t.mem[2].friendship; t.lifeAnswer(cc, 2, kAskCrush, 3);
+      CHECK(t.children[0].crushState == kCrushOver && t.mem[2].friendship < f0); }
+    {  // a calling: what they want to be, from what you taught; first in line for that trade; at home, helping
+      Village w = v; w.children[0].skill[kKidFish] = 6; w.children[0].firsts = 7; w.children[0].crushState = kCrushOver;
+      CHECK(w.calling(c, 0) == kKidFish && w.taughtFor(2, kJobFisher) && !w.taughtFor(2, kJobFarmer));
+      VillageCtx cc = c; w.familyNews(cc); CHECK(w.famNews.size() == 1 && w.famNews[0].find("FISHER") != std::string::npos && w.famNews[0].find("FIRST IN LINE") != std::string::npos);
+      printf("calling: %s\n", w.famNews.empty() ? "-" : w.famNews[0].c_str());
+      int fish = 0; for (int d = 1; d <= 6; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.familyNews(cd); fish += !w.famNews.empty() && w.famNews[0].find("FISH") != std::string::npos; }
+      CHECK(fish == 3 && w.bag[kItemFish] == 3); }
+    {  // the children's game: join in, every child in it warms to you
+      Village w = v; VillageCtx cg = c; cg.kidGame = kKidGameTag; cg.kidGameKids = {4, 5}; SocialResult r;
+      CHECK(w.socialCan(c, 4, kSocJoinGame) == 21 && w.socialCan(cg, 4, kSocJoinGame) == 0 && w.socialCan(cg, 0, kSocJoinGame) == 21);
+      const int f5 = w.mem[5].friendship;
+      CHECK(w.social(cg, 4, kSocJoinGame, r) == 0 && w.mem[5].friendship > f5 && r.toast.find("TAG") != std::string::npos); printf("join game: %s | %s\n", r.line.c_str(), r.toast.c_str()); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

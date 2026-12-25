@@ -1451,6 +1451,9 @@ int main(int argc, char **argv) {
   // something together that takes a while (catch, a picnic, a song: errand.hpp socialSecs). ready: they're in place.
   struct Together { int act = -1, who = -1, spirit = -1, said = 0, won = -1, extra[3] = {-1, -1, -1}, orig = -1; float t = 0.f, dur = 0.f, wait = 0.f; bool ready = false; V3 from{}, spot{}, rug{}, face{}; float rugYaw = 0.f; };  // (spirit: a spirit's own thing, kSpiritAct; said: how many of its lines so far)
   Together together;
+  // the children's games on the green (tag, hide and seek): who's in it, where, how far along (one at a time)
+  struct KidGame { int kind = kKidGameNone; V3 c{}; std::vector<int> kids; std::vector<V3> spot; float t = 0.f, step = 0.f, phase = 0.f, cool = 12.f; int it = 0, seekK = 0; };
+  KidGame kidGame;
   V3 handW[2]{};                       // your palms in the world, last frame (the ball)
   V3 ballP{}, ballFrom{}; int ballLeg = -1;  // the ball: where, where its flight began, which leg of the throw
   // the villager book (J): your errands (E on one: it's the one you're on, the compass follows it) and
@@ -1716,6 +1719,7 @@ int main(int argc, char **argv) {
       }
     }
     c.swapped = swapNpc; c.youWoman = charParams.sex > 0.5f;
+    c.kidGame = kidGame.kind; c.kidGameKids = kidGame.kids;
     c.youCarry = carryUse(charParams); c.youCarryName = carryWord(charParams); c.youWet = wetT > 0.f;
     c.youOdd = (charParams.wear[kWHorns] ? 1 : 0) | (charParams.wear[kWWings] ? 2 : 0) | (charParams.wear[kWTail] ? 4 : 0) | (charParams.wear[kWMask] ? 8 : 0);
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
@@ -3621,7 +3625,7 @@ int main(int argc, char **argv) {
           if (jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(w.was) || !here(j, d) || crowd->spirit(j)) continue;
           const float a = ageAtDay(j, d);
           if (a < 18.f || a >= kRetireAge) continue;
-          const int score = (families.kin(w.was, j) != kKinNone ? 0 : 1) * 1000 + j;
+          const int score = (village.taughtFor(j, w.job) ? 0 : families.kin(w.was, j) != kKinNone ? 1 : 2) * 1000 + j;
           if (score < best) { best = score; who = j; }
         }
         if (who < 0) { ++o; continue; }
@@ -3638,7 +3642,7 @@ int main(int argc, char **argv) {
           if (j == i || jb[size_t(j)] != kJobNone || crowd->groupOf(j) != crowd->groupOf(i) || !here(j, d) || crowd->spirit(j)) continue;
           const float a = ageAtDay(j, d);
           if (a < 18.f || a >= kRetireAge) continue;
-          const int kin = families.kin(i, j), score = (kin == kKinChild ? 0 : kin != kKinNone ? 1 : 2) * 1000 + j;
+          const int kin = families.kin(i, j), score = (village.taughtFor(j, jb[size_t(i)]) ? 0 : kin == kKinChild ? 1 : kin != kKinNone ? 2 : 3) * 1000 + j;  // (first: a child you taught the trade)
           if (score < best) { best = score; heir = j; }
         }
         if (!gone) { village.retiredJob[size_t(i)] = jb[size_t(i)]; village.heirOf[size_t(i)] = heir; }
@@ -3796,7 +3800,8 @@ int main(int argc, char **argv) {
       if (k == kSocVows && village.sweetStage != kMarried) continue;  // (vows: once wed)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
       if (k >= kSocGame && crowd && crowd->spirit(w)) continue;  // (a spirit has its own things to do)
-      if (socParent(k) && k != kSocHold && village.yourChildK(w) < 0) continue;  // (parenting: your own child)
+      if (socParent(k) && k != kSocHold && k != kSocJoinGame && village.yourChildK(w) < 0) continue;  // (parenting: your own child)
+      if (k == kSocJoinGame && (kidGame.kind == kKidGameNone || std::find(kidGame.kids.begin(), kidGame.kids.end(), w) == kidGame.kids.end())) continue;  // (only while they're playing)
       if (k == kSocHold && !(village.holdKid >= 0 ? village.parentCan(villageCtx(), w, kSocHold) == 0 : village.yourBabyWith(villageCtx(), w) >= 0)) continue;  // (your baby, in your partner's arms)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
       v.push_back(k);
@@ -4032,6 +4037,7 @@ int main(int argc, char **argv) {
     }
     village.resize(crowd->count());
   }
+  if (getenv("PVC_CRUSH")) village.forceCrush = atoi(getenv("PVC_CRUSH"));
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
     int a = -1, b = -1, d = 0;
@@ -6710,6 +6716,7 @@ int main(int argc, char **argv) {
             for (int a : r.cool) if (a != w) crowd->react(a, kExprNeutral, kGestShrug, 2.f);
             if (talkLog) printf("group: speech '%s' - %zu loved it, %zu didn't\n", kSpeechName[k], r.group.size(), r.cool.size());
           }
+          if (act == kSocJoinGame && r.res == 0) { talkT = 2.5f; talkBye = true; }  // (back to the game: off they run)
           std::vector<int> picnicExtra;  // a picnic with friends: a picnic, with more round the blanket
           if (act == kSocGroupPicnic && r.res == 0) { picnicExtra = r.group; act = kSocPicnic; }
           if (act == kSocPlay && r.res == 0 && crowd->age(w) >= 5.f) act = kSocCatch;  // (playing with your child: catch, from five)
@@ -7278,6 +7285,110 @@ int main(int argc, char **argv) {
             crowd->setApproach(w, false); callWho = -1; callBeckon = false;
             say(caps(std::string(crowd->name(w)) + " COULDN'T FIND THE WAY TO YOU"), 3.f);
             if (talkLog) printf("call: %s gives up\n", crowd->name(w));
+          }
+        }
+        {  // the children's games: now and then (by day, dry) children out together start a game of tag or hide and seek
+          KidGame &kg = kidGame;
+          static const int forceGame = getenv("PVC_KIDGAME") ? atoi(getenv("PVC_KIDGAME")) : 0;  // test: start this game (1 tag, 2 hide and seek) at once
+          auto ground = [&](V3 p) { if (terrain) p.y = terrain->heightAt(p.x, p.z); return p; };
+          auto rnd = [&](uint32_t k) { return float(talkHash(uint32_t(frameCounter) * 2654435761u + k * 97u) % 10000u) / 10000.f; };
+          auto endGame = [&](float cool) {
+            for (int k : kg.kids) if (k >= 0 && k < crowd->count()) { crowd->setActivity(k, false); crowd->setActRun(k, false); }
+            if (talkLog && kg.kind) printf("kids: the game ends after %.0f s\n", kg.t);
+            kg = KidGame{}; kg.cool = cool;
+          };
+          auto hideSpots = [&]() {  // the hiders scatter 7-11 m out; the seeker counts at the middle, facing away
+            kg.spot.assign(kg.kids.size(), kg.c);
+            for (size_t q = 0; q < kg.kids.size(); ++q) {
+              if (int(q) == kg.it) continue;
+              const float a = 6.2831853f * (float(q) / float(kg.kids.size()) + 0.3f * rnd(uint32_t(q))), r = 7.f + 4.f * rnd(uint32_t(q) + 50u);
+              kg.spot[q] = ground(kg.c + V3{std::cos(a), 0.f, std::sin(a)} * r);
+              crowd->setActivity(kg.kids[q], true, kg.spot[q], kg.c, false); crowd->setActRun(kg.kids[q], true);
+            }
+            const int sk = kg.kids[size_t(kg.it)];
+            crowd->setActivity(sk, true, kg.c, kg.c + V3{1.f, 0.f, 0.f} * 5.f, false); crowd->setActRun(sk, false);
+            kg.phase = 0.f; kg.seekK = 0;
+          };
+          if (kg.kind == kKidGameNone) {
+            if (((kg.cool -= dt) <= 0.f && !animPaused) || (forceGame && kg.cool > -1e8f && frameCounter > 20)) {
+              kg.cool = 15.f;
+              if (forceGame || (hour >= 9.f && hour < 18.5f && rain <= 0.f)) {
+                std::vector<int> free;
+                for (int i = 0; i < crowd->count(); ++i)
+                  if (crowd->age(i) >= 4.f && crowd->age(i) < 13.f && crowd->isFree(i) && !crowd->body(i).hidden && i != talkNpc) free.push_back(i);
+                std::sort(free.begin(), free.end(), [&](int x, int y) {  // (those nearest you first: the games you'd see)
+                  return std::hypot(crowd->body(x).pos.x - me.x, crowd->body(x).pos.z - me.z) < std::hypot(crowd->body(y).pos.x - me.x, crowd->body(y).pos.z - me.z); });
+                for (int a : free) {
+                  std::vector<int> grp;
+                  for (int b : free) {
+                    V3 dv = crowd->body(b).pos - crowd->body(a).pos; dv.y = 0.f;
+                    if (crowd->groupOf(b) == crowd->groupOf(a) && len(dv) < 25.f && grp.size() < 6) grp.push_back(b);
+                  }
+                  if (grp.size() < 2 || (!forceGame && rnd(uint32_t(a)) < 0.5f)) continue;
+                  kg.kind = forceGame ? std::clamp(forceGame, 1, 2) : grp.size() >= 3 && rnd(uint32_t(a) + 7u) < 0.5f ? kKidGameHide : kKidGameTag;
+                  if (kg.kind == kKidGameHide && grp.size() < 3 && !forceGame) kg.kind = kKidGameTag;
+                  kg.kids = grp; kg.c = crowd->body(a).pos; kg.t = 0.f; kg.step = 0.f; kg.it = 0;
+                  if (forceGame) kg.c = ground(me + V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)} * 3.5f + V3{std::cos(cam.yaw), 0.f, -std::sin(cam.yaw)} * 2.5f);  // (test: in front of you, to be seen)
+                  if (kg.kind == kKidGameHide) hideSpots();
+                  if (talkLog) { printf("kids: %s:", kg.kind == kKidGameTag ? "tag" : "hide and seek"); for (int k : grp) printf(" %s", crowd->name(k)); printf("\n"); }
+                  if (forceGame) kg.cool = -1e9f;  // (once)
+                  break;
+                }
+              }
+            }
+          } else {
+            kg.t += dt;
+            for (size_t q = 0; q < kg.kids.size();) {  // gone in, or off to something else: out of the game
+              const int k = kg.kids[q];
+              if (k < 0 || k >= crowd->count() || crowd->body(k).hidden || village.passed(k)) { crowd->setActivity(k, false); kg.kids.erase(kg.kids.begin() + long(q)); if (!kg.spot.empty()) kg.spot.erase(kg.spot.begin() + long(q)); kg.it = 0; continue; }
+              ++q;
+            }
+            if (talkNpc >= 0 && std::find(kg.kids.begin(), kg.kids.end(), talkNpc) != kg.kids.end() && crowd->brain(talkNpc).act) { crowd->setActivity(talkNpc, false); crowd->setActRun(talkNpc, false); }  // (talking to you: a pause)
+            if (kg.kids.size() < 2 || kg.t > 80.f || (hour >= 19.f && !forceGame)) endGame(40.f);
+            else if (kg.kind == kKidGameTag) {
+              if ((kg.step -= dt) <= 0.f) {  // every second or so: everyone dodges somewhere new; whoever's it runs at the nearest
+                kg.step = 1.3f;
+                if (getenv("PVC_KIDLOG")) { printf("kids: c %.1f %.1f me %.1f %.1f:", kg.c.x, kg.c.z, me.x, me.z); for (int k : kg.kids) printf(" %s %.1f %.1f act %d", crowd->name(k), crowd->body(k).pos.x, crowd->body(k).pos.z, int(crowd->brain(k).act)); printf("\n"); }
+                if (int(kg.t / 7.f) != int((kg.t - dt) / 7.f) || kg.it >= int(kg.kids.size())) {  // tagged: someone else is it
+                  kg.it = (kg.it + 1) % int(kg.kids.size());
+                  crowd->react(kg.kids[size_t(kg.it)], kExprLaugh, kGestLaugh, 1.5f);
+                }
+                const int itK = kg.kids[size_t(kg.it)];
+                for (size_t q = 0; q < kg.kids.size(); ++q) {
+                  const int k = kg.kids[q];
+                  if (k == talkNpc) continue;
+                  V3 to;
+                  if (int(q) == kg.it) {
+                    float bd = 1e30f; to = kg.c;
+                    for (int o : kg.kids) if (o != itK) { V3 dv = crowd->body(o).pos - crowd->body(itK).pos; dv.y = 0.f; if (len(dv) < bd) { bd = len(dv); to = crowd->body(o).pos; } }
+                  } else {
+                    const float a = 6.2831853f * rnd(uint32_t(k) * 3u), r = 1.5f + 4.f * rnd(uint32_t(k) * 3u + 1u);
+                    to = ground(kg.c + V3{std::cos(a), 0.f, std::sin(a)} * r);
+                  }
+                  crowd->setActivity(k, true, to, to + (to - crowd->body(k).pos), false); crowd->setActRun(k, true);
+                }
+              }
+            } else {  // hide and seek: count to twenty, then off to find each in turn
+              kg.phase += dt;
+              const int sk = kg.kids[size_t(std::min(kg.it, int(kg.kids.size()) - 1))];
+              if (kg.phase > 8.f && sk != talkNpc) {
+                while (kg.seekK < int(kg.kids.size()) && kg.seekK == kg.it) ++kg.seekK;
+                if (kg.seekK >= int(kg.kids.size())) { kg.it = (kg.it + 1) % int(kg.kids.size()); hideSpots(); if (talkLog) printf("kids: all found; %s seeks\n", crowd->name(kg.kids[size_t(kg.it)])); }
+                else {
+                  const int hk = kg.kids[size_t(kg.seekK)];
+                  const V3 hp = crowd->body(hk).pos;
+                  if (!crowd->brain(sk).act || len(crowd->brain(sk).actSpot - hp) > 0.5f) { crowd->setActivity(sk, true, hp, hp, false); crowd->setActRun(sk, true); }
+                  V3 dv = hp - crowd->body(sk).pos; dv.y = 0.f;
+                  if (len(dv) < 1.4f) {  // found!
+                    crowd->react(hk, kExprLaugh, kGestLaugh, 2.f); crowd->react(sk, kExprHappy, kGestCheer, 1.5f);
+                    const V3 back = ground(kg.c + V3{std::cos(float(kg.seekK)), 0.f, std::sin(float(kg.seekK))} * 1.6f);
+                    crowd->setActivity(hk, true, back, kg.c, false); crowd->setActRun(hk, false);
+                    if (talkLog) printf("kids: %s finds %s\n", crowd->name(sk), crowd->name(hk));
+                    ++kg.seekK;
+                  }
+                }
+              }
+            }
           }
         }
         if (village.holdKid >= 0) {  // your baby in your arms: back to your partner if you wander off, they go in, or the baby's walking now
@@ -9728,6 +9839,12 @@ int main(int argc, char **argv) {
                   std::string sk;
                   for (int q = 0; q < kKidSkills; ++q)
                     if (kc.skill[q] > 0) { std::string nmq = kKidSkillName[q]; for (char &ch : nmq) ch = char(std::tolower((unsigned char)ch)); sk += (sk.empty() ? "" : ", ") + nmq + " " + std::to_string(kc.skill[q]) + "/10"; }
+                  if (const int q = village.calling(vc, ck); q >= 0) tg.items.push_back({"Wants to be", std::string(Village::callingName(q, kc.woman)) + (Village::skillJob(q) != kJobNone && kc.skill[q] >= 5 ? " - first in line for the work" : "")});
+                  if (kc.crush >= 0 && kc.crush < crowd->count() && kc.crushState != kCrushNone && kc.crushState != kCrushOver) {
+                    const std::string cn = crowd->name(kc.crush);
+                    tg.items.push_back({"", kc.crushState == kCrushTogether ? "Sweethearts with " + cn : kc.crushState == kCrushBroken ? "Heartbroken over " + cn : kc.crushAsked >= 0 || kc.crushState != kCrushOn ? "Sweet on " + cn : std::string("Seems sweet on someone - they haven't said who"), kPink});
+                  }
+                  if (village.teenMoody(vc, ck)) tg.items.push_back({"", "In one of their moods today", kDim});
                   tg.items.push_back({"Learning", sk.empty() ? (childAgeAt(kc, day, hour) < 4.f ? std::string("too little for lessons yet (from 4)") : std::string("nothing yet - TEACH THEM")) : sk});
                 }
                 if (m.tasteKnown & 256) { std::string pr = kTopicName[village.prideOf(vc, i)]; for (char &ch : pr) ch = char(std::tolower((unsigned char)ch)); tg.items.push_back({"Proud of", pr}); }

@@ -291,6 +291,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_EXPECT` | unset | test aid: `a,b[,d]`: villagers a and b (`-2`: you) have a baby on the way, born in d days (`0` at the next new day, `-1` at once) |
 | `PVC_BABY` | unset | test aid: `a,b,d`: a child of a and b (`-2`: you) born d days ago (7 days a year) |
 | `PVC_BABYNEAR` | off | `1`: with `PVC_BABY`, the child stands before you |
+| `PVC_KIDGAME` | off | test aid: `1` tag, `2` hide and seek: the nearest children start it at once, before you |
+| `PVC_KIDLOG` | off | `1`: print the children's places during a game of tag |
+| `PVC_CRUSH` | unset | test aid: your teen falls for villager n (the next time it can happen) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
 | `PVC_ROUTE` | unset | `x0,z0,x1,z1,...`: print the ground along those points every 10 m: the lowest point (WET under the water) and the steepest step (STEEP) |
@@ -1544,6 +1547,23 @@ then your child lives in your house with you both.
   nature, often a parent's ("Vide is a dreamer - just like Anton"). Children born in the game get
   their nature this way; the island's own young keep theirs.
 - You know all about your own child: the villager book shows their age, tastes and color.
+
+**Growing up.**
+- Children's games: by day in dry weather, children out near each other (4 to 12) start a game
+  of tag (one is it and chases the nearest; everyone dodges) or hide and seek (one counts at the
+  middle, the rest scatter, then the seeker finds each in turn and they swap). Talk to one and
+  JOIN THEIR GAME: every child playing warms to you, strangers most.
+- Teens (13 to 17): about one day in three they're in a mood (cross, "Ugh. What."), and then
+  they won't play or hear a story and shrug off praise. Teach them anyway.
+- A first crush: from 14 your teen may fall for someone their age (their own village first) and
+  come to you: tell them how you feel, write them a note (better for the shy), wait and see, or
+  "you're too young for that" (which they won't thank you for). How it went is news the next
+  morning: sweethearts, or a broken heart for a few days. The book shows it once they've told you.
+- A calling: at 16 a child with a skill of 3 or more wants to be a fisher, a cook, a farmer or a
+  witch or wizard. With fishing or gardening at 5 or more they're first in line when a fisher or
+  farmer retires (ahead of the retiring worker's own children).
+- Grown children at home (16 and up, not moved out) help every other morning with their best
+  skill at 5 or more: a fish, a dish, the garden watered, or herbs for brewing.
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

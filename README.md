@@ -274,6 +274,10 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/187_group_picnic.png"><img src="screenshots/thumbs/187_group_picnic.jpg" alt="A picnic with Hugo and three friends round the blanket"></a><br>Group moments</td>
 <td><a href="screenshots/life_sim/188_family_catch.png"><img src="screenshots/thumbs/188_family_catch.jpg" alt="Playing catch with your son Rune"></a><br>Your own children</td>
+<td><a href="screenshots/life_sim/189_teen_crush.png"><img src="screenshots/thumbs/189_teen_crush.jpg" alt="Your daughter Elsa asks your advice about her crush"></a><br>A teen's first crush</td>
+</tr>
+<tr>
+<td><a href="screenshots/life_sim/190_kids_tag.png"><img src="screenshots/thumbs/190_kids_tag.jpg" alt="Your children playing tag on the green"></a><br>Children's games</td>
 </tr>
 </table>
 

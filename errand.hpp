@@ -205,8 +205,9 @@ enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kS
        kSocBestAsk, kSocMentor, kSocMoveIn,  // (bonds: Village::bondAct)
        kSocLoveYou, kSocLoveNote, kSocVows,  // (deeper romance, your sweetheart's: Village::loveAct)
        kSocIntroduce, kSocGroupPicnic, kSocSpeech,  // (group moments: Village::groupAct)
-       kSocPlay, kSocRead, kSocTeach, kSocPraise, kSocScold, kSocHold, kSocKinds };  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
-static inline bool socParent(int a) { return a >= kSocPlay && a <= kSocHold; }
+       kSocPlay, kSocRead, kSocTeach, kSocPraise, kSocScold, kSocHold,
+       kSocJoinGame, kSocKinds };  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
+static inline bool socParent(int a) { return a >= kSocPlay && a <= kSocJoinGame; }
 // What you teach your child (TEACH THEM, from 4): skills 0..kKidSkillMax, saved with them
 enum { kKidFish = 0, kKidCook, kKidGarden, kKidMagic, kKidSkills };
 constexpr int kKidSkillMax = 10;
@@ -219,9 +220,14 @@ constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be
 static_assert(kSocKinds <= 56, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
-enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin };  // (join: two chatting, you joined them)
-static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskJoin; }
-[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN"};
+enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush };  // (join: two chatting, you joined them; crush: your teen's)
+static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskCrush; }
+// The children's games out on the green (main.cpp runs them): none, tag, hide and seek
+enum { kKidGameNone = 0, kKidGameTag, kKidGameHide };
+// Your teen's first crush (Child::crushState): none, sweet on someone, sweethearts, heartbroken, over; told
+// tomorrow: it went well, it didn't
+enum { kCrushNone = 0, kCrushOn, kCrushTogether, kCrushBroken, kCrushOver, kCrushYes, kCrushNo };
+[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN", "A CRUSH"};
 // Group moments (relationships round 2, stage 4). Joining two villagers who are chatting: what they're on about, each
 // taking a side (Village::joinStart); a few words to everyone at a gathering (kSocSpeech: Village::socTopic is the kind)
 constexpr int kJoinTopics = 8;
@@ -299,7 +305,7 @@ constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spa
                                                   "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE",
                                                   "HOLD HANDS", "KISS", "CUDDLE", "SLOW DANCE", "SPEND THE NIGHT", "ARGUE", "SHOVE",
                                                   "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK", "ASK TO BE BEST FRIENDS", "ASK TO LEARN THEIR TRADE", "ASK TO SHARE YOUR HOME", "SAY \"I LOVE YOU\"", "SLIP THEM A LOVE NOTE", "RENEW YOUR VOWS", "INTRODUCE A FRIEND", "PICNIC WITH FRIENDS", "SAY A FEW WORDS",
-                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY"};
+                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME"};
 // Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
 // (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
 enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
@@ -1353,6 +1359,7 @@ struct VillageCtx {
   // a gathering on (lantern night, the feast, midwinter, your party, a wedding)
   std::vector<int> nearYou; std::vector<char> nearFree; bool gathering = false;
   bool youWoman = false;  // (your child's first word: Mama or Papa)
+  int kidGame = kKidGameNone; std::vector<int> kidGameKids;  // the children's game on now (main.cpp), and who's in it
   // what villagers see of you (reactLine): what's in your hands (wardrobe.hpp kUse, 0 nothing) and its name ("guitar"),
   // the unusual about you (bits: 1 horns, 2 wings, 4 a tail, 8 a mask), soaked from the lake
   int youCarry = 0; std::string youCarryName; int youOdd = 0; bool youWet = false;
@@ -1427,9 +1434,10 @@ struct Child {
   int npc = -1;              // their villager index once they walk (main.cpp; not saved)
   // yours (saved): what you've taught them (kKidSkill), milestones told (kFirst bits), care given as a baby (held)
   int skill[kKidSkills] = {}; int firsts = 0; int care = 0;
-  int taughtDay = -1, toldDay = -1, praiseDay = -1, praiseN = 0, holdDay = -1, playDay = -1;  // (today's: not saved)
+  int crush = -1, crushState = 0, crushDay = -1;  // yours, a teen: their first crush (villager), how it's going (kCrush), since (saved)
+  int taughtDay = -1, toldDay = -1, praiseDay = -1, praiseN = 0, holdDay = -1, playDay = -1, crushAsked = -1;  // (today's: not saved)
 };
-enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4 };
+enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4, kFirstCalling = 8 };
 // A child's nature (kTrait): often a parent's (a villager's: traitA, traitB; -1 for you, who have none to give),
 // else their own. Born on the island (Child::island) keep the hashed one they always had.
 static inline int childNature(const Child &k, int traitA, int traitB) {
@@ -2485,7 +2493,7 @@ struct Village {
     for (int &y : youAnsBy) if (y >= 0) f(y);
     for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
     for (Expecting &e : expecting) { f(e.a); f(e.b); }
-    for (Child &k : children) { f(k.pa); f(k.pb); }
+    for (Child &k : children) { f(k.pa); f(k.pb); f(k.crush); }
     for (HomeMove &m : moves) f(m.i);
     for (Fallout &o : fallouts) f(o.i);
     for (NpcMemory &m : mem) { if (m.jealousOf >= 0) f(m.jealousOf); if (m.jealousBy >= 0) f(m.jealousBy); }
@@ -4037,6 +4045,10 @@ struct Village {
       md.why = lift >= 10 ? "I'm still poorly, but you've cheered me up." : "I've been feeling poorly. A bit of soup would help.";
       return md;
     }
+    if (const int ck = yourChildK(i); ck >= 0 && lift < 10) {  // your teen: heartbroken, or a moody day
+      if (heartbroken(c, ck)) { md.kind = kMoodSad; md.score = s - 20; md.why = "I don't want to talk about it."; return md; }
+      if (teenMoody(c, ck)) { md.kind = kMoodCross; md.score = s - 10; md.why = "Nothing's wrong. I'm FINE. Can you not?"; return md; }
+    }
     const int need = size_t(i) < needs.size() ? needs[size_t(i)].kind : kNeedNone;
     if (need == kNeedLonely) { s -= 10; why = "I've been missing a friend of mine."; }
     else if (need != kNeedNone) { s -= 5; why = "I've got something on my mind. Maybe you could help?"; }
@@ -4339,7 +4351,84 @@ struct Village {
       {"tracked mud right through the house", "There's mud in the house? Weird. *hides muddy feet*"},
       {"chased the hens round the yard", "The hens wanted to race me! They lost."},
       {"climbed up on the roof", "You can see the whole lake from the roof! ...Not that I'd know."}};
+  // Your teen (13-17) has moody days: about one in three; and a heartbroken one is low for a few days
+  bool teenMoody(const VillageCtx &c, int k) const {
+    if (k < 0 || size_t(k) >= children.size() || !yours(children[size_t(k)])) return false;
+    const float age = kidAge(c, k);
+    if (age < 13.f || age >= 18.f) return false;
+    return talkHash(children[size_t(k)].seed * 0x7F4A7C15u + uint32_t(c.day) * 104729u) % 3u == 0u;
+  }
+  bool heartbroken(const VillageCtx &c, int k) const {
+    return k >= 0 && size_t(k) < children.size() && children[size_t(k)].crushState == kCrushBroken && c.day - children[size_t(k)].crushDay <= 3;
+  }
+  // What your child wants to be (13 and up, a skill of 3 or more): kKidSkill, -1 not yet sure
+  int calling(const VillageCtx &c, int k) const {
+    if (k < 0 || size_t(k) >= children.size() || kidAge(c, k) < 13.f) return -1;
+    int best = -1;
+    for (int q = 0; q < kKidSkills; ++q) if (children[size_t(k)].skill[q] >= 3 && (best < 0 || children[size_t(k)].skill[q] > children[size_t(k)].skill[best])) best = q;
+    return best;
+  }
+  static const char *callingName(int q, int woman) {
+    static const char *kCall[kKidSkills] = {"a fisher", "a cook", "a farmer", ""};
+    return q == kKidMagic ? (woman ? "a witch" : "a wizard") : q >= 0 && q < kKidSkills ? kCall[q] : "";
+  }
+  // The trade a skill you taught fits (a fisher, a farmer): a child of yours with 5 or more takes it on first
+  static int skillJob(int q) { return q == kKidFish ? kJobFisher : q == kKidGarden ? kJobFarmer : kJobNone; }
+  bool taughtFor(int npc, int jb) const {
+    const int k = yourChildK(npc);
+    if (k < 0) return false;
+    for (int q = 0; q < kKidSkills; ++q) if (skillJob(q) == jb && jb != kJobNone && children[size_t(k)].skill[q] >= 5) return true;
+    return false;
+  }
+  bool movedOut(int npc) const { for (const HomeMove &h : moves) if (h.i == npc) return true; return false; }
+  int forceCrush = -1;  // (tests: PVC_CRUSH, whom your teen falls for)
+  int crushAsk(const VillageCtx &c, int i, std::string &line) const {  // your teen asks your advice about a crush (kAskCrush), -1 not
+    const int k = yourChildK(i);
+    if (k < 0) return -1;
+    const Child &ch = children[size_t(k)];
+    if (ch.crushState != kCrushOn || ch.crush < 0 || size_t(ch.crush) >= c.names.size() || ch.crushAsked == c.day) return -1;
+    char w[260];
+    snprintf(w, sizeof w, "Can I ask you something? Don't laugh. There's this... person. %s. I think about them all the time. What do I do?", c.names[size_t(ch.crush)]);
+    line = w;
+    return kAskCrush;
+  }
+  std::vector<std::string> crushOpts() const { return {"TELL THEM HOW YOU FEEL", "WRITE THEM A NOTE", "WAIT AND SEE", "YOU'RE TOO YOUNG FOR THAT"}; }
+  AskResult crushAnswer(const VillageCtx &c, int i, int k) {
+    AskResult r;
+    const int ck = yourChildK(i);
+    if (ck < 0) return r;
+    Child &ch = children[size_t(ck)];
+    ch.crushAsked = c.day;
+    const int tr = c.traitOf(i) % 10;
+    const char *cn = size_t(ch.crush) < c.names.size() ? c.names[size_t(ch.crush)] : "them";
+    const uint32_t h = talkHash(ch.seed * 0x1D8E4E27u + uint32_t(c.day) * 31u + uint32_t(k));
+    int odds = k == 0 ? 45 : 55;  // (out of 100: they're sweet on them too)
+    if (k == 0 && (tr == kTraitCheerful || tr == kTraitJoker)) odds += 20;
+    if (k == 0 && (tr == kTraitShy || tr == kTraitWorrier)) odds -= 15;
+    if (k == 1 && (tr == kTraitShy || tr == kTraitDreamy)) odds += 15;
+    odds += std::clamp(rel(c, i, ch.crush) / 3, -15, 20);
+    char w[260];
+    if (k <= 1) {
+      ch.crushState = int(h % 100u) < odds ? kCrushYes : kCrushNo; ch.crushDay = c.day;
+      snprintf(w, sizeof w, k == 0 ? "Okay. Okay! I'm going to tell %s. Today. ...Tomorrow. Soon!" : "A note. Yes! I can write it down properly. ...Help me spell it?", cn);
+      r.line = w; r.good = true;
+      r.toast = std::string("YOUR ") + (ch.woman ? "DAUGHTER" : "SON") + (k == 0 ? " WILL TELL " : " WILL WRITE TO ") + cn;
+      if (size_t(i) < mem.size()) mem[size_t(i)].friendship = std::min(100, mem[size_t(i)].friendship + 3);
+    } else if (k == 2) {
+      if (h % 2u) { ch.crushState = kCrushOver; ch.crushDay = c.day; r.line = "Wait and see... yeah. Maybe it'll pass. It probably will. ...Ugh."; }
+      else r.line = "Wait and see. Fine. But if they look at me again I'm going to explode.";
+      r.good = true;
+      if (size_t(i) < mem.size()) mem[size_t(i)].friendship = std::min(100, mem[size_t(i)].friendship + 1);
+    } else {
+      ch.crushState = kCrushOver; ch.crushDay = c.day;
+      r.line = "Too young?! You don't understand ANYTHING. *storms off*";
+      r.good = false;
+      if (size_t(i) < mem.size()) mem[size_t(i)].friendship = std::max(0, mem[size_t(i)].friendship - 4);
+    }
+    return r;
+  }
   int parentCan(const VillageCtx &c, int i, int act) const {
+    if (act == kSocJoinGame) return c.kidGame != kKidGameNone && std::find(c.kidGameKids.begin(), c.kidGameKids.end(), i) != c.kidGameKids.end() ? 0 : 21;
     if (act == kSocHold) return holdKid >= 0 && size_t(holdKid) < children.size() && (children[size_t(holdKid)].pa == i || children[size_t(holdKid)].pb == i) ? 0
                                 : yourBabyWith(c, i) >= 0 ? 0 : 17;
     const int k = yourChildK(i);
@@ -4356,8 +4445,17 @@ struct Village {
     if (const int why = parentCan(c, i, act)) {
       r.res = 2; r.npcExpr = kExprNeutral; r.npcGest = kGestShrug;
       r.line = why == 17 ? "Hold who? The little one's not with me." : why == 18 ? "Hm?" : why == 4 ? "*yawns* It's bedtime... can we play tomorrow?"
-             : why == 19 ? "Teach me? I'm only little! When I'm bigger." : why == 20 ? "My head's full! No more lessons today." : "Not now.";
+             : why == 19 ? "Teach me? I'm only little! When I'm bigger." : why == 20 ? "My head's full! No more lessons today." : why == 21 ? "We're not playing anything." : "Not now.";
       return 2;
+    }
+    if (act == kSocJoinGame) {  // the children's game: you're in it; every child in it warms to you
+      for (int k : c.kidGameKids)
+        if (size_t(k) < mem.size()) { NpcMemory &q = mem[size_t(k)]; q.talks = std::max(q.talks, 1); q.friendship = std::min(100, q.friendship + (q.friendship < 30 ? 6 : 3)); addLift(k, now, 12, kMoodHappy); }
+      const bool tag = c.kidGame == kKidGameTag;
+      r.line = tag ? "You want to play? Yes! You're IT! Run, everyone, run!" : "You can seek! Count to twenty - no peeking!";
+      snprintf(t, sizeof t, tag ? "YOU JOINED THEIR GAME OF TAG (%d CHILDREN) - YOU'RE IT!" : "YOU JOINED THEIR HIDE AND SEEK (%d CHILDREN) - YOU'RE SEEKING", int(c.kidGameKids.size()));
+      r.toast = t; r.npcExpr = kExprLaugh; r.npcGest = kGestCheer; r.playerGest = kGestLaugh; r.res = 0;
+      return 0;
     }
     if (act == kSocHold) {
       const int k = holdKid >= 0 ? holdKid : yourBabyWith(c, i);
@@ -4387,13 +4485,19 @@ struct Village {
     const char *nm = ch.name.c_str();
     auto gain = [&](int d) { m.friendship = std::clamp(m.friendship + d, 0, 100); };
     r.res = 0;
+    const bool teen = age >= 13.f, sulky = teenMoody(c, k);
+    if (teen && (act == kSocPlay || act == kSocRead || act == kSocPraise) && sulky) {  // a moody day: leave them be
+      r.line = act == kSocPlay ? "Play? I'm not a little kid anymore." : act == kSocRead ? "A story? Seriously? I'm not five." : "Whatever.";
+      gain(-1); r.npcExpr = kExprCross; r.npcGest = kGestNone; r.res = 1;
+      return 1;
+    }
     if (act == kSocPlay) {
       const bool again = ch.playDay == c.day;
       ch.playDay = c.day;
       gain(again ? 1 : 3); addLift(i, now, again ? 6 : 14, kMoodHappy);
       static const char *kTot[] = {"Again! Again! *squeals*", "Peekaboo! Hee hee hee!", "Tickle! No - me tickle YOU!"};
       static const char *kKid[] = {"Throw it higher! Higher than the house!", "Ha! Missed! My turn, my turn!", "You're better at this than {P}. Don't tell!"};
-      static const char *kBig[] = {"Ha - not bad. For a grown-up.", "Fine, one more. ...Okay, two more.", "You're actually not terrible at this."};
+      static const char *kBig[] = {"Ha - not bad. For a grown-up.", "Fine, one more. ...Okay, two more.", "You're actually not terrible at this. Don't tell anyone I said that."};
       std::string l = age < 5.f ? kTot[h % 3u] : age < 13.f ? kKid[h % 3u] : kBig[h % 3u];
       if (const size_t at = l.find("{P}"); at != std::string::npos) { const int o = ch.pa == kYou ? ch.pb : ch.pa; l.replace(at, 3, o >= 0 && size_t(o) < c.names.size() ? c.names[size_t(o)] : "everyone"); }
       r.line = l;
@@ -4407,7 +4511,8 @@ struct Village {
       const char *b = kBook[h % 8u];
       const bool bed = c.hour >= 18.f;
       gain(tr == kTraitCurious || tr == kTraitDreamy ? 4 : 3); addLift(i, now, 12, kMoodHappy);
-      if (bed) snprintf(w, sizeof w, "The story about %s! ...Read it again? Just once more... *yawns*", b);
+      if (teen) snprintf(w, sizeof w, "I'm a bit old for stories. ...Fine. The one about %s. For old times' sake.", b);
+      else if (bed) snprintf(w, sizeof w, "The story about %s! ...Read it again? Just once more... *yawns*", b);
       else snprintf(w, sizeof w, age < 6.f ? "The one about %s! Do the voices!" : "The one about %s? I know how it ends. ...Read it anyway.", b);
       r.line = w;
       snprintf(t, sizeof t, "YOU READ %s THE STORY OF %s", nm, b);
@@ -4489,8 +4594,64 @@ struct Village {
         static const char *kNat[10] = {"CHEERFUL AND CHATTY", "GRUMPY BUT KIND", "SHY AND GENTLE", "CURIOUS ABOUT EVERYTHING", "A DREAMER", "PRACTICAL", "WARM AND CARING", "A LITTLE JOKER", "WISE BEYOND THEIR YEARS", "A WORRIER"};
         n = ch.name + " IS " + kNat[tr] + (o >= 0 && size_t(o) < c.traits.size() && c.traitOf(o) % 10 == tr ? std::string(" - JUST LIKE ") + on : std::string(" - ALL THEIR OWN"));
       }
+      if (n.empty()) n = growingNews(c, int(k));
       if (!n.empty()) { for (char &q : n) q = char(std::toupper((unsigned char)q)); famNews.push_back(n); }
     }
+  }
+  // Growing up (stage 2), each morning: a teen's first crush (falling for someone, how telling them went, getting over
+  // it), what they want to be, and grown children at home helping with what you taught them. The news, "" none.
+  std::string growingNews(const VillageCtx &c, int k) {
+    Child &ch = children[size_t(k)];
+    const float age = kidAge(c, k);
+    const int i = ch.npc;
+    if (i < 0) return "";
+    const char *cn = ch.crush >= 0 && size_t(ch.crush) < c.names.size() ? c.names[size_t(ch.crush)] : "";
+    const uint32_t h = talkHash(ch.seed * 0x45D9F3Bu + uint32_t(c.day) * 7907u);
+    if (ch.crushState == kCrushYes || ch.crushState == kCrushNo) {  // how it went (decided when they asked you)
+      const bool yes = ch.crushState == kCrushYes;
+      ch.crushState = yes ? kCrushTogether : kCrushBroken; ch.crushDay = c.day;
+      if (yes) { relAdd(c, i, ch.crush, 60); addGossip(kGossipFriends, i, ch.crush, c.day); addLift(i, float(c.day) * 24.f + c.hour, 30, kMoodElated); }
+      return yes ? ch.name + " AND " + cn + " ARE SWEETHEARTS - YOUNG LOVE!" : ch.name + "'S HEART IS BROKEN OVER " + cn + " - BE KIND TO THEM";
+    }
+    if (ch.crushState == kCrushBroken && c.day - ch.crushDay > 3) { ch.crushState = kCrushOver; return ch.name + " IS GETTING OVER " + cn; }
+    if (ch.crushState == kCrushNone && age >= 14.f && age < 18.f && (forceCrush >= 0 || h % 6u == 0u)) {  // falling for someone: their age, their village, not family
+      int pick = -1;
+      if (forceCrush >= 0) pick = forceCrush;
+      else {
+        std::vector<int> can;
+        for (int pass = 0; pass < 2 && can.empty(); ++pass)  // (their own village first; else anyone their age)
+          for (int j = 0; j < int(c.names.size()); ++j) {
+            if (j == i || passed(j) || c.spiritOf(j) >= 0 || (pass == 0 && c.groupOf(j) != c.groupOf(i)) || ageOf(c, j) < 13.f || ageOf(c, j) > 20.f) continue;
+            if (c.fam && i < c.fam->n && j < c.fam->n && c.fam->kin(i, j) != kKinNone) continue;
+            can.push_back(j);
+          }
+        if (!can.empty()) pick = can[size_t((h >> 8) % uint32_t(can.size()))];
+      }
+      if (pick >= 0) { ch.crush = pick; ch.crushState = kCrushOn; ch.crushDay = c.day; }
+      return "";  // (a secret: they'll come to you about it)
+    }
+    if (!(ch.firsts & kFirstCalling) && age >= 16.f) {
+      if (const int q = calling(c, k); q >= 0) {
+        ch.firsts |= kFirstCalling;
+        return ch.name + " WANTS TO BE " + callingName(q, ch.woman) + (skillJob(q) != kJobNone && ch.skill[q] >= 5 ? " - AND WILL BE FIRST IN LINE" : "");
+      }
+    }
+    if (age >= 16.f && !movedOut(i) && (c.day - ch.born) % 2 == 0) {  // at home, helping with what you taught them (every other day)
+      int best = -1;
+      for (int q = 0; q < kKidSkills; ++q) if (ch.skill[q] >= 5 && (best < 0 || ch.skill[q] > ch.skill[best])) best = q;
+      if (best == kKidFish && bag[kItemFish] < bagMax()) { ++bag[kItemFish]; return ch.name + " CAUGHT YOU A FISH THIS MORNING"; }
+      if (best == kKidCook) {
+        const int it = dishItem(int(h % uint32_t(kDishBase)));
+        if (size_t(it) < bag.size() && bag[size_t(it)] < bagMax()) { ++bag[size_t(it)]; return ch.name + " COOKED YOU " + std::string("A ") + kErrandItems[it][0]; }
+      }
+      if (best == kKidGarden) {
+        int watered = 0;
+        for (GardenBed &g : garden) if (g.crop >= 0 && !g.ripe() && g.watered != c.day) { g.watered = c.day; ++watered; }
+        if (watered) return ch.name + " WATERED YOUR GARDEN";
+      }
+      if (best == kKidMagic && bag[kItemHerbs] < bagMax()) { bag[kItemHerbs] = std::min(bagMax(), bag[kItemHerbs] + 2); return ch.name + " GATHERED YOU HERBS FOR BREWING"; }
+    }
+    return "";
   }
   // A compliment or a tease on a topic: what they say (proud: what they're proud of, prideOf), and a little more
   // friendship either way when it's what they care about
@@ -6461,6 +6622,19 @@ struct Village {
     if (k < 0 || size_t(i) >= mem.size()) return false;
     const Child &ch = children[size_t(k)];
     const float age = kidAge(c, k);
+    if (age >= 13.f && age < 18.f && yours(ch) && line == 0) {  // your teen: moods, a crush, a calling
+      const uint32_t th = talkHash(uint32_t(c.day) * 577u + uint32_t(i) * 13u);
+      std::string l;
+      if (heartbroken(c, k)) l = "I don't want to talk about it. ...Okay, maybe later.";
+      else if (teenMoody(c, k)) { static const char *kSulk[] = {"Ugh. What.", "I'm fine. Can you not?", "Do you have to talk to me here? People can SEE."}; l = kSulk[th % 3u]; }
+      else if (ch.crushState == kCrushTogether && size_t(ch.crush) < c.names.size() && (th & 1u)) l = std::string("Don't make it weird, but ") + c.names[size_t(ch.crush)] + " and I are going down to the lake later. Just as friends. ...Not as friends.";
+      else if (ch.crushState == kCrushOn && (th & 1u)) l = "Nothing's going on. Why? Has someone said something? ...Never mind.";
+      else if (const int q = calling(c, k); q >= 0 && (th & 2u)) l = std::string("I've decided. I'm going to be ") + callingName(q, ch.woman) + ". You taught me, so it's your fault.";
+      else if (!(th & 4u)) return false;  // (half the time: an ordinary hello)
+      else { static const char *kTeen[] = {"Hey. ...Thanks for yesterday, I guess.", "Can I stay out late tonight? Everyone else is.", "I'm not hungry. ...What's for supper?"}; l = kTeen[th % 3u]; }
+      s = {l, "", {}, -1}; s.writtenOnly = true;
+      return true;
+    }
     if (age >= 13.f) return false;
     const uint32_t h = talkHash(uint32_t(c.day) * 389u + uint32_t(i) * 31u) + uint32_t(line) * 0x11u;  // (each line of a talk the next one)
     const char *par = ch.pa >= 0 && size_t(ch.pa) < c.names.size() ? c.names[size_t(ch.pa)] : ch.pb >= 0 && size_t(ch.pb) < c.names.size() ? c.names[size_t(ch.pb)] : "";
@@ -7045,6 +7219,7 @@ struct Village {
     const uint32_t h = talkHash(c.seed * 0x68E31DA4u + uint32_t(c.day) * 211u + uint32_t(c.hour) * 17u + uint32_t(i) * 101u);
     auto want = [&](int k, int odds) { return forceAsk == k || (forceAsk < 0 && (h >> (k - kAskAdvice) * 3) % uint32_t(odds) == 0u); };
     char w[260];
+    if (const int a = crushAsk(c, i, line); a >= 0 && (forceAsk == kAskCrush || want(kAskCrush, 2))) return a;  // your teen, about a crush
     // godparent: their baby, born this last week
     for (size_t k = children.size(); k-- > 0;) {
       const Child &ch = children[k];
@@ -7366,6 +7541,7 @@ struct Village {
       return {kProbOpt[p][0], kProbOpt[p][1], kProbOpt[p][2], "I DON'T KNOW WHAT TO SAY"};
     }
     if (ask == kAskJoin) return joinOpts(c);
+    if (ask == kAskCrush) return crushOpts();
     if (ask == kAskQuestion) {
       int j = -1;
       const int q = questionFor(c, i, j);
@@ -7404,6 +7580,7 @@ struct Village {
     }
     if (ask == kAskQuestion) return questionAnswer(c, i, k);
     if (ask == kAskJoin) return joinAnswer(c, k);
+    if (ask == kAskCrush) return crushAnswer(c, i, k);
     if (ask == kAskSupper || ask == kAskParty) {
       m.supperAsked = c.day;
       if (k == 0) {

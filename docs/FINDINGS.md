@@ -894,6 +894,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   doSocial logs the act's name taken before `social()`, since holding the baby renames its menu
   entry. Saved: six numbers at the end of each `child` line (skills, milestones, care); older
   saves read without them. Test aids: `PVC_BABYNEAR`, `PVC_TALKTO`.
+- **Growing up (2026-12-25).** CPU-side only (no re-measure). The children's games drive villagers
+  with the existing activity (`setActivity`) plus a run flag (`setActRun`: 2.6 times their walk);
+  one game at a time, re-targeted every 1.3 s for tag. Pitfalls: a year is 7 days, so a teen is a
+  teen for five weeks (count moody days across many teens, not many days); a saved child needs two
+  parents (`pb` -1 is dropped at load); villager indices of children follow their walking day, not
+  the save's order; children are small at the third-person camera's distance, so the forced test
+  game (`PVC_KIDGAME`) is placed a few metres ahead and to the side. Saved: the crush (three more
+  numbers on `child`).
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

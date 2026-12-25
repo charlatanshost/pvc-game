@@ -202,6 +202,8 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 186_inside_joke.png | Relationships round 2, stage 3: the villager book's YOU TWO - a running joke with Hugo (the singing frog) and what he knows of you |
 | 187_group_picnic.png | Relationships round 2, stage 4: a picnic with Hugo and three friends round the blanket (PICNIC WITH FRIENDS) |
 | 188_family_catch.png | Family life, stage 1: playing catch with your son Rune (PLAY TOGETHER, from five) |
+| 189_teen_crush.png | Family life, stage 2: your daughter Elsa, sixteen, asks your advice about her crush on Ole |
+| 190_kids_tag.png | Family life, stage 2: your children Vide and Rune playing tag on the green |
 | 178_romance.png | Relationships, stage 3: a cuddle on the grass with your sweetheart, your arm round their shoulders |
 | 177_date.png | Relationships, stage 2: on a moonlit walk by the lake, the first of three moments and its choices |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |

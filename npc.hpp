@@ -202,6 +202,7 @@ struct NpcBrain {
   // them, else waiting for them or talking); meetAt: when they last did (clock_), not again for a while
   int meet = -1; bool meetGo = false; float meetAt = -1e9f;
   bool babe = false;          // a baby in their arms (setBabe), when they've nothing else to carry
+  bool actRun = false;        // an activity at a run (setActRun: tag, hide and seek)
   bool gone = false;          // passed on (setGone): hidden, with no day of their own
   int follow = -1;            // a little one keeping near this villager, a parent (setFollow): no chatting, just close by
   bool approach = false;               // coming over to the player (setApproach): stops beside them
@@ -886,6 +887,7 @@ class NpcCrowd {
   }
   // Something with the player: villager i goes to `spot` (a step or two) and stands there facing
   // `face`, or sits on the ground there (sit); off: back to their day.
+  void setActRun(int i, bool on) { if (i >= 0 && i < n_) brains_[size_t(i)].actRun = on; }  // (an activity at a run: the children's games)
   void setActivity(int i, bool on, V3 spot = {}, V3 face = {}, bool sit = false) {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[size_t(i)];
@@ -899,7 +901,7 @@ class NpcCrowd {
         b.guestSeat = spot; b.guestYaw = std::atan2(f.x, f.z); b.guestSeatH = 0.02f;
       }
     } else if (b.act) {
-      b.act = false; b.actSit = false; b.seated = false; b.guestSeatH = 0.49f; b.gestSync = -1.f;
+      b.act = false; b.actSit = false; b.seated = false; b.guestSeatH = 0.49f; b.gestSync = -1.f; b.actRun = false;
       b.wait = 1.f + npcRand(b.rng);
     }
   }
@@ -1813,6 +1815,7 @@ class NpcCrowd {
     if (b.seated) b.guestSeat = V3{s.pos.x, s.pos.y, s.pos.z};  // (sits where they got to)
     b.wait = 0.f; b.greet = true;
     c.target = b.target; c.serial = b.serial;
+    if (b.actRun) c.walkSpeed = std::fmax(b.walkSpeed, 1.f) * 2.6f;
   }
   void think(int i, float dt, V3 player, V3 cam, float hour, bool talking) {
     NpcBrain &b = brains_[i];
