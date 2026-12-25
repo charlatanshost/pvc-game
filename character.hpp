@@ -1019,6 +1019,12 @@ inline void buildCharacter(const CharacterParams &cpIn, const CharacterAnim &an,
         gG[k] = P(k ? 0.33f : -0.33f, -0.5f, 0.06f); gPole[k] = {k ? 1.f : -1.f, -0.4f, -0.6f}; gW[k] = gw; gCurl[k] = 0.55f;
         break;
       }
+      case kGestShove: {  // both hands thrust forward at someone's chest, a lean into it; then back
+        const float e = sm(T / 0.15f) * (1.f - sm((T - 0.7f) / 0.4f)), out = sm(T / 0.18f) - 0.5f * sm((T - 0.35f) / 0.3f);
+        for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.16f : -0.16f), -0.12f, 0.2f + 0.3f * out); gPole[k] = {k ? 1.f : -1.f, -0.8f, -0.2f}; }
+        both(0.1f); gW[0] *= e; gW[1] *= e; bow += 0.12f * out * gw;
+        break;
+      }
       case kGestHug:  // both arms round someone just in front
         for (int k = 0; k < 2; ++k) { gG[k] = P((k ? 0.09f : -0.09f), -0.16f, 0.4f); gPole[k] = {k ? 1.f : -1.f, -0.3f, 0.f}; }
         both(0.5f); nod += 0.08f * gw;

@@ -28,7 +28,7 @@ Pick a window that fits your screen (the title bar needs some room too).
   - **Render resolution:** 50%, 67% or 80% with upscaling, or 100% (no upscaling), with how many pixels it traces and how fast play just ran. Applies at once (`PVC_AUTOSCALE=n` picks the next choice on frame n).
   - **Game resolution:** 1280x720, 1600x900, 1920x1080, 2560x1440, or fit the screen (its own size). Applies the next time you start the game. A size on the command line (`./play.sh open 1600 850`) wins over it; start without one to use the setting.
   - **Display:** windowed or fullscreen, at once. Either way the picture scales to fit the window, its shape kept (black bars where the shapes differ), so you can resize the window freely. On a remote desktop the displayed frame rate drops with the window's size (FINDINGS.md "Display path").
-  - **This game's options** (kept with each save, not in settings.txt; set from the pause menu's Settings, so one game can be cozy and another not): **Wolf attacks** on or off (off: wolves never come for you), and **Magic**, daily power or unlimited (unlimited: spells and enchanting need no power).
+  - **This game's options** (kept with each save, not in settings.txt; set from the pause menu's Settings, so one game can be cozy and another not): **Wolf attacks** on or off (off: wolves never come for you), **Magic**, daily power or unlimited (unlimited: spells and enchanting need no power), and **Drama** on or off (off: no arguing or shoving, no rivals, no rival in love, and nobody leaves you for being unhappy; falling out with you, jealousy and a neglected sweetheart ending it still happen).
 - Press U to compare with native.
 - `PVC_RENDER_SCALE` overrides the setting: `0.5` is faster, `1` turns upscaling off.
 
@@ -161,7 +161,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
 | `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
 | `PVC_WINDOW` | off | test: `WxH` opens the window at another size than the game's (the picture scales to fit) |
-| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display, 3 wolf attacks, 4 magic); `PVC_INGAME=1` shows it as from a game (this save's options) |
+| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display, 3 wolf attacks, 4 magic, 5 drama); `PVC_INGAME=1` shows it as from a game (this save's options) |
 | `PVC_RESTIR` | `0` | `1`: temporal light reuse (ReSTIR DI) on camera hits; off by default (measured little gain at night, a slight brightening) |
 | `PVC_RESTIR_M` | `10` | with `PVC_RESTIR=1`: how many frames a pixel's light reservoir can stand for |
 | `PVC_RESTIR_DEBUG` | off | test: print the reservoirs' frame counts and what they hold each frame |
@@ -1371,6 +1371,25 @@ sweetheart only (the third and fourth pages):
 Each brings a little friendship the first time in a day and lifts their mood. Upset or cross, they'll say not now. Your
 sweetheart also comes to you with these, by heart: bold hearts more often with a kiss (and late at night, the night),
 slow hearts mostly with a hug or a hand to hold.
+
+**Rivals and drama** (the Drama option, on unless you turn it off). On the social menu's last page,
+for anyone 16 or over you know:
+- ARGUE: a row. It costs friendship (8) and leaves them cross. The warm, the wise and the shy won't rise to it (they're hurt
+  instead); the grumpy and bold hearts give as good as they get, and with a rival (or someone who can't stand you) it
+  may boil over: they shove you. Argue with someone who already thinks little of you (under 20) and they become your RIVAL
+  (the gentle only after three rows in a few days).
+- SHOVE: only after words that day, or with a rival or someone upset with you. They're upset with you (SAY SORRY), it costs
+  15 friendship, fiery ones shove you back, and anyone within about 14 m who knows you saw it (a little less fond of you).
+
+Rivals greet you coldly, sometimes come over to pick a fight (1 to argue back, 2 to walk away), and show as RIVAL in the
+villager book. **Grudges spread**: when someone becomes your rival, or you shove them, their family and close friends think
+less of you, and say so next time ("That's my family you're talking about"). Win them back to friendship 40 (say sorry,
+gifts, time) and you bury the hatchet. **A rival in love**: while you're courting, someone fond of your sweetheart may set
+their cap at them too (a RIVAL IN LOVE: bitter with you, and your sweetheart mentions the flowers they bring). See your
+sweetheart often and keep them close (friendship 70) or they may leave you for the other. Get engaged and the rival gives
+up. **When your partner has had enough**: married, if they're unhappy with you (friendship under 40, or upset with you)
+day after day, they leave you and go back to their own house: after 3 days for a bold heart, 5 for most, 2 more for the
+gentle. You can still end it yourself with END IT KINDLY.
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't

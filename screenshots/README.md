@@ -192,6 +192,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 174_diving.png | Items that do things, stage 2: diving in the diving rig on the lake bed, the underwater grade (green-blue, a soft vignette) and the hint bar's C Dive and E Search (the silt hides pearls) |
 | 175_wolves.png | Items that do things, stage 3: a wolf pack at dusk on a shore by the woods (the fox's shape at 1.5x, grey). Out in the wilds at night they circle you and snatch food; a blade drives them off |
 | 176_deeper_talks.png | Relationships, stage 1: the talk menu's third page with a good friend: flirt, share a secret, swap gossip, talk about life |
+| 179_rival.png | Relationships, stage 4: shoving Hugo, your rival; he's upset with you, and the one who saw it thinks less of you |
 | 178_romance.png | Relationships, stage 3: a cuddle on the grass with your sweetheart, your arm round their shoulders |
 | 177_date.png | Relationships, stage 2: on a moonlit walk by the lake, the first of three moments and its choices |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |

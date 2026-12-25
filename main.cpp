@@ -1601,7 +1601,7 @@ int main(int argc, char **argv) {
   const char *menuTest = getenv("PVC_MENU");
   const bool menusOn = saveOn && openWorld && ((!getenv("PVC_SAVE") && !getenv("PVC_DUMP") && !getenv("PVC_NOMENU")) || menuTest);
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
-  constexpr int kSetRows = 5;    // the settings screen: render resolution, game resolution, display; this save's wolves, magic
+  constexpr int kSetRows = 6;    // the settings screen: render resolution, game resolution, display; this save's wolves, magic, drama
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
   bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
@@ -3751,6 +3751,7 @@ int main(int argc, char **argv) {
       if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
       if (socIntimate(k) && village.sweet != w) continue;  // (romance: your sweetheart's)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
+      if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
       v.push_back(k);
     }
     return v;
@@ -4280,8 +4281,8 @@ int main(int argc, char **argv) {
   };
   auto settingChange = [&](int rowI, int d) {
     if (rowI >= 3 && menuScenic) { say("START OR LOAD A GAME TO CHANGE ITS OWN OPTIONS", 2.5f); return; }
-    if (rowI == 3 || rowI == 4) {  // this save's options: kept with the game (saved now)
-      bool &o = rowI == 3 ? village.noWolves : village.freeMagic;
+    if (rowI >= 3 && rowI <= 5) {  // this save's options: kept with the game (saved now)
+      bool &o = rowI == 3 ? village.noWolves : rowI == 4 ? village.freeMagic : village.noDrama;
       o = !o;
       if (rowI == 3 && o) creatures.scare(gameHost ? gameHost->pos.x : 0.f, gameHost ? gameHost->pos.z : 0.f, 1e9f, 1.f);  // (any about you now: off)
       saveGame();
@@ -4483,16 +4484,18 @@ int main(int argc, char **argv) {
       static const char *kWinCon[2] = {"The desktop's panels stay in view.", "Switch back here, or press Alt+Tab to reach other windows."};
       const int k = scaleIndex(), rk = resIndex();
       menuSel = std::min(std::max(menuSel, 0), kSetRows - 1);
-      static const char *kOptPro[2][2] = {{"Wolves come for you in the wilds at night: a little danger.", "Nights are calm: the wolves keep to the woods."},
-                                          {"Spells and enchanting take power, which comes back each day.", "Cast and enchant as much as you like: no power needed."}};
-      static const char *kOptCon[2][2] = {{"They snatch food from your bag; carry a blade, or keep to the village.", "No danger out at night (and nothing to drive off)."},
-                                          {"A day's power runs out: choose your spells.", "Less to plan: the power and the charms for it stop mattering."}};
+      static const char *kOptPro[3][2] = {{"Wolves come for you in the wilds at night: a little danger.", "Nights are calm: the wolves keep to the woods."},
+                                          {"Spells and enchanting take power, which comes back each day.", "Cast and enchant as much as you like: no power needed."},
+                                          {"Rivals, rows and rivals in love: the village has its ups and downs.", "A gentler village: nobody picks a fight or steals your sweetheart."}};
+      static const char *kOptCon[3][2] = {{"They snatch food from your bag; carry a blade, or keep to the village.", "No danger out at night (and nothing to drive off)."},
+                                          {"A day's power runs out: choose your spells.", "Less to plan: the power and the charms for it stop mattering."},
+                                          {"A neglected sweetheart can leave you for another; an unhappy partner can leave.", "Less at stake: no arguing, shoving or rivals (falling out with you still can)."}};
       int tw = 0;
       for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
       for (int i = 0; i < 5; ++i) tw = std::max({tw, UiList::textWidth(kResPro[i], u), UiList::textWidth(kResCon[i], u)});
       for (int i = 0; i < 2; ++i) tw = std::max({tw, UiList::textWidth(kWinPro[i], u), UiList::textWidth(kWinCon[i], u)});
-      for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j) tw = std::max({tw, UiList::textWidth(kOptPro[i][j], u), UiList::textWidth(kOptCon[i][j], u)});
-      const int pw = std::max(240 * u, tw + 30 * u), ph = 182 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      for (int i = 0; i < 3; ++i) for (int j = 0; j < 2; ++j) tw = std::max({tw, UiList::textWidth(kOptPro[i][j], u), UiList::textWidth(kOptCon[i][j], u)});
+      const int pw = std::max(240 * u, tw + 30 * u), ph = 200 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Settings", uicol::kGold);
@@ -4508,7 +4511,8 @@ int main(int argc, char **argv) {
       L.text(x + 10 * u, y0 + 79 * u, u, "This game's options (kept with its save)", uicol::kMuted);
       row(3, x + 4 * u, y0 + 90 * u, pw - 8 * u, 16 * u, "Wolf attacks", nullptr, menuScenic ? "-" : village.noWolves ? "< Off >" : "< On >");
       row(4, x + 4 * u, y0 + 108 * u, pw - 8 * u, 16 * u, "Magic", nullptr, menuScenic ? "-" : village.freeMagic ? "< Unlimited >" : "< Daily power >");
-      int y = y0 + 130 * u;
+      row(5, x + 4 * u, y0 + 126 * u, pw - 8 * u, 16 * u, "Drama", nullptr, menuScenic ? "-" : village.noDrama ? "< Off >" : "< On >");
+      int y = y0 + 148 * u;
       char res[128]; const char *pro = kPro[k], *con = kCon[k];
       if (menuSel == 0) snprintf(res, sizeof res, "Traces %dx%d for your %dx%d game.", RW, RH, W, H);
       else if (menuSel == 1) {
@@ -4520,8 +4524,9 @@ int main(int argc, char **argv) {
         snprintf(res, sizeof res, "The window is %dx%d; the game's %dx%d picture fits inside it.", winW, winH, W, H);
         pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
       } else {
-        const int o = menuSel - 3, on = o == 0 ? village.noWolves : village.freeMagic;
-        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o == 0 ? "Wolf packs at night, out in the wilds." : "How much magic you can use in a day.");
+        const int o = menuSel - 3, on = o == 0 ? village.noWolves : o == 1 ? village.freeMagic : village.noDrama;
+        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o == 0 ? "Wolf packs at night, out in the wilds." : o == 1 ? "How much magic you can use in a day."
+                                        : "Rivals, rows and heartbreak with the villagers.");
         pro = kOptPro[o][on]; con = kOptCon[o][on];
       }
       L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
@@ -5192,7 +5197,7 @@ int main(int argc, char **argv) {
       }
       {  // doing something with a villager: facing them; a hug or a pat on the shoulder: a step in close
         const bool with = playerReactT > 0.f && socialWho >= 0 && crowd && socialWho < crowd->count() && !customizing && charAnim.sitAmt <= 0.f;
-        const bool close = with && (playerGest == kGestHug || playerGest == kGestPat || playerGest == kGestHighFive || playerGest == kGestKiss || playerGest == kGestSlow);
+        const bool close = with && (playerGest == kGestHug || playerGest == kGestPat || playerGest == kGestHighFive || playerGest == kGestKiss || playerGest == kGestSlow || playerGest == kGestShove);
         socialClose = animPaused ? (close ? 1.f : 0.f) : socialClose + ((close ? 1.f : 0.f) - socialClose) * std::fmin(1.f, dt * 4.f);
         if (with || socialClose > 0.001f) {
           const V3 np = crowd->body(std::max(socialWho, 0)).pos;
@@ -6646,6 +6651,23 @@ int main(int argc, char **argv) {
             playerExpr = r.playerExpr; playerGest = r.playerGest; playerReactT = secs(r.playerGest); socialWho = w;
             if (r.res == 0 && act == kSocDance) crowd->playerEmote(kGestDance, me, festive);  // (the others clap, or join in)
           }
+          if (socDrama(act) && r.res == 1) {  // a row: a shove back, a new rival; a shove is seen
+            if (r.shoved) say(caps(std::string(crowd->name(w)) + " SHOVES YOU"), 3.f);
+            else if (r.rivalNow) say(caps(std::string(crowd->name(w)) + " IS NOW YOUR RIVAL"), 3.5f);
+            if (act == kSocShove) {
+              int saw = 0;
+              for (int j = 0; j < crowd->count() && size_t(j) < village.mem.size(); ++j) {
+                if (j == w || crowd->body(j).hidden || !village.mem[size_t(j)].talks || crowd->age(j) < 4.f) continue;
+                V3 dj = crowd->body(j).pos - me; dj.y = 0.f;
+                if (len(dj) > 14.f) continue;
+                village.mem[size_t(j)].friendship = std::max(0, village.mem[size_t(j)].friendship - 3); ++saw;
+                crowd->react(j, kExprSurprised, kGestNone, 2.f);
+              }
+              if (saw && !r.shoved) say(caps(std::string(r.rivalNow ? std::string(crowd->name(w)) + " IS NOW YOUR RIVAL - " : "") + (saw == 1 ? "SOMEONE SAW THAT" : "OTHERS SAW THAT")), 3.5f);
+              if (talkLog) printf("drama: shoved %s, %d saw\n", crowd->name(w), saw);
+            }
+            if (r.rivalNow) crowd->setFriends(w, village.friendsOf(soc, w));
+          }
           if (act == kSocHands && r.res == 0) {  // hand in hand: a walk, close beside you
             if (walkWho != w) {
               crowd->setPlayerHeading(V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)}, true);
@@ -6667,7 +6689,8 @@ int main(int argc, char **argv) {
           else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
           else if (r.res == 0 && r.food >= 0) say(caps(std::string("YOU SHARED THE ") + kErrandItems[r.food][0]), 2.5f);
           else if (r.res == 0 && r.friendDelta > 0 && dur <= 0.f) say(std::string(crowd->name(w)) + " ENJOYED THAT", 2.5f);
-          else if (r.res == 1 && r.friendDelta < 0) say("THAT DIDN'T GO DOWN WELL", 2.5f);
+          else if (r.res == 1 && r.friendDelta < 0 && !socDrama(act)) say("THAT DIDN'T GO DOWN WELL", 2.5f);
+          else if (r.res == 1 && socDrama(act) && toastT <= 0.f) say(caps(std::string("A ROW WITH ") + crowd->name(w)), 2.5f);
           if (r.other >= 0) crowd->setFriends(r.other, village.friendsOf(soc, r.other)), crowd->setFriends(w, village.friendsOf(soc, w));
           if (talkLog) printf("talk %s (%s%s: %s, friendship %+d, mood %s): %s\n", crowd->name(w), village.socName(soc, w, act), invited ? ", their idea" : "",
                               r.res == 0 ? "went well" : r.res == 1 ? "went badly" : "not now", r.friendDelta, kMoodName[r.npcMood], r.line.c_str());
@@ -6839,6 +6862,10 @@ int main(int argc, char **argv) {
           } else if (giveKey == 1 && proposeAct == kSocFamily) {  // not yet, to a family
             talkText = village.familyDeclined(soc, w); talkT = kTalkHold;
             crowd->react(w, kExprShy, kGestNod, 2.5f);
+          } else if (giveKey == 1 && proposeAct == kSocArgue) {  // a rival's row: you walk away
+            talkText = village.mem[size_t(w)].rival == 2 ? "That's right, walk away. You'll lose them anyway." : "Running off? Typical."; talkT = 3.f; talkBye = true;
+            crowd->react(w, kExprCross, kGestNone, 2.f);
+            if (talkLog) printf("talk %s (walked away from a row): %s\n", crowd->name(w), talkText.c_str());
           } else if (giveKey == 1) {
             const bool was = village.upset(w);
             village.declined(soc, w, proposeAct);
@@ -7853,6 +7880,11 @@ int main(int argc, char **argv) {
             dateStage = 2; dateK = 0; dateT = 0.f;
             if (talkLog) printf("date: at %s with %s\n", kDateWhere[datePlace], crowd->name(w));
           }
+        }
+        if (!village.dramaNews.empty() && toastT <= 0.f) {  // what happened overnight (a rival, a love rival, someone leaving you)
+          say(village.dramaNews.front(), 5.f);
+          if (talkLog) printf("drama news: %s\n", village.dramaNews.front().c_str());
+          village.dramaNews.erase(village.dramaNews.begin());
         }
         if (nightT >= 0.f) {  // the night together: their word, a fade to black, morning (then the fade lifts)
           nightT += dt;
@@ -9185,6 +9217,7 @@ int main(int argc, char **argv) {
                 std::vector<std::pair<std::string, uint32_t>> tags;
                 if (village.passed(i)) tags.push_back({"REMEMBERED", kMuted});
                 if (village.upset(i)) tags.push_back({"UPSET", kBad});
+                if (size_t(i) < village.mem.size() && village.mem[size_t(i)].rival && !village.noDrama) tags.push_back({village.mem[size_t(i)].rival == 2 ? "RIVAL IN LOVE" : "RIVAL", kBad});
                 if (village.sweet == i) tags.push_back({village.sweetStage == kMarried ? "PARTNER" : village.sweetStage == kEngaged ? "ENGAGED" : "SWEETHEART", kPink});
                 if (trackNpc == i) tags.push_back({"FOLLOWING", kCyan});
                 int tx = px + pw;

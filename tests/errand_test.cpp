@@ -3420,6 +3420,68 @@ int main() {
     CHECK(seen[kSocKiss] > 0 && seen[kSocHands] > 0 && seen[kSocCuddle] > 0);
     printf("romance: sweetheart comes with hug %d, hands %d, kiss %d, cuddle %d, slow dance %d, night %d (120)\n", seen[kSocHug], seen[kSocHands], seen[kSocKiss], seen[kSocCuddle], seen[kSocSlow], seen[kSocNight]);
   }
+  {  // drama (stage 4): rows and shoves, rivals (not the gentle), grudges among their own, a rival in love, a partner who leaves
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 11; c.day = 10; c.hour = 15.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitCurious, kTraitCheerful, kTraitJoker};
+    Village v; v.resize(6); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 30; v.mem[size_t(i)].talks = 3; }
+    SocialResult r;
+    CHECK(v.socialCan(c, 4, kSocArgue) == 8 && v.socialCan(c, 1, kSocArgue) == 0 && v.socialCan(c, 1, kSocShove) == 11);  // (a child; no cause to shove)
+    { Village w = v; w.noDrama = true; CHECK(w.socialCan(c, 1, kSocArgue) == 12 && w.social(c, 1, kSocArgue, r) == 2); }
+    { Village w = v; w.mem[1].talks = 0; CHECK(w.socialCan(c, 1, kSocArgue) == 1); }
+    // a grumpy one: a row costs friendship, makes them cross; a second makes a rival; then a shove is allowed
+    { Village w = v;
+      CHECK(w.social(c, 1, kSocArgue, r) == 1 && r.friendDelta == -8 && w.mem[1].friendship == 22 && w.mood(c, 1).kind == kMoodCross && w.mem[1].rival == 0);
+      CHECK(w.socialCan(c, 1, kSocShove) == 0);  // (words today)
+      CHECK(w.social(c, 1, kSocArgue, r) == 1 && w.mem[1].rival == 1 && r.rivalNow);
+      std::string l; int picks = 0;  // a rival comes over to pick a fight, now and then
+      for (int d = 0; d < 20; ++d) for (float hr : {9.f, 12.f, 16.f}) { VillageCtx cd = c; cd.day = 11 + d; cd.hour = hr; picks += w.rivalPicks(cd, 1, l) == kSocArgue; }
+      CHECK(picks > 3 && picks < 50);
+      w.mem[1].friendship = 45; VillageCtx nd = c; nd.day = 11; w.newDay(nd); CHECK(w.mem[1].rival == 0 && !w.dramaNews.empty()); }  // (made up: the hatchet buried)
+    // a warm one won't rise to it, and doesn't become a rival from a row or two
+    { Village w = v; w.mem[2].friendship = 12;
+      CHECK(w.social(c, 2, kSocArgue, r) == 1 && r.npcGest != kGestArgue && w.mem[2].rival == 0);
+      CHECK(w.social(c, 2, kSocArgue, r) == 1 && w.mem[2].rival == 0);
+      CHECK(w.social(c, 2, kSocShove, r) == 1 && w.mem[2].rival == 0 && w.upset(2)); }  // (a shove: upset with you, but not a rival)
+    // a shove: upset, a rival (not gentle), and those close to them think less of you
+    { Village w = v; VillageCtx cg = c;
+      w.relAdd(cg, 3, 5, 100);  // (Lena and Bo: the best of friends)
+      const int f5 = w.mem[5].friendship;
+      w.mem[3].argueDay = c.day;
+      CHECK(w.social(cg, 3, kSocShove, r) == 1 && r.friendDelta == -15 && w.upset(3) && w.mem[3].rival == 1);
+      CHECK(w.mem[5].friendship < f5 && w.mem[5].grudgeOf == 3);
+      TalkSpecial ts; CHECK(w.greeting(cg, 5, ts) && ts.written.find("Lena") != std::string::npos); }
+    // a rival in love: while you court, someone fond of your sweetheart sets their cap at them; neglected, your sweetheart may leave you
+    { Village w = v; w.sweet = 0; w.sweetStage = kCourting; w.sweetDay = 5; w.mem[0].friendship = 60; w.mem[0].lastTalkDay = 3;
+      w.relAdd(c, 3, 0, 60);  // (Lena is fond of Rosa)
+      int appeared = -1, left = -1;
+      for (int d = 11; d < 80 && left < 0; ++d) {
+        VillageCtx cd = c; cd.day = d;
+        if (w.sweet == 0) { w.mem[0].friendship = 64; w.mem[0].lastTalkDay = d - 4; }  // (seen too little, but not so little they'd end it anyway)
+        w.couples.clear();  // (nobody else pairs off meanwhile)
+        w.newDay(cd); for (auto &n : w.needs) n = NpcNeed{};
+        if (appeared < 0 && w.loveRival >= 0) { appeared = d; CHECK(w.loveRival == 3 && w.mem[3].rival == 2); }
+        if (w.sweet < 0) left = d;
+      }
+      printf("drama: a rival in love on day %d; your sweetheart left you on day %d\n", appeared, left);
+      CHECK(appeared > 0 && left > appeared && w.partnerOf(c, 0) == 3 && w.sweetEndBy == 2 && w.loveRival < 0);
+      bool news = false; for (const std::string &n : w.dramaNews) news = news || n.find("LEFT YOU FOR") != std::string::npos;
+      CHECK(news); }
+    // ... and drama off: none of it
+    { Village w = v; w.noDrama = true; w.sweet = 0; w.sweetStage = kCourting; w.sweetDay = 5; w.mem[0].friendship = 60;
+      w.relAdd(c, 3, 0, 60);
+      for (int d = 11; d < 60; ++d) { VillageCtx cd = c; cd.day = d; w.mem[0].friendship = 64; w.mem[0].lastTalkDay = d - 4; w.couples.clear(); w.newDay(cd); }
+      CHECK(w.loveRival < 0 && w.sweet == 0); }
+    // married and unhappy for days: they leave (sooner for a bold heart; later for the gentle)
+    { Village w = v; w.sweet = 1; w.sweetStage = kMarried; w.sweetDay = 2;
+      int left = -1;
+      for (int d = 11; d < 30 && left < 0; ++d) { VillageCtx cd = c; cd.day = d; w.mem[1].friendship = 20; w.newDay(cd); if (w.sweet < 0) left = d; }
+      CHECK(left >= 13 && left <= 18 && w.sweetEndBy == 3);
+      Village x = v; x.sweet = 1; x.sweetStage = kMarried; x.mem[1].friendship = 80;
+      for (int d = 11; d < 30; ++d) { VillageCtx cd = c; cd.day = d; x.newDay(cd); x.mem[1].friendship = 80; }
+      CHECK(x.sweet == 1); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

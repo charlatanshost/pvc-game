@@ -190,6 +190,7 @@ VIEWS=(
   "menu_rename|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=rename"
   "menu_settings|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings"
   "social_deep|GOLDEN_SAVE=tests/golden/deeptalk_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=24 PVC_DUMP_FRAMES=90"
+  "drama_rival|GOLDEN_SAVE=tests/golden/rival_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=28 PVC_DUMP_FRAMES=100"
   "romance_kiss|GOLDEN_SAVE=tests/golden/date_save.txt PVC_SWEET=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=23 PVC_DUMP_FRAMES=110"
   "date_moment|GOLDEN_SAVE=tests/golden/date_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTODATE=1 PVC_DATEHERE=1 PVC_DATECHOICE= PVC_DUMP_FRAMES=160"
   "menu_options|GOLDEN_SAVE=tests/golden/options_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETROW=4"
