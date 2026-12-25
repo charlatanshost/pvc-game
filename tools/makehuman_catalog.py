@@ -133,7 +133,24 @@ def tris_of(path):
     return n
 
 
-def sex_of(name):
+# Hair: most styles in the packs are women's but say nothing of it in their names (bobs, braids, buns, long
+# hair). Only these suit men too (short, afros, messy, side-parted, curly or shaggy); any other hair is women's.
+# (Looked over by their thumbnails: villagers with a beard were getting updos.)
+HAIR_ANYONE = {"afro01", "elvs_micky_afro", "short01", "short02", "short03", "short04", "cortu_short_messy_hair",
+               "elvs_short_side_do", "elvs_grump_hair", "elvs_maxwell_hair", "culturalibre_hair_02", "culturalibre_hair_05",
+               "culturalibre_hair_13", "culturalibre_hair_14", "sonntag78_junglebook_hair", "o4saken_curly01",
+               "punkduck_alpha7_curly", "cortu_shaggy_green_hair"}
+# Women's things whose names don't say so (tops, trousers, made-up skins), and hair that isn't everyday hair
+WOMENS = {"toigo_keyhole_tank_top", "elvs_lara_tank1", "punkduck_off-shoulder_long-sleeve_top", "punkduck_spaghetti_strap_tank_top",
+          "punkduck_retro_top", "punkduck_v_neck_top", "mindfront_cardigan_long_open_front", "elvs_gored_elephant_pants",
+          "elvs_jeans_bootcut", "toigo_light_skin_with_makeup", "toigo_light_skin_with_natural_makeup", "nyloseth_zoeyskin",
+          "flower-angel_red_head_skin"}
+ODD_HAIR = {"culturalibre_hair_11", "culturalibre_hair_12"}  # (a skull, a blue sculpt: costume pieces)
+
+
+def sex_of(name, slot=""):
+    if name in WOMENS or (slot == "hair" and name not in HAIR_ANYONE and not MALE.search(name)):
+        return 1
     if FEMALE.search(name):
         return 1
     if MALE.search(name):
@@ -233,7 +250,9 @@ def main():
             unusual = 2 if slot == "shape_body" else 1 if pack.startswith("animal") else 0  # (a four-legged body: the player's choice only)
         if slot == "under" or PLAYER_ONLY.search(name):
             unusual = 2
-        rows.append((slot, name, label, path, sex_of(name), unusual, lic, author, tris_of(path)))
+        if name in ODD_HAIR:
+            unusual = 1
+        rows.append((slot, name, label, path, sex_of(name, slot), unusual, lic, author, tris_of(path)))
     order = ["hair", "brows", "lashes", "beard", "top", "bottom", "outfit", "shoes", "hat", "glasses", "mask",
              "gloves", "nails", "body", "carry", "extra", "under", "skin", "shape_head", "shape_ears", "shape_nose",
              "shape_mouth", "shape_cheeks", "shape_body", "shape_arms", "shape_hands"]
