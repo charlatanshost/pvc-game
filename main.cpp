@@ -1595,6 +1595,7 @@ int main(int argc, char **argv) {
   const char *menuTest = getenv("PVC_MENU");
   const bool menusOn = saveOn && openWorld && ((!getenv("PVC_SAVE") && !getenv("PVC_DUMP") && !getenv("PVC_NOMENU")) || menuTest);
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
+  constexpr int kSetRows = 5;    // the settings screen: render resolution, game resolution, display; this save's wolves, magic
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
   bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
@@ -3797,7 +3798,7 @@ int main(int argc, char **argv) {
     menuRename = mt == "rename";
     if (getenv("PVC_SETROW")) menuSel = atoi(getenv("PVC_SETROW"));  // (test: the settings screen's row)
     menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : mt == "settings" ? kMenuSettings : kMenuTitle;
-    menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename");  // (test views: the title's, over its view)
+    menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename" && !getenv("PVC_INGAME"));  // (test views: the title's, over its view; PVC_INGAME: from a game)
     menuBack = menuScenic ? kMenuTitle : kMenuPause;
     if (menu == kMenuName) menuName = "Mara";
   }
@@ -4269,7 +4270,14 @@ int main(int argc, char **argv) {
     XFlush(dpy);
   };
   auto settingChange = [&](int rowI, int d) {
-    if (rowI == 0) setScale(d);
+    if (rowI >= 3 && menuScenic) { say("START OR LOAD A GAME TO CHANGE ITS OWN OPTIONS", 2.5f); return; }
+    if (rowI == 3 || rowI == 4) {  // this save's options: kept with the game (saved now)
+      bool &o = rowI == 3 ? village.noWolves : village.freeMagic;
+      o = !o;
+      if (rowI == 3 && o) creatures.scare(gameHost ? gameHost->pos.x : 0.f, gameHost ? gameHost->pos.z : 0.f, 1e9f, 1.f);  // (any about you now: off)
+      saveGame();
+    }
+    else if (rowI == 0) setScale(d);
     else if (rowI == 1) {
       int k = resIndex(); k = k < 0 ? (d > 0 ? 0 : 4) : (k + d + 5) % 5;
       settings.resW = kRes[k].w; settings.resH = kRes[k].h;
@@ -4304,8 +4312,8 @@ int main(int argc, char **argv) {
     if (menu == kMenuSettings) {
       const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
       if (ks == XK_Escape) menu = menuBack;
-      else if (up) menuSel = (menuSel + 2) % 3;
-      else if (dn) menuSel = (menuSel + 1) % 3;
+      else if (up) menuSel = (menuSel + kSetRows - 1) % kSetRows;
+      else if (dn) menuSel = (menuSel + 1) % kSetRows;
       else if (lf || rt || ok) settingChange(menuSel, lf ? -1 : 1);
       return;
     }
@@ -4465,12 +4473,17 @@ int main(int argc, char **argv) {
                                        "The picture fills the screen, its shape kept (black bars if it differs)."};
       static const char *kWinCon[2] = {"The desktop's panels stay in view.", "Switch back here, or press Alt+Tab to reach other windows."};
       const int k = scaleIndex(), rk = resIndex();
-      menuSel = std::min(std::max(menuSel, 0), 2);
+      menuSel = std::min(std::max(menuSel, 0), kSetRows - 1);
+      static const char *kOptPro[2][2] = {{"Wolves come for you in the wilds at night: a little danger.", "Nights are calm: the wolves keep to the woods."},
+                                          {"Spells and enchanting take power, which comes back each day.", "Cast and enchant as much as you like: no power needed."}};
+      static const char *kOptCon[2][2] = {{"They snatch food from your bag; carry a blade, or keep to the village.", "No danger out at night (and nothing to drive off)."},
+                                          {"A day's power runs out: choose your spells.", "Less to plan: the power and the charms for it stop mattering."}};
       int tw = 0;
       for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
       for (int i = 0; i < 5; ++i) tw = std::max({tw, UiList::textWidth(kResPro[i], u), UiList::textWidth(kResCon[i], u)});
       for (int i = 0; i < 2; ++i) tw = std::max({tw, UiList::textWidth(kWinPro[i], u), UiList::textWidth(kWinCon[i], u)});
-      const int pw = std::max(240 * u, tw + 30 * u), ph = 140 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j) tw = std::max({tw, UiList::textWidth(kOptPro[i][j], u), UiList::textWidth(kOptCon[i][j], u)});
+      const int pw = std::max(240 * u, tw + 30 * u), ph = 182 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Settings", uicol::kGold);
@@ -4483,7 +4496,10 @@ int main(int argc, char **argv) {
       row(0, x + 4 * u, y0 + 22 * u, pw - 8 * u, 16 * u, "Render resolution", nullptr, val.c_str());
       row(1, x + 4 * u, y0 + 40 * u, pw - 8 * u, 16 * u, "Game resolution", nullptr, resv);
       row(2, x + 4 * u, y0 + 58 * u, pw - 8 * u, 16 * u, "Display", nullptr, winv.c_str());
-      int y = y0 + 80 * u;
+      L.text(x + 10 * u, y0 + 79 * u, u, "This game's options (kept with its save)", uicol::kMuted);
+      row(3, x + 4 * u, y0 + 90 * u, pw - 8 * u, 16 * u, "Wolf attacks", nullptr, menuScenic ? "-" : village.noWolves ? "< Off >" : "< On >");
+      row(4, x + 4 * u, y0 + 108 * u, pw - 8 * u, 16 * u, "Magic", nullptr, menuScenic ? "-" : village.freeMagic ? "< Unlimited >" : "< Daily power >");
+      int y = y0 + 130 * u;
       char res[128]; const char *pro = kPro[k], *con = kCon[k];
       if (menuSel == 0) snprintf(res, sizeof res, "Traces %dx%d for your %dx%d game.", RW, RH, W, H);
       else if (menuSel == 1) {
@@ -4491,9 +4507,13 @@ int main(int argc, char **argv) {
         else if (sizeGiven) snprintf(res, sizeof res, "Started at %dx%d by its command line: start without a size for %dx%d.", W, H, cw, chh);
         else snprintf(res, sizeof res, "Now %dx%d: %dx%d from the next time you start the game.", W, H, cw, chh);
         pro = kResPro[rk < 0 ? 0 : rk]; con = kResCon[rk < 0 ? 0 : rk];
-      } else {
+      } else if (menuSel == 2) {
         snprintf(res, sizeof res, "The window is %dx%d; the game's %dx%d picture fits inside it.", winW, winH, W, H);
         pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
+      } else {
+        const int o = menuSel - 3, on = o == 0 ? village.noWolves : village.freeMagic;
+        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o == 0 ? "Wolf packs at night, out in the wilds." : "How much magic you can use in a day.");
+        pro = kOptPro[o][on]; con = kOptCon[o][on];
       }
       L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
       L.text(x + 10 * u, y, u, "+", 0x8fd18f); L.text(x + 18 * u, y, u, pro, uicol::kText); y += 11 * u;
@@ -5268,7 +5288,7 @@ int main(int argc, char **argv) {
       const float sp = mdt > 0.f ? std::hypot(me.x - last.x, me.z - last.z) / mdt : 0.f;
       last = me;
       if (game && village.forestFriend() && sp <= 7.f) creatures.calm = std::max(creatures.calm, 0.2f);  // (the forest's friend, walking: nothing runs)
-      creatures.safe = !game || fly || swimming || !openWorld;  // (wolves: not in the air or the water; never in the village: kWolfFromHouses)
+      creatures.safe = !game || fly || swimming || !openWorld || village.noWolves;  // (and this save's setting: no wolf attacks)  // (wolves: not in the air or the water; never in the village: kWolfFromHouses)
       static const bool wolfTest = getenv("PVC_WOLVES") != nullptr;  // test: the player out by a pack of wolves (with PVC_TIME at night)
       static bool wolfWarped = false;
       if (wolfTest && game && !wolfWarped && terrain) {
@@ -9279,7 +9299,7 @@ int main(int argc, char **argv) {
           } else if (talkNpc < 0 && spellOpen && enchPage) {  // enchanting: what each binds into what, and the charm it takes
             village.refill(day);
             const int pages = (kEnchKinds + 7) / 8, pg = std::min(enchPg, pages - 1);
-            lines.push_back("ENCHANT - " + std::to_string(kEnchantPower) + " POWER AND A CHARM    POWER " + std::to_string(village.power) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
+            lines.push_back((village.freeMagic ? std::string("ENCHANT - A CHARM    POWER UNLIMITED") : "ENCHANT - " + std::to_string(kEnchantPower) + " POWER AND A CHARM    POWER " + std::to_string(village.power)) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
             cols.push_back(0xd0a0ff);
             for (int k = pg * 8; k < std::min(int(kEnchKinds), pg * 8 + 8); ++k) {
               const bool done = village.isEnchanted(k), owns = enchOwns(k);
@@ -9292,7 +9312,7 @@ int main(int argc, char **argv) {
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
             const int pages = (kSpells + 7) / 8, pg = std::min(spellPg, pages - 1);
-            lines.push_back("SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax()) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
+            lines.push_back((village.freeMagic ? std::string("SPELLS - POWER UNLIMITED") : "SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax())) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
             cols.push_back(0xd0a0ff);
             for (int k = pg * 8; k < std::min(int(kSpells), pg * 8 + 8); ++k) {
               const bool known = village.spellKnown(k);
@@ -9302,7 +9322,7 @@ int main(int argc, char **argv) {
                                                               : kSpellLearn[k] < 0 ? std::string("not yet learned - a spirit may teach it")
                                                               : std::string("not yet learned - after ") + std::to_string(kSpellLearn[k]) + " brews"));
               for (char &ch : lines.back()) ch = char(std::toupper((unsigned char)ch));
-              cols.push_back(known && village.power >= village.spellCost(k) ? 0xe0c8ff : 0x8a8a8a);
+              cols.push_back(known && (village.freeMagic || village.power >= village.spellCost(k)) ? 0xe0c8ff : 0x8a8a8a);
             }
             if (lightT > 0.f) { lines.push_back("YOUR LIGHT IS SHINING"); cols.push_back(0xa0e0ff); }
             if (floatT > 0.f) { lines.push_back("YOU'RE LIGHT AS THISTLEDOWN"); cols.push_back(0xa0e0ff); }

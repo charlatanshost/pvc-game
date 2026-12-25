@@ -102,7 +102,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.spiritJoin2 >= 0) fprintf(f, "spiritjoin2 %d\n", v.spiritJoin2);  // the day the mountain, wind and moon spirits joined
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
-  if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);  // spells: power left, the day it came back, cast
+  if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);
+  if (v.noWolves || v.freeMagic) fprintf(f, "options %d %d\n", int(v.noWolves), int(v.freeMagic));  // this save's settings: no wolf attacks, magic without limit  // spells: power left, the day it came back, cast
   if (v.brewed || v.charmsUsed || v.glowDay >= 0 || v.anglerDay >= 0)
     fprintf(f, "magic %d %d %d %d %d %d %d %d %d %d %d\n", v.brewed, v.charmsUsed, v.glowDay, v.anglerDay, v.wildDay, v.laughDay, v.fleetDay, v.featherDay, v.luckDay, v.youthDrunk, v.enchanted);  // hedge magic: brews, charms used, glow and angler days                     // the axe's yours: bundles split
   {  // what you've done of each interest (villagers see it)
@@ -510,6 +511,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &k, &t, &n) >= 2 && k >= 0 && k < kSpirits) { d.village.spiritTrust[k] = std::clamp(t, 0, kSpiritMax); d.village.spiritNight[k] = n; }
     }
     else if (!strcmp(key, "spells")) sscanf(v, "%d %d %d", &d.village.power, &d.village.powerDay, &d.village.casts);
+    else if (!strcmp(key, "options")) { int a = 0, b = 0; sscanf(v, "%d %d", &a, &b); d.village.noWolves = a; d.village.freeMagic = b; }
     else if (!strcmp(key, "magic")) { sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d", &d.village.brewed, &d.village.charmsUsed, &d.village.glowDay, &d.village.anglerDay, &d.village.wildDay, &d.village.laughDay,
                                                 &d.village.fleetDay, &d.village.featherDay, &d.village.luckDay, &d.village.youthDrunk, &d.village.enchanted);
       d.village.enchanted &= (1 << kEnchKinds) - 1; }  // (older saves: the first 6)

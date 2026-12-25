@@ -2398,6 +2398,10 @@ int main() {
       CHECK(o.canCast(kSpellSky, 10) == 0); o.spend(kSpellSky); CHECK(o.power == kPowerMax - 2);
       CHECK(o.canCast(kSpellSky, 10) == 2 && o.canCast(kSpellLight, 10) == 0); o.spend(kSpellLight); CHECK(o.power == 0 && o.canCast(kSpellLight, 10) == 2);
       CHECK(o.canCast(kSpellLight, 11) == 0 && o.power == kPowerMax && o.casts == 2);  // (back overnight)
+      {  // this save's option: magic without limit (no power spent, none needed)
+        Village f = o; f.freeMagic = true; f.power = 0;
+        CHECK(f.canCast(kSpellSky, 11) == 0); f.power = 0; f.spend(kSpellSky); CHECK(f.power == 0 && f.casts == 3 && f.canCast(kSpellSky, 11) == 0);
+      }
       // learned by casting: charm after 4, prank 6, sparks 8, float 10
       CHECK(!o.spellKnown(kSpellCharm)); o.casts = 3; o.spend(kSpellLight);
       CHECK(o.casts == 4 && o.spellLearnedNow() == kSpellCharm && o.spellKnown(kSpellCharm) && !o.spellKnown(kSpellPrank));

@@ -1339,6 +1339,8 @@ struct Village {
   int feastShared = -1;    // the day the player last brought a dish to the harvest feast (not saved)
   int brewed = 0, charmsUsed = 0;  // hedge magic: brews made, charms used
   int power = kPowerMax, powerDay = -1, casts = 0;  // spells: power left, the day it last came back, spells cast
+  // this save's options (the settings menu): no wolf attacks; magic without limit (spells and enchanting cost no power)
+  bool noWolves = false, freeMagic = false;
   int gear = 0;      // kGear: what you have on that helps (main.cpp sets it each frame; not saved)
   int tended = 0;
   int hunted = 0, wolvesOff = 0, snatched = 0;  // animals you've hunted; times you drove wolves off; food they snatched from you    // the sick you've tended this session
@@ -1808,14 +1810,14 @@ struct Village {
     if (isEnchanted(k)) return 3;
     bag.resize(size_t(kItemKinds));
     if (bag[size_t(potionItem(kEnchCharm[k]))] <= 0) return 4;
-    if (power < kEnchantPower) return 5;
+    if (power < kEnchantPower && !freeMagic) return 5;
     return 0;
   }
   int enchant(int k, bool owns, int day) {
     const int r = canEnchant(k, owns, day);
     if (r) return r;
     --bag[size_t(potionItem(kEnchCharm[k]))];
-    power -= kEnchantPower;
+    if (!freeMagic) power -= kEnchantPower;
     enchanted |= 1 << k;
     return 0;
   }
@@ -1987,8 +1989,8 @@ struct Village {
   }
   void refill(int day) { if (powerDay != day) { powerDay = day; power = powerMax(); } }
   // 0 can cast, 1 not known, 2 not enough power (refills first).
-  int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < spellCost(k) ? 2 : 0; }
-  void spend(int k) { power = std::max(0, power - spellCost(k)); ++casts; }
+  int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < spellCost(k) && !freeMagic ? 2 : 0; }
+  void spend(int k) { if (!freeMagic) power = std::max(0, power - spellCost(k)); ++casts; }
   // Glowing now: from the evening you used it until dawn the next day (hour: 0-24).
   bool glowing(int day, float hour) const { return glowDay >= 0 && (day == glowDay || (day == glowDay + 1 && hour < 6.f)); }
   bool anglerOn(int day) const { return anglerDay == day; }

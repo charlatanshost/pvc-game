@@ -28,6 +28,7 @@ Pick a window that fits your screen (the title bar needs some room too).
   - **Render resolution:** 50%, 67% or 80% with upscaling, or 100% (no upscaling), with how many pixels it traces and how fast play just ran. Applies at once (`PVC_AUTOSCALE=n` picks the next choice on frame n).
   - **Game resolution:** 1280x720, 1600x900, 1920x1080, 2560x1440, or fit the screen (its own size). Applies the next time you start the game. A size on the command line (`./play.sh open 1600 850`) wins over it; start without one to use the setting.
   - **Display:** windowed or fullscreen, at once. Either way the picture scales to fit the window, its shape kept (black bars where the shapes differ), so you can resize the window freely. On a remote desktop the displayed frame rate drops with the window's size (FINDINGS.md "Display path").
+  - **This game's options** (kept with each save, not in settings.txt; set from the pause menu's Settings, so one game can be cozy and another not): **Wolf attacks** on or off (off: wolves never come for you), and **Magic**, daily power or unlimited (unlimited: spells and enchanting need no power).
 - Press U to compare with native.
 - `PVC_RENDER_SCALE` overrides the setting: `0.5` is faster, `1` turns upscaling off.
 
@@ -160,7 +161,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
 | `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
 | `PVC_WINDOW` | off | test: `WxH` opens the window at another size than the game's (the picture scales to fit) |
-| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display) |
+| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display, 3 wolf attacks, 4 magic); `PVC_INGAME=1` shows it as from a game (this save's options) |
 | `PVC_RESTIR` | `0` | `1`: temporal light reuse (ReSTIR DI) on camera hits; off by default (measured little gain at night, a slight brightening) |
 | `PVC_RESTIR_M` | `10` | with `PVC_RESTIR=1`: how many frames a pixel's light reservoir can stand for |
 | `PVC_RESTIR_DEBUG` | off | test: print the reservoirs' frame counts and what they hold each frame |
