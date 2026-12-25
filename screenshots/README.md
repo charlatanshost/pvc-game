@@ -195,6 +195,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 179_rival.png | Relationships, stage 4: shoving Hugo, your rival; he's upset with you, and the one who saw it thinks less of you |
 | 180_stories.png | Relations and actions, stage 1: stories by the fire with Hugo in the evening, sitting side by side |
 | 181_advice.png | Relations and actions, stage 2: Hugo comes to you for advice on his lonely evenings - four things you could tell him |
+| 182_bonds.png | Relations and actions, stage 3: the new bonds on the social menu - best friends, learning a trade, sharing your home |
 | 178_romance.png | Relationships, stage 3: a cuddle on the grass with your sweetheart, your arm round their shoulders |
 | 177_date.png | Relationships, stage 2: on a moonlit walk by the lake, the first of three moments and its choices |
 | 137_spirit_night.png | Listening to the lake with Marin: sitting on the moonlit shore beside him as he tells what the water is saying (each spirit has its own: stargazing with Sylva, fire stories with Ember). |

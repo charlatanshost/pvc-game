@@ -194,7 +194,10 @@ enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kS
        kSocFlirt, kSocSecret, kSocGossip, kSocDeep, kSocDate,  // (deeper talks and dates: the menu's third page)
        kSocHands, kSocKiss, kSocCuddle, kSocSlow, kSocNight,  // (romance: only with your sweetheart; Village::intimateAct)
        kSocArgue, kSocShove,  // (drama: Village::dramaAct)
-       kSocGame, kSocStories, kSocCook, kSocGarden, kSocSpar, kSocPrank, kSocKinds };  // (more to do together)
+       kSocGame, kSocStories, kSocCook, kSocGarden, kSocSpar, kSocPrank,  // (more to do together)
+       kSocBestAsk, kSocMentor, kSocMoveIn, kSocKinds };  // (bonds: Village::bondAct)
+static inline bool socBond(int a) { return a >= kSocBestAsk && a <= kSocMoveIn; }
+constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be an apprentice, skilled, a master (Village::tradeSkill)
 static_assert(kSocKinds <= 48, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
@@ -221,7 +224,7 @@ constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spa
                                                   "ASK THEM OUT", "END IT KINDLY", "START A FAMILY",
                                                   "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE",
                                                   "HOLD HANDS", "KISS", "CUDDLE", "SLOW DANCE", "SPEND THE NIGHT", "ARGUE", "SHOVE",
-                                                  "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK"};
+                                                  "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK", "ASK TO BE BEST FRIENDS", "ASK TO LEARN THEIR TRADE", "ASK TO SHARE YOUR HOME"};
 // Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
 // (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
 enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
@@ -286,6 +289,7 @@ struct SocialResult {
   int playerExpr = 0, playerGest = 0;   // and what you do
   std::string line;                     // what they say
   bool shoved = false, rivalNow = false; // drama: they shoved you; they've just become your rival
+  std::string toast;                    // a word on screen for it (bonds: "X IS YOUR BEST FRIEND")
   int won = -1, target = -1, count = 0;  // a game or a spar: 1 you won, 0 they did, 2 a draw; a prank: on whom; the garden: beds watered
   int food = -1;                        // a picnic: what of yours you shared (gone from the bag)
   int other = -1;                       // making peace: who they made up with
@@ -533,6 +537,7 @@ constexpr int kSpellCost[kSpells] = {1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 2
 constexpr int kSpellLearn[kSpells] = {1, 2, -1, -1, 3, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1};  // brews made (-1: taught by a spirit, or by casting: kSpellCasts)
 constexpr int kSpellCasts[kSpells] = {-1, -1, -1, -1, -1, -1, 4, 6, 8, 10, 12, 15, -1, -1, -1};  // spells cast before you learn it (the craft growing with use)
 constexpr float kTailwindSecs = 120.f, kTailwind = 1.45f, kDreamRange = 20.f;  // tailwind: how long, how much faster; sweet dreams: how far
+constexpr float kSpellReach = 15.f;  // (charm, prank, body swap: how far off the one you cast on may be, m)
 constexpr float kSparkSecs = 7.f, kFloatSecs = 25.f, kCallRange = 60.f;  // (come hither: how far your call carries, m)  // how long the sparks and the float last (seconds)
 // Enchanting (learned after kEnchantAfter brews): a charm and kEnchantPower power bound into one kind
 // of thing you own, for good (every one of that kind: all your lamp posts). The spells menu's 0 page.
@@ -1421,6 +1426,10 @@ struct Village {
   std::vector<int> godchildren;
   std::vector<std::string> lifeNews;
   int lifeGift = -1, lifeGiftFrom = -1, forceAsk = -1;
+  // bonds (stage 3): your housemate, since; your teacher in each trade (kJob; -1 none) and the lessons learned;
+  // your best friend's next present (the day; not saved); rolls for your trade's bonus (not saved)
+  int housemate = -1, housemateDay = -1, bestGiftDay = -1, skillRolls = 0;
+  int mentor[kJobKinds] = {-1, -1, -1, -1, -1}, lessons[kJobKinds] = {};
   bool noDrama = false;  // ... and no drama: no rivals, no fights picked with you, no love rival, no one leaving you
   int loveRival = -1, loveRivalDay = -1, sweetLowDays = 0;  // the one courting your sweetheart too; days your partner's been unhappy (saved)
   std::vector<std::string> dramaNews;  // what happened overnight, for a note (main.cpp takes them)
@@ -1733,6 +1742,7 @@ struct Village {
     doneInterest(kIntFishing);
     if (n <= 0) return 0;
     b += n; ++fishCaught; bigFish += big;
+    if (b < bagMax() && tradeBonus(kJobFisher)) { ++b; return n + 1; }  // (a skilled fisher: another one)
     return n;
   }
 
@@ -1743,7 +1753,9 @@ struct Village {
     bag.resize(size_t(kItemKinds));
     if (g.ripe()) {
       if (bag[size_t(g.crop)] + kGardenYield > bagMax()) return kGardenFull;
-      bag[size_t(g.crop)] += kGardenYield; g = GardenBed{}; ++life.harvests;
+      bag[size_t(g.crop)] += kGardenYield; ++life.harvests;
+      if (bag[size_t(g.crop)] < bagMax() && tradeBonus(kJobFarmer)) ++bag[size_t(g.crop)];  // (a skilled farmer: more)
+      g = GardenBed{};
       return kGardenHarvested;
     }
     if (g.crop < 0) {
@@ -2259,10 +2271,15 @@ struct Village {
     sweetNewDay(c);
     dramaNewDay(c);
     lifeNewDay(c);
+    bondNewDay(c);
     kidsNewDay(c);
     hurtNewDay(c);
     for (int k = 0; k < int(mem.size()); ++k) {  // friends you stay away from drift apart (sooner or later, as they are)
       NpcMemory &m = mem[size_t(k)];
+      if (k == bestFriend || k == housemate) continue;  // (a best friend, a housemate: no drifting apart)
+      bool god = false;  // (nor your godchild's parents)
+      for (int g : godchildren) god = god || (g >= 0 && size_t(g) < children.size() && parentOf(children[size_t(g)], k));
+      if (god) continue;
       if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kCompanyAway[companyOf(c, k)]) m.friendship = std::max(0, m.friendship - kFriendFade);
     }
     int sick = 0;
@@ -2628,6 +2645,7 @@ struct Village {
     if (coupleAnnivLine(c, i, s)) return true;  // their own wedding anniversary
     if (rebuiltLine(c, i, s)) return true;       // you rebuilt your home: they've seen it
     if (lifeLine(c, i, s)) return true;       // their life: your advice, a supper you missed, birthdays
+    if (bondLine(c, i, s)) return true;       // your best friend's present
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -3068,7 +3086,8 @@ struct Village {
   }
   // The work's done: they're friendlier, and give you some of it to take home (its item, or -1:
   // the keeper of the green has nothing to give, or your bag is full). r: what they say.
-  int lendDone(const VillageCtx &c, int i, std::string &r) {
+  int lendDone(const VillageCtx &c, int i, std::string &r) { const int it = lendDoneWork(c, i, r); r += lessonDone(c, i); return it; }  // (your teacher: a lesson too)
+  int lendDoneWork(const VillageCtx &c, int i, std::string &r) {
     if (size_t(i) >= mem.size()) return -1;
     NpcMemory &m = mem[size_t(i)];
     m.lentDay = c.day;
@@ -3952,6 +3971,7 @@ struct Village {
     if (act == kSocDate) return ageOf(c, i) < 18.f ? 8 : c.spiritOf(i) >= 0 ? 7 : lv < 2 ? 1 : 0;
     if (socIntimate(act)) return intimateCan(c, i, act);
     if (socDrama(act)) return dramaCan(c, i, act);
+    if (socBond(act)) return bondCan(c, i, act);
     if ((act == kSocGame || act == kSocSpar || act == kSocPrank) && lv < 1) return 1;
     if (act == kSocSpar && ageOf(c, i) < 14.f) return 8;
     if (act == kSocStories && c.hour < 17.f && c.hour >= 5.f && !now) return 4;
@@ -3988,6 +4008,7 @@ struct Village {
     if (act == kSocFamily) return familyAct(c, i, r, invited);
     if (socIntimate(act)) return intimateAct(c, i, act, r, invited);
     if (socDrama(act)) return dramaAct(c, i, act, r, invited);
+    if (socBond(act)) { const int f0 = m.friendship, res = bondAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
       r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
       if (can == 6) { r.line = c.traitOf(i) % 10 == kTraitGrumpy ? "Now? After what you did? I don't think so." : "Not now. I'm still upset with you."; r.npcExpr = kExprCross; r.npcGest = kGestNone; }
@@ -4572,6 +4593,8 @@ struct Village {
     if (act == kSocPicnic && c.spiritOf(i) >= 0) return kSpiritAct[c.spiritOf(i)];
     if (act == kSocCatch && (gear & kGearRacket)) return "PLAY TENNIS";  // (a racket in your hand: catch becomes tennis)
     if (act == kSocDate && !dateRomantic(c, i)) return "GO ON AN OUTING";
+    if (act == kSocMoveIn && housemate == i) return "ASK THEM TO MOVE OUT";
+    if (act == kSocBestAsk && bestFriend == i) return "YOUR BEST FRIEND";
     return kSocName[std::clamp(act, 0, kSocKinds - 1)];
   }
   const char *romanceName(int i) const {
@@ -5945,6 +5968,185 @@ struct Village {
     familyNo = c.day;
     addLift(i, float(c.day) * 24.f + c.hour, -6, kMoodSad);
     return "All right. There's no hurry. I'm happy as we are, truly.";
+  }
+
+  // ---- new kinds of bond (relations and actions, stage 3) ----
+  // Your skill in a trade (kJob): 0 none, 1 apprentice, 2 skilled, 3 master (lessons from your teacher in it)
+  int tradeSkill(int jb) const { const int l = jb > 0 && jb < kJobKinds ? lessons[jb] : 0; return l >= kLessonsFor[3] ? 3 : l >= kLessonsFor[2] ? 2 : l >= kLessonsFor[1] ? 1 : 0; }
+  // a little extra from your skill now and then (a quarter of the time per level; the master: three in four)
+  bool tradeBonus(int jb) { return tradeSkill(jb) > 0 && talkHash(0x51ED270Bu + uint32_t(++skillRolls) * 2654435761u) % 4u < uint32_t(tradeSkill(jb)); }
+  // can you: 0 yes; 1 not friends enough; 7 a spirit; 8 too young; 9 your sweetheart (best friends); 17 a best friend already
+  // (someone else); 18 already your best friend; 19 no trade to teach; 20 already your teacher; 21 a teacher in that trade
+  // already; 3 no home of your own; 22 they've a home of their own with family; 23 a housemate already
+  int bondCan(const VillageCtx &c, int i, int act) const {
+    if (size_t(i) >= mem.size()) return 1;
+    if (c.spiritOf(i) >= 0) return 7;
+    const int lv = level(i);
+    if (act == kSocBestAsk) {
+      if (bestFriend == i) return 18;
+      if (sweet == i) return 9;
+      if (bestFriend >= 0) return 17;
+      return lv < 3 ? 1 : 0;
+    }
+    if (act == kSocMentor) {
+      const int jb = job(i);
+      if (jb == kJobNone) return 19;
+      if (mentor[jb] == i) return tradeSkill(jb) >= 3 ? 20 : 20;
+      if (mentor[jb] >= 0 && !passed(mentor[jb])) return 21;
+      return lv < 2 ? 1 : 0;
+    }
+    if (act == kSocMoveIn) {
+      if (housemate == i) return 0;  // (asking them to move out)
+      if (!homeOwned()) return 3;
+      if (ageOf(c, i) < 18.f) return 8;
+      if (housemate >= 0) return 23;
+      if (sweet == i || partnerOf(c, i) >= 0) return 22;
+      for (const Child &ch : children) if (parentOf(ch, i) && childAgeAt(ch, c.day, c.hour) < 18.f) return 22;
+      return lv < 3 ? 1 : 0;
+    }
+    return 1;
+  }
+  static const char *bondWhyNot(int w) {
+    switch (w) {
+      case 7: return "I'm a spirit, friend. I'll be here when you need me - but that's not for me.";
+      case 8: return "I'm a bit young for that, aren't I?";
+      case 9: return "Best friends? I should hope I'm more than that!";
+      case 17: return "But you've a best friend already. ...I'm not jealous. Much.";
+      case 18: return "We're best friends already, you daft thing!";
+      case 19: return "Teach you? I've no trade to teach - I just potter about.";
+      case 20: return "I'm teaching you already! Lend me a hand at work, and you'll learn.";
+      case 21: return "You've a teacher in this already. I wouldn't tread on their toes.";
+      case 3: return "Share your home? You'd need one first!";
+      case 22: return "I've my own home and family to think of. But thank you.";
+      case 23: return "You've someone sharing with you already, haven't you?";
+      default: return "I don't think we know each other well enough for that yet.";
+    }
+  }
+  int bondAct(const VillageCtx &c, int i, int act, SocialResult &r) {
+    NpcMemory &m = mem[size_t(i)];
+    const float now = float(c.day) * 24.f + c.hour;
+    const int tr = c.traitOf(i) % 10;
+    if (const int w = bondCan(c, i, act)) { r.res = 2; r.line = bondWhyNot(w); r.npcExpr = kExprNeutral; r.npcGest = kGestShrug; return 2; }
+    const uint32_t h = talkHash(c.seed * 0x7F4A7C15u + uint32_t(c.day) * 131u + uint32_t(i) * 7u + uint32_t(act));
+    char w[220];
+    if (act == kSocBestAsk) {
+      const bool yes = m.friendship >= 90 || (h % 100u) < uint32_t(40 + (tr == kTraitWarm || tr == kTraitCheerful ? 30 : 0));
+      if (yes) {
+        bestFriend = i; bestDay = c.day; m.bestAsked = c.day;
+        m.friendship = std::min(100, m.friendship + 5); addLift(i, now, 25, kMoodElated); remember(i, kMemBest, c.day);
+        r.line = young(c, i) ? "Best friends? Yes! Forever and ever. Pinky promise." : "Best friends? I thought you'd never ask. Yes - of course, yes!";
+        r.npcExpr = kExprLaugh; r.npcGest = kGestHug; r.playerGest = kGestHug;
+        r.toast = std::string(c.names[size_t(i)]) + " IS YOUR BEST FRIEND";
+        return 0;
+      }
+      addLift(i, now, -3, kMoodContent);
+      r.res = 1; r.line = "Best friends? ...Ask me again when we've been through a bit more together, eh?";
+      r.npcExpr = kExprShy; r.npcGest = kGestShrug;
+      return 1;
+    }
+    if (act == kSocMentor) {
+      const int jb = job(i);
+      const bool keen = tr == kTraitPractical || tr == kTraitWise || tr == kTraitWarm || tr == kTraitCheerful;
+      const bool yes = keen || m.friendship >= 70 || (h % 100u) < 50u;
+      static const char *kTrade[kJobKinds] = {"", "fishing", "farming", "woodcutting", "keeping the green"};
+      if (yes) {
+        mentor[jb] = i;
+        m.friendship = std::min(100, m.friendship + 3); addLift(i, now, 15, kMoodHappy);
+        snprintf(w, sizeof w, "Teach you %s? Gladly! Lend me a hand at work and you'll pick it up - a lesson each day you do.", kTrade[jb]);
+        r.line = w; r.npcExpr = kExprHappy; r.npcGest = kGestNod;
+        r.toast = std::string(c.names[size_t(i)]) + " WILL TEACH YOU " + kTrade[jb] + " - LEND A HAND AT THEIR WORK";
+        return 0;
+      }
+      r.res = 1; r.line = "Teach you? Oh, I'm no teacher. I'd only muddle you. Ask someone else.";
+      r.npcExpr = kExprShy; r.npcGest = kGestShrug;
+      return 1;
+    }
+    // sharing your home (or asking them to move out)
+    if (housemate == i) {
+      housemate = -1;
+      m.friendship = std::max(0, m.friendship - 5); addLift(i, now, -12, kMoodSad);
+      r.line = "Oh. I see. ...I'll pack my things. It was nice, while it lasted.";
+      r.npcExpr = kExprSad; r.npcGest = kGestShrug;
+      r.toast = std::string(c.names[size_t(i)]) + " IS MOVING BACK HOME";
+      return 0;
+    }
+    const bool yes = m.friendship >= 85 || (h % 100u) < uint32_t(tr == kTraitShy || tr == kTraitGrumpy ? 25 : 55);
+    if (yes) {
+      housemate = i; housemateDay = c.day;
+      m.friendship = std::min(100, m.friendship + 4); addLift(i, now, 20, kMoodHappy);
+      r.line = "Share your home? Really? Oh, I'd love that. I'll bring my things over today. Bagsy the side by the window!";
+      r.npcExpr = kExprLaugh; r.npcGest = kGestCheer;
+      r.toast = std::string(c.names[size_t(i)]) + " IS MOVING IN WITH YOU";
+      return 0;
+    }
+    r.res = 1; r.line = "That's kind... but I like my own four walls. Let's stay friends who visit, eh?";
+    r.npcExpr = kExprShy; r.npcGest = kGestShrug;
+    return 1;
+  }
+  // A lesson from your teacher, after a hand at their work (lendDone): a word about it, "" if they aren't your teacher
+  std::string lessonDone(const VillageCtx &c, int i) {
+    const int jb = job(i);
+    if (jb <= 0 || jb >= kJobKinds || mentor[jb] != i || lessons[jb] >= kLessonsFor[3]) return "";
+    const int was = tradeSkill(jb);
+    ++lessons[jb];
+    const int now = tradeSkill(jb);
+    static const char *kTrade[kJobKinds] = {"", "FISHER", "FARMER", "WOODCUTTER", "KEEPER OF THE GREEN"};
+    if (now > was) {
+      lifeNews.push_back(std::string(now == 3 ? "YOU'RE A MASTER " : now == 2 ? "YOU'RE A SKILLED " : "YOU'RE AN APPRENTICE ") + kTrade[jb] + " NOW - " +
+                         (jb == kJobFisher ? "MORE FISH ON THE LINE" : jb == kJobFarmer ? "BIGGER HARVESTS FROM YOUR GARDEN" : jb == kJobWoodcutter ? "MORE FIREWOOD FROM THE DEADWOOD" : "MORE FROM WHAT YOU GATHER"));
+      if (now == 3) { remember(i, kMemLend, c.day, jb); return " There - nothing more I can teach you. You're a master now. I'm proud of you."; }
+      return now == 2 ? " You've got the knack of it now! Keep at it." : " That's your first lessons done - you're my apprentice now.";
+    }
+    return " That's another lesson learned.";
+  }
+  // Each morning: what bonds do (stage 3): your housemate's chores, your best friend's present now and then,
+  // bonds that end; a godchild who walks knows you
+  void bondNewDay(const VillageCtx &c) {
+    if (housemate >= 0) {
+      const int hm = housemate;
+      if (passed(hm) || partnerOf(c, hm) >= 0 || !homeOwned()) {
+        if (!passed(hm) && size_t(hm) < c.names.size()) lifeNews.push_back(std::string(c.names[size_t(hm)]) + (partnerOf(c, hm) >= 0 ? " HAS MOVED OUT - TO MAKE A HOME WITH THEIR SWEETHEART" : " HAS MOVED BACK HOME"));
+        housemate = -1;
+      } else {
+        int watered = 0;
+        for (GardenBed &g : garden) if (g.crop >= 0 && !g.ripe() && g.watered != c.day) { g.watered = c.day; ++watered; }
+        std::string t = std::string(c.names[size_t(hm)]);
+        if (watered) t += " WATERED YOUR GARDEN";
+        if ((c.day - housemateDay) % 2 == 1) {  // supper made, every other day
+          const int it = dishItem(int(talkHash(c.seed + uint32_t(c.day) * 13u) % uint32_t(kDishBase)));
+          if (size_t(it) < bag.size() && bag[size_t(it)] < bagMax()) { ++bag[size_t(it)]; t += std::string(watered ? " AND" : "") + " LEFT YOU A " + kErrandItems[it][0]; watered = 1; }
+        }
+        if (watered) lifeNews.push_back(t);
+      }
+    }
+    if (bestFriend >= 0 && size_t(bestFriend) < mem.size()) {
+      const NpcMemory &m = mem[size_t(bestFriend)];
+      if (m.friendship < 50 || (m.upsetDay >= 0 && c.day - m.upsetDay >= 3)) {
+        lifeNews.push_back(std::string("YOU AND ") + c.names[size_t(bestFriend)] + " ARE NO LONGER BEST FRIENDS");
+        bestFriend = -1;
+      } else if (c.day > bestDay && (c.day - bestDay) % kSeasonDays == 0) bestGiftDay = c.day;  // (a present, once a week)
+    }
+    for (int k : godchildren)
+      if (k >= 0 && size_t(k) < children.size() && children[size_t(k)].npc >= 0 && size_t(children[size_t(k)].npc) < mem.size()) {
+        NpcMemory &g = mem[size_t(children[size_t(k)].npc)];
+        if (!g.talks) { g.talks = 1; g.friendship = std::max(g.friendship, 50); }  // (they know their godparent)
+      }
+  }
+  // Their first words today about a bond: your best friend's present
+  bool bondLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (i != bestFriend || bestGiftDay != c.day) return false;
+    bestGiftDay = -1;
+    int item = likes(c, i);  // (they give what they'd want themselves)
+    if (const int jp = jobProduct(job(i), seasonOf(c.day)); jp >= 0) item = jp;
+    if (item < 0 || size_t(item) >= bag.size()) item = kItemFlowers;
+    char w[220];
+    const bool room = bag[size_t(item)] < bagMax();
+    if (room) { ++bag[size_t(item)]; lifeGift = item; lifeGiftFrom = i; }
+    snprintf(w, sizeof w, room ? "There you are, best friend! I saw this and thought of you - a %s. No, no, I insist."
+                               : "There you are, best friend! I'd a %s for you, but your bag's stuffed full. Next time!", kErrandItems[item][0]);
+    s = {w, "you are the traveller's best friend and have a small present for them; give it cheerfully.", {}, -1};
+    s.writtenOnly = true;
+    return true;
   }
 
   // ---- villagers bring you their lives (relations and actions, stage 2) ----

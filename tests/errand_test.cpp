@@ -3619,6 +3619,55 @@ int main() {
       Village::AskResult ar = w.lifeAnswer(c, 0, kAskGodparent, 0);
       CHECK(ar.good && w.godchildren.size() == 1 && w.godchildren[0] == int(w.children.size()) - 1 && w.lifeInvite(c, 0, line) != kAskGodparent); }
   }
+  {  // new kinds of bond: best friends, a teacher in a trade, a housemate; a godchild's parents
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ida", "Lena", "Pip", "Bo"}; c.ages = {30.f, 40.f, 35.f, 28.f, 10.f, 33.f}; c.seed = 11; c.day = 10; c.hour = 12.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitWarm, kTraitShy, kTraitCheerful, kTraitPractical};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.jobs = {kJobFisher, kJobFarmer, kJobNone, kJobWoodcutter, kJobNone, kJobKeeper}; v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; v.mem[size_t(i)].lastTalkDay = c.day; }
+    SocialResult r;
+    // best friends: close friends only; one at a time; then no drifting apart, a present each week; it can end
+    CHECK(v.socialCan(c, 2, kSocBestAsk) == 1);
+    { Village w = v; w.mem[2].friendship = 92;
+      CHECK(w.social(c, 2, kSocBestAsk, r) == 0 && w.bestFriend == 2 && r.toast.find("BEST FRIEND") != std::string::npos);
+      CHECK(w.socialCan(c, 2, kSocBestAsk) == 18 && w.socialCan(c, 0, kSocBestAsk) == 17 && std::string(w.socName(c, 2, kSocBestAsk)) == "YOUR BEST FRIEND");
+      VillageCtx cf = c; int f = w.mem[2].friendship;
+      for (int d = 1; d <= kSeasonDays; ++d) { cf.day = c.day + d; w.newDay(cf); }
+      CHECK(w.mem[2].friendship == f && w.bestGiftDay == cf.day);  // (a week apart, no fading; a present today)
+      TalkSpecial ts; CHECK(w.greeting(cf, 2, ts) && ts.written.find("best friend") != std::string::npos && w.lifeGift >= 0);
+      w.mem[2].friendship = 40; cf.day++; w.newDay(cf); CHECK(w.bestFriend < 0); }
+    // a teacher: lend them a hand and you learn; skilled, a master; the skill gives more
+    CHECK(v.socialCan(c, 2, kSocMentor) == 19);
+    { Village w = v;
+      CHECK(w.social(c, 1, kSocMentor, r) == 0 && w.mentor[kJobFarmer] == 1);
+      CHECK(w.socialCan(c, 1, kSocMentor) == 20);
+      std::string said; VillageCtx cd = c;
+      for (int d = 0; d < kLessonsFor[3]; ++d) { cd.day = c.day + d; w.lendDone(cd, 1, said); w.bag.assign(size_t(kItemKinds), 0); }
+      CHECK(w.lessons[kJobFarmer] == kLessonsFor[3] && w.tradeSkill(kJobFarmer) == 3 && said.find("master") != std::string::npos);
+      int bonus = 0; for (int k = 0; k < 100; ++k) bonus += w.tradeBonus(kJobFarmer);
+      CHECK(bonus > 60 && w.tradeSkill(kJobFisher) == 0 && !w.tradeBonus(kJobFisher));
+      w.garden.assign(1, GardenBed{}); w.garden[0].crop = kItemCarrots; w.garden[0].grown = kGardenGrow;
+      int got = 0; for (int k = 0; k < 20; ++k) { w.bag.assign(size_t(kItemKinds), 0); w.garden[0] = GardenBed{}; w.garden[0].crop = kItemCarrots; w.garden[0].grown = kGardenGrow;
+        w.gardenAct(0, cd.day, false); got += w.bag[size_t(kItemCarrots)]; }
+      CHECK(got > 20 * kGardenYield);
+      bool news = false; for (const std::string &n : w.lifeNews) news = news || n.find("MASTER FARMER") != std::string::npos;
+      CHECK(news); }
+    // a housemate: needs your home; not your sweetheart; waters your garden, cooks; asking them to move out
+    { Village w = v; w.mem[3].friendship = 90;
+      CHECK(w.socialCan(c, 3, kSocMoveIn) == 3);
+      w.homeDay = 1; CHECK(w.socialCan(c, 3, kSocMoveIn) == 0 && w.socialCan(c, 4, kSocMoveIn) == 8);
+      { Village q = w; q.sweet = 3; CHECK(q.socialCan(c, 3, kSocMoveIn) == 22); }
+      CHECK(w.social(c, 3, kSocMoveIn, r) == 0 && w.housemate == 3 && w.socialCan(c, 0, kSocMoveIn) == 23);
+      CHECK(std::string(w.socName(c, 3, kSocMoveIn)) == "ASK THEM TO MOVE OUT");
+      w.garden.assign(2, GardenBed{}); w.garden[0].crop = w.garden[1].crop = kItemCarrots;
+      VillageCtx cn = c; cn.day = c.day + 1; w.lifeNews.clear(); w.newDay(cn);
+      CHECK(w.garden[0].watered == cn.day && !w.lifeNews.empty() && w.lifeNews.back().find("Lena") != std::string::npos);
+      CHECK(w.social(cn, 3, kSocMoveIn, r) == 0 && w.housemate < 0); }
+    // your godchild's parents don't drift from you
+    { Village w = v; Child ch; ch.name = "Wren"; ch.pa = 0; ch.pb = 5; ch.born = c.day; w.children.push_back(ch); w.godchildren = {int(w.children.size()) - 1};
+      w.mem[0].lastTalkDay = c.day - 30; const int f0 = w.mem[0].friendship;
+      VillageCtx cn = c; cn.day = c.day + 1; w.newDay(cn); CHECK(w.mem[0].friendship == f0); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

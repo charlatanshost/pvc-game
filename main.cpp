@@ -966,6 +966,8 @@ int main(int argc, char **argv) {
   int callWho = -1; float callT = 0.f;
   int ballAt = -1, mirrorAt = -1;  // the crystal ball and the magic mirror: who they showed last (gazeList's order)  // the come hither spell: who's on their way to you, and for how long
   bool warp = false; V3 warpTo{};    // homeward: the player moved there before the next game step
+  int spellOn = -1, spellAim = -1, aimTarget = -1;  // a spell on someone: the one you were talking to (M while talking); a spell waiting for its target; the one picked
+  std::vector<int> aimList;          // who it could be cast on (1-8), the one you face first
   int spellPg = 0, spellPick = -1;   // the spells menu's page; the spell chosen (its number), to cast this frame
   bool enchPage = false; int enchPg = 0, enchPick = -1;  // the spells menu's 0 page: enchanting (its page; the enchantment chosen, this frame)
   // the spirits (errand.hpp kSpirits): each one's place (found at start; the hearth's is your stove),
@@ -4663,7 +4665,10 @@ int main(int argc, char **argv) {
         if (down && ks == XK_h && craftOpen && homeIdx >= 0 && world.homeHouse == homeIdx) designOpenNow();
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing && !(swimming && (village.gear & kGearDive))) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
         if (down && ks == XK_i && openWorld && gameHost && !bookOpen && !typing && !customizing) useKey = true;  // (use what's in your hands)
-        if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) { spellOpen = !spellOpen; spellPg = 0; charmOpen = false; }  // (talking: 0 COME TO MY PARTY?)
+        if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) {
+          spellOpen = !spellOpen; spellPg = 0; charmOpen = false; spellAim = -1; spellOn = -1;
+          if (spellOpen && talkNpc >= 0) { spellOn = talkNpc; talkNpc = -1; talkT = 0.f; socialMode = giftMode = askMode = proposing = false; }  // (talking: a spell on them)
+        }  // (talking: 0 COME TO MY PARTY?)
         if (down && ks == XK_equal) { spp = spp < 64 ? spp * 2 : 64; resetAccum = true; }
         if (down && ks == XK_minus) { spp = spp > 1 ? spp / 2 : 1; resetAccum = true; }
         if (ks < 256) keys[ks] = down;
@@ -5091,7 +5096,7 @@ int main(int argc, char **argv) {
             if (fullSpot != sp) m = std::string("NO ROOM FOR MORE ") + kErrandItems[f.kind][1];
             fullSpot = sp;
           } else {
-            const bool two = (village.wildDay == day || ((village.gear & kGearGloves) && ++pickN % 3 == 0)) && village.bag[size_t(f.kind)] + 2 <= village.bagMax();  // (the wildwood draught; gloves: every third pick)
+            const bool two = (village.wildDay == day || ((village.gear & kGearGloves) && ++pickN % 3 == 0) || village.tradeBonus(kJobKeeper)) && village.bag[size_t(f.kind)] + 2 <= village.bagMax();  // (the wildwood draught; gloves: every third pick; a keeper's skill)
             forage.picked[size_t(sp)] = day; village.bag[size_t(f.kind)] += two ? 2 : 1; village.life.gathered |= 1 << f.kind;
             if (f.kind == kItemFlowers) village.doneInterest(kIntFlowers);
             m = std::string(two ? "PICKED TWO - " : "PICKED A ") + (two ? kErrandItems[f.kind][1] : kErrandItems[f.kind][0]);
@@ -5962,7 +5967,7 @@ int main(int argc, char **argv) {
               chopSpot = -1;
             } else if (chopT >= kChopTime) {
               forage.picked[size_t(chopSpot)] = day;
-              const bool two = village.hasCart() && village.bag[size_t(kItemFirewood)] + 2 <= village.bagMax();  // (your cart: two at a time)
+              const bool two = (village.hasCart() || village.tradeBonus(kJobWoodcutter)) && village.bag[size_t(kItemFirewood)] + 2 <= village.bagMax();  // (your cart: two at a time; a woodcutter's skill)
               village.bag[size_t(kItemFirewood)] += two ? 2 : 1;
               village.woodChopped += two ? 2 : 1; village.life.gathered |= 1 << kItemFirewood; village.doneInterest(kIntWood);
               say(two ? "SPLIT TWO BUNDLES OF FIREWOOD - INTO THE CART" : "SPLIT A BUNDLE OF FIREWOOD", 3.f);
@@ -6310,6 +6315,8 @@ int main(int argc, char **argv) {
           static const int autoCast = getenv("PVC_AUTOCAST") ? atoi(getenv("PVC_AUTOCAST")) : 0;
           if (charmFrame == 30 && getenv("PVC_SPELLS")) { spellOpen = true; spellPg = atoi(getenv("PVC_SPELLS")) - 1; }  // (after any cast; 2: the second page)
           if (charmFrame == 20 && autoCast > 0) { spellOpen = true; charmOpen = false; spellPick = autoCast - 1; }  // (k: the spell's number)
+          static const int autoAim = getenv("PVC_AUTOAIM") ? atoi(getenv("PVC_AUTOAIM")) : 1;  // test: then on whom (n: the n-th listed; 0: leave the list showing)
+          if (charmFrame == 24 && autoCast > 0 && autoAim > 0 && spellAim >= 0) giveKey = autoAim - 1;
           // PVC_ENCHANT=0 opens the enchanting page on frame 30; k (1-10) enchants k on frame 20
           static const int autoEnch = getenv("PVC_ENCHANT") ? atoi(getenv("PVC_ENCHANT")) : -1;
           if (charmFrame == 20 && autoEnch > 0) { spellOpen = true; charmOpen = false; enchPick = autoEnch - 1; }
@@ -6355,7 +6362,11 @@ int main(int argc, char **argv) {
           }
         }
         if (spellOpen && zeroKey && village.enchantKnown()) { enchPage = !enchPage; enchPg = 0; zeroKey = false; }  // 0: enchanting, and back
-        if (!spellOpen) enchPage = false;
+        if (!spellOpen) { enchPage = false; spellAim = -1; spellOn = -1; aimTarget = -1; }
+        if (spellOpen && spellAim >= 0 && giveKey >= 0) {  // on whom: 1-8 from the list
+          if (giveKey < int(aimList.size())) { aimTarget = aimList[size_t(giveKey)]; spellPick = spellAim; }
+          spellAim = -1; giveKey = -1;
+        }
         if (spellOpen && enchPage && giveKey == 8) { enchPg = (enchPg + 1) % ((kEnchKinds + 7) / 8); giveKey = -1; }
         if (spellOpen && enchPage && giveKey >= 0) { if (giveKey < 8 && enchPg * 8 + giveKey < kEnchKinds) enchPick = enchPg * 8 + giveKey; giveKey = -1; }
         if (spellOpen && enchPick >= 0) {  // enchanting something
@@ -6372,8 +6383,8 @@ int main(int argc, char **argv) {
           if (talkLog) printf("enchant %d: %d %s\n", k, r, m.c_str());
           if (r == 0) spellOpen = false;  // (the yard's lamps follow: applyYard)
         }
-        if (spellOpen && !enchPage && giveKey == 8 && kSpells > 8) { spellPg = (spellPg + 1) % ((kSpells + 7) / 8); giveKey = -1; }  // 9: the next page
-        if (spellOpen && !enchPage && giveKey >= 0) { if (giveKey < 8 && spellPg * 8 + giveKey < kSpells) spellPick = spellPg * 8 + giveKey; giveKey = -1; }
+        if (spellOpen && !enchPage && spellAim < 0 && giveKey == 8 && kSpells > 8) { spellPg = (spellPg + 1) % ((kSpells + 7) / 8); giveKey = -1; }  // 9: the next page
+        if (spellOpen && !enchPage && spellAim < 0 && giveKey >= 0) { if (giveKey < 8 && spellPg * 8 + giveKey < kSpells) spellPick = spellPg * 8 + giveKey; giveKey = -1; }
         if (spellOpen && spellPick >= 0) {  // casting a spell
           const int k = spellPick;
           spellPick = -1;
@@ -6393,42 +6404,41 @@ int main(int argc, char **argv) {
                 if (!village.passed(i) && !crowd->body(i).hidden && village.spiritAt(i) < 0 && std::hypot(crowd->body(i).pos.x - me.x, crowd->body(i).pos.z - me.z) < kDreamRange) ++dreamers;
               if (!dreamers) res = 4;
             }
-            int target = -1;  // charm, prank: the nearest villager within 8 m
-            if (res == 0 && (k == kSpellCharm || k == kSpellPrank) && crowd) {
-              float bd = 8.f;
-              for (int i = 0; i < crowd->count(); ++i) {
-                if (village.passed(i) || crowd->body(i).hidden) continue;
-                const V3 b = crowd->body(i).pos;
-                const float d = std::hypot(b.x - me.x, b.z - me.z);
-                if (d < bd) { bd = d; target = i; }
+            int target = -1;  // charm, prank, body swap, come hither: on someone you pick (or the one you were talking to)
+            const bool aimed = k == kSpellCharm || k == kSpellPrank || k == kSpellSwap || k == kSpellCall;
+            auto canAim = [&](int i) {
+              if (i < 0 || i >= crowd->count() || village.passed(i) || crowd->body(i).hidden) return false;
+              if (k == kSpellSwap && (crowd->age(i) < 16.f || village.spiritAt(i) >= 0)) return false;
+              V3 d = crowd->body(i).pos - me; d.y = 0.f;
+              return len(d) < (k == kSpellCall ? kCallRange : kSpellReach) && (k != kSpellCall || len(d) >= 3.f || i == spellOn);  // (no calling one beside you)
+            };
+            bool waiting = false;
+            if (res == 0 && aimed && crowd) {
+              const int pre = aimTarget >= 0 ? aimTarget : spellOn;
+              aimTarget = -1;
+              if (pre >= 0) { if (canAim(pre)) target = pre; else res = 9; }
+              else {  // who could it be: the one you face first, then the nearest
+                const V3 fw{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
+                std::vector<std::pair<float, int>> c;
+                for (int i = 0; i < crowd->count(); ++i) {
+                  if (!canAim(i)) continue;
+                  V3 d = crowd->body(i).pos - me; d.y = 0.f;
+                  const float l = std::max(len(d), 0.01f), a = std::acos(std::clamp(dot(d, fw) / l, -1.f, 1.f));
+                  c.push_back({a < std::fmax(0.3f, std::atan(1.5f / l)) ? l * 0.01f : l + 1000.f, i});
+                }
+                std::sort(c.begin(), c.end());
+                aimList.clear();
+                for (size_t q = 0; q < c.size() && q < 8; ++q) aimList.push_back(c[q].second);
+                if (aimList.empty()) res = 4;
+                else { spellAim = k; waiting = true; }
               }
-              if (target < 0) res = 4;
-            }
-            if (res == 0 && k == kSpellSwap && crowd) {  // body swap: the nearest grown villager within 8 m
-              float bd = 8.f;
-              for (int i = 0; i < crowd->count(); ++i) {
-                if (village.passed(i) || crowd->body(i).hidden || crowd->age(i) < 16.f || village.spiritAt(i) >= 0) continue;
-                const V3 b = crowd->body(i).pos;
-                const float d = std::hypot(b.x - me.x, b.z - me.z);
-                if (d < bd) { bd = d; target = i; }
+              if (target >= 0 && k == kSpellCall) {
+                if (len(crowd->body(target).pos - me) < 3.f) res = 7;
+                else if (!crowd->canCome(target) || callWho >= 0) res = 8;
               }
-              if (target < 0) res = 4;
             }
-            if (res == 0 && k == kSpellCall && crowd) {  // come hither: the villager nearest where you're looking, within kCallRange
-              const V3 fw{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
-              float ba = 1e9f;
-              for (int i = 0; i < crowd->count(); ++i) {
-                if (village.passed(i) || crowd->body(i).hidden) continue;
-                V3 d = crowd->body(i).pos - me; d.y = 0.f;
-                const float l = len(d);
-                if (l > kCallRange || l < 0.5f) continue;
-                const float a = std::acos(std::clamp(dot(d, fw) / l, -1.f, 1.f));
-                if (a < std::fmax(0.2f, std::atan(1.5f / l)) && a < ba) { ba = a; target = i; }
-              }
-              if (target < 0) res = 4;
-              else if (len(crowd->body(target).pos - me) < 3.f) res = 7;
-              else if (!crowd->canCome(target) || callWho >= 0) res = 8;
-            }
+            if (waiting) { if (talkLog) printf("spell %s: on whom? %zu in reach\n", kSpellName[k], aimList.size()); }
+            else {
             if (res == 0 && k == kSpellHome && !(village.homeOwned() && homeIdx >= 0)) res = 5;
             if (res == 0 && k == kSpellBlossom && village.bag[size_t(kItemFlowers)] >= village.bagMax()) res = 6;
             std::string m;
@@ -6564,10 +6574,12 @@ int main(int argc, char **argv) {
                      : res == 7 ? std::string(crowd->name(target)) + " IS RIGHT BESIDE YOU ALREADY"
                      : res == 8 ? (callWho >= 0 ? std::string("SOMEONE IS ON THEIR WAY TO YOU ALREADY") : std::string(crowd->name(target)) + " HEARS YOU, BUT CAN'T COME JUST NOW")
                      : res == 5 ? "YOU HAVE NO HOME TO GO TO YET" : res == 6 ? "YOUR BAG IS FULL OF FLOWERS ALREADY"
+                     : res == 9 ? (spellOn >= 0 && spellOn < crowd->count() ? std::string(crowd->name(spellOn)) + (k == kSpellSwap && crowd->age(spellOn) < 16.f ? " IS TOO YOUNG FOR THAT SPELL" : " IS OUT OF REACH OF IT") : std::string("THEY'RE OUT OF REACH OF IT"))
                      : k == kSpellUnearth ? "NOTHING DUG NEAR HERE TO MEND" : "NOTHING PICKED NEAR HERE TO GROW BACK";
             if (m.find(" says: \"") == std::string::npos) for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.5f);
             if (talkLog) printf("spell %d: %d power %d %s\n", k, res, village.power, m.c_str());
+            }
           }
         }
         if (cookOpen && !brewPage && giveKey == 8 && int(cookList().size()) > 8) { cookPg = (cookPg + 1) % int((cookList().size() + 7) / 8); giveKey = -1; }  // 9: the next page
@@ -6625,6 +6637,7 @@ int main(int argc, char **argv) {
             if (!upset0 && village.upset(village.sweet)) say(caps(std::string(crowd->name(village.sweet)) + (how == 2 ? " HEARD ABOUT THAT - AND IS UPSET WITH YOU" : " SAW THAT - AND IS UPSET WITH YOU")), 4.f);
           }
           talkText = r.line; talkT = kTalkHold;
+          if (!r.toast.empty()) say(caps(r.toast), 4.f);
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
           const float dur = r.res == 0 ? socialSecs(act) : 0.f;
           if (dur > 0.f) {
@@ -6725,6 +6738,13 @@ int main(int argc, char **argv) {
           if (talkLog) printf("talk %s (%s%s: %s, friendship %+d, mood %s): %s\n", crowd->name(w), village.socName(soc, w, act), invited ? ", their idea" : "",
                               r.res == 0 ? "went well" : r.res == 1 ? "went badly" : "not now", r.friendDelta, kMoodName[r.npcMood], r.line.c_str());
         };
+        static const int socMenu = getenv("PVC_SOCMENU") ? atoi(getenv("PVC_SOCMENU")) : 0;  // test: open the social menu at page n (1: the first)
+        if (autoTalk && socMenu > 0 && talkFrames == 70 && talkNpc >= 0) { socialMode = true; socialPage = std::min(socMenu - 1, socLast(talkNpc)); talkT = std::max(talkT, kTalkHold); }
+        static const int talkSpell = getenv("PVC_TALKSPELL") ? atoi(getenv("PVC_TALKSPELL")) : 0;  // test: M while talking, then cast spell k on them
+        if (autoTalk && talkSpell > 0 && talkFrames == 70 && talkNpc >= 0 && village.magicAwake()) {
+          spellOpen = true; spellPg = 0; charmOpen = false; spellAim = -1; spellOn = talkNpc; talkNpc = -1; talkT = 0.f;
+          socialMode = giftMode = askMode = proposing = false; spellPick = talkSpell - 1;
+        }
         static const int autoSocial = getenv("PVC_AUTOSOCIAL") ? atoi(getenv("PVC_AUTOSOCIAL")) : 0;  // test: do something (1-13: kSoc + 1) after the first line
         if (autoTalk && autoSocial > 0 && talkFrames == 70 && talkNpc >= 0) {
           socialMode = true; socialPage = (autoSocial - 1) / kSocPage;
@@ -7130,7 +7150,7 @@ int main(int argc, char **argv) {
               V3 d = crowd->body(i).pos - me; d.y = 0.f;
               const bool missed = village.missing(soc, i) > 0;  // days apart: they come looking for you, from farther off
               if (forceApproach < 0 && (len(d) < 4.f || len(d) > (missed ? 45.f : 25.f))) continue;
-              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)))) continue;
+              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)) + (i == village.bestFriend ? 0.08f : 0.f))) continue;  // (your best friend: more often)
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
@@ -8151,7 +8171,7 @@ int main(int argc, char **argv) {
             crowd->setDate(sweetUnder, false); sweetUnder = -1;
           }
           for (int i = 0; i < crowd->count() && size_t(i) < npcHouse0.size(); ++i) {
-            const bool ours = i == sw && village.sweetStage == kMarried && homeIdx >= 0 && village.homeOwned();
+            const bool ours = ((i == sw && village.sweetStage == kMarried) || i == village.housemate) && homeIdx >= 0 && village.homeOwned();  // (your partner, your housemate)
             if (ours) crowd->setHouse(i, homeIdx);
             else if (homeIdx >= 0 && crowd->house(i) == homeIdx && npcHouse0[size_t(i)] != homeIdx) crowd->setHouse(i, npcHouse0[size_t(i)]);
           }
@@ -9417,6 +9437,14 @@ int main(int argc, char **argv) {
                                          : std::string("Your partner - ") + (village.marriedYears(day) ? "married " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " year" : " years") : "married on day " + std::to_string(village.sweetDay + 1)) +
                                                (village.annivYears(day) ? (village.annivDone == day ? ", anniversary marked" : ", anniversary today!") : village.annivYears(day + 1) ? ", anniversary tomorrow" : ""), kPink});
                 if (village.bestFriend == i) tg.items.push_back({"", "Your best friend", kBlue});
+                if (village.housemate == i) tg.items.push_back({"", "Shares your home - waters the garden, cooks every other day", kBlue});
+                for (int jb = 1; jb < kJobKinds; ++jb)
+                  if (village.mentor[jb] == i) {
+                    static const char *kSk[4] = {"no lessons yet", "you're their apprentice", "you're skilled now", "you're a master now"};
+                    const int sk = village.tradeSkill(jb), nx = sk < 3 ? kLessonsFor[sk + 1] - village.lessons[jb] : 0;
+                    tg.items.push_back({"", "Teaching you their trade: " + std::to_string(village.lessons[jb]) + (village.lessons[jb] == 1 ? " lesson, " : " lessons, ") + kSk[sk] +
+                                                (nx > 0 ? " (" + std::to_string(nx) + " more to go)" : std::string()), kBlue});
+                  }
                 for (int gk : village.godchildren)
                   if (gk >= 0 && size_t(gk) < village.children.size() && village.parentOf(village.children[size_t(gk)], i))
                     tg.items.push_back({"", "You're godparent to their " + std::string(village.children[size_t(gk)].woman ? "daughter " : "son ") + village.children[size_t(gk)].name, kBlue});
@@ -9625,11 +9653,23 @@ int main(int argc, char **argv) {
               cols.push_back(done ? 0xa0e0ff : owns && village.canEnchant(k, true, day) == 0 ? 0xe0c8ff : 0x8a8a8a);
             }
             lines.push_back(pages > 1 ? "9  MORE    0  BACK TO SPELLS" : "0  BACK TO SPELLS"); cols.push_back(0xd8d8d8);
+          } else if (talkNpc < 0 && spellOpen && spellAim >= 0) {  // a spell on someone: on whom (the one you face first)
+            lines.push_back(caps(std::string(kSpellName[spellAim]) + " - ON WHOM?")); cols.push_back(0xd0a0ff);
+            const V3 me = gameHost->pos;
+            for (size_t q = 0; q < aimList.size(); ++q) {
+              const int i = aimList[q];
+              V3 d = crowd->body(i).pos - me; d.y = 0.f;
+              lines.push_back(std::to_string(q + 1) + "  " + caps(std::string(crowd->name(i))) + "  - " + std::to_string(int(len(d) + 0.5f)) + " M " + caps(compassWord(d.x, d.z)) +
+                              (q == 0 && len(d) > 0.f && std::acos(std::clamp(dot(d, V3{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)}) / len(d), -1.f, 1.f)) < 0.5f ? ", IN FRONT OF YOU" : ""));
+              cols.push_back(0xe0c8ff);
+            }
+            lines.push_back("M  CLOSE"); cols.push_back(0xd8d8d8);
           } else if (talkNpc < 0 && spellOpen) {  // your spells: what each does, its cost, the power you have
             village.refill(day);
             const int pages = (kSpells + 7) / 8, pg = std::min(spellPg, pages - 1);
             lines.push_back((village.freeMagic ? std::string("SPELLS - POWER UNLIMITED") : "SPELLS - POWER " + std::to_string(village.power) + " OF " + std::to_string(village.powerMax())) + (pages > 1 ? "    PAGE " + std::to_string(pg + 1) + " OF " + std::to_string(pages) : std::string()));
             cols.push_back(0xd0a0ff);
+            if (spellOn >= 0 && crowd && spellOn < crowd->count()) { lines.push_back(caps(std::string("ON ") + crowd->name(spellOn) + " - CHARM, PRANK, BODY SWAP, COME HITHER")); cols.push_back(0xffd040); }
             for (int k = pg * 8; k < std::min(int(kSpells), pg * 8 + 8); ++k) {
               const bool known = village.spellKnown(k);
               lines.push_back(std::to_string(k - pg * 8 + 1) + "  " + (known ? std::string(k == kSpellSky ? (weather >= 2 ? "call the sun" : "call the rain") : kSpellName[k]) + "  - " + kSpellWhat[k] +

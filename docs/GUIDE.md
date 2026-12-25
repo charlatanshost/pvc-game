@@ -196,6 +196,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
+| `PVC_SOCMENU` | unset | test aid: with `PVC_AUTOTALK`, open the social menu at page n (1: the first) |
 | `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent) when they can |
 | `PVC_SOCGOOD` | unset | test aid: with `PVC_AUTOSOCIAL`, the act always goes well |
 | `PVC_BYFIRE` | unset | test aid: count as by a fire (COOK TOGETHER) |
@@ -580,18 +581,24 @@ reacts by nature: those who love magic clap, the wary look uneasy, the rest star
 the spells menu on frame 30 (`2`: its second page) and `PVC_AUTOCAST=k` casts spell k (its number below) on frame 20 (test aids).
 
 The spells menu shows 8 to a page; 9 turns it. More spells come with more brews, and the rest with
-practice (spells cast of any kind):
+practice (spells cast of any kind).
+
+**Spells on someone** (charm, prank, come hither, body swap) ask "on whom?": a list of those in reach, numbered 1-8,
+the one you're facing first, each with how far and which way. Press their number. Or talk to them and press M while
+talking: the spells menu opens for them ("ON HUGO"), and the next of these spells you cast goes to them.
+`PVC_AUTOAIM=n` picks the n-th on the list after `PVC_AUTOCAST` (default 1; `0` leaves the list showing), and
+`PVC_TALKSPELL=k` presses M while talking (with `PVC_AUTOTALK`) and casts spell k on them (test aids).
 
 | # | Spell | Learned | Power | Does |
 |---|-------|---------|-------|------|
 | 5 | homeward | 3 brews | 2 | home to just outside your door (once you have a home) |
 | 6 | blossom | 5 brews | 1 | 3 wildflowers into your bag, whatever the season |
-| 7 | charm | 4 spells cast | 1 | the villager nearest you (within 8 m) brightens: friendship up (4 if they love magic, 3, or 1 if they're wary), mood up; once a day each |
-| 8 | prank | 6 spells cast | 1 | a harmless trick on the nearest villager (a gust takes their hat, squeaky shoes, a shower of petals, a frog in their pocket): jokers, the cheerful, the curious and dreamers laugh (friendship up); grumps, worriers, the shy and anyone upset with you are hurt; the rest shrug; with the laughing charm, everyone laughs; once a day each |
+| 7 | charm | 4 spells cast | 1 | someone you pick (within 15 m) brightens: friendship up (4 if they love magic, 3, or 1 if they're wary), mood up; once a day each |
+| 8 | prank | 6 spells cast | 1 | a harmless trick on someone you pick (a gust takes their hat, squeaky shoes, a shower of petals, a frog in their pocket): jokers, the cheerful, the curious and dreamers laugh (friendship up); grumps, worriers, the shy and anyone upset with you are hurt; the rest shrug; with the laughing charm, everyone laughs; once a day each |
 | 9 | sparks | 8 spells cast | 1 | a burst of colored light 3 m ahead of you for 7 s; villagers within 25 m cheer (the wary stare) |
 | 10 | float | 10 spells cast | 2 | you leap, then for 25 s you jump high and fall as slowly as thistledown: glide off a hilltop |
-| 11 | come hither | 12 spells cast | 1 | the villager you're facing, up to 60 m off, hears your call and walks over to talk ("You called?", by their taste for magic). Not someone at work, at a stall, on a boat or busy with you already; a chat with a friend or a visit they'll leave. One at a time; they give up after 90 s if they can't reach you. |
-| 12 | body swap | 15 spells cast | 2 | you and the nearest grown villager (within 8 m; not a spirit) trade looks, clothes and all, until 6 in the morning; cast it again to undo it early (no power spent). Those who love magic, jokers and the curious laugh (friendship up); the wary, grumps and anyone upset with you are hurt; the rest are bewildered; once a day each, with charm and prank. While it lasts, each villager you talk to has their say once: the one wearing your face by how they took it (delighted, bewildered or cross), your sweetheart knows you anyway, the swapped one's partner wants them back, and the rest by nature (jokers want a turn, grumps disapprove, worriers fret that it won't wear off, the shy don't know where to look, the practical want it sorted by morning, the curious, wise and dreamy are fascinated and warm to you a little). The next time you talk after it ends, the one who wore your face tells you how they feel about it. Nothing is saved: your look stays yours in the save and the customizer. |
+| 11 | come hither | 12 spells cast | 1 | someone you pick, 3 to 60 m off, hears your call and walks over to talk ("You called?", by their taste for magic). Not someone at work, at a stall, on a boat or busy with you already; a chat with a friend or a visit they'll leave. One at a time; they give up after 90 s if they can't reach you. |
+| 12 | body swap | 15 spells cast | 2 | you and a grown villager you pick (within 15 m; not a spirit) trade looks, clothes and all, until 6 in the morning; cast it again to undo it early (no power spent). Those who love magic, jokers and the curious laugh (friendship up); the wary, grumps and anyone upset with you are hurt; the rest are bewildered; once a day each, with charm and prank. While it lasts, each villager you talk to has their say once: the one wearing your face by how they took it (delighted, bewildered or cross), your sweetheart knows you anyway, the swapped one's partner wants them back, and the rest by nature (jokers want a turn, grumps disapprove, worriers fret that it won't wear off, the shy don't know where to look, the practical want it sorted by morning, the curious, wise and dreamy are fascinated and warm to you a little). The next time you talk after it ends, the one who wore your face tells you how they feel about it. Nothing is saved: your look stays yours in the save and the customizer. |
 | 13 | unearth | Tor's second gift | 1 | the stone and ore dug up within 40 m are back now (whatever the day; growth no longer refills them) |
 | 14 | tailwind | Skye's second gift | 1 | the wind at your back for two minutes: you run and walk half again as fast |
 | 15 | sweet dreams | Lune's second gift | 2 | every villager within 20 m (not the spirits) dreams sweetly tonight: they wake happy, smiling about it till 2 in the afternoon |
@@ -1423,6 +1430,20 @@ gentle. You can still end it yourself with END IT KINDLY.
 - **Best friend**: a very close friend (friendship 90) may ask you to be their best friend. One at a time; shown in the
   villager book.
 - **Godparent**: when a friend's baby is born, they may ask you to be its godparent.
+
+**New kinds of bond** (the social menu's last page):
+- ASK TO BE BEST FRIENDS (close friends): one best friend at a time (they may ask you first). A best friend never drifts
+  away from you, comes over to you more often, and brings you a little present once a week. Let the friendship fall
+  under 50, or leave them upset with you for three days, and you're best friends no more.
+- ASK TO LEARN THEIR TRADE (friends with work: the fisher, the farmer, the woodcutter, the keeper of the green): they
+  become your teacher, and each day you lend them a hand at work is a lesson. After 2 lessons you're their apprentice,
+  after 5 skilled, after 9 a master, and the skill pays off now and then (a quarter of the time per level): an extra fish
+  on the line, a bigger harvest from your garden, two bundles from the deadwood, two of whatever you gather. One
+  teacher per trade; the villager book shows your lessons.
+- ASK TO SHARE YOUR HOME (close friends, grown, single, with a home of your own): they move in with you. A housemate
+  waters your garden every morning and leaves you a dish every other day, and never drifts from you. They move out if
+  they marry; ASK THEM TO MOVE OUT (the same row) ends it, sadly.
+- Godparent: your godchild's parents never drift from you, and once the little one is walking they know you.
 
 Your own (optional): once you're married and have a home of your own, START A FAMILY appears
 on the social menu for your partner (or they may bring it up: 1 YES, 2 NO; a no and they won't
