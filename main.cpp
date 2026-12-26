@@ -801,8 +801,10 @@ int main(int argc, char **argv) {
   float rain = 0.f, wetness = 0.f, snowCover = 0.f;  // snowCover: the season's (SkyState::snow): winter's rain falls as snow
   float cover = getenv("PVC_CLOUDS") ? atof(getenv("PVC_CLOUDS")) : kWeather[weather];
   const float grassR = getenv("PVC_GRASS") ? atof(getenv("PVC_GRASS")) : 40.f;
-  // real seconds per 24 game hours: 20 minutes (PVC_DAY_MINUTES to change it; the golden tests pin 12)
-  const float dayLength = 60.f * std::fmax(1.f, getenv("PVC_DAY_MINUTES") ? float(atof(getenv("PVC_DAY_MINUTES"))) : 20.f);
+  // real seconds per 24 game hours: this game's Day length setting (20 minutes unless changed); PVC_DAY_MINUTES overrides it
+  // (the golden tests pin 12). Kept up to date at the top of each frame.
+  const float envDayMinutes = getenv("PVC_DAY_MINUTES") && atof(getenv("PVC_DAY_MINUTES")) > 0.0 ? std::fmax(1.f, float(atof(getenv("PVC_DAY_MINUTES")))) : 0.f;  // (unset, empty or 0: the setting)
+  float dayLength = 60.f * (envDayMinutes > 0.f ? envDayMinutes : 20.f);
   static SkyState skyRing[8];
   uint32_t skySlot = 0;
   MarchLimits marchLimits;
@@ -1626,7 +1628,11 @@ int main(int argc, char **argv) {
   const char *menuTest = getenv("PVC_MENU");
   const bool menusOn = saveOn && openWorld && ((!getenv("PVC_SAVE") && !getenv("PVC_DUMP") && !getenv("PVC_NOMENU")) || menuTest);
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
-  constexpr int kSetRows = 6;    // the settings screen: render resolution, game resolution, display; this save's wolves, magic, drama
+  // the settings screen's pages: Display (render resolution, game resolution, display: kept in settings.txt), and this
+  // game's own options (kept with its save): Pace, Life, Play style
+  enum { kSetDisplay = 0, kSetPace, kSetLife, kSetPlay, kSetTabs };
+  static const char *kSetTabName[kSetTabs] = {"Display", "Pace", "Life", "Play style"};
+  int setTab = 0;
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
   bool menuReset = false;        // (a load or new game from the menu: the picture starts over)
@@ -3789,7 +3795,7 @@ int main(int argc, char **argv) {
     }
     const uint32_t hn = talkHash(seed * 0x1B873593u + uint32_t(season) * 104729u);
     const bool room = n + 2 + village.babiesOut() + int(village.expecting.size()) <= kMaxVillagers;
-    if (season >= 2 && !(hn & 1u) && room) {  // newcomers, to a house long empty
+    if (season >= 2 && !(hn & 1u) && room && !village.noGrowth) {  // newcomers, to a house long empty (not when the village isn't to grow: the option)
       std::vector<int> can;
       for (int h = 0; h < nh; ++h) if (empty(h) && day - lastGone[size_t(h)] >= 2 * kSeasonDays && houseGroup(h) >= 0) can.push_back(h);
       if (!can.empty()) bringNewcomers(can[size_t((hn >> 3) % uint32_t(can.size()))], hn, live);
@@ -3802,6 +3808,7 @@ int main(int argc, char **argv) {
       if (k == kSocPart && village.sweet != w) continue;
       if (k == kSocFamily && (village.sweet != w || village.sweetStage != kMarried)) continue;
       if (k == kSocRomance && crowd && w >= 0 && w < crowd->count() && crowd->age(w) < 16.f) continue;
+      if ((k == kSocRomance || k == kSocFlirt || k == kSocDate) && village.romanceOpt != 0 && village.sweet != w) continue;  // (romance off for you: the option)
       if ((socIntimate(k) || socLove(k)) && village.sweet != w) continue;  // (romance: your sweetheart's)
       if (k == kSocVows && village.sweetStage != kMarried) continue;  // (vows: once wed)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
@@ -3871,6 +3878,7 @@ int main(int argc, char **argv) {
     const std::string mt = menuTest ? menuTest : "title";
     menuRename = mt == "rename";
     if (getenv("PVC_SETROW")) menuSel = atoi(getenv("PVC_SETROW"));  // (test: the settings screen's row)
+    if (getenv("PVC_SETTAB")) setTab = std::clamp(atoi(getenv("PVC_SETTAB")), 0, kSetTabs - 1);  // (... and page)
     menu = mt == "load" ? kMenuLoad : mt == "name" || mt == "rename" ? kMenuName : mt == "pause" ? kMenuPause : mt == "controls" ? kMenuControls : mt == "settings" ? kMenuSettings : kMenuTitle;
     menuScenic = savePath.empty() || (menuTest && mt != "pause" && mt != "rename" && !getenv("PVC_INGAME"));  // (test views: the title's, over its view; PVC_INGAME: from a game)
     menuBack = menuScenic ? kMenuTitle : kMenuPause;
@@ -4353,12 +4361,76 @@ int main(int argc, char **argv) {
     XSendEvent(dpy, RootWindow(dpy, scr), False, SubstructureRedirectMask | SubstructureNotifyMask, &xe);
     XFlush(dpy);
   };
+  // This game's options, a page at a time: each row its name, what it's about, its choices with the good side and the cost of
+  // each, which is chosen now, and how to set it (saved with the game at once)
+  struct SetOpt { const char *name, *what; int cur, n; const char *const *vals, *const *pro, *const *con; std::function<void(int)> set; };
+  auto setOpts = [&](int tab) {
+    std::vector<SetOpt> o;
+    Village &v = village;
+    if (tab == kSetPace) {
+      static const char *dv[4] = {"10 minutes", "20 minutes", "40 minutes", "An hour"};
+      static const char *dp[4] = {"Days fly by: seasons, birthdays and growing up come round quickly.", "The usual pace: a day in twenty minutes of play.",
+                                  "Unhurried days: more time for talks, errands and work each day.", "Long, full days: time for everything you mean to do."};
+      static const char *dc[4] = {"Little time each day for errands, talks and work.", "Busy days can feel short.",
+                                  "Seasons, birthdays and growing up take twice as long.", "A season takes about seven hours of play."};
+      static const int dm[4] = {10, 20, 40, 60};
+      int dk = 1; for (int k = 0; k < 4; ++k) if (dm[k] == v.dayMinutes) dk = k;
+      o.push_back({"Day length", "How long a day lasts, in real minutes.", dk, 4, dv, dp, dc, [&v](int k) { static const int m[4] = {10, 20, 40, 60}; v.dayMinutes = m[k]; }});
+      static const char *fv[3] = {"Slow", "Normal", "Fast"};
+      static const char *fp[3] = {"Every friendship is earned: closeness means something.", "The usual pace.", "Friends quickly: more of the island's stories open up sooner."};
+      static const char *fc[3] = {"It takes many talks and gifts to become close friends.", "Becoming close friends takes a while.", "Less to work for: friendships come easily."};
+      o.push_back({"Friendship pace", "How quickly villagers warm to you.", v.friendPace, 3, fv, fp, fc, [&v](int k) { v.friendPace = k; }});
+      static const char *rv[3] = {"Rarely", "Normal", "Often"};
+      static const char *rp[3] = {"A quieter island: time for your own plans.", "The usual: villagers need things now and then.", "A busy island: always someone to help, more to do together."};
+      static const char *rc[3] = {"Fewer errands, favours and visits, so friendships grow slower.", "Some days you'll be asked a lot.", "Hard to get on with your own plans."};
+      o.push_back({"Villagers' requests", "How often villagers need things or come to you.", v.askPace, 3, rv, rp, rc, [&v](int k) { v.askPace = k; }});
+    } else if (tab == kSetLife) {
+      static const char *mv[3] = {"On", "Not for me", "Off"};
+      static const char *mp[3] = {"Court, marry, and see the village fall in love.", "Villagers still court and marry each other; nobody courts you.", "No new couples at all: friendships only."};
+      static const char *mc[3] = {"Hearts can be broken, yours too.", "No sweetheart of your own (one you have now stays).", "No weddings or babies from new couples."};
+      o.push_back({"Romance", "Whether you, and the villagers, court and marry.", v.romanceOpt, 3, mv, mp, mc, [&v](int k) { v.romanceOpt = k; }});
+      static const char *on2[2] = {"On", "Off"};
+      static const char *gp[2] = {"The village grows: babies born, newcomers from over the water.", "The village stays as it is: the same faces."};
+      static const char *gc[2] = {"The village keeps changing: more names and families to keep up with.", "No babies in the village (your own family still can) and no newcomers."};
+      o.push_back({"Babies and newcomers", "Whether the village grows.", int(v.noGrowth), 2, on2, gp, gc, [&v](int k) { v.noGrowth = k != 0; }});
+      static const char *ip[2] = {"Villagers fall ill now and then (your partner too, when old): you can look after them.", "Nobody falls ill."};
+      static const char *ic[2] = {"Someone poorly needs herbs or your care.", "Fewer errands, and no nursing your partner through a bad spell."};
+      o.push_back({"Illness", "Whether villagers, and your partner, fall ill.", int(v.noIllness), 2, on2, ip, ic, [&v](int k) { v.noIllness = k != 0; }});
+      static const char *ev[2] = {"Live on", "Pass on"};
+      static const char *ep[2] = {"Nobody you love is lost to old age.", "Lives come full circle: the old pass on, and are remembered."};
+      static const char *ec[2] = {"The very old stay, however old.", "You'll lose friends, and maybe your partner, in time."};
+      o.push_back({"Elders", "Whether the very old (84 to 95) pass on.", int(v.passingOn), 2, ev, ep, ec, [&v](int k) {
+        v.passingOn = k != 0; }});
+      static const char *yv[2] = {"No", "Yes"};
+      static const char *yp[2] = {"You stay the age you are.", "You grow older a year a season, from the age you set (to 90)."};
+      static const char *yc[2] = {"The years pass by you.", "Grey hair and a slower step in time (you don't pass on)."};
+      o.push_back({"You age", "Whether you grow older too.", int(v.youGrow), 2, yv, yp, yc, [&](int k) {
+        const bool on = k != 0;
+        if (on != village.youGrow) { village.youGrow = on; village.youAge0 = charParams.age; village.youFrom = day; } }});
+    } else if (tab == kSetPlay) {
+      static const char *wv[2] = {"On", "Off"};
+      static const char *wp[2] = {"Wolves come for you in the wilds at night: a little danger.", "Nights are calm: the wolves keep to the woods."};
+      static const char *wc[2] = {"They snatch food from your bag; carry a blade, or keep to the village.", "No danger out at night (and nothing to drive off)."};
+      o.push_back({"Wolf attacks", "Wolf packs at night, out in the wilds.", int(v.noWolves), 2, wv, wp, wc, [&](int k) {
+        village.noWolves = k != 0;
+        if (village.noWolves) creatures.scare(gameHost ? gameHost->pos.x : 0.f, gameHost ? gameHost->pos.z : 0.f, 1e9f, 1.f); }});  // (any about you now: off)
+      static const char *gv[2] = {"Daily power", "Unlimited"};
+      static const char *gp[2] = {"Spells and enchanting take power, which comes back each day.", "Cast and enchant as much as you like: no power needed."};
+      static const char *gc[2] = {"A day's power runs out: choose your spells.", "Less to plan: the power and the charms for it stop mattering."};
+      o.push_back({"Magic", "How much magic you can use in a day.", int(v.freeMagic), 2, gv, gp, gc, [&v](int k) { v.freeMagic = k != 0; }});
+      static const char *dp[2] = {"Rivals, rows and rivals in love: the village has its ups and downs.", "A gentler village: nobody picks a fight or steals your sweetheart."};
+      static const char *dc[2] = {"A neglected sweetheart can leave you for another; an unhappy partner can leave.", "Less at stake: no arguing, shoving or rivals (falling out with you still can)."};
+      o.push_back({"Drama", "Rivals, rows and heartbreak with the villagers.", int(v.noDrama), 2, wv, dp, dc, [&v](int k) { v.noDrama = k != 0; }});
+    }
+    return o;
+  };
+  auto setRows = [&]() { return setTab == kSetDisplay ? 3 : int(setOpts(setTab).size()); };
   auto settingChange = [&](int rowI, int d) {
-    if (rowI >= 3 && menuScenic) { say("START OR LOAD A GAME TO CHANGE ITS OWN OPTIONS", 2.5f); return; }
-    if (rowI >= 3 && rowI <= 5) {  // this save's options: kept with the game (saved now)
-      bool &o = rowI == 3 ? village.noWolves : rowI == 4 ? village.freeMagic : village.noDrama;
-      o = !o;
-      if (rowI == 3 && o) creatures.scare(gameHost ? gameHost->pos.x : 0.f, gameHost ? gameHost->pos.z : 0.f, 1e9f, 1.f);  // (any about you now: off)
+    if (setTab != kSetDisplay) {  // this save's options: kept with the game (saved now)
+      if (menuScenic) { say("START OR LOAD A GAME TO CHANGE ITS OWN OPTIONS", 2.5f); return; }
+      std::vector<SetOpt> o = setOpts(setTab);
+      if (rowI < 0 || size_t(rowI) >= o.size()) return;
+      o[size_t(rowI)].set((o[size_t(rowI)].cur + d + o[size_t(rowI)].n) % o[size_t(rowI)].n);
       saveGame();
     }
     else if (rowI == 0) setScale(d);
@@ -4395,9 +4467,11 @@ int main(int argc, char **argv) {
     if (menu == kMenuControls) { if (ks == XK_Escape || ok) menu = menuBack; return; }
     if (menu == kMenuSettings) {
       const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
+      const int nr = setRows();
       if (ks == XK_Escape) menu = menuBack;
-      else if (up) menuSel = (menuSel + kSetRows - 1) % kSetRows;
-      else if (dn) menuSel = (menuSel + 1) % kSetRows;
+      else if (ks == XK_Tab || ks == XK_ISO_Left_Tab || ks == XK_q || ks == XK_r) { setTab = (setTab + (ks == XK_ISO_Left_Tab || ks == XK_q ? kSetTabs - 1 : 1)) % kSetTabs; menuSel = 0; }  // (the next page)
+      else if (up) menuSel = (menuSel + nr - 1) % nr;
+      else if (dn) menuSel = (menuSel + 1) % nr;
       else if (lf || rt || ok) settingChange(menuSel, lf ? -1 : 1);
       return;
     }
@@ -4557,60 +4631,76 @@ int main(int argc, char **argv) {
                                        "The picture fills the screen, its shape kept (black bars if it differs)."};
       static const char *kWinCon[2] = {"The desktop's panels stay in view.", "Switch back here, or press Alt+Tab to reach other windows."};
       const int k = scaleIndex(), rk = resIndex();
-      menuSel = std::min(std::max(menuSel, 0), kSetRows - 1);
-      static const char *kOptPro[3][2] = {{"Wolves come for you in the wilds at night: a little danger.", "Nights are calm: the wolves keep to the woods."},
-                                          {"Spells and enchanting take power, which comes back each day.", "Cast and enchant as much as you like: no power needed."},
-                                          {"Rivals, rows and rivals in love: the village has its ups and downs.", "A gentler village: nobody picks a fight or steals your sweetheart."}};
-      static const char *kOptCon[3][2] = {{"They snatch food from your bag; carry a blade, or keep to the village.", "No danger out at night (and nothing to drive off)."},
-                                          {"A day's power runs out: choose your spells.", "Less to plan: the power and the charms for it stop mattering."},
-                                          {"A neglected sweetheart can leave you for another; an unhappy partner can leave.", "Less at stake: no arguing, shoving or rivals (falling out with you still can)."}};
+      const std::vector<SetOpt> opts = setTab == kSetDisplay ? std::vector<SetOpt>{} : setOpts(setTab);
+      const int nRows = setTab == kSetDisplay ? 3 : int(opts.size());
+      menuSel = std::min(std::max(menuSel, 0), nRows - 1);
       int tw = 0;
       for (int i = 0; i < 4; ++i) tw = std::max({tw, UiList::textWidth(kPro[i], u), UiList::textWidth(kCon[i], u)});
       for (int i = 0; i < 5; ++i) tw = std::max({tw, UiList::textWidth(kResPro[i], u), UiList::textWidth(kResCon[i], u)});
       for (int i = 0; i < 2; ++i) tw = std::max({tw, UiList::textWidth(kWinPro[i], u), UiList::textWidth(kWinCon[i], u)});
-      for (int i = 0; i < 3; ++i) for (int j = 0; j < 2; ++j) tw = std::max({tw, UiList::textWidth(kOptPro[i][j], u), UiList::textWidth(kOptCon[i][j], u)});
-      const int pw = std::max(240 * u, tw + 30 * u), ph = 200 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
+      for (int t = 1; t < kSetTabs; ++t)
+        for (const SetOpt &o : setOpts(t)) for (int i = 0; i < o.n; ++i) tw = std::max({tw, UiList::textWidth(o.pro[i], u), UiList::textWidth(o.con[i], u)});
+      const int pw = std::min(W - 8 * u, std::max(260 * u, tw + 30 * u)), ph = 196 * u, x = (W - pw) / 2, y0 = (H - ph) / 2;
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Settings", uicol::kGold);
-      const std::string val = std::string("< ") + kName[k] + " >";
-      char resv[64];
-      const int cw = rk >= 0 && rk < 4 ? kRes[rk].w : rk == 4 ? screenW : (settings.resW > 0 ? settings.resW : W);
-      const int chh = rk >= 0 && rk < 4 ? kRes[rk].h : rk == 4 ? screenH : (settings.resW > 0 ? settings.resH : H);
-      if (rk == 4) snprintf(resv, sizeof resv, "< Fit the screen (%dx%d) >", cw, chh); else snprintf(resv, sizeof resv, "< %dx%d >", cw, chh);
-      const std::string winv = fullscreen ? "< Fullscreen >" : "< Windowed >";
-      row(0, x + 4 * u, y0 + 22 * u, pw - 8 * u, 16 * u, "Render resolution", nullptr, val.c_str());
-      row(1, x + 4 * u, y0 + 40 * u, pw - 8 * u, 16 * u, "Game resolution", nullptr, resv);
-      row(2, x + 4 * u, y0 + 58 * u, pw - 8 * u, 16 * u, "Display", nullptr, winv.c_str());
-      L.text(x + 10 * u, y0 + 79 * u, u, "This game's options (kept with its save)", uicol::kMuted);
-      row(3, x + 4 * u, y0 + 90 * u, pw - 8 * u, 16 * u, "Wolf attacks", nullptr, menuScenic ? "-" : village.noWolves ? "< Off >" : "< On >");
-      row(4, x + 4 * u, y0 + 108 * u, pw - 8 * u, 16 * u, "Magic", nullptr, menuScenic ? "-" : village.freeMagic ? "< Unlimited >" : "< Daily power >");
-      row(5, x + 4 * u, y0 + 126 * u, pw - 8 * u, 16 * u, "Drama", nullptr, menuScenic ? "-" : village.noDrama ? "< Off >" : "< On >");
-      int y = y0 + 148 * u;
-      char res[128]; const char *pro = kPro[k], *con = kCon[k];
-      if (menuSel == 0) snprintf(res, sizeof res, "Traces %dx%d for your %dx%d game.", RW, RH, W, H);
-      else if (menuSel == 1) {
-        if (cw == W && chh == H) snprintf(res, sizeof res, "The game runs at %dx%d; the picture scales to fit the window.", W, H);
-        else if (sizeGiven) snprintf(res, sizeof res, "Started at %dx%d by its command line: start without a size for %dx%d.", W, H, cw, chh);
-        else snprintf(res, sizeof res, "Now %dx%d: %dx%d from the next time you start the game.", W, H, cw, chh);
-        pro = kResPro[rk < 0 ? 0 : rk]; con = kResCon[rk < 0 ? 0 : rk];
-      } else if (menuSel == 2) {
-        snprintf(res, sizeof res, "The window is %dx%d; the game's %dx%d picture fits inside it.", winW, winH, W, H);
-        pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
+      {  // the pages: TAB (or Q, R) to the next
+        int tx = x + 8 * u;
+        const int ty = y0 + 21 * u;
+        for (int t = 0; t < kSetTabs; ++t) {
+          const int w = UiList::textWidth(kSetTabName[t], u) + 10 * u;
+          if (ui.hover(tx, ty, w, 12 * u) && mouse.pressed) { setTab = t; menuSel = 0; }
+          if (t == setTab) L.round(tx, ty, w, 12 * u, 6 * u, 0x3a6ea8, 0x2c5a8c, 240, std::max(1, u / 2), 0x8ab8e8, 220);
+          L.bold(tx + 5 * u, ty + 3 * u, u, kSetTabName[t], t == setTab ? 0xffffff : uicol::kMuted);
+          tx += w + 4 * u;
+        }
+        L.text(x + pw - 8 * u - UiList::textWidth(setTab == kSetDisplay ? "For every game" : "Kept with this save", u), ty + 3 * u, u,
+               setTab == kSetDisplay ? "For every game" : "Kept with this save", uicol::kMuted);
+      }
+      const int ry = y0 + 38 * u;
+      int y = ry + 5 * 18 * u + 6 * u;
+      char res[160]; const char *pro = "", *con = "";
+      if (setTab == kSetDisplay) {
+        const std::string val = std::string("< ") + kName[k] + " >";
+        char resv[64];
+        const int cw = rk >= 0 && rk < 4 ? kRes[rk].w : rk == 4 ? screenW : (settings.resW > 0 ? settings.resW : W);
+        const int chh = rk >= 0 && rk < 4 ? kRes[rk].h : rk == 4 ? screenH : (settings.resW > 0 ? settings.resH : H);
+        if (rk == 4) snprintf(resv, sizeof resv, "< Fit the screen (%dx%d) >", cw, chh); else snprintf(resv, sizeof resv, "< %dx%d >", cw, chh);
+        const std::string winv = fullscreen ? "< Fullscreen >" : "< Windowed >";
+        row(0, x + 4 * u, ry, pw - 8 * u, 16 * u, "Render resolution", nullptr, val.c_str());
+        row(1, x + 4 * u, ry + 18 * u, pw - 8 * u, 16 * u, "Game resolution", nullptr, resv);
+        row(2, x + 4 * u, ry + 36 * u, pw - 8 * u, 16 * u, "Display", nullptr, winv.c_str());
+        pro = kPro[k]; con = kCon[k];
+        if (menuSel == 0) snprintf(res, sizeof res, "Traces %dx%d for your %dx%d game.", RW, RH, W, H);
+        else if (menuSel == 1) {
+          if (cw == W && chh == H) snprintf(res, sizeof res, "The game runs at %dx%d; the picture scales to fit the window.", W, H);
+          else if (sizeGiven) snprintf(res, sizeof res, "Started at %dx%d by its command line: start without a size for %dx%d.", W, H, cw, chh);
+          else snprintf(res, sizeof res, "Now %dx%d: %dx%d from the next time you start the game.", W, H, cw, chh);
+          pro = kResPro[rk < 0 ? 0 : rk]; con = kResCon[rk < 0 ? 0 : rk];
+        } else {
+          snprintf(res, sizeof res, "The window is %dx%d; the game's %dx%d picture fits inside it.", winW, winH, W, H);
+          pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
+        }
       } else {
-        const int o = menuSel - 3, on = o == 0 ? village.noWolves : o == 1 ? village.freeMagic : village.noDrama;
-        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o == 0 ? "Wolf packs at night, out in the wilds." : o == 1 ? "How much magic you can use in a day."
-                                        : "Rivals, rows and heartbreak with the villagers.");
-        pro = kOptPro[o][on]; con = kOptCon[o][on];
+        for (int i = 0; i < nRows; ++i) {
+          const SetOpt &o = opts[size_t(i)];
+          const std::string v = menuScenic ? std::string("-") : std::string("< ") + o.vals[o.cur] + " >";
+          row(i, x + 4 * u, ry + i * 18 * u, pw - 8 * u, 16 * u, o.name, nullptr, v.c_str());
+        }
+        const SetOpt &o = opts[size_t(menuSel)];
+        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o.what);
+        pro = o.pro[o.cur]; con = o.con[o.cur];
       }
       L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
       L.text(x + 10 * u, y, u, "+", 0x8fd18f); L.text(x + 18 * u, y, u, pro, uicol::kText); y += 11 * u;
       L.text(x + 10 * u, y, u, "-", 0xe0a070); L.text(x + 18 * u, y, u, con, uicol::kText); y += 15 * u;
-      char fps[96];
-      if (playMs > 0.f) snprintf(fps, sizeof fps, "In play just now: %.1f ms a frame (%.0f fps)", playMs, 1000.f / playMs);
-      else snprintf(fps, sizeof fps, "Play a moment, then look here for its frame rate.");
-      L.text(x + 10 * u, y, u, fps, uicol::kMuted);
-      footer(x, y0 + ph + 8 * u, {{"W S", "Choose"}, {"A D", "Change"}, {"ESC", "Back"}});
+      if (setTab == kSetDisplay) {
+        char fps[96];
+        if (playMs > 0.f) snprintf(fps, sizeof fps, "In play just now: %.1f ms a frame (%.0f fps)", playMs, 1000.f / playMs);
+        else snprintf(fps, sizeof fps, "Play a moment, then look here for its frame rate.");
+        L.text(x + 10 * u, y, u, fps, uicol::kMuted);
+      }
+      footer(x, y0 + ph + 8 * u, {{"W S", "Choose"}, {"A D", "Change"}, {"TAB", "Page"}, {"ESC", "Back"}});
     }
   };
 
@@ -4623,6 +4713,8 @@ int main(int argc, char **argv) {
   syncPlot(); homeRebuilt = false;  // (the plot as the save has it, before the first frame: no restart of the picture then)
   while (running) {
     bool resetAccum = false, resetHistory = false;
+    dayLength = 60.f * (envDayMinutes > 0.f ? envDayMinutes : float(village.dayMinutes)); NpcCrowd::secPerHour = dayLength / 24.f;  // (this game's Day length)
+    village.paceTick();  // (this game's Friendship pace: what was gained since the last frame)
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
     // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
     static const bool ignoreInput = getenv("PVC_DUMP") != nullptr && !getenv("PVC_DUMP_INPUT");  // (PVC_DUMP_INPUT=1: scripted input, tests/xinput)
@@ -7504,7 +7596,7 @@ int main(int argc, char **argv) {
             if (crowd->approached(w) && talkNpc < 0 && !busy) {  // here: what they had in mind
               crowd->setApproach(w, false);
               talkNpc = w; talkText = proposeLine; talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; socialMode = false; askMode = false; swapK = -1;
-              proposing = true; proposeWho = w; approachWho = -1; approachCool = 150.f;  // (about five game hours before the next)
+              proposing = true; proposeWho = w; approachWho = -1; approachCool = village.askPace == 0 ? 320.f : village.askPace == 2 ? 70.f : 150.f;  // (about five game hours before the next; the option: rarely, often)
               const bool missed = village.missing(soc, w) > 0;
               village.cameToYou(villageCtx(), w);
               if (proposeAct == kAskScrape) crowd->react(w, kExprCross, kGestArgue, 2.f);  // (cross about the window)
@@ -9282,7 +9374,7 @@ int main(int argc, char **argv) {
         }
         wv.sewWhat = "SEW: HERBS (STRAW: FLOWERS)";
         int youAge = village.youGrow, elders = village.passingOn;  // growing old: the game's options
-        wv.youAge = game ? &youAge : nullptr; wv.elders = game ? &elders : nullptr;
+        wv.youAge = nullptr; wv.elders = nullptr;  // (now in Settings, the Life page)
         CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab, &wv);
         if ((youAge != 0) != village.youGrow) { village.youGrow = youAge != 0; village.youAge0 = charParams.age; village.youFrom = day; }
         else if (village.youGrow) village.youAge0 = charParams.age - float((day - village.youFrom) / kSeasonDays);  // (the slider moved: from there)

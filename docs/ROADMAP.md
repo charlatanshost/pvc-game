@@ -173,6 +173,11 @@ More character detail comes later.
        villagers throw their own and ask you). Stage 5 done (2026-12-26): growing old together (your ways
        together, one a season married; REMINISCE; old villagers on how they met; a poorly partner to look after;
        mourning, friends' comfort, "too soon", a friend's word after a season, a year on). Round 3 is done.
+     - More settings (chosen 2026-12-26: all eight), in stages: 1 the settings screen in pages, pace of life, life
+       events on or off; 2 creative mode and challenge options; 3 controls; 4 interface, talking villagers, saving.
+       Stage 1 done (2026-12-26): pages (Display; this game's Pace, Life, Play style), day length, friendship pace,
+       villagers' requests, romance (on, not for me, off), babies and newcomers, illness, and the elders and you-age
+       options moved from the customizer.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

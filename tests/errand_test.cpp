@@ -4223,6 +4223,51 @@ int main() {
       Village h = v; h.mem[size_t(who)].friendship = Village::kSweetAsk; h.forceRep = kRepHeart;
       CHECK(who >= 0 && h.romanceCan(c, who) == 1); }  // (a famous heartbreaker: not yet)
   }
+  {  // this game's options (settings, stage 1): friendship pace, requests, romance, growth, illness
+    printf("this game's options:\n");
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {62.f, 44.f, 30.f, 41.f, 35.f, 28.f}; c.seed = 47; c.day = 60; c.hour = 11.f;
+    c.traits = {kTraitWarm, kTraitJoker, kTraitShy, kTraitCurious, kTraitWise, kTraitCheerful}; c.group = {0, 0, 0, 0, 0, 0};
+    c.villages = {"Oakhollow"};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c); v.forceChem = 0;
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 40; v.mem[size_t(i)].talks = 8; }
+    {  // friendship pace: gains halved or doubled (fractions carried), losses as they are
+      for (int pace : {0, 1, 2}) {
+        Village q = v; q.friendPace = pace; q.paceTick();
+        for (int t = 0; t < 10; ++t) { q.mem[1].friendship += 3; q.paceTick(); }
+        q.mem[1].friendship -= 4; q.paceTick();
+        const int want = pace == 0 ? 40 + 15 - 4 : pace == 1 ? 40 + 30 - 4 : 40 + 60 - 4;
+        CHECK(q.mem[1].friendship == want); printf("  pace %d: 10 gains of 3 and a loss of 4 from 40 -> %d\n", pace, q.mem[1].friendship);
+      }
+      Village q = v; q.friendPace = 2; q.paceTick(); q.mem[1].friendship = 95; q.paceTick(); CHECK(q.mem[1].friendship == 100);  // (never past 100)
+    }
+    {  // requests: rarely, normal, often
+      int nd[3] = {0, 0, 0};
+      for (int a = 0; a < 3; ++a)
+        for (int d = 0; d < 40; ++d) {
+          Village q = v; q.askPace = a; for (auto &x : q.needs) x = NpcNeed{};
+          VillageCtx cd = c; cd.day = c.day + d; q.newDay(cd);
+          for (const NpcNeed &x : q.needs) nd[a] += x.kind != kNeedNone;
+        }
+      CHECK(nd[0] < nd[1] && nd[1] < nd[2]); printf("  needs over 40 days: rarely %d, normal %d, often %d\n", nd[0], nd[1], nd[2]);
+    }
+    {  // romance: not for you (nobody courts you; villagers still do), or off (no new couples)
+      Village q = v; int y = -1, a = -1, b = -1;
+      for (int i = 0; i < 6; ++i) if (y < 0 && q.canCourtYou(c, i)) y = i;
+      for (int i = 0; i < 6; ++i) for (int j = i + 1; j < 6; ++j) if (a < 0 && q.canCourt(c, i, j)) { a = i; b = j; }
+      CHECK(y >= 0 && a >= 0);
+      q.romanceOpt = 1; CHECK(!q.canCourtYou(c, y) && q.canCourt(c, a, b));
+      q.romanceOpt = 2; CHECK(!q.canCourt(c, a, b));
+    }
+    {  // no growth: no babies; no illness: nobody falls sick, your partner neither
+      Village q = v; q.noGrowth = true; q.kidsBegun = 0; q.couples.push_back(Village::Couple{1, 3, kMarried, 0});
+      for (int d = 0; d < 30; ++d) { VillageCtx cd = c; cd.day = c.day + d; q.newDay(cd); }
+      CHECK(q.expecting.empty());
+      Village r = v; r.noIllness = true; int sick = 0;
+      for (int d = 0; d < 40; ++d) { VillageCtx cd = c; cd.day = c.day + d; r.newDay(cd); for (const NpcNeed &x : r.needs) sick += x.kind == kNeedSick; }
+      CHECK(sick == 0);
+      r.sweet = 0; r.sweetStage = kMarried; r.sweetDay = c.day - 10; r.forcePoorly = c.day + 41; VillageCtx cp = c; cp.day = c.day + 41; r.togetherNewDay(cp); CHECK(r.ailDay < 0);
+    }
+  }
   {  // growing old together (round 3, stage 5)
     printf("growing old together:\n");
     VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {62.f, 74.f, 30.f, 71.f, 35.f, 28.f}; c.seed = 43; c.day = 60; c.hour = 11.f;

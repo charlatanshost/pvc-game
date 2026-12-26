@@ -956,6 +956,15 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   still left flowers at the door. `NpcMemory` already had a `comfortDay` (heartbreak), so the
   mourning visit uses `griefDay`. Saved: `together`, `togetherm` lines. Test aids: `PVC_POORLY`,
   `PVC_LIFEASK=14`.
+- **Settings in pages (2026-12-26).** CPU-side only. Friendship pace isn't threaded through the
+  many places that raise friendship. `Village::paceTick`, called every frame, scales whatever was
+  gained since the last frame and carries the fraction. The cache isn't saved, so a load
+  resyncs it instead of reading the jump as a gain. Unit tests that call the village directly
+  never tick, so they see normal pace. The day length is recomputed at the top of each frame
+  (`PVC_DAY_MINUTES` still wins; an empty or zero value now means "use the setting", where it used
+  to mean one-minute days). The `options` save line grew from 3 numbers to 9; shorter lines still
+  load. Settings pages are a list of rows (name, choices, good side and cost of each, a setter),
+  so the next stages only add rows.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

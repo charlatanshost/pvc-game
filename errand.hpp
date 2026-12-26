@@ -1586,6 +1586,29 @@ struct Village {
   std::vector<Letter> letters;
   int mentor[kJobKinds] = {-1, -1, -1, -1, -1}, lessons[kJobKinds] = {};
   bool noDrama = false;  // ... and no drama: no rivals, no fights picked with you, no love rival, no one leaving you
+  // ... and how you like to play (settings, stage 1): how long a day lasts in real minutes (main.cpp; 10, 20, 40, 60);
+  // friendship pace (0 slow: half what you'd gain, 1 normal, 2 fast: double; Village::paceTick); how often villagers need
+  // things or come to you (0 rarely, 1 normal, 2 often); romance (0 on, 1 not for you: nobody courts you or is courted
+  // by you, 2 off: no new couples at all); no growth (no babies born in the village, no newcomers); no illness
+  int dayMinutes = 20, friendPace = 1, askPace = 1, romanceOpt = 0;
+  bool noGrowth = false, noIllness = false;
+  std::vector<int> paceSeen; std::vector<float> paceFrac;  // (paceTick: friendship as last seen, and the part of a point carried)
+  // Friendship gained since the last call, scaled by the pace (losses as they are). main.cpp calls it every frame, so every
+  // way of gaining friendship is covered without touching each one.
+  void paceTick() {
+    if (paceSeen.size() != mem.size()) { paceSeen.resize(mem.size(), 0); paceFrac.resize(mem.size(), 0.f); for (size_t i = 0; i < mem.size(); ++i) paceSeen[i] = mem[i].friendship; return; }
+    const float mul = friendPace == 0 ? 0.5f : friendPace == 2 ? 2.f : 1.f;
+    for (size_t i = 0; i < mem.size(); ++i) {
+      const int d = mem[i].friendship - paceSeen[i];
+      if (d > 0 && mul != 1.f) {
+        const float add = float(d) * mul + paceFrac[i];
+        const int a = int(std::floor(add));
+        paceFrac[i] = add - float(a);
+        mem[i].friendship = std::clamp(paceSeen[i] + a, 0, 100);
+      }
+      paceSeen[i] = mem[i].friendship;
+    }
+  }
   int loveRival = -1, loveRivalDay = -1, sweetLowDays = 0;  // the one courting your sweetheart too; days your partner's been unhappy (saved)
   std::vector<std::string> dramaNews;  // what happened overnight, for a note (main.cpp takes them)
   int gear = 0;      // kGear: what you have on that helps (main.cpp sets it each frame; not saved)
@@ -2460,7 +2483,7 @@ struct Village {
     for (int i = 0; i < n; ++i) {
       NpcNeed &d = needs[size_t(i)];
       uint32_t h = talkHash(c.seed * 0x9E3779B1u + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u);
-      if (d.kind != kNeedNone || (h & 0xffu) > 120u) continue;  // about half of them, each day
+      if (d.kind != kNeedNone || (h & 0xffu) > (askPace == 0 ? 45u : askPace == 2 ? 200u : 120u)) continue;  // about half of them, each day (fewer, or more: the option)
       if (givesErrand(i) || young(c, i) || c.spiritOf(i) >= 0) continue;  // (children, the spirits: no needs to see to)
       int kinds[kNeedKinds + 1], nk = 0;
       const bool fetch = c.poiX.size() == c.pois.size() && !c.pois.empty();
@@ -2469,7 +2492,7 @@ struct Village {
       const int m = int(nb.size());
       if (m > 1) { kinds[nk++] = kNeedGift; kinds[nk++] = kNeedBorrow; kinds[nk++] = kNeedLonely; }
       if (fetch) kinds[nk++] = kNeedLost;
-      if (fetch && sick == 0) kinds[nk++] = kNeedSick;
+      if (fetch && sick == 0 && !noIllness) kinds[nk++] = kNeedSick;
       if (!c.pois.empty()) kinds[nk++] = kNeedCurious;
       if (c.orbsLeft > 0) kinds[nk++] = kNeedOrbs;
       if (c.forage) { kinds[nk++] = kNeedGather; kinds[nk++] = kNeedGather; }  // (twice as likely: the island is full of it)
@@ -5969,6 +5992,7 @@ struct Village {
   bool canCourt(const VillageCtx &c, int a, int b) const {
     const int n = int(c.names.size());
     if (a == b || a < 0 || b < 0 || a >= n || b >= n || a == sweet || b == sweet) return false;  // (yours is taken)
+    if (romanceOpt == 2) return false;  // (no new couples: the option)
     if (c.spiritOf(a) >= 0 || c.spiritOf(b) >= 0) return false;  // (the spirits keep to themselves: only you)
     if (c.groupOf(a) != c.groupOf(b) || ageOf(c, a) < 20.f || ageOf(c, b) < 20.f || std::fabs(ageOf(c, a) - ageOf(c, b)) > 15.f) return false;
     if (partnerOf(c, a) >= 0 || partnerOf(c, b) >= 0) return false;
@@ -6084,6 +6108,7 @@ struct Village {
   }
   // Could villager i be your sweetheart? Grown, single (a partner in the city counts), of your village.
   bool canCourtYou(const VillageCtx &c, int i) const {
+    if (romanceOpt != 0) return false;  // (romance off for you: the option)
     if (i < 0 || size_t(i) >= c.names.size() || ageOf(c, i) < 20.f || partnerOf(c, i) >= 0) return false;
     if (c.groupOf(i) != (c.home ? c.homeGroup : 0)) return false;
     if (match.stage >= 1 && match.stage <= 4 && (match.a == i || match.b == i)) return false;  // (sweet on someone already)
@@ -7294,7 +7319,7 @@ struct Village {
     if (!married() || size_t(sweet) >= mem.size()) return;
     const float age = ageOf(c, sweet);
     const bool force = forcePoorly == c.day;
-    if (!force && (age < 55.f || (ailLast >= 0 && c.day - ailLast < 2 * kSeasonDays))) return;
+    if (noIllness || (!force && (age < 55.f || (ailLast >= 0 && c.day - ailLast < 2 * kSeasonDays)))) return;
     const uint32_t h = talkHash(c.seed * 0x85EBCA6Bu + uint32_t(c.day) * 977u + uint32_t(sweet));
     const float p = 0.01f + 0.002f * (age - 55.f);
     if (!force && float(h & 0xffffu) / 65536.f >= p) return;
@@ -7586,9 +7611,9 @@ struct Village {
       if (b <= a || !canExpect(c, a, b)) continue;
       if (bestA < 0) { bestA = a; bestB = b; }
       const uint32_t h = talkHash(c.seed * 0x68E31DA4u + uint32_t(c.day) * 2246822519u + uint32_t(a) * 3266489917u);
-      if (kidsBegun && (h & 0xffu) < 13u) { expecting.push_back({a, b, c.day, c.day + kExpectDays}); }  // (about 1 in 20 a day)
+      if (kidsBegun && !noGrowth && (h & 0xffu) < 13u) { expecting.push_back({a, b, c.day, c.day + kExpectDays}); }  // (about 1 in 20 a day)
     }
-    if (!kidsBegun && bestA >= 0) { expecting.push_back({bestA, bestB, c.day, c.day + 3}); kidsBegun = 1; }  // (the first couple who can: news at once)
+    if (!kidsBegun && !noGrowth && bestA >= 0) { expecting.push_back({bestA, bestB, c.day, c.day + 3}); kidsBegun = 1; }  // (the first couple who can: news at once)
   }
   // Parents' news, the first time you talk after it (in greetingLine): on the way, then born
   bool kidNews(const VillageCtx &c, int i, TalkSpecial &s) {

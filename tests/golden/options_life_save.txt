@@ -1,0 +1,17 @@
+# saved game (F5 saves, F9 loads; delete to start over)
+# test fixture (golden menu_life; shot 198_settings_life): tests/golden/options_save.txt with this game's options set
+# (options: hour-long days, fast friendships, few requests, romance not for you, no growth, no illness)
+pos -13.6 3.0 21.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 1
+view -1.2 -0.3
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1
+options 1 1 0 60 2 0 1 1 1

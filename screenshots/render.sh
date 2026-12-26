@@ -184,6 +184,7 @@ SHOTS=(
   "190_kids_tag|SAVE=tests/golden/kids_save.txt NOPAUSE=1 PVC_KIDGAME=1 PVC_DUMP_FRAMES=330"
   "191_lost_found|SAVE=tests/golden/lost_save.txt PVC_SCRAPE=1 PVC_DAY=1 PVC_DUMP_FRAMES=90"
   "192_first_meet|SAVE=tests/golden/meet_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
+  "198_settings_life|SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=2 PVC_SETROW=0 PVC_DUMP_FRAMES=60"
   "197_comfort|SAVE=tests/golden/mourning_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_APPROACH=1 PVC_LIFEASK=14 PVC_DUMP_FRAMES=230"
   "196_looking_after|SAVE=tests/golden/poorly_save.txt NOPAUSE=1 PVC_POORLY=0 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=56 PVC_DUMP_FRAMES=330"
   "195_party|SAVE=tests/golden/party_pick_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_NOINTRO=1 PVC_AUTOINVITE=1 PVC_DUMP_FRAMES=110"

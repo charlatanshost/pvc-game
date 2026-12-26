@@ -28,7 +28,10 @@ Pick a window that fits your screen (the title bar needs some room too).
   - **Render resolution:** 50%, 67% or 80% with upscaling, or 100% (no upscaling), with how many pixels it traces and how fast play just ran. Applies at once (`PVC_AUTOSCALE=n` picks the next choice on frame n).
   - **Game resolution:** 1280x720, 1600x900, 1920x1080, 2560x1440, or fit the screen (its own size). Applies the next time you start the game. A size on the command line (`./play.sh open 1600 850`) wins over it; start without one to use the setting.
   - **Display:** windowed or fullscreen, at once. Either way the picture scales to fit the window, its shape kept (black bars where the shapes differ), so you can resize the window freely. On a remote desktop the displayed frame rate drops with the window's size (FINDINGS.md "Display path").
-  - **This game's options** (kept with each save, not in settings.txt; set from the pause menu's Settings, so one game can be cozy and another not): **Wolf attacks** on or off (off: wolves never come for you), **Magic**, daily power or unlimited (unlimited: spells and enchanting need no power), and **Drama** on or off (off: no arguing or shoving, no rivals, no rival in love, and nobody leaves you for being unhappy; falling out with you, jealousy and a neglected sweetheart ending it still happen).
+  - The screen has pages: TAB (or Q and R, or a click) moves between them. **Display** holds the three above, kept for every game. The other three pages are **this game's options**, kept with each save (not in settings.txt) and set from the pause menu's Settings, so one game can be cozy and another not:
+    - **Pace:** **Day length** (10, 20, 40 minutes or an hour of play a day; `PVC_DAY_MINUTES` overrides it), **Friendship pace** (slow: half the friendship you'd gain; fast: double; losses as they are), **Villagers' requests** (rarely, normal, often: how often villagers need things and come to you).
+    - **Life:** **Romance** (on; not for me: nobody courts you and you can't court, though villagers still do and a sweetheart you have stays; off: no new couples at all), **Babies and newcomers** (off: no babies born in the village and no newcomers; your own family still can), **Illness** (off: nobody falls ill, your partner neither), **Elders** (pass on or live on) and **You age** (no, or a year a season from the age you set). The last two used to be in the customizer.
+    - **Play style:** **Wolf attacks** on or off (off: wolves never come for you), **Magic**, daily power or unlimited (unlimited: spells and enchanting need no power), and **Drama** on or off (off: no arguing or shoving, no rivals, no rival in love, and nobody leaves you for being unhappy; falling out with you, jealousy and a neglected sweetheart ending it still happen).
 - Press U to compare with native.
 - `PVC_RENDER_SCALE` overrides the setting: `0.5` is faster, `1` turns upscaling off.
 
@@ -161,7 +164,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_MOTION` | `1` | `0`: no motion vectors for characters (their history from where the body is now) |
 | `PVC_GRASSUP` | `1` | `0`: the denoiser's history test uses each grass blade's own normal (history lost on every camera move) |
 | `PVC_WINDOW` | off | test: `WxH` opens the window at another size than the game's (the picture scales to fit) |
-| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected (0 render resolution, 1 game resolution, 2 display, 3 wolf attacks, 4 magic, 5 drama); `PVC_INGAME=1` shows it as from a game (this save's options) |
+| `PVC_SETROW` | off | test: with `PVC_MENU=settings`, the row selected on the page; `PVC_SETTAB=n` picks the page (0 Display, 1 Pace, 2 Life, 3 Play style); `PVC_INGAME=1` shows it as from a game (this save's options) |
 | `PVC_RESTIR` | `0` | `1`: temporal light reuse (ReSTIR DI) on camera hits; off by default (measured little gain at night, a slight brightening) |
 | `PVC_RESTIR_M` | `10` | with `PVC_RESTIR=1`: how many frames a pixel's light reservoir can stand for |
 | `PVC_RESTIR_DEBUG` | off | test: print the reservoirs' frame counts and what they hold each frame |
@@ -231,7 +234,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_NOW` | unset | test aid: the time (Unix seconds) the save list counts "today" and "yesterday" from |
 | `PVC_SAVE` | `saves/game_<scene>.txt` | save file to use; also enables saving in test runs (`PVC_DUMP`), which otherwise never touch saves |
 | `PVC_TIME` | `9.5` | open world: starting hour (0–24) |
-| `PVC_DAY_MINUTES` | `20` | real minutes per game day (the golden tests and screenshots use 12, the old length) |
+| `PVC_DAY_MINUTES` | the Day length setting (20) | real minutes per game day, over the setting (the golden tests and screenshots use 12, the old length; empty or 0: the setting) |
 | `PVC_GRASS` | `40` | open world: grass radius around the camera in meters (`0` = no grass) |
 | `PVC_CLOUDS` | (fair) | open world: fixed cloud cover 0–1 (`0` = clear, above `0.85` = rain) |
 | `PVC_POST` | `1` | `0` starts with bloom, auto exposure and grading off (X toggles) |
@@ -1705,10 +1708,7 @@ may court again in time. If your partner passes on, the village comforts you.
   A year on to the day, those who knew them put flowers on the stone and say so. The book
   keeps them as your late partner, with how long you were married.
 
-Two options for this are in the customizer's BODY tab (TAB), under AGE. YOU AGE: NO (the
-default) keeps you the age you are. YES makes you a year older each season, from the age you set
-there (up to 90; you don't pass on). ELDERS: PASS ON (the default) or LIVE ON, so nobody passes
-on from then. Both are saved with the game.
+Two options for this are in Settings, on the Life page: YOU AGE: NO (the default) keeps you the age you are; YES makes you a year older each season, from the age you set in the customizer (up to 90; you don't pass on). ELDERS: PASS ON (the default) or LIVE ON, so nobody passes on from then. Both are saved with the game.
 
 Some afternoons a friend calls on you: they wait on your porch, and when you say hello
 they give you a housewarming present. If you've made a chair, once you've finished talking

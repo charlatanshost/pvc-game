@@ -290,6 +290,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/196_looking_after.png"><img src="screenshots/thumbs/196_looking_after.jpg" alt="Looking after a poorly partner"></a><br>Looking after them</td>
 <td><a href="screenshots/life_sim/197_comfort.png"><img src="screenshots/thumbs/197_comfort.jpg" alt="A friend comes to comfort you"></a><br>Comfort</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/198_settings_life.png"><img src="screenshots/thumbs/198_settings_life.jpg" alt="The Life page of the settings"></a><br>This game's options</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

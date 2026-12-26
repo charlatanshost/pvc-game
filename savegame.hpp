@@ -103,7 +103,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);
-  if (v.noWolves || v.freeMagic || v.noDrama) fprintf(f, "options %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama));
+  if (v.noWolves || v.freeMagic || v.noDrama || v.dayMinutes != 20 || v.friendPace != 1 || v.askPace != 1 || v.romanceOpt || v.noGrowth || v.noIllness)
+    fprintf(f, "options %d %d %d %d %d %d %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama), v.dayMinutes, v.friendPace, v.askPace, v.romanceOpt, int(v.noGrowth), int(v.noIllness));
   for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);
   if (v.chemSeed) fprintf(f, "chemseed %u\n", v.chemSeed);  // your chemistry with everyone (drawn at a new game)
   for (size_t g = 0; g < v.rep.size(); ++g) {  // what's said of you in village g (kRep)
@@ -659,7 +660,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
       if (sscanf(v, "%d %d %d", &k, &t, &n) >= 2 && k >= 0 && k < kSpirits) { d.village.spiritTrust[k] = std::clamp(t, 0, kSpiritMax); d.village.spiritNight[k] = n; }
     }
     else if (!strcmp(key, "spells")) sscanf(v, "%d %d %d", &d.village.power, &d.village.powerDay, &d.village.casts);
-    else if (!strcmp(key, "options")) { int a = 0, b = 0, cc = 0; sscanf(v, "%d %d %d", &a, &b, &cc); d.village.noWolves = a; d.village.freeMagic = b; d.village.noDrama = cc; }
+    else if (!strcmp(key, "options")) {
+      int a = 0, b = 0, cc = 0, dm = 20, fp = 1, ap = 1, ro = 0, ng = 0, ni = 0;
+      sscanf(v, "%d %d %d %d %d %d %d %d %d", &a, &b, &cc, &dm, &fp, &ap, &ro, &ng, &ni);
+      Village &vg = d.village;
+      vg.noWolves = a; vg.freeMagic = b; vg.noDrama = cc;
+      vg.dayMinutes = dm == 10 || dm == 40 || dm == 60 ? dm : 20; vg.friendPace = std::clamp(fp, 0, 2); vg.askPace = std::clamp(ap, 0, 2);
+      vg.romanceOpt = std::clamp(ro, 0, 2); vg.noGrowth = ng != 0; vg.noIllness = ni != 0;
+    }
     else if (!strcmp(key, "rival")) {
       int i = -1, k = 0, rd = -1;
       if (sscanf(v, "%d %d %d", &i, &k, &rd) >= 2 && i >= 0 && i < 256) { if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1); d.village.mem[size_t(i)].rival = std::clamp(k, 0, 2); d.village.mem[size_t(i)].rivalDay = rd; }
