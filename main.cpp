@@ -1600,6 +1600,7 @@ int main(int argc, char **argv) {
   float previewSpin = 0.f, custCamYaw = 0.f;
   int custTab = kTabBody;   // open customizer tab
   float custZoom = 0.f;     // 0 whole body .. 1 face close-up (FACE and HAIR tabs)
+  bool modelBody = getenv("PVC_CHAR") || !settings.character.empty();  // a rigged model is your body (no face close-up: its head is its own)
   std::string custStatus = "TAB OR DONE: BACK TO THE GAME";
   std::string charPath = getenv("PVC_CHARACTER") ? getenv("PVC_CHARACTER") : "saves/character.txt";  // also where SAVE writes (a save of the game menu's: its own)
   // The player character: K randomizes it, V switches first/third person.
@@ -1730,7 +1731,7 @@ int main(int argc, char **argv) {
   }
   if (const char *t = getenv("PVC_CUSTOMIZE_TAB")) {  // 0 body, 1 face, 2 hair, 3 clothes (test views)
     custTab = std::min(std::max(atoi(t), 0), kNumTabs - 1);
-    custZoom = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
+    custZoom = !modelBody && (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
   }
   if (const char *sp = getenv("PVC_SPIN")) previewSpin = float(atof(sp));  // test views: the character screen's figure turned (radians)
   if (game && getenv("PVC_CUSTOMIZE")) { customizing = true; wardrobeOpen = getenv("PVC_WARDROBE") != nullptr; custCamYaw = cam.yaw;
@@ -5611,7 +5612,7 @@ int main(int argc, char **argv) {
       if (customizing) {
         // studio framing: the character faces the camera, standing to the right of the panel
         charAnim.yaw = custCamYaw + 3.14159265f + previewSpin;
-        float want = (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
+        float want = !modelBody && (customizerFaceTab(custTab) || (custTab == kTabShape && !charParams.shape[kSBody] && !charParams.wear[kWWings] && !charParams.wear[kWTail])) ? 1.f : 0.f;
         custZoom += (want - custZoom) * std::fmin(1.f, dt * 5.f);
         if (std::fabs(want - custZoom) < 0.002f) custZoom = want;
         float z = custZoom * custZoom * (3.f - 2.f * custZoom);
@@ -5745,8 +5746,17 @@ int main(int argc, char **argv) {
         if (!hsys.loadError.empty()) { say("Couldn't load " + hsys.loadError + "."); hsys.loadError.clear(); }
         {
           const std::string want = hsys.on() && !(swapNpc >= 0 && !customizing) ? (getenv("PVC_CHAR") ? getenv("PVC_CHAR") : settings.character) : std::string();
+          static V3 gchTint[CharacterParams::kTints];
+          const bool tintNew = memcmp(gchTint, charParams.modelTint, sizeof gchTint) != 0;
+          if (gch && want == gchPath && tintNew && std::fabs(charParams.height - gchH) <= 1e-4f) {  // recoloured on the character screen
+            memcpy(gchTint, charParams.modelTint, sizeof gchTint);
+            hsys.finishJob(); q.wait();
+            hsys.playerView = hsys.player->upload(gltfPainted(*gch, hsys.assets->mats.set, gchTint, CharacterParams::kTints), hsys.assets->mats.set, *hsys.shared);
+            hsys.refreshMaterials();
+          }
           if (want != gchPath || (gch && std::fabs(charParams.height - gchH) > 1e-4f)) {
             gchPath = want; gchH = charParams.height; gch = nullptr; hHave = false;  // (MakeHuman again: rebuilt)
+            memcpy(gchTint, charParams.modelTint, sizeof gchTint);
             if (!want.empty()) {
               hsys.finishJob();  // (a villager's build shares the materials)
               const auto t0 = std::chrono::steady_clock::now();
@@ -5756,19 +5766,20 @@ int main(int argc, char **argv) {
               if (gm) {
                 gch = gm;
                 q.wait();
-                hsys.playerView = hsys.player->upload(gch->mesh, hsys.assets->mats.set, *hsys.shared);
+                hsys.playerView = hsys.player->upload(gltfPainted(*gch, hsys.assets->mats.set, gchTint, CharacterParams::kTints), hsys.assets->mats.set, *hsys.shared);
                 hsys.refreshMaterials();
                 if (getenv("PVC_PROFILE")) printf("Character %s: your body, ready in %.0f ms\n", want.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
               }
             }
           }
         }
+        modelBody = gch != nullptr;
         if (gch) {  // posed from its own clips by how you move (skinned on the GPU, the BVH refitted)
           humanDrawn = true;
           hsys.playerView.props = humanProps; hsys.playerView.who = 0;
           if (!gchMNow) gchM = gch->animate(0.f, GltfMove{});  // (just loaded: standing)
           hsys.player->keepPrev();
-          hsys.player->pose(gchM, {});
+          hsys.player->pose(gchM, humanUnitWeights(poseRing[slot].rig));  // (its shape keys, if any, by the face's expression)
         } else if (hsys.on() && (!hHave || memcmp(&hLast, &hLook, sizeof hLook))) {
           memcpy(&hLast, &hLook, sizeof hLook); hHave = true;
           hsys.finishJob();  // (a villager's build shares the materials)
@@ -9294,7 +9305,7 @@ int main(int argc, char **argv) {
             HumanSys::Npc &e = *posed[s];
             if (e.g) {  // a glTF character: its clips by what they're doing; what they hold to its hands (next bake)
               const float gdt = e.play.lastT < 0.0 ? 0.f : float(std::fmax(double(tAnim) - e.play.lastT, 0.0)); e.play.lastT = tAnim;
-              M[j] = e.g->animate(e.play, std::fmin(gdt, 0.5f), gltfMoveOf(crowd->anim(posedI[s]))); W[j].clear();
+              M[j] = e.g->animate(e.play, std::fmin(gdt, 0.5f), gltfMoveOf(crowd->anim(posedI[s]))); W[j] = humanUnitWeights(crowd->pose(posedI[s]).rig);
               V3 hd[2];
               if (e.g->hands(M[j], hd)) crowd->setHands(posedI[s], hd); else crowd->clearHands(posedI[s]);
               return;
@@ -9752,7 +9763,34 @@ int main(int argc, char **argv) {
         wv.sewWhat = "SEW: HERBS (STRAW: FLOWERS)";
         int youAge = village.youGrow, elders = village.passingOn;  // growing old: the game's options
         wv.youAge = nullptr; wv.elders = nullptr;  // (now in Settings, the Life page)
+        static std::vector<std::string> bodyFiles, bodyNames; static double bodyScan = -1e9;  // your body: MakeHuman or a rigged model
+        {
+          const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+          if (now - bodyScan > 2.0) {  // (a file dropped in: seen in a moment)
+            bodyScan = now; bodyFiles = characterFiles();
+            bodyNames = {"Your own (MakeHuman)"};
+            for (const std::string &f : bodyFiles) bodyNames.push_back(characterName(f));
+          }
+          wv.bodies = hsys.on() && !getenv("PVC_CHAR") && !bodyFiles.empty() ? &bodyNames : nullptr;
+          wv.body = 0;
+          for (size_t i = 0; i < bodyFiles.size(); ++i) if (bodyFiles[i] == settings.character) wv.body = int(i) + 1;
+          if (getenv("PVC_CHAR") && hsys.on()) wv.body = 1;  // (a test's model: its paints shown)
+          wv.paints.clear();
+          const std::string cur = getenv("PVC_CHAR") ? getenv("PVC_CHAR") : settings.character;
+          if (auto it = hsys.models.find(cur); !cur.empty() && it != hsys.models.end() && it->second->error.empty())
+            for (const auto &pt : it->second->paints) {
+              std::string nm = pt.name.substr(0, 12);
+              for (char &ch : nm) ch = ch == '_' ? ' ' : char(std::toupper((unsigned char)ch));
+              wv.paints.push_back(nm);
+            }
+        }
         CustomizerResult cr = customizerPanel(ui, charParams, custStatus.c_str(), custTab, &wv);
+        if (cr.body >= 0 && size_t(cr.body) <= bodyFiles.size()) {
+          settings.character = cr.body > 0 ? bodyFiles[size_t(cr.body - 1)] : std::string();
+          saveSettings(settingsPath, settings);
+          custStatus = cr.body > 0 ? bodyNames[size_t(cr.body)] : "YOUR OWN BODY";
+          for (char &ch : custStatus) ch = char(std::toupper((unsigned char)ch));
+        }
         if ((youAge != 0) != village.youGrow) { village.youGrow = youAge != 0; village.youAge0 = charParams.age; village.youFrom = day; }
         else if (village.youGrow) village.youAge0 = charParams.age - float((day - village.youFrom) / kSeasonDays);  // (the slider moved: from there)
         if ((elders != 0) != village.passingOn) { village.passingOn = elders != 0; say(village.passingOn ? "ELDERS WILL PASS ON IN TIME" : "ELDERS WILL LIVE ON", 3.f); }

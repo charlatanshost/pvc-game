@@ -3,6 +3,7 @@
 #pragma once
 #include "character.hpp"
 #include "ui.hpp"
+#include <cctype>
 
 // What the wardrobe tab does in the game (main.cpp fills it from errand.hpp Village): the CLOTHES tab
 // shows the clothes you own instead of every style; at your wardrobe at home (canChange) a click
@@ -18,11 +19,15 @@ struct WardrobeView {
   const char *sewWhat = "";                         // what sewing takes, said (when no dye is hovered)
   int slot = 0;                                     // the slot DYE and SEW work on (kept by the caller)
   int *youAge = nullptr, *elders = nullptr;         // growing old (game options; null: not shown): you age, the old pass on
+  const std::vector<std::string> *bodies = nullptr; // the bodies to choose from, by name ([0] your own, MakeHuman; null: no row)
+  int body = 0;                                     // the one you have
+  std::vector<std::string> paints;                  // a rigged model's paints (its biggest materials; empty: MakeHuman)
 };
 struct CustomizerResult {
   bool randomize = false, save = false, done = false;
   int wearSlot = -1, wearItem = -1;  // wear item (an index into WardrobeView::items; -1: none, bare feet or no hat)
   int dye = -1, sewStyle = -1;       // dye what's worn in WardrobeView::slot; sew that style for it
+  int body = -1;                     // a body chosen (an index into WardrobeView::bodies)
 };
 
 // Palettes (linear colors).
@@ -140,7 +145,39 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
     }
     if (tab == kTabBody) {
       row = 12 * u;  // (a long tab: a little tighter)
-      {  // quick picks: a body type sets the shape sliders below
+      const bool model = wd && wd->body > 0;  // a rigged model as your body: its own shape
+      if (wd && wd->bodies && wd->bodies->size() > 1) {  // < body > : yours (MakeHuman) or a model from the characters folder
+        const int n = int(wd->bodies->size()), bw = 11 * u, gap = 2 * u, nw = ctrlW - 2 * (bw + gap);
+        ui.label(x0 + 6 * u, y + 3 * u, "BODY");
+        if (ui.button(1500, ctrlX, y + u, bw, 10 * u, "<")) r.body = (wd->body + n - 1) % n;
+        std::string lb = (*wd->bodies)[size_t(std::min(std::max(wd->body, 0), n - 1))];
+        for (char &ch : lb) ch = char(std::toupper((unsigned char)ch));
+        while (lb.size() > 1 && UiList::textWidth(lb.c_str(), u) > nw - 4 * u) lb.pop_back();
+        if (ui.button(1501, ctrlX + bw + gap, y + u, nw, 10 * u, lb.c_str(), wd->body > 0)) r.body = 0;
+        if (ui.button(1502, ctrlX + bw + gap + nw + gap, y + u, bw, 10 * u, ">")) r.body = (wd->body + 1) % n;
+        y += row;
+      }
+      if (model) {  // its paints: each a row of colors (the one chosen again: as made)
+        for (size_t k = 0; k < wd->paints.size() && k < size_t(CharacterParams::kTints); ++k) {
+          ui.label(x0 + 6 * u, y + 3 * u, wd->paints[k].c_str());  // (the caller's, kept: labels are drawn later)
+          V3 &t = c.modelTint[k];
+          const int sz = 9 * u, sg = (ctrlW - 10 * sz) / 9;
+          for (int j = 0; j < 10; ++j) {
+            const bool on = t.x >= 0.f && sameColor(t, kClothColors[j]);
+            if (ui.swatch(1510 + 10 * int(k) + j, ctrlX + j * (sz + sg), y + 2 * u, sz, packRGB(kClothColors[j]), on)) t = on ? V3{-1, -1, -1} : kClothColors[j];
+          }
+          y += row;
+        }
+        if (!wd->paints.empty()) {
+          bool any = false;
+          for (const V3 &t : c.modelTint) any |= t.x >= 0.f;
+          if (ui.button(1560, ctrlX, y + u, ctrlW, 10 * u, "AS MADE", !any) && any) for (V3 &t : c.modelTint) t = V3{-1, -1, -1};
+          y += row;
+        }
+        ui.label(x0 + 6 * u, y + 2 * u, "THE OTHER TABS: YOUR MAKEHUMAN BODY", 0x9fc4ff);
+        y += row - 2 * u;
+      }
+      if (!model) {  // quick picks: a body type sets the shape sliders below
         const int bt = bodyTypeOf(c), gap = 2 * u, bw = (ctrlW - 2 * gap) / 3;  // (three a row: the names are long)
         ui.label(x0 + 6 * u, y + 3 * u, "TYPE");
         for (int k = 0; k < kNumBodyTypes; ++k) {
@@ -154,9 +191,11 @@ inline CustomizerResult customizerPanel(UiBuilder &ui, CharacterParams &c, const
       if (wd && wd->youAge) { static const char *kNoYes[2] = {"NO", "YES"}; choiceRow(170, "YOU AGE", kNoYes, 2, *wd->youAge); }
       if (wd && wd->elders) { static const char *kElders[2] = {"LIVE ON", "PASS ON"}; choiceRow(175, "ELDERS", kElders, 2, *wd->elders); }
       sliderRow(1, "HEIGHT", c.height, 1.3f, 2.15f);
-      sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
-      sliderRow(19, "WEIGHT", c.weight, 0.f, 1.f);
-      sliderRow(22, "MUSCLE", c.muscle, 0.f, 1.f);
+      if (!model) {
+        sliderRow(2, "BUILD", c.build, 0.75f, 1.35f);
+        sliderRow(19, "WEIGHT", c.weight, 0.f, 1.f);
+        sliderRow(22, "MUSCLE", c.muscle, 0.f, 1.f);
+      }
     } else if (tab == kTabFigure) {  // the torso: shoulders, chest or bust, back, waist and belly
       row = 12 * u;
       sliderRow(3, "SHOULDER", c.shoulders, 0.65f, 1.38f);

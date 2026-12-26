@@ -211,6 +211,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 201_settings_interface.png | Settings, the Interface page (for every game): text size, message time, key hints, a minimal HUD, the talking villagers' model on or off, autosave |
 | 202_gltf_characters.png | Rigged glTF characters as your body (assets/characters, both CC0): the KayKit Knight standing and walking, the Quaternius robot walking and waving, each from its own clips |
 | 203_gltf_villagers.png | Villagers as glTF characters (Settings, Interface, Villagers' bodies: All): the market's keepers and shoppers knights and robots, each playing its own clips |
+| 204_gltf_paints.png | A glTF model on the character screen (Body row: RobotExpressive): its three materials recoloured from the palette, saved with the character |
 | 199_settings_challenge.png | Settings, the Challenge page: things wear out, food spoils, friends drift, winter wolves (creative mode and the orb hunt are on Play style) |
 | 197_comfort.png | Growing old together: a friend comes with soup after your partner has passed on |
 | 196_looking_after.png | Growing old together: looking after your poorly partner |

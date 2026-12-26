@@ -1058,6 +1058,18 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **glTF stage 3: faces, the Body row, paints (2026-12-26).** Host-side; no render cost.
+  - Shape keys reuse the MakeHuman face path: each key named for an expression is stored as one of the
+    18 face units' vertex moves (`faceVerts`/`faceD`), so the GPU blends them with the weights the
+    expressions already make (`humanUnitWeights`). Both-sided keys (`Smile`) go to the left unit only,
+    or they'd count twice. The robot's three primitives each carry the same three keys: named once.
+  - Recolouring is per material, not per vertex: a copy of the material with the tint as its base color
+    (times the texture), and the body's triangles remapped and uploaded again (once per change, as the
+    MakeHuman body does on a slider). The copies are cached by (material, color), so picking colors
+    back and forth doesn't grow the material set.
+  - **Freed names.** The paints were picked after `cgltf_free`, and the material names read from
+    freed memory (garbage, or empty and so `Colour 1`): copied while the file is open. And a label must
+    point at text that lives until the panel is drawn (the caller's strings, not a loop's local).
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

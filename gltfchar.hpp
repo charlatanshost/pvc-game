@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
+#include <algorithm>
 #include <dirent.h>
 #include <unordered_map>
 #include <string>
@@ -89,6 +91,12 @@ struct GltfChar {
   float turn = 0.f;          // radians about up, if the model doesn't face +z
   std::string path, error;
   GltfPlay play;             // the player's (tests: the model's own)
+  std::vector<std::string> morphs;  // the shape keys the face uses, and as which unit
+  // Paints: the model's biggest materials (most triangles, up to 4), which the character screen can recolour
+  struct Paint { int mat; std::string name; };
+  std::vector<Paint> paints;
+  std::unordered_map<int, int> tintSrc;   // a vertex-color copy -> the material it's of
+  std::map<uint64_t, int> painted;        // (material, color) -> its recoloured copy (kept: picked again, the same)
   GltfChar() { for (int &c : clipOf) c = -1; }
 
   size_t bones() const { return boneNode.size(); }
@@ -243,7 +251,9 @@ struct GltfChar {
       o += kGActName[a];
       if (clipOf[a] >= 0) o += " " + clips[size_t(clipOf[a])].name;
     }
-    return (have.empty() ? std::string("no clips (its rest pose)") : have) + (none.empty() ? "" : "; none for " + none);
+    std::string faces;
+    for (const std::string &m : morphs) faces += (faces.empty() ? "" : ", ") + m;
+    return (have.empty() ? std::string("no clips (its rest pose)") : have) + (none.empty() ? "" : "; none for " + none) + "; face: " + (faces.empty() ? "no shape keys it can use" : faces);
   }
   // Short, for a line on screen: "Clips for 10 of 15 actions; none for wave, dance, yes, no, talk"
   std::string summary() const {
@@ -349,6 +359,34 @@ inline void gltfFindHands(GltfChar &g) {
 
 // Load a character. ms: the materials and textures every body shares (this one's appended).
 // targetH: the height to scale to (m), unless the side file sets one.
+// A bone's name, for matching across files: after any "prefix:" or "prefix|" (mixamorig:Hips), letters and digits only, lower case
+inline std::string gltfBoneKey(const std::string &name) {
+  const size_t c = name.find_last_of(":|");
+  std::string k;
+  for (char ch : name.substr(c == std::string::npos ? 0 : c + 1)) if (std::isalnum((unsigned char)ch)) k += char(std::tolower((unsigned char)ch));
+  return k;
+}
+// A shape key (morph target) as one of the face units the expressions drive (human.hpp kHumanUnits:
+// ARKit-style): its own name if it is one (mouthSmileLeft, jawOpen, eyeBlinkRight), else a common name
+// (Smile, Joy, A, Blink, Angry, Surprised, Sad, VRM's Fcl_ prefixes too). A key for both sides goes to the
+// left unit only (the expressions move both alike: the two would double it). -1: none.
+inline int gltfMorphUnit(const std::string &name) {
+  std::string k = gltfBoneKey(name);
+  for (const char *pre : {"fclall", "fcleye", "fclmth", "fclbrw", "blendshape1", "blendshape", "vrcv"})  // (VRoid's Fcl_ALL_Joy, VRChat visemes' vrc.v_aa)
+    if (k.compare(0, strlen(pre), pre) == 0 && k.size() > strlen(pre)) { k = k.substr(strlen(pre)); break; }
+  for (int u = 0; u < kHumanUnitN; ++u) if (k == gltfBoneKey(kHumanUnits[u])) return u;
+  auto is = [&](std::initializer_list<const char *> ws) { for (const char *w : ws) if (k == w) return true; return false; };
+  auto side = [&](int left) { const bool r = k.size() > 1 && (k.back() == 'r' || k.find("right") != std::string::npos); return left + (r ? 1 : 0); };
+  if (is({"smile", "joy", "happy", "fun", "smileleft", "smilel", "smileright", "smiler"})) return side(0);
+  if (is({"frown", "sad", "sorrow", "frownleft", "frownl", "frownright", "frownr"})) return side(4);
+  if (is({"a", "aa", "ah", "mouthopen", "open", "jaw", "jawdown"})) return 6;
+  if (is({"surprised", "surprise", "wide", "eyeswide", "eyewide", "shock"})) return 7;
+  if (is({"angry", "anger", "mad", "browdown", "browsdown"})) return 14;
+  if (is({"worried", "browup", "browsup", "browinnerup"})) return 11;
+  if (is({"blink", "eyesclosed", "eyeclose", "close", "closed", "blinkleft", "blinkl", "blinkright", "blinkr"})) return k == "blinkright" || k == "blinkr" ? 17 : 16;
+  return -1;
+}
+
 // The node tree: names, parents, rest transforms
 inline void gltfReadNodes(const cgltf_data *data, std::vector<GltfChar::Node> &nodes) {
   const size_t nN = data->nodes_count;
@@ -402,13 +440,6 @@ inline void gltfReadClips(const cgltf_data *data, std::vector<GltfChar::Clip> &c
   }
 }
 
-// A bone's name, for matching across files: after any "prefix:" or "prefix|" (mixamorig:Hips), letters and digits only, lower case
-inline std::string gltfBoneKey(const std::string &name) {
-  const size_t c = name.find_last_of(":|");
-  std::string k;
-  for (char ch : name.substr(c == std::string::npos ? 0 : c + 1)) if (std::isalnum((unsigned char)ch)) k += char(std::tolower((unsigned char)ch));
-  return k;
-}
 inline void gQuatMul(const float *a, const float *b, float *o) {  // a * b (x, y, z, w)
   o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
   o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
@@ -569,8 +600,10 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
   }
   auto texOf = [&](const cgltf_texture_view &tv) { return tv.texture && tv.texture->image ? imageTex[size_t(tv.texture->image - data->images)] : -1; };
   const int mat0 = int(ms.mats.size());
+  std::vector<std::string> matNames;  // (for the paints: kept, the file's data goes before they're picked)
   for (size_t i = 0; i < data->materials_count; ++i) {
     const cgltf_material &gm = data->materials[i]; Material m; m.roughness = 0.6f;
+    matNames.push_back(gm.name ? gm.name : "");
     if (gm.has_pbr_metallic_roughness) {
       const auto &p = gm.pbr_metallic_roughness;
       m.baseColor = {p.base_color_factor[0], p.base_color_factor[1], p.base_color_factor[2]}; m.alpha = p.base_color_factor[3];
@@ -589,6 +622,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
   std::vector<std::array<uint32_t, 3>> tv; std::vector<int> tmat; std::vector<float> tuv;
   std::vector<HumanSkinVert> sv;
   std::unordered_map<int, int> tinted;  // (material, color) -> its tinted copy
+  std::vector<std::unordered_map<uint32_t, V3>> morph(kHumanUnitN);  // each face unit's moves (vertex -> delta, the model's units)
   for (size_t ni = 0; ni < nN; ++ni) {
     const cgltf_node &node = data->nodes[ni];
     if (!node.mesh) continue;
@@ -638,6 +672,21 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
         for (int k = 0; k < 4; ++k) s.w[k] = w[k];
         sv.push_back(s);
       }
+      for (size_t t = 0; t < pr.targets_count; ++t) {  // shape keys the face units can use (gltfMorphUnit)
+        const char *tn = t < node.mesh->target_names_count ? node.mesh->target_names[t] : nullptr;
+        const int u = tn ? gltfMorphUnit(tn) : -1;
+        if (u < 0) continue;
+        const std::string label = std::string(tn) + " (" + kHumanUnits[u] + ")";
+        if (std::find(g.morphs.begin(), g.morphs.end(), label) == g.morphs.end()) g.morphs.push_back(label);  // (once, though each piece of the mesh has it)
+        for (size_t a = 0; a < pr.targets[t].attributes_count; ++a) {
+          const cgltf_attribute &at = pr.targets[t].attributes[a];
+          if (at.type != cgltf_attribute_type_position) continue;
+          for (size_t v = 0; v < nv && v < at.data->count; ++v) {
+            float f[3]; cgltf_accessor_read_float(at.data, v, f, 3);
+            if (f[0] != 0.f || f[1] != 0.f || f[2] != 0.f) { V3 &d = morph[size_t(u)][base + uint32_t(v)]; d = d + V3{f[0], f[1], f[2]}; }
+          }
+        }
+      }
       const size_t ni2 = pr.indices ? pr.indices->count : nv;
       const int mat = pr.material ? mat0 + int(pr.material - data->materials) : matPlain;
       for (size_t k = 0; k + 2 < ni2; k += 3) {
@@ -655,6 +704,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
               Material m = ms.mats[size_t(mat)];
               m.baseColor = {m.baseColor.x * float(qr) / 31.f, m.baseColor.y * float(qg) / 31.f, m.baseColor.z * float(qb) / 31.f};
               ms.mats.push_back(m); it = tinted.emplace(key, int(ms.mats.size()) - 1).first;
+              g.tintSrc[it->second] = mat;
             }
             tm = it->second;
           }
@@ -674,9 +724,29 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
   for (HumanSkinVert &s : sv) { const float l = dot(s.n, s.n); s.n = l > 1e-20f ? s.n * (1.f / std::sqrt(l)) : V3{0, 1, 0}; }
   if (tv.empty()) { g.error = "no triangles (every mesh hidden?)"; return false; }
   HumanMesh &m = g.mesh;
+  {  // the face units: every vertex any moves, then each unit's moves of those ([unit][vertex], as human.hpp's)
+    std::vector<char> on(sv.size(), 0);
+    for (const auto &mu : morph) for (const auto &[v, d] : mu) on[v] = 1;
+    for (uint32_t v = 0; v < uint32_t(sv.size()); ++v) if (on[v]) m.faceVerts.push_back(v);
+    for (int u = 0; u < kHumanUnitN; ++u)
+      for (uint32_t v : m.faceVerts) { auto it = morph[size_t(u)].find(v); m.faceD.push_back(it == morph[size_t(u)].end() ? V3{0, 0, 0} : it->second); }
+  }
   m.sv = std::move(sv); m.tv = std::move(tv);
   m.tris.resize(m.tv.size());
   for (size_t k = 0; k < m.tris.size(); ++k) { for (int c = 0; c < 6; ++c) m.tris[k].uv[c] = tuv[6 * k + size_t(c)]; m.tris[k].mat = tmat[k]; }
+  {  // the paints: materials by how much of the body they cover
+    std::unordered_map<int, size_t> n;
+    for (const Tri &t : m.tris) { auto it = g.tintSrc.find(t.mat); ++n[it != g.tintSrc.end() ? it->second : t.mat]; }
+    std::vector<std::pair<size_t, int>> by;
+    for (auto &[mt, c] : n) if (c * 50 >= m.tris.size()) by.push_back({c, mt});  // (2% or more of it)
+    std::sort(by.begin(), by.end(), [](auto &x, auto &y) { return x.first != y.first ? x.first > y.first : x.second < y.second; });
+    for (size_t k = 0; k < by.size() && k < 4; ++k) {
+      const int mt = by[k].second, gi = mt - mat0;
+      std::string nm = gi >= 0 && size_t(gi) < matNames.size() ? matNames[size_t(gi)] : "";
+      if (nm.empty()) nm = "Colour " + std::to_string(k + 1);
+      g.paints.push_back({mt, nm});
+    }
+  }
   g.fit(targetH);
   if (!handNames.empty()) {  // "hands A B": these two (sides found by where they stand)
     const size_t sp = handNames.find(' ');
@@ -692,4 +762,34 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
     } else fprintf(stderr, "%s: no nodes \"%s\" for the hands\n", side.c_str(), handNames.c_str());
   } else gltfFindHands(g);
   return true;
+}
+
+// The body's mesh recoloured: tint[k] (x < 0: as made) for paints[k], a material copy each (its texture times the color;
+// a vertex-color copy keeps its shading, times the color too). ms gains the copies (the first time each is asked for).
+inline HumanMesh gltfPainted(GltfChar &g, MaterialSet &ms, const V3 *tint, int n) {
+  HumanMesh out = g.mesh;
+  bool any = false;
+  for (int k = 0; k < n && size_t(k) < g.paints.size(); ++k) any |= tint[k].x >= 0.f;
+  if (!any) return out;
+  auto q = [](float v) { return uint64_t(std::lround(std::fmin(std::fmax(v, 0.f), 1.f) * 255.f)); };
+  for (Tri &t : out.tris) {
+    auto it = g.tintSrc.find(t.mat);
+    const int src = it != g.tintSrc.end() ? it->second : t.mat;
+    int k = -1;
+    for (int j = 0; j < n && size_t(j) < g.paints.size(); ++j) if (g.paints[size_t(j)].mat == src && tint[j].x >= 0.f) k = j;
+    if (k < 0) continue;
+    const V3 c = tint[k];
+    const uint64_t key = (uint64_t(uint32_t(t.mat)) << 24) | (q(c.x) << 16) | (q(c.y) << 8) | q(c.z);
+    auto pi = g.painted.find(key);
+    if (pi == g.painted.end()) {
+      Material m = ms.mats[size_t(t.mat)];
+      const V3 o = ms.mats[size_t(src)].baseColor;  // (a vertex-color copy: its shade of the base, kept)
+      auto r = [](float a, float b) { return b > 1e-3f ? std::fmin(a / b, 1.f) : 1.f; };
+      const V3 shade = t.mat == src ? V3{1, 1, 1} : V3{r(m.baseColor.x, o.x), r(m.baseColor.y, o.y), r(m.baseColor.z, o.z)};
+      m.baseColor = {c.x * shade.x, c.y * shade.y, c.z * shade.z};
+      ms.mats.push_back(m); pi = g.painted.emplace(key, int(ms.mats.size()) - 1).first;
+    }
+    t.mat = pi->second;
+  }
+  return out;
 }

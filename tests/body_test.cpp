@@ -7,6 +7,9 @@
 #include "../wardrobe.hpp"
 #include <cstdio>
 #include <cstring>
+#include <cmath>
+#include <unistd.h>
+#include <cstdlib>
 
 struct Slider { const char *name; float CharacterParams::*p; float lo, hi; };
 static const Slider kSliders[] = {
@@ -77,6 +80,17 @@ int main(int argc, char **argv) {
       }
     printf("%d items fitted, %d not on the body\n", n, bad);
     fails += bad;
+  }
+  {  // a model's paints, saved with the character: set ones kept, the rest as made
+    CharacterParams c; c.modelTint[1] = V3{0.75f, 0.12f, 0.10f};
+    char path[] = "/tmp/body_tintXXXXXX"; const int fd = mkstemp(path); if (fd >= 0) close(fd);
+    CharacterParams d;
+    const bool ok = saveCharacter(c, path) && loadCharacter(d, path);
+    unlink(path);
+    const bool same = ok && d.modelTint[0].x < 0.f && std::fabs(d.modelTint[1].x - 0.75f) < 1e-3f && std::fabs(d.modelTint[1].z - 0.10f) < 1e-3f && d.modelTint[3].x < 0.f;
+    CharacterParams e; setCharacterKey(e, "tint4 0.1 0.2 0.3");
+    if (!same || std::fabs(e.modelTint[3].y - 0.2f) > 1e-4f) { printf("FAIL: paints saved %d, read %.2f %.2f\n", ok, d.modelTint[1].x, e.modelTint[3].y); ++fails; }
+    else printf("paints saved and read\n");
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

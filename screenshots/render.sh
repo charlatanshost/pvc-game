@@ -186,6 +186,7 @@ SHOTS=(
   "192_first_meet|SAVE=tests/golden/meet_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
   "198_settings_life|SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=0 PVC_DUMP_FRAMES=60"
   "200_settings_controls|SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/controls_settings.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=1 PVC_SETROW=4 PVC_DUMP_FRAMES=60"
+  "204_gltf_paints|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_SETTINGS=tests/golden/robot_settings.txt PVC_CHARSET=tint1:0.90:0.78:0.15,tint2:0.15:0.35:0.75,tint3:0.85:0.85:0.85 PVC_SPIN=0.4 PVC_EXPR=1,0,0"
   "201_settings_interface|SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/interface_settings.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=2 PVC_SETROW=5 PVC_DUMP_FRAMES=60"
   "199_settings_challenge|SAVE=tests/golden/options_play_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=6 PVC_SETROW=0 PVC_DUMP_FRAMES=60"
   "197_comfort|SAVE=tests/golden/mourning_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_APPROACH=1 PVC_LIFEASK=14 PVC_DUMP_FRAMES=230"

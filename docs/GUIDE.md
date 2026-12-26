@@ -533,6 +533,20 @@ A file whose moving bones aren't at least half the model's is left out (the term
 
 **Vertex colors** (`COLOR_0`) tint the material (to 1/32 a channel), for models painted that way.
 
+**On the character screen** (BODY tab): the **Body** row (`<` `>`) picks your own MakeHuman body or any model in the
+folders (the same as Settings, Interface, Your body). With a model, its biggest materials (up to four, by name,
+each 2% of it or more) get a row of colors: pick one to recolour that part (its texture times the color;
+vertex-colored parts keep their shading), pick it again or **AS MADE** for the model's own. The colors are saved
+with your character (`tint1`..`tint4` lines). A model with one textured material (the Knight) recolours all over;
+name and split the materials in Blender to recolour parts. The HEAD tab doesn't close in on a model's head (its
+head is its own); the other tabs shape your MakeHuman body only.
+
+**Faces:** shape keys (morph targets) named for expressions play the game's expressions, blinks and talking:
+the ARKit names (`mouthSmileLeft`, `eyeBlinkLeft`, `jawOpen`, `browDownLeft`, ... as VRoid, Ready Player Me and
+most face rigs export them), or the common short ones (`Smile`, `Happy`, `Frown`, `Sad`, `Angry`, `Surprised`,
+`Blink`, `A`/`Aa` for the open mouth; VRoid's `Fcl_` and VRChat's `vrc.v_` prefixes are skipped). The terminal
+and Settings list the ones found (the robot: Angry, Surprised, Sad).
+
 **While playing:** the game loads a model again when its `.glb` or side file changes (save from Blender, see
 it a second later), and says if one won't load. Settings, Interface, Your body shows how many of the 15
 actions it found clips for and which it didn't; the terminal lists each action's clip when it loads.
@@ -543,9 +557,9 @@ their own height, playing its clips by what they're doing (walking, sitting at a
 Their looks don't follow their families. A model with over 256 bones stays yours only (a villager with
 it keeps their MakeHuman body). `PVC_NPC_CHARS=0..3` sets it for one run.
 
-Not yet (planned, docs/ROADMAP.md): choosing it on the character screen with tints, its morph
-targets (faces), and Mixamo-style models' many clips. The character screen's sliders and clothes
-change only your MakeHuman body. While the body swap spell lasts you wear theirs, as usual.
+Not yet (planned, docs/ROADMAP.md): Mixamo-style models' many clips for villagers, held things turned
+with the hand. The character screen's sliders and clothes change only your MakeHuman body (villagers'
+models keep their own colors). While the body swap spell lasts you wear theirs, as usual.
 
 ## Villagers' needs, errands and what they remember
 

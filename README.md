@@ -300,6 +300,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/202_gltf_characters.png"><img src="screenshots/thumbs/202_gltf_characters.jpg" alt="A knight and a robot, rigged glTF models, as the player"></a><br>Your own characters (glTF)</td>
 <td><a href="screenshots/life_sim/203_gltf_villagers.png"><img src="screenshots/thumbs/203_gltf_villagers.jpg" alt="Villagers at the market as knights and robots"></a><br>Villagers as glTF characters</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/204_gltf_paints.png"><img src="screenshots/thumbs/204_gltf_paints.jpg" alt="The robot recoloured yellow, blue and white on the character screen"></a><br>Recolouring a glTF character</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

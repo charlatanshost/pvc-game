@@ -237,6 +237,9 @@ VIEWS=(
   # (stage 2) the Knight's lantern in its own hand at night; every villager at the market one of the two models
   "gltf_lantern|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/Knight.glb PVC_CHARANIM=lantern:1 PVC_TIME=21"
   "menu_body|PVC_HUMAN=1 GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/knight_settings.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=2 PVC_SETROW=6"
+  # (stage 3) the character screen: the body row, the robot's paints recoloured; its face surprised on the HEAD tab (no close-up for a model)
+  "gltf_paints|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_SETTINGS=tests/golden/robot_settings.txt PVC_CHARSET=tint2:0.75:0.12:0.10,tint3:0.15:0.35:0.75"
+  "gltf_face|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR=assets/characters/RobotExpressive.glb PVC_EXPR=5,0,0"
   "gltf_villagers|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200 PVC_NPC_CHARS=3"
   "menu_life|GOLDEN_SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=0"
   "menu_resolution|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1"

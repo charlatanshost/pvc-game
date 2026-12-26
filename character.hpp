@@ -124,6 +124,9 @@ struct CharacterParams {
                           {}, {}, {}, {},
                           {0.03f, 0.03f, 0.04f},   // accent: hat, glasses frames, hoodie strings
                           {}};
+  // a rigged glTF body's paints recoloured (gltfchar.hpp GltfChar::paints; x < 0: as made)
+  static constexpr int kTints = 4;
+  V3 modelTint[kTints] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};
 };
 
 // Final colors of every part, including the derived ones.
@@ -1714,6 +1717,8 @@ inline bool saveCharacter(const CharacterParams &c, const std::string &path) {
   for (auto &e : kCharFloats) fprintf(f, "%s %.3f\n", e.k, c.*e.p);
   for (auto &e : kCharInts) fprintf(f, "%s %d\n", e.k, c.*e.p);
   for (auto &e : kCharColors) fprintf(f, "%s %.4f %.4f %.4f\n", e.k, c.colors[e.part].x, c.colors[e.part].y, c.colors[e.part].z);
+  for (int k = 0; k < CharacterParams::kTints; ++k)
+    if (c.modelTint[k].x >= 0.f) fprintf(f, "tint%d %.4f %.4f %.4f\n", k + 1, c.modelTint[k].x, c.modelTint[k].y, c.modelTint[k].z);
   for (int s = 0; s < kNumWear; ++s)  // (by name: a save still loads if the catalogue changes)
     if (const WearItem *it = wardrobe().item(s, c.wear[s])) fprintf(f, "wear_%s %s\n", kWearKey[s], it->name.c_str());
   for (int s = 0; s < kNumShape; ++s)
@@ -1746,6 +1751,10 @@ inline bool setCharacterKey(CharacterParams &c, const std::string &line) {
   const char *rest = line.c_str() + strlen(key);
   for (auto &e : kCharFloats) if (!strcmp(key, e.k) && sscanf(rest, "%f", &v) == 1) { c.*e.p = v; return true; }
   for (auto &e : kCharInts) if (!strcmp(key, e.k) && sscanf(rest, "%d", &iv) == 1) { c.*e.p = std::min(std::max(iv, 0), e.n - 1); return true; }
+  V3 col;
+  if (!strncmp(key, "tint", 4) && key[4] >= '1' && key[4] < '1' + CharacterParams::kTints && !key[5] && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3) {
+    c.modelTint[key[4] - '1'] = col; return true;
+  }
   return setWearKey(c, key, rest);
 }
 inline bool loadCharacter(CharacterParams &c, const std::string &path) {
@@ -1759,6 +1768,8 @@ inline bool loadCharacter(CharacterParams &c, const std::string &path) {
     for (auto &e : kCharFloats) if (!strcmp(key, e.k) && sscanf(rest, "%f", &v) == 1) c.*e.p = v;
     for (auto &e : kCharInts) if (!strcmp(key, e.k) && sscanf(rest, "%d", &iv) == 1) c.*e.p = std::min(std::max(iv, 0), e.n - 1);
     for (auto &e : kCharColors) if (!strcmp(key, e.k) && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3) c.colors[e.part] = col;
+    if (!strncmp(key, "tint", 4) && key[4] >= '1' && key[4] < '1' + CharacterParams::kTints && !key[5] && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3)
+      c.modelTint[key[4] - '1'] = col;
     setWearKey(c, key, rest);
     // files from before the clothing styles: "shoes" was the shoe color
     if (!strcmp(key, "shoes") && sscanf(rest, "%f %f %f", &col.x, &col.y, &col.z) == 3) { c.colors[kPartShoes] = col; c.shoes = kShoeSneaker; }

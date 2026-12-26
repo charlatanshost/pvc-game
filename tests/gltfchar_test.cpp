@@ -225,6 +225,39 @@ int main(int argc, char **argv) {
       unlink(path);
     }
   }
+  {  // shape keys as face units: names; the robot's three (Angry, Surprised, Sad), on its head
+    struct { const char *n; int u; } kNames[] = {{"mouthSmileLeft", 0}, {"eyeBlinkRight", 17}, {"jawOpen", 6}, {"Fcl_ALL_Joy", 0}, {"vrc.v_aa", 6}, {"Blink_R", 17},
+                                                 {"Blink", 16}, {"Smile_R", 1}, {"Surprised", 7}, {"Angry", 14}, {"Sad", 4}, {"MouthOpen", 6}, {"A", 6}, {"Nose", -1}};
+    for (auto &k : kNames) CHECK(gltfMorphUnit(k.n) == k.u, "shape key %s: unit %d, not %d", k.n, gltfMorphUnit(k.n), k.u);
+    MaterialSet ms; GltfChar r;
+    loadGltfChar("assets/characters/RobotExpressive.glb", ms, 1.75f, r);
+    CHECK(r.morphs.size() == 3, "the robot's face: %zu shape keys", r.morphs.size());
+    CHECK(!r.mesh.faceVerts.empty() && r.mesh.faceD.size() == size_t(kHumanUnitN) * r.mesh.faceVerts.size(), "the robot's face units: %zu vertices, %zu moves",
+          r.mesh.faceVerts.size(), r.mesh.faceD.size());
+    float most[kHumanUnitN] = {};
+    for (int u = 0; u < kHumanUnitN; ++u) for (size_t f = 0; f < r.mesh.faceVerts.size(); ++f) most[u] = std::fmax(most[u], len(r.mesh.faceD[size_t(u) * r.mesh.faceVerts.size() + f]));
+    CHECK(most[14] > 0.f && most[7] > 0.f && most[4] > 0.f && most[0] == 0.f && most[16] == 0.f, "the robot's units: frown %.3f wide %.3f browdown %.3f", most[4], most[7], most[14]);
+    if (verbose) printf("the robot's face: %zu vertices; %s\n", r.mesh.faceVerts.size(), r.report().c_str());
+    // paints: its three materials by size, by name; recoloured, a copy each (asked again: the same ones)
+    std::string pn; for (auto &p : r.paints) pn += p.name + " ";
+    CHECK(r.paints.size() == 3 && pn == "Main Grey Black ", "the robot's paints: %zu (%s)", r.paints.size(), pn.c_str());
+    const V3 red{0.75f, 0.12f, 0.10f}, none{-1, -1, -1};
+    const V3 t1[4] = {red, none, none, none};
+    const size_t m0 = ms.mats.size();
+    HumanMesh a = gltfPainted(r, ms, t1, 4);
+    const size_t m1 = ms.mats.size();
+    HumanMesh b = gltfPainted(r, ms, t1, 4);
+    size_t moved = 0, wrong = 0;
+    for (size_t k = 0; k < a.tris.size(); ++k) {
+      if (a.tris[k].mat != r.mesh.tris[k].mat) { ++moved; if (!(ms.mats[size_t(a.tris[k].mat)].baseColor.x == red.x)) ++wrong; }
+      else if (r.mesh.tris[k].mat == r.paints[0].mat) ++wrong;
+    }
+    CHECK(m1 == m0 + 1 && ms.mats.size() == m1 && moved > 0 && !wrong && b.tris[0].mat == a.tris[0].mat, "painting: %zu copies, %zu moved, %zu wrong", m1 - m0, moved, wrong);
+    const V3 t0[4] = {none, none, none, none};
+    HumanMesh c = gltfPainted(r, ms, t0, 4);
+    CHECK(c.tris[0].mat == r.mesh.tris[0].mat, "as made: unchanged");
+    if (verbose) printf("the robot's paints: %s\n", pn.c_str());
+  }
   {  // a file that isn't there
     MaterialSet ms; GltfChar g;
     CHECK(!loadGltfChar("assets/characters/none.glb", ms, 1.75f, g) && !g.error.empty(), "a missing file loaded");
