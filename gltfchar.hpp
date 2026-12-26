@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <dirent.h>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -106,8 +108,16 @@ struct GltfChar {
       else {
         const size_t i = size_t(std::upper_bound(h.times.begin(), h.times.end(), t) - h.times.begin()) - 1;
         float a[4], b[4]; key(i, a); key(i + 1, b);
-        const float f = h.interp == 1 ? 0.f : (t - h.times[i]) / std::fmax(h.times[i + 1] - h.times[i], 1e-6f);
-        if (h.path == 1) gNlerp(a, b, f, v); else for (int j = 0; j < n; ++j) v[j] = a[j] + (b[j] - a[j]) * f;
+        const float span = std::fmax(h.times[i + 1] - h.times[i], 1e-6f), f = h.interp == 1 ? 0.f : (t - h.times[i]) / span;
+        if (h.interp == 2) {  // cubic spline: Hermite, the out-tangent of this key and the in-tangent of the next (each key: in, value, out)
+          const float f2 = f * f, f3 = f2 * f, h00 = 2 * f3 - 3 * f2 + 1, h10 = f3 - 2 * f2 + f, h01 = -2 * f3 + 3 * f2, h11 = f3 - f2;
+          float l = 0.f;
+          for (int j = 0; j < n; ++j) {
+            const float bo = h.vals[i * size_t(stride) + size_t(2 * n + j)], ai = h.vals[(i + 1) * size_t(stride) + size_t(j)];
+            v[j] = h00 * a[j] + h10 * span * bo + h01 * b[j] + h11 * span * ai; l += v[j] * v[j];
+          }
+          if (h.path == 1) { l = l > 1e-20f ? 1.f / std::sqrt(l) : 0.f; for (int j = 0; j < 4; ++j) v[j] *= l; }
+        } else if (h.path == 1) gNlerp(a, b, f, v); else for (int j = 0; j < n; ++j) v[j] = a[j] + (b[j] - a[j]) * f;
       }
       GTrs &o = L[size_t(h.node)];
       if (h.path == 0) {
@@ -224,6 +234,24 @@ struct GltfChar {
     const int c = play.cur, pv = play.prev; const float ct = play.curT, pt = play.prevT, fd = play.fade;
     play = sized(fitH); play.cur = c; play.prev = pv; play.curT = ct; play.prevT = pt; play.fade = fd;
   }
+  // What it does with which clip ("idle Idle, walk Walking_A, ...; none for dance, talk")
+  std::string report() const {
+    std::string have, none;
+    for (int a = 0; a < kGActs; ++a) {
+      std::string &o = clipOf[a] >= 0 ? have : none;
+      if (!o.empty()) o += ", ";
+      o += kGActName[a];
+      if (clipOf[a] >= 0) o += " " + clips[size_t(clipOf[a])].name;
+    }
+    return (have.empty() ? std::string("no clips (its rest pose)") : have) + (none.empty() ? "" : "; none for " + none);
+  }
+  // Short, for a line on screen: "Clips for 10 of 15 actions; none for wave, dance, yes, no, talk"
+  std::string summary() const {
+    int n = 0; std::string none;
+    for (int a = 0; a < kGActs; ++a) { if (clipOf[a] >= 0) ++n; else { if (!none.empty()) none += ", "; none += kGActName[a]; } }
+    if (!n) return "No clips found: it stands in its rest pose";
+    return "Clips for " + std::to_string(n) + " of " + std::to_string(int(kGActs)) + " actions" + (none.empty() ? "" : "; none for " + none);
+  }
   int findClip(const std::string &name) const {
     for (size_t i = 0; i < clips.size(); ++i) if (!strcasecmp(clips[i].name.c_str(), name.c_str())) return int(i);
     return -1;
@@ -321,15 +349,12 @@ inline void gltfFindHands(GltfChar &g) {
 
 // Load a character. ms: the materials and textures every body shares (this one's appended).
 // targetH: the height to scale to (m), unless the side file sets one.
-inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH, GltfChar &g) {
-  g = GltfChar{}; g.path = path;
-  cgltf_options opt{}; cgltf_data *data = nullptr;
-  if (cgltf_parse_file(&opt, path.c_str(), &data) != cgltf_result_success) { g.error = "can't read " + path; return false; }
-  if (cgltf_load_buffers(&opt, data, path.c_str()) != cgltf_result_success) { g.error = "can't load the buffers of " + path; cgltf_free(data); return false; }
+// The node tree: names, parents, rest transforms
+inline void gltfReadNodes(const cgltf_data *data, std::vector<GltfChar::Node> &nodes) {
   const size_t nN = data->nodes_count;
-  g.nodes.resize(nN);
+  nodes.assign(nN, GltfChar::Node{});
   for (size_t i = 0; i < nN; ++i) {
-    const cgltf_node &n = data->nodes[i]; GltfChar::Node &o = g.nodes[i];
+    const cgltf_node &n = data->nodes[i]; GltfChar::Node &o = nodes[i];
     o.name = n.name ? n.name : ""; o.mesh = n.mesh != nullptr;
     o.parent = n.parent ? int(n.parent - data->nodes) : -1;
     if (n.has_matrix) {  // (a matrix node: split into its parts, so a clip can still move it)
@@ -350,6 +375,127 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
       if (n.has_scale) o.rest.s = {n.scale[0], n.scale[1], n.scale[2]};
     }
   }
+}
+// The animation clips (their channels name this file's nodes)
+inline void gltfReadClips(const cgltf_data *data, std::vector<GltfChar::Clip> &clips) {
+  for (size_t ai = 0; ai < data->animations_count; ++ai) {
+    const cgltf_animation &an = data->animations[ai];
+    GltfChar::Clip c; c.name = an.name ? an.name : ("clip " + std::to_string(ai));
+    for (size_t k = 0; k < an.channels_count; ++k) {
+      const cgltf_animation_channel &ch = an.channels[k];
+      if (!ch.target_node || !ch.sampler) continue;
+      int path = ch.target_path == cgltf_animation_path_type_translation ? 0 : ch.target_path == cgltf_animation_path_type_rotation ? 1 :
+                 ch.target_path == cgltf_animation_path_type_scale ? 2 : -1;
+      if (path < 0) continue;  // (morph weights: later)
+      GltfChar::Chan h; h.node = int(ch.target_node - data->nodes); h.path = path;
+      h.interp = ch.sampler->interpolation == cgltf_interpolation_type_step ? 1 : ch.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? 2 : 0;
+      const int n = path == 1 ? 4 : 3;  // (cubic: in-tangent, value, out-tangent a key, each an element)
+      const cgltf_accessor *in = ch.sampler->input, *out = ch.sampler->output;
+      h.times.resize(in->count);
+      for (size_t i = 0; i < in->count; ++i) cgltf_accessor_read_float(in, i, &h.times[i], 1);
+      h.vals.resize(out->count * size_t(n));  // (cubic: out has 3 elements a key, read in order)
+      for (size_t i = 0; i < out->count; ++i) cgltf_accessor_read_float(out, i, &h.vals[i * size_t(n)], cgltf_size(n));
+      if (!h.times.empty()) c.len = std::fmax(c.len, h.times.back());
+      c.ch.push_back(std::move(h));
+    }
+    clips.push_back(std::move(c));
+  }
+}
+
+// A bone's name, for matching across files: after any "prefix:" or "prefix|" (mixamorig:Hips), letters and digits only, lower case
+inline std::string gltfBoneKey(const std::string &name) {
+  const size_t c = name.find_last_of(":|");
+  std::string k;
+  for (char ch : name.substr(c == std::string::npos ? 0 : c + 1)) if (std::isalnum((unsigned char)ch)) k += char(std::tolower((unsigned char)ch));
+  return k;
+}
+inline void gQuatMul(const float *a, const float *b, float *o) {  // a * b (x, y, z, w)
+  o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+  o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+  o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+  o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+
+// Clips from another file (an animation library, one Mixamo download a file) for this model, matched by
+// bone name. Each bone turns from its own rest as the other's turns from its rest (its rotation keys times
+// the other's rest undone, then this one's rest); a bone moved (the hips' bob, a sit) moves as far from its
+// rest as the other's did, scaled by the two bones' lengths, so a still bone keeps this model's proportions. A clip named for
+// nothing ("mixamo.com", "Take 001", "Armature|...") takes the file's name. path: a file, or a folder of them.
+// Returns the clips added.
+inline int gltfAddAnims(GltfChar &g, const std::string &path, const std::string &from) {
+  std::vector<std::string> files;
+  if (DIR *d = opendir(path.c_str())) {
+    while (dirent *e = readdir(d)) {
+      const std::string n = e->d_name; const size_t dot = n.find_last_of('.');
+      if (n[0] == '.' || dot == std::string::npos) continue;
+      std::string ext = n.substr(dot); for (char &c : ext) c = char(std::tolower((unsigned char)c));
+      if (ext == ".glb" || ext == ".gltf") files.push_back(path + "/" + n);
+    }
+    closedir(d);
+    std::sort(files.begin(), files.end());
+  } else files.push_back(path);
+  std::unordered_map<std::string, int> byKey;
+  for (size_t i = 0; i < g.nodes.size(); ++i) if (!g.nodes[i].mesh) byKey.emplace(gltfBoneKey(g.nodes[i].name), int(i));
+  int added = 0;
+  for (const std::string &f : files) {
+    cgltf_options opt{}; cgltf_data *data = nullptr;
+    if (cgltf_parse_file(&opt, f.c_str(), &data) != cgltf_result_success || cgltf_load_buffers(&opt, data, f.c_str()) != cgltf_result_success) {
+      fprintf(stderr, "%s: can't read the animations in %s\n", from.c_str(), f.c_str()); if (data) cgltf_free(data); continue;
+    }
+    std::vector<GltfChar::Node> an; std::vector<GltfChar::Clip> cl;
+    gltfReadNodes(data, an); gltfReadClips(data, cl);
+    cgltf_free(data);
+    const size_t a = f.find_last_of('/') + 1, b = f.find_last_of('.');
+    const std::string stem = f.substr(a, b == std::string::npos || b < a ? std::string::npos : b - a);
+    std::vector<int> to(an.size(), -1);
+    for (size_t i = 0; i < an.size(); ++i) { auto it = byKey.find(gltfBoneKey(an[i].name)); if (it != byKey.end()) to[i] = it->second; }
+    {  // half the bones it moves must be the model's, or it's another kind of skeleton (a robot's Hips and Head aren't enough)
+      std::vector<char> moved(an.size(), 0); int n = 0, hit = 0;
+      for (const auto &c : cl) for (const auto &h : c.ch) moved[size_t(h.node)] = 1;
+      for (size_t i = 0; i < an.size(); ++i) if (moved[i]) { ++n; hit += to[i] >= 0; }
+      if (!n || 2 * hit < n) { fprintf(stderr, "%s: %s moves %d bones, %d of them the model's: not used\n", from.c_str(), f.c_str(), n, hit); continue; }
+    }
+    for (GltfChar::Clip &c : cl) {
+      GltfChar::Clip o; o.len = c.len;
+      std::string ln = c.name; for (char &ch : ln) ch = char(std::tolower((unsigned char)ch));
+      const bool plain = cl.size() == 1 || ln.empty() || ln.find("mixamo") != std::string::npos || ln.compare(0, 4, "take") == 0 ||
+                         ln.find("armature") != std::string::npos || ln.compare(0, 5, "clip ") == 0;
+      o.name = plain ? stem : c.name;
+      for (GltfChar::Chan h : c.ch) {
+        const int m = to[size_t(h.node)];
+        if (m < 0 || h.path == 2) continue;
+        const GTrs &ar = an[size_t(h.node)].rest, &mr = g.nodes[size_t(m)].rest;
+        const int n = h.path == 1 ? 4 : 3, per = h.interp == 2 ? 3 * n : n;
+        const size_t keys = h.vals.size() / size_t(per);
+        if (h.path == 1) {  // this rest * the other's rest undone * the key (tangents too: it's linear)
+          const float inv[4] = {-ar.q[0], -ar.q[1], -ar.q[2], ar.q[3]}; float d[4]; gQuatMul(mr.q, inv, d);
+          for (size_t k = 0; k < keys * size_t(per / 4); ++k) { float r[4]; gQuatMul(d, &h.vals[4 * k], r); for (int j = 0; j < 4; ++j) h.vals[4 * k + size_t(j)] = r[j]; }
+        } else {  // this rest + the movement from the other's rest, scaled by the two bones' lengths (a bone kept still keeps this one's)
+          const float la = len(ar.t), lm = len(mr.t), sc = la > 1e-6f ? lm / la : 1.f;
+          for (size_t k = 0; k < keys; ++k)
+            for (int part = 0; part < per / 3; ++part) {
+              float *v = &h.vals[k * size_t(per) + size_t(3 * part)];
+              const bool value = h.interp != 2 || part == 1;  // (tangents: only scaled)
+              const V3 x{v[0], v[1], v[2]}, y = value ? mr.t + (x - ar.t) * sc : x * sc;
+              v[0] = y.x; v[1] = y.y; v[2] = y.z;
+            }
+        }
+        h.node = m; o.ch.push_back(std::move(h));
+      }
+      if (o.ch.empty()) continue;
+      g.clips.push_back(std::move(o)); ++added;
+    }
+  }
+  return added;
+}
+
+inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH, GltfChar &g) {
+  g = GltfChar{}; g.path = path;
+  cgltf_options opt{}; cgltf_data *data = nullptr;
+  if (cgltf_parse_file(&opt, path.c_str(), &data) != cgltf_result_success) { g.error = "can't read " + path; return false; }
+  if (cgltf_load_buffers(&opt, data, path.c_str()) != cgltf_result_success) { g.error = "can't load the buffers of " + path; cgltf_free(data); return false; }
+  const size_t nN = data->nodes_count;
+  gltfReadNodes(data, g.nodes);
   {  // parents before children
     std::vector<char> done(nN, 0);
     std::function<void(int)> visit = [&](int i) {
@@ -361,7 +507,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
   }
   // the side file: hide, clip, height, walkspeed, runspeed, turn
   std::string side = path.substr(0, path.find_last_of('.')) + ".txt";
-  std::vector<std::pair<int, std::string>> named; std::string handNames;
+  std::vector<std::pair<int, std::string>> named; std::string handNames; std::vector<std::string> animPaths;
   if (FILE *f = fopen(side.c_str(), "r")) {
     char line[512];
     while (fgets(line, sizeof line, f)) {
@@ -375,6 +521,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
       else if (k == "runspeed") g.runSpeed = std::fmax(float(atof(v.c_str())), 0.2f);
       else if (k == "turn") g.turn = float(atof(v.c_str())) * 0.0174533f;
       else if (k == "hands") handNames = v;
+      else if (k == "anims") animPaths.push_back(v.empty() || v[0] == '/' ? v : path.substr(0, path.find_last_of("/\\") + 1) + v);
       else if (k == "clip") {
         const size_t s2 = v.find(' ');
         for (int a = 0; a < kGActs; ++a) if (v.substr(0, s2) == kGActName[a] && s2 != std::string::npos) named.push_back({a, v.substr(s2 + 1)});
@@ -382,29 +529,9 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
     }
     fclose(f);
   }
-  // clips
-  for (size_t ai = 0; ai < data->animations_count; ++ai) {
-    const cgltf_animation &an = data->animations[ai];
-    GltfChar::Clip c; c.name = an.name ? an.name : ("clip " + std::to_string(ai));
-    for (size_t k = 0; k < an.channels_count; ++k) {
-      const cgltf_animation_channel &ch = an.channels[k];
-      if (!ch.target_node || !ch.sampler) continue;
-      int path = ch.target_path == cgltf_animation_path_type_translation ? 0 : ch.target_path == cgltf_animation_path_type_rotation ? 1 :
-                 ch.target_path == cgltf_animation_path_type_scale ? 2 : -1;
-      if (path < 0) continue;  // (morph weights: later)
-      GltfChar::Chan h; h.node = int(ch.target_node - data->nodes); h.path = path;
-      h.interp = ch.sampler->interpolation == cgltf_interpolation_type_step ? 1 : ch.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? 2 : 0;
-      const cgltf_accessor *in = ch.sampler->input, *out = ch.sampler->output;
-      h.times.resize(in->count);
-      for (size_t i = 0; i < in->count; ++i) cgltf_accessor_read_float(in, i, &h.times[i], 1);
-      const int n = path == 1 ? 4 : 3;
-      h.vals.resize(out->count * size_t(n));
-      for (size_t i = 0; i < out->count; ++i) cgltf_accessor_read_float(out, i, &h.vals[i * size_t(n)], cgltf_size(n));
-      if (!h.times.empty()) c.len = std::fmax(c.len, h.times.back());
-      c.ch.push_back(std::move(h));
-    }
-    g.clips.push_back(std::move(c));
-  }
+  // clips: its own, then any animation files' the side file names (retargeted by bone name)
+  gltfReadClips(data, g.clips);
+  for (const std::string &a : animPaths) gltfAddAnims(g, a, side);
   {  // the clips' travel taken out at the top of what they move (nothing above it animated)
     std::vector<char> anim(nN, 0);
     for (const auto &c : g.clips) for (const auto &h : c.ch) anim[size_t(h.node)] = 1;
@@ -461,6 +588,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
   // geometry: every shown mesh node, its vertices at rest in the model's own space and their bones
   std::vector<std::array<uint32_t, 3>> tv; std::vector<int> tmat; std::vector<float> tuv;
   std::vector<HumanSkinVert> sv;
+  std::unordered_map<int, int> tinted;  // (material, color) -> its tinted copy
   for (size_t ni = 0; ni < nN; ++ni) {
     const cgltf_node &node = data->nodes[ni];
     if (!node.mesh) continue;
@@ -471,7 +599,7 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
     for (size_t pi = 0; pi < node.mesh->primitives_count; ++pi) {
       const cgltf_primitive &pr = node.mesh->primitives[pi];
       if (pr.type != cgltf_primitive_type_triangles) continue;
-      const cgltf_accessor *aP = nullptr, *aN = nullptr, *aT = nullptr, *aJ = nullptr, *aW = nullptr;
+      const cgltf_accessor *aP = nullptr, *aN = nullptr, *aT = nullptr, *aJ = nullptr, *aW = nullptr, *aC = nullptr;
       for (size_t a = 0; a < pr.attributes_count; ++a) {
         const auto &at = pr.attributes[a];
         if (at.type == cgltf_attribute_type_position) aP = at.data;
@@ -479,12 +607,19 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
         else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) aT = at.data;
         else if (at.type == cgltf_attribute_type_joints && at.index == 0) aJ = at.data;
         else if (at.type == cgltf_attribute_type_weights && at.index == 0) aW = at.data;
+        else if (at.type == cgltf_attribute_type_color && at.index == 0) aC = at.data;
       }
       if (!aP) continue;
       const bool skinned = sk && aJ && aW;
       const uint32_t base = uint32_t(sv.size());
       const size_t nv = aP->count;
       std::vector<float> uv(2 * nv, 0.f);
+      std::vector<V3> col;  // vertex colors (COLOR_0), if any: a triangle's average tints its material
+      if (aC) {
+        col.resize(nv);
+        const int nc = int(cgltf_num_components(aC->type));
+        for (size_t v = 0; v < nv; ++v) { float f[4] = {1, 1, 1, 1}; cgltf_accessor_read_float(aC, v, f, cgltf_size(nc)); col[v] = {f[0], f[1], f[2]}; }
+      }
       for (size_t v = 0; v < nv; ++v) {
         HumanSkinVert s{}; float f[4];
         cgltf_accessor_read_float(aP, v, f, 3); s.p = {f[0], f[1], f[2]};
@@ -508,7 +643,23 @@ inline bool loadGltfChar(const std::string &path, MaterialSet &ms, float targetH
       for (size_t k = 0; k + 2 < ni2; k += 3) {
         uint32_t i3[3];
         for (int c = 0; c < 3; ++c) i3[c] = pr.indices ? uint32_t(cgltf_accessor_read_index(pr.indices, k + size_t(c))) : uint32_t(k + size_t(c));
-        tv.push_back({base + i3[0], base + i3[1], base + i3[2]}); tmat.push_back(mat);
+        int tm = mat;
+        if (!col.empty()) {  // (a material for each color, to 1/32: the base's own color times it)
+          const V3 c = (col[i3[0]] + col[i3[1]] + col[i3[2]]) * (1.f / 3.f);
+          const int qr = int(std::lround(std::fmin(std::fmax(c.x, 0.f), 1.f) * 31.f)), qg = int(std::lround(std::fmin(std::fmax(c.y, 0.f), 1.f) * 31.f)),
+                    qb = int(std::lround(std::fmin(std::fmax(c.z, 0.f), 1.f) * 31.f));
+          if (qr != 31 || qg != 31 || qb != 31) {
+            const int key = (mat << 15) | (qr << 10) | (qg << 5) | qb;
+            auto it = tinted.find(key);
+            if (it == tinted.end()) {
+              Material m = ms.mats[size_t(mat)];
+              m.baseColor = {m.baseColor.x * float(qr) / 31.f, m.baseColor.y * float(qg) / 31.f, m.baseColor.z * float(qb) / 31.f};
+              ms.mats.push_back(m); it = tinted.emplace(key, int(ms.mats.size()) - 1).first;
+            }
+            tm = it->second;
+          }
+        }
+        tv.push_back({base + i3[0], base + i3[1], base + i3[2]}); tmat.push_back(tm);
         for (int c = 0; c < 3; ++c) { tuv.push_back(uv[2 * i3[c]]); tuv.push_back(uv[2 * i3[c] + 1]); }
       }
       if (!aN) {  // (no normals: from the faces)

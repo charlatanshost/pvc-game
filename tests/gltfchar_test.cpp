@@ -150,6 +150,81 @@ int main(int argc, char **argv) {
       rmdir(dir);
     }
   }
+  {  // shared animations: the Knight's own clips, from a second copy of itself through "anims", match its own (to 1 cm);
+     // a file with no matching bones adds none; bone names across rigs
+    CHECK(gltfBoneKey("mixamorig:LeftArm") == "leftarm" && gltfBoneKey("Armature|mixamorig:Hips") == "hips" && gltfBoneKey("upperarm.l") == "upperarml", "bone keys");
+    char dir[] = "/tmp/gltfchar_animXXXXXX";
+    if (mkdtemp(dir)) {
+      char cwd[PATH_MAX]; const std::string d = dir;
+      if (getcwd(cwd, sizeof cwd)) {
+        const std::string knight = std::string(cwd) + "/assets/characters/Knight.glb";
+        CHECK(symlink(knight.c_str(), (d + "/K.glb").c_str()) == 0 && symlink(knight.c_str(), (d + "/lib.glb").c_str()) == 0, "links");
+        symlink((std::string(cwd) + "/assets/characters/RobotExpressive.glb").c_str(), (d + "/R.glb").c_str());
+        if (FILE *f = fopen((d + "/K.txt").c_str(), "w")) { fprintf(f, "anims lib.glb\n"); fclose(f); }
+        if (FILE *f = fopen((d + "/R.txt").c_str(), "w")) { fprintf(f, "anims lib.glb\n"); fclose(f); }
+        MaterialSet ms; GltfChar k, r;
+        loadGltfChar(d + "/K.glb", ms, 1.75f, k); loadGltfChar(d + "/R.glb", ms, 1.75f, r);
+        CHECK(k.clips.size() == 152, "the Knight with its own clips again: %zu clips", k.clips.size());
+        CHECK(r.clips.size() == 14, "the robot given the Knight's clips (only Hips and Head alike): %zu clips", r.clips.size());
+        if (k.clips.size() == 152) {
+          float worst = 0.f;
+          for (const char *name : {"Walking_A", "Idle", "Cheer", "Sit_Chair_Idle"}) {
+            const int a0 = k.findClip(name); int a1 = -1;
+            for (size_t i = 76; i < k.clips.size(); ++i) if (k.clips[i].name == name) a1 = int(i);
+            if (a0 < 0 || a1 < 0) { CHECK(false, "no %s", name); continue; }
+            for (float t : {0.f, 0.37f, 0.8f}) {
+              const std::vector<HBoneM> A = k.clipMats(a0, t), B = k.clipMats(a1, t);
+              for (const HumanSkinVert &sv : k.mesh.sv) { V3 p, q, n; humanSkinVert(A.data(), sv, p, n); humanSkinVert(B.data(), sv, q, n); worst = std::fmax(worst, len(p - q)); }
+            }
+          }
+          if (verbose) printf("shared animations: retargeted onto itself, the farthest vertex %.4f m off\n", worst);
+          CHECK(worst < 0.01f, "the Knight's clips retargeted onto itself move a vertex %.3f m", worst);
+        }
+        for (const char *n : {"/K.glb", "/lib.glb", "/R.glb", "/K.txt", "/R.txt"}) unlink((d + n).c_str());
+      }
+      rmdir(dir);
+    }
+  }
+  {  // a cubic spline key: Hermite (0 -> 1 over a second, flat ends: 0.5 halfway; a steep start: past the line early)
+    GltfChar g; g.nodes.resize(1); g.lockXZ.assign(1, 0); g.order = {0};
+    GltfChar::Clip c; c.len = 1.f;
+    GltfChar::Chan h; h.node = 0; h.path = 2; h.interp = 2; h.times = {0.f, 1.f};
+    h.vals = {0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 1, 1, 1, 0, 0, 0};  // (each key: in-tangent, value, out-tangent)
+    c.ch.push_back(h); g.clips.push_back(c);
+    std::vector<GTrs> L(1); g.sample(0, 0.5f, L);
+    CHECK(std::fabs(L[0].s.x - 0.5f) < 1e-5f, "cubic, flat: %.4f halfway", L[0].s.x);
+    g.clips[0].ch[0].vals[6] = 3.f;  // (the first key's out-tangent x: 3 a second)
+    L.assign(1, GTrs{}); g.sample(0, 0.25f, L);
+    CHECK(L[0].s.x > 0.4f && std::fabs(L[0].s.y - 0.15625f) < 1e-5f, "cubic, steep: %.4f (flat %.4f) a quarter in", L[0].s.x, L[0].s.y);
+  }
+  {  // vertex colors: a red triangle (COLOR_0) on a white material comes out red
+    static const float buf[18] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};
+    static const char *b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const unsigned char *u = (const unsigned char *)buf; std::string enc;
+    for (size_t i = 0; i < sizeof buf; i += 3) {
+      const uint32_t v = uint32_t(u[i]) << 16 | uint32_t(i + 1 < sizeof buf ? u[i + 1] : 0) << 8 | uint32_t(i + 2 < sizeof buf ? u[i + 2] : 0);
+      enc += b64[v >> 18]; enc += b64[(v >> 12) & 63]; enc += i + 1 < sizeof buf ? b64[(v >> 6) & 63] : '='; enc += i + 2 < sizeof buf ? b64[v & 63] : '=';
+    }
+    char path[] = "/tmp/gltfchar_colXXXXXX.gltf"; const int fd = mkstemps(path, 5);
+    if (fd >= 0) {
+      FILE *f = fdopen(fd, "w");
+      fprintf(f, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                 "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"COLOR_0\":1},\"material\":0}]}],"
+                 "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1]}}],"
+                 "\"buffers\":[{\"byteLength\":72,\"uri\":\"data:application/octet-stream;base64,%s\"}],"
+                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36}],"
+                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]},"
+                 "{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]}", enc.c_str());
+      fclose(f);
+      MaterialSet ms; GltfChar g;
+      CHECK(loadGltfChar(path, ms, 1.f, g), "the colored triangle: %s", g.error.c_str());
+      if (!g.mesh.tris.empty()) {
+        const V3 c = ms.mats[size_t(g.mesh.tris[0].mat)].baseColor;
+        CHECK(c.x > 0.99f && c.y < 0.01f && c.z < 0.01f, "the triangle's color %.2f %.2f %.2f, not red", c.x, c.y, c.z);
+      }
+      unlink(path);
+    }
+  }
   {  // a file that isn't there
     MaterialSet ms; GltfChar g;
     CHECK(!loadGltfChar("assets/characters/none.glb", ms, 1.75f, g) && !g.error.empty(), "a missing file loaded");

@@ -236,6 +236,7 @@ VIEWS=(
   "gltf_robot_walk|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/RobotExpressive.glb PVC_CHARCLIP=Walking:0.3"
   # (stage 2) the Knight's lantern in its own hand at night; every villager at the market one of the two models
   "gltf_lantern|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/Knight.glb PVC_CHARANIM=lantern:1 PVC_TIME=21"
+  "menu_body|PVC_HUMAN=1 GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/knight_settings.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=2 PVC_SETROW=6"
   "gltf_villagers|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200 PVC_NPC_CHARS=3"
   "menu_life|GOLDEN_SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=0"
   "menu_resolution|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1"

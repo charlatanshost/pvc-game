@@ -1043,6 +1043,21 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     origin, scale 100): the hand search skips mesh nodes and found `Palm2`.
   - Clip names as words: `run` as a prefix needs care (`Running` yes, `runtime` would too), so only
     one- and two-letter words (`no`, `t`) must match whole.
+- **Shared animations, vertex colors, reload (2026-12-26).** Host-side only.
+  - **Retargeting by bone name.** Rotations as a turn from each bone's own rest (`rest_model *
+    rest_anim^-1 * key`), translations as the movement from the other's rest scaled by the two bones'
+    lengths. A first version kept only the top bone's movement (the usual "hips only" rule), and the
+    Knight's clips put back onto itself were 29 cm off: KayKit moves the hips under a still root, so
+    sitting lost its drop. Moving every bone by its change from rest keeps proportions anyway (a still
+    bone has no change) and puts the Knight's clips back onto itself exactly (0.0000 m).
+  - **Half the moving bones must match**, or it's another skeleton: the robot shares `Hips` and `Head`
+    with the Knight (12 of the Knight clips' 41 bones) and took 76 broken clips before the check.
+  - Vertex colors become materials: each triangle's average color, to 1/32 a channel, times its
+    material (the triangle has no per-vertex color in the tracer).
+  - **A dangling string on the settings page.** The rows are built more than once a frame and copied; a
+    row's text pointed into a static `std::string` that was assigned again (a move from a temporary
+    frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
+    the text changes; the file list behind the Your body row, too.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

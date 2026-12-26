@@ -203,6 +203,31 @@ static int gearOf(const CharacterParams &c) {
   return g;
 }
 
+// Rigged glTF characters to be (gltfchar.hpp): the ones that come with the game (assets/characters) and
+// your own (characters/, not in git), by path, sorted
+static std::vector<std::string> characterFiles() {
+  std::vector<std::string> out;
+  for (const char *dir : {"assets/characters", "characters"}) {
+    std::vector<std::string> here;
+    if (DIR *d = opendir(dir)) {
+      while (dirent *e = readdir(d)) {
+        const std::string n = e->d_name; const size_t dot = n.find_last_of('.');
+        if (n[0] == '.' || dot == std::string::npos) continue;
+        std::string ext = n.substr(dot); for (char &c : ext) c = char(std::tolower((unsigned char)c));
+        if (ext == ".glb" || ext == ".gltf") here.push_back(std::string(dir) + "/" + n);
+      }
+      closedir(d);
+    }
+    std::sort(here.begin(), here.end());
+    out.insert(out.end(), here.begin(), here.end());
+  }
+  return out;
+}
+static std::string characterName(const std::string &path) {
+  const size_t a = path.find_last_of('/') + 1, b = path.find_last_of('.');
+  return path.substr(a, b == std::string::npos || b < a ? std::string::npos : b - a);
+}
+
 // The MakeHuman bodies (PVC_HUMAN=1): the player's, and the nearest villagers' (PVC_HUMAN_NPCS, default 6).
 // A villager's body is built on a worker thread (about half a second each), kept while they're near
 // (a cache of the most recently drawn), posed on the GPU every frame as their figure is.
@@ -219,11 +244,36 @@ struct HumanSys {
     auto &m = models[path];
     if (!m) {
       m = std::make_unique<GltfChar>();
-      if (!loadGltfChar(path, assets->mats.set, h, *m)) fprintf(stderr, "Character %s: %s (a MakeHuman body instead)\n", path.c_str(), m->error.c_str());
+      stamps[path] = stampOf(path);
+      if (!loadGltfChar(path, assets->mats.set, h, *m)) {
+        fprintf(stderr, "Character %s: %s (a MakeHuman body instead)\n", path.c_str(), m->error.c_str());
+        loadError = characterName(path) + ": " + m->error;
+      } else printf("Character %s: %zu triangles, %zu bones, %zu clips: %s\n", path.c_str(), m->mesh.tris.size(), m->bones(), m->clips.size(), m->report().c_str());
     }
     return m->error.empty() ? m.get() : nullptr;
   }
   std::function<std::string(int)> gltfOf;  // the glTF character villager i is drawn as ("": theirs, MakeHuman)
+  std::string loadError;  // a model that wouldn't load, to say (main.cpp)
+  // a model's files when loaded (the .glb and its side file): changed since, it's loaded again (edit in Blender, see it in the game)
+  std::map<std::string, long long> stamps;
+  static long long stampOf(const std::string &path) {
+    struct stat a {}, b {}; long long t = 0;
+    if (stat(path.c_str(), &a) == 0) t += a.st_mtim.tv_sec * 1000000000LL + a.st_mtim.tv_nsec + a.st_size;
+    if (stat((path.substr(0, path.find_last_of('.')) + ".txt").c_str(), &b) == 0) t += 7 * (b.st_mtim.tv_sec * 1000000000LL + b.st_mtim.tv_nsec + b.st_size);
+    return t;
+  }
+  // The models whose files changed: dropped (the villagers drawn with them rebuilt), their paths returned
+  std::vector<std::string> reloadChanged(sycl::queue &q) {
+    std::vector<std::string> out;
+    for (auto &[path, st] : stamps) if (stampOf(path) != st) out.push_back(path);
+    if (out.empty()) return out;
+    finishJob(); q.wait();  // (nothing in flight reads a body that goes)
+    for (const std::string &p : out) {
+      for (auto &[i, e] : npcs) if (e.gPath == p) { e.ready = false; e.g = nullptr; e.gPath.clear(); }
+      models.erase(p); stamps.erase(p);
+    }
+    return out;
+  }
   std::unique_ptr<HumanAssets> assets; std::unique_ptr<HumanShared> shared; std::unique_ptr<HumanPoser> poser;
   std::unique_ptr<HumanGPU> player; HumanBody playerBody; CharRig playerRig0{}; HumanView playerView{};
   std::unordered_map<int, Npc> npcs;
@@ -354,31 +404,6 @@ static const char *compassWord(float dx, float dz) {
   static const char *kDir[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
   const float a = std::atan2(dx, -dz);  // (0: north; clockwise)
   return kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8];
-}
-
-// Rigged glTF characters to be (gltfchar.hpp): the ones that come with the game (assets/characters) and
-// your own (characters/, not in git), by path, sorted
-static std::vector<std::string> characterFiles() {
-  std::vector<std::string> out;
-  for (const char *dir : {"assets/characters", "characters"}) {
-    std::vector<std::string> here;
-    if (DIR *d = opendir(dir)) {
-      while (dirent *e = readdir(d)) {
-        const std::string n = e->d_name; const size_t dot = n.find_last_of('.');
-        if (n[0] == '.' || dot == std::string::npos) continue;
-        std::string ext = n.substr(dot); for (char &c : ext) c = char(std::tolower((unsigned char)c));
-        if (ext == ".glb" || ext == ".gltf") here.push_back(std::string(dir) + "/" + n);
-      }
-      closedir(d);
-    }
-    std::sort(here.begin(), here.end());
-    out.insert(out.end(), here.begin(), here.end());
-  }
-  return out;
-}
-static std::string characterName(const std::string &path) {
-  const size_t a = path.find_last_of('/') + 1, b = path.find_last_of('.');
-  return path.substr(a, b == std::string::npos || b < a ? std::string::npos : b - a);
 }
 
 // What a body's doing, for a glTF model's clips (gltfchar.hpp): moving, sitting, and the gesture, work or
@@ -4521,14 +4546,16 @@ int main(int argc, char **argv) {
       {  // your body: MakeHuman (the character screen's) or a rigged glTF model (assets/characters, characters/)
         static std::vector<std::string> files, vals, pros; static std::vector<const char *> vp, pp, cp; static double scanned = -1e9;
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (now - scanned > 2.0) {  // (a file dropped in while playing: seen in a moment)
-          scanned = now; files = characterFiles();
+        std::vector<std::string> nf = files;
+        if (now - scanned > 2.0 || vals.empty()) { scanned = now; nf = characterFiles(); }  // (a file dropped in while playing: seen in a moment)
+        if (vals.empty() || nf != files) {  // (rebuilt only when the list changes: earlier copies of these rows this frame point into it)
+          files = nf;
           vals = {"Your own (MakeHuman)"}; pros = {"The look you make on the character screen: every slider, the clothes, the face."};
           for (const std::string &f : files) { vals.push_back(characterName(f)); pros.push_back("A rigged model (" + f + "): its own look and moves."); }
           vp.clear(); pp.clear(); cp.clear();
           for (size_t i = 0; i < vals.size(); ++i) {
             vp.push_back(vals[i].c_str()); pp.push_back(pros[i].c_str());
-            cp.push_back(i ? "The character screen doesn't change it, and nothing shows in its hands yet." : "(Any .glb in the characters folder can be your body instead.)");
+            cp.push_back(i ? "The character screen's sliders and clothes don't change it." : "(Any .glb in the characters folder can be your body instead.)");
           }
         }
         int cur = 0;
@@ -4536,6 +4563,15 @@ int main(int argc, char **argv) {
         SetOpt co{"Your body", "Who you are in the world: drop a rigged .glb in the characters folder to add one.", cur, int(vals.size()), vp.data(), pp.data(), cp.data(),
                   [&](int k) { settings.character = k > 0 && size_t(k) <= files.size() ? files[size_t(k - 1)] : std::string(); }};
         if (getenv("PVC_CHAR")) co.what = "Set by PVC_CHAR for this run (the setting applies next time).";
+        else if (cur > 0) {  // the one chosen, once loaded: what it does with which clip
+          static std::string found;
+          auto it = hsys.models.find(files[size_t(cur - 1)]);
+          if (it != hsys.models.end()) {
+            const std::string now = it->second->error.empty() ? it->second->summary() + "." : "Won't load: " + it->second->error + ".";
+            if (now != found) found = now;  // (only when it changes: an earlier copy of these rows this frame still points at it)
+            co.what = found.c_str();
+          }
+        }
         o.push_back(co);
       }
       {
@@ -5700,6 +5736,13 @@ int main(int argc, char **argv) {
         const CharacterParams &hLook = swapNpc >= 0 && !customizing ? swapTheirs : charParams;  // (the body swap spell: theirs)
         // a rigged glTF model as your body (gltfchar.hpp): PVC_CHAR, else the setting; each loaded once (kept, its
         // materials in the shared set), sized to your height
+        if (hsys.on() && frames % 60 == 0) {  // a model's file changed (saved again from Blender): loaded again
+          for (const std::string &p : hsys.reloadChanged(q)) {
+            if (p == gchPath) { gch = nullptr; gchPath.clear(); }
+            say("Loaded " + characterName(p) + " again (its file changed).");
+          }
+        }
+        if (!hsys.loadError.empty()) { say("Couldn't load " + hsys.loadError + "."); hsys.loadError.clear(); }
         {
           const std::string want = hsys.on() && !(swapNpc >= 0 && !customizing) ? (getenv("PVC_CHAR") ? getenv("PVC_CHAR") : settings.character) : std::string();
           if (want != gchPath || (gch && std::fabs(charParams.height - gchH) > 1e-4f)) {
@@ -5709,18 +5752,13 @@ int main(int argc, char **argv) {
               const auto t0 = std::chrono::steady_clock::now();
               const bool had = hsys.models.count(want) > 0;
               GltfChar *gm = hsys.model(want, charParams.height);
-              if (!gm) say("Couldn't load " + characterName(want) + ": " + hsys.models[want]->error + ".");
-              else if (had) gm->fit(charParams.height);  // (loaded before: sized to you again)
+              if (gm && had) gm->fit(charParams.height);  // (loaded before: sized to you again)
               if (gm) {
                 gch = gm;
                 q.wait();
                 hsys.playerView = hsys.player->upload(gch->mesh, hsys.assets->mats.set, *hsys.shared);
                 hsys.refreshMaterials();
-                printf("Character %s: %zu triangles, %zu bones, %zu clips (idle %s, walk %s, run %s), ready in %.0f ms\n", want.c_str(), gch->mesh.tris.size(), gch->bones(),
-                       gch->clips.size(), gch->clipOf[kGIdle] >= 0 ? gch->clips[size_t(gch->clipOf[kGIdle])].name.c_str() : "-",
-                       gch->clipOf[kGWalk] >= 0 ? gch->clips[size_t(gch->clipOf[kGWalk])].name.c_str() : "-",
-                       gch->clipOf[kGRun] >= 0 ? gch->clips[size_t(gch->clipOf[kGRun])].name.c_str() : "-",
-                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                if (getenv("PVC_PROFILE")) printf("Character %s: your body, ready in %.0f ms\n", want.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
               }
             }
           }

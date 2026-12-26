@@ -496,7 +496,7 @@ What the model needs:
   running. The clip with the action's word and the fewest other words, never one whose words name
   another action, a direction or a part of a move (left, right, back, strafe, turn, start, land, down,
   stand, pose). With no idle it stands in its rest pose (a model with one clip, Mixamo's `mixamo.com`:
-  that one); a missing gesture or work clip: it stands idle. Waving, cheering, dancing, nodding, a shrug,
+  that one); a missing gesture or work clip: it stands idle. Cubic-spline keys are followed as curves. Waving, cheering, dancing, nodding, a shrug,
   telling a story, sparring and the work are the ones the figures show (the same moments).
 - **Hands**, for what it holds (tools, the lantern): nodes named `handslot`, `grip`, `hand`, `palm` or
   `wrist` (not a finger, IK or pole target), one either side; or the side file's `hands`. Things in its
@@ -520,6 +520,22 @@ used, one setting a line (`#` starts a note):
 | `walkspeed M`, `runspeed M` | the m/s its walk and run clips are made for (3 and 8 unless set) |
 | `turn DEGREES` | turns it about up, if it doesn't face +Z |
 | `hands LEFT RIGHT` | the two nodes it holds things at (sides found by where they are) |
+| `anims PATH` | clips from another file, or every `.glb` in a folder (relative to the model's folder; may repeat): see "Shared animations" |
+
+**Shared animations.** A model needs only its rig: `anims` in its side file takes clips from other files,
+matched by bone name (`mixamorig:LeftArm`, `LeftArm` and `leftarm` are the same bone). One folder of
+Mixamo downloads (one animation a file, saved "without skin") can animate every Mixamo-rigged character:
+`anims ../anims`. A clip named for nothing (`mixamo.com`, `Take 001`, `Armature|...`) takes its file's name,
+so name the files for what they are (`Walking.glb`, `Wave.glb`, `Sitting Idle.glb`). Each bone turns from its
+own rest as the other turns from its rest, and moves as far from its rest as the other's did (scaled by the
+two bones' lengths), so it works best between rigs of the same kind (Mixamo to Mixamo, Rigify to Rigify).
+A file whose moving bones aren't at least half the model's is left out (the terminal says so).
+
+**Vertex colors** (`COLOR_0`) tint the material (to 1/32 a channel), for models painted that way.
+
+**While playing:** the game loads a model again when its `.glb` or side file changes (save from Blender, see
+it a second later), and says if one won't load. Settings, Interface, Your body shows how many of the 15
+actions it found clips for and which it didn't; the terminal lists each action's clip when it loads.
 
 **Villagers** can be the folders' characters too: Settings, Interface, **Villagers' bodies** (a few: one
 in four, half, or all). Each picks one of the models by who they are (the same one each time), sized to
