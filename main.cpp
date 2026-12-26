@@ -1490,7 +1490,8 @@ int main(int argc, char **argv) {
   constexpr int kGraphN = 120;
   float frameMs[kGraphN] = {};
   int frameMsAt = 0;
-  const int uiUnit = H >= 1000 ? 3 : 2;  // font pixel size
+  int uiUnit = H >= 1000 ? 3 : 2;  // font pixel size (the Interface page's text size: set each frame)
+  const int uiUnitBase = uiUnit;
   UiMouse mouse;
   int uiActive = -1;                     // widget being dragged
   struct { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; } lastUi;  // previous frame's UI box: clicks there don't move the camera
@@ -1599,17 +1600,24 @@ int main(int argc, char **argv) {
       if (getenv("PVC_TRIP") && sscanf(getenv("PVC_TRIP"), "%d,%d,%f,%f", &ti, &tg, &tf, &tu) >= 2) crowd->setTrip(ti, tg, tf, tu);
     }
   }
+  // (the Interface page's Talking villagers turns it on and off; PVC_LLM, when set, wins)
+  const bool llmEnvSet = getenv("PVC_LLM") != nullptr, llmEnvOn = llmEnvSet && atoi(getenv("PVC_LLM")) != 0;
+  const std::string llmPath = getenv("PVC_LLM_MODEL") ? getenv("PVC_LLM_MODEL") : "third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf";
+  bool llmFound = false;  // (the model's file is there and the game was built with it)
 #ifdef PVC_HAVE_LLM
-  if (crowd && crowd->count() > 0 && game && !(getenv("PVC_LLM") && atoi(getenv("PVC_LLM")) == 0)) {
-    std::string path = getenv("PVC_LLM_MODEL") ? getenv("PVC_LLM_MODEL") : "third_party/models/bonsai-8b/Bonsai-8B-Q1_0.gguf";
-    if (FILE *f = fopen(path.c_str(), "rb")) {
-      fclose(f);
-      TalkInfo w{}; w.name = "Ann"; w.age = 40; w.trait = npcTrait(0); w.hour = 12.f;
-      llm = std::make_unique<DialogueLLM>(path, getenv("PVC_LLM_THREADS") ? atoi(getenv("PVC_LLM_THREADS")) : 24, npcPrompt(w));
-      printf("Dialogue model: %s (loading on a CPU thread)\n", path.c_str());
-    } else printf("Dialogue model: %s not found, villagers use their written lines\n", path.c_str());
-  }
+  if (FILE *f = fopen(llmPath.c_str(), "rb")) { fclose(f); llmFound = true; }
 #endif
+  auto startLlm = [&](bool on) {
+    if (!on) { if (llm) printf("Dialogue model: off\n"); llm.reset(); return; }
+    if (llm || !llmFound || !crowd || crowd->count() <= 0 || !game) return;
+    TalkInfo w{}; w.name = "Ann"; w.age = 40; w.trait = npcTrait(0); w.hour = 12.f;
+    llm = std::make_unique<DialogueLLM>(llmPath, getenv("PVC_LLM_THREADS") ? atoi(getenv("PVC_LLM_THREADS")) : 24, npcPrompt(w));
+    printf("Dialogue model: %s (loading on a CPU thread)\n", llmPath.c_str());
+  };
+#ifdef PVC_HAVE_LLM
+  if (!llmFound && crowd && crowd->count() > 0 && game && (llmEnvSet ? llmEnvOn : settings.talkModel)) printf("Dialogue model: %s not found, villagers use their written lines\n", llmPath.c_str());
+#endif
+  startLlm(llmEnvSet ? llmEnvOn : settings.talkModel);
 
   Camera cam{openWorld ? spawn + V3{0.f, 1.7f, 0.f} : V3{0.f, 0.5f, -8.f}, 0.f, game ? -0.25f : 0.f}, lastCam = cam;
   // PVC_CAM=x,y,z,yaw,pitch (degrees): start pose of the free camera (with PVC_GAME=0), for test views
@@ -1637,8 +1645,9 @@ int main(int argc, char **argv) {
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
   // the settings screen's pages: Display (render resolution, game resolution, display: kept in settings.txt), and this
   // game's own options (kept with its save): Pace, Life, Play style
-  enum { kSetDisplay = 0, kSetControls, kSetPace, kSetLife, kSetPlay, kSetChallenge, kSetTabs };
-  static const char *kSetTabName[kSetTabs] = {"Display", "Controls", "Pace", "Life", "Play style", "Challenge"};
+  enum { kSetDisplay = 0, kSetControls, kSetInterface, kSetPace, kSetLife, kSetPlay, kSetChallenge, kSetTabs };
+  static const char *kSetTabName[kSetTabs] = {"Display", "Controls", "Interface", "Pace", "Life", "Play style", "Challenge"};
+  auto setEvery = [](int t) { return t == kSetDisplay || t == kSetControls || t == kSetInterface; };  // (kept for every game: settings.txt)
   int bindWait = -1;        // the Controls page: the action waiting for its new key (-1: none)
   std::string bindMsg;      // ... and what the last key press did (shown under the rows)
   int setTab = 0;
@@ -1657,7 +1666,8 @@ int main(int argc, char **argv) {
   int day = 0;                      // days since the game started (the clock passing midnight)
   int weatherDay = 0;               // the day the weather was last chosen (errand.hpp dayWeather: a new day's each morning)
   std::string toast; float toastT = 0.f;  // short message under the compass
-  auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs; };
+  static const float kMsgMul[4] = {0.6f, 1.f, 1.6f, 2.5f};  // (the Interface page's message time)
+  auto say = [&](const std::string &s, float secs = 2.5f) { toast = s; toastT = secs * kMsgMul[settings.msgTime]; };
   Forage forage;  // things growing wild to pick (built below)
   Creatures creatures; CreatureWorld creatureWorld;  // the animals (creatures.hpp; built below, drawn as items)
   PetPack pets; PetWorld petWorld; bool petsOn = false;  // your pets (pet.hpp): the stray dog and cat, till they're yours
@@ -4405,6 +4415,33 @@ int main(int argc, char **argv) {
       SetOpt r{"Reset all keys", "", 0, 1, kv, rp, rc, [&](int) { settings.keys.resetAll(); bindMsg = "All keys are back to the usual ones."; }};
       r.val = settings.keys.isDefault() ? std::string("(all usual)") : std::string("press Enter");
       o.push_back(r);
+    } else if (tab == kSetInterface) {  // for every game (settings.txt): text, messages, hints, the model, saving
+      static const char *tv[4] = {"Small", "Normal", "Large", "Larger"};
+      static const char *tp[4] = {"More of the picture free; panels take less room.", "Sized for your window.", "Easier to read from the sofa.", "The easiest to read."};
+      static const char *tc[4] = {"Harder to read, on a small window most of all.", "(Changes with the game's resolution.)", "Panels cover more of the view.", "Panels cover a lot of the view; long lines may not fit a small window."};
+      o.push_back({"Text size", "How big the words, keys and panels are.", settings.textSize, 4, tv, tp, tc, [&](int k) { settings.textSize = k; }});
+      static const char *mv[4] = {"Short", "Normal", "Long", "Very long"};
+      static const char *mp[4] = {"Messages get out of the way quickly.", "The usual time.", "More time to read each one.", "The most time to read."};
+      static const char *mc[4] = {"A long one may go before you've read it.", "(A few seconds each.)", "The next one waits less often.", "Messages sit over the view longer."};
+      o.push_back({"Message time", "How long messages stay under the compass.", settings.msgTime, 4, mv, mp, mc, [&](int k) { settings.msgTime = k; }});
+      static const char *ov[2] = {"Off", "On"};
+      static const char *hp[2] = {"A clearer view: the keys aren't listed at the bottom.", "The main keys listed at the bottom left."};
+      static const char *hc[2] = {"Remember them yourself (Esc, Controls lists them).", "They cover a corner of the view."};
+      o.push_back({"Key hints", "The keys along the bottom of the screen.", int(settings.hints), 2, ov, hp, hc, [&](int k) { settings.hints = k != 0; }});
+      static const char *np[2] = {"The goal, clock, compass and bag on screen.", "Just the picture (talking, menus and messages still show): for screenshots."};
+      static const char *nc[2] = {"They cover some of the view.", "No compass, clock or markers to find your way."};
+      o.push_back({"Minimal HUD", "Hide everything you don't need this moment.", int(settings.minimalHud), 2, ov, np, nc, [&](int k) { settings.minimalHud = k != 0; }});
+      static const char *lp[2] = {"Villagers say their written lines, at once.", "Villagers word their lines with a small language model, and you can type to them."};
+      static const char *lc[2] = {"The same lines more often; no typing to them.", "A reply takes 2 seconds or so, and uses the CPU while it thinks."};
+      static const char *lv[2] = {"Off", "On"};
+      SetOpt lm{"Talking villagers", llmFound ? "Villagers' words from a language model on the CPU." : "Needs the language model (docs/GUIDE.md: talking villagers); not found.",
+                int(settings.talkModel), 2, lv, lp, lc, [&](int k) { settings.talkModel = k != 0; if (!llmEnvSet) startLlm(settings.talkModel); }};
+      if (llmEnvSet) lm.what = "Set by PVC_LLM for this run (the setting applies next time).";
+      o.push_back(lm);
+      static const char *av[5] = {"Off", "Each morning", "Every 5 minutes", "Every 10 minutes", "Every 20 minutes"};
+      static const char *ap[5] = {"Only when you save (F5, or the menu).", "Saved each game morning.", "Saved every 5 minutes of play.", "Saved every 10 minutes of play.", "Saved every 20 minutes of play."};
+      static const char *ac[5] = {"Lose whatever happened since you last saved.", "A day's play can be lost.", "A \"Saved\" message every few minutes.", "Up to 10 minutes can be lost.", "Up to 20 minutes can be lost."};
+      o.push_back({"Autosave", "How often your game saves itself.", settings.autosave, 5, av, ap, ac, [&](int k) { settings.autosave = k; }});
     } else if (tab == kSetPace) {
       static const char *dv[4] = {"10 minutes", "20 minutes", "40 minutes", "An hour"};
       static const char *dp[4] = {"Days fly by: seasons, birthdays and growing up come round quickly.", "The usual pace: a day in twenty minutes of play.",
@@ -4485,7 +4522,7 @@ int main(int argc, char **argv) {
   };
   auto setRows = [&]() { return setTab == kSetDisplay ? 3 : int(setOpts(setTab).size()); };
   auto settingChange = [&](int rowI, int d) {
-    if (setTab == kSetControls) {  // for every game: settings.txt
+    if (setTab == kSetControls || setTab == kSetInterface) {  // for every game: settings.txt
       std::vector<SetOpt> o = setOpts(setTab);
       if (rowI < 0 || size_t(rowI) >= o.size()) return;
       o[size_t(rowI)].set((o[size_t(rowI)].cur + d + o[size_t(rowI)].n) % o[size_t(rowI)].n);
@@ -4735,7 +4772,7 @@ int main(int argc, char **argv) {
           L.bold(tx + 5 * u, ty + 3 * u, u, kSetTabName[t], t == setTab ? 0xffffff : uicol::kMuted);
           tx += w + 4 * u;
         }
-        const bool every = setTab == kSetDisplay || setTab == kSetControls;
+        const bool every = setEvery(setTab);
         const char *scope = every ? "For every game" : "Kept with this save";
         if (tx + 4 * u + UiList::textWidth(scope, u) <= x + pw - 8 * u)  // (a narrow window: the pages come first)
           L.text(x + pw - 8 * u - UiList::textWidth(scope, u), ty + 3 * u, u, scope, uicol::kMuted);
@@ -4768,7 +4805,7 @@ int main(int argc, char **argv) {
         const int first = std::clamp(menuSel - 2, 0, std::max(0, nRows - 5));  // (more than five rows: the five about the one chosen)
         for (int i = first; i < std::min(nRows, first + 5); ++i) {
           const SetOpt &o = opts[size_t(i)];
-          const bool scenic = menuScenic && setTab != kSetControls;
+          const bool scenic = menuScenic && !setEvery(setTab);
           const std::string v = scenic ? std::string("-") : !o.val.empty() ? (o.n == 1 ? o.val : "< " + o.val + " >") : std::string("< ") + o.vals[o.cur] + " >";
           row(i, x + 4 * u, ry + (i - first) * 18 * u, pw - 8 * u, 16 * u, o.name, nullptr, v.c_str());
         }
@@ -4777,7 +4814,7 @@ int main(int argc, char **argv) {
           L.text(x + pw - 9 * u - UiList::textWidth(at, u), ry + 5 * 18 * u - u, u, at, uicol::kMuted);
         }
         const SetOpt &o = opts[size_t(menuSel)];
-        snprintf(res, sizeof res, "%s", menuScenic && setTab != kSetControls ? "Start or load a game to set its own options." : !bindMsg.empty() ? bindMsg.c_str() : o.what[0] ? o.what
+        snprintf(res, sizeof res, "%s", menuScenic && !setEvery(setTab) ? "Start or load a game to set its own options." : !bindMsg.empty() ? bindMsg.c_str() : o.what[0] ? o.what
                                         : setTab == kSetControls && menuSel >= 3 && menuSel < 3 + kActions ? (bindWait >= 0 ? "Press the key you want (Esc: never mind)." : "The key you press for this.") : "");
         pro = o.pro[o.cur]; con = o.con[o.cur];
       }
@@ -4806,6 +4843,7 @@ int main(int argc, char **argv) {
     dayLength = 60.f * (envDayMinutes > 0.f ? envDayMinutes : float(village.dayMinutes)); NpcCrowd::secPerHour = dayLength / 24.f;  // (this game's Day length)
     village.paceTick();  // (this game's Friendship pace: what was gained since the last frame)
     gUiInMenu = menu != kMenuNone;  // (keycaps: the menu's own keys there, your keys in play)
+    uiUnit = std::clamp(uiUnitBase + (settings.textSize == 0 ? -1 : settings.textSize - 1), 1, std::min(6, std::max(uiUnitBase, (H - 20) / 200)));  // (the Interface page's text size; no bigger than the settings panel fits)
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
     // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
     static const bool ignoreInput = getenv("PVC_DUMP") != nullptr && !getenv("PVC_DUMP_INPUT");  // (PVC_DUMP_INPUT=1: scripted input, tests/xinput)
@@ -5012,7 +5050,13 @@ int main(int argc, char **argv) {
     }
     if (hour >= 24.f) ++day;  // (also when [ ] skip past midnight)
     hour = std::fmod(hour + 24.f, 24.f);
-    if (menusOn && menu == kMenuNone && !newGameChar && day != autoSaveDay && hour >= 6.f && hour < 12.f && saveGame()) autoSaveDay = day;  // (each morning)
+    {  // autosave (the Interface page): each morning, or every so many minutes of play, or never
+      static float playSince = 0.f;
+      if (menu == kMenuNone) playSince += dt;
+      static const float kEvery[5] = {0.f, 0.f, 300.f, 600.f, 1200.f};
+      if (settings.autosave == 1 && menusOn && menu == kMenuNone && !newGameChar && day != autoSaveDay && hour >= 6.f && hour < 12.f && saveGame()) autoSaveDay = day;  // (each morning)
+      else if (settings.autosave >= 2 && playSince >= kEvery[settings.autosave] && menusOn && menu == kMenuNone && !newGameChar) { if (saveGame()) say("SAVED", 1.5f); playSince = 0.f; }
+    }
     // lantern night (errand.hpp): which part of it, and the lanterns: hung in a ring over the fire,
     // then let go one by one to rise and drift away, fading out high up
     static const bool festEveryDay = getenv("PVC_FESTIVAL") && atoi(getenv("PVC_FESTIVAL"));  // test aid: every day
@@ -8087,6 +8131,7 @@ int main(int argc, char **argv) {
           }
         }
         static const float llmWait = getenv("PVC_LLM_WAIT") ? float(atof(getenv("PVC_LLM_WAIT"))) : 5.f;  // seconds before the written line instead (a bigger model needs longer)
+        if (talkReq && !llm) { talkText = talkFallback; talkReq = 0; }  // (the model was turned off while it thought)
         if (talkReq) {  // the model's answer: shown if it passes the checks, else the written line
           std::string reply;
           float waited = std::chrono::duration<float>(std::chrono::steady_clock::now() - talkAsked).count();
@@ -9554,7 +9599,7 @@ int main(int argc, char **argv) {
         int toastX = W / 2, toastY = 12 + 14 * u;  // a message (say): under the compass and its lines, drawn last (over the rest)
         std::vector<std::array<int, 4>> boxes;      // open windows and menus (x0, y0, x1, y1): the message keeps off them
         // stats top left; controls bottom left (the compass takes the top center)
-        {  // (a leading "J  " is a key: a keycap)
+        if (!settings.minimalHud) {  // (a leading "J  " is a key: a keycap; a minimal HUD: none)
           std::string top = l0;
           const bool jk = top.rfind("J  ", 0) == 0;
           if (jk) top = top.substr(3);
@@ -9600,17 +9645,18 @@ int main(int argc, char **argv) {
         const int rowH = 11 * u;
         int tw = std::max(rowW(r1, lead), rowW(r2, nullptr)), by = H - 12 - 2 * rowH - 3 * u;
         int bottomTop = by;  // the top of what's along the bottom (controls, bag): the talk box stays above it
-        if (!designOpen) L.panel(12, by, tw + 6 * u, 2 * rowH + 3 * u, 175);  // (the designer has its own keys)
+        const bool hintsOn = settings.hints && !settings.minimalHud;  // (the Interface page: key hints, a minimal HUD)
+        if (!designOpen && hintsOn) L.panel(12, by, tw + 6 * u, 2 * rowH + 3 * u, 175);  // (the designer has its own keys)
         auto drawRow = [&](const std::vector<Hint> &r, int y, const char *ld) {
           int x = 12 + 3 * u;
           if (ld) x += L.bold(x, y, u, ld, uicol::kGold) + 4 * u;
           for (const Hint &h : r) x += L.hint(x, y, h.first, h.second, 0xd0d6e0) + 5 * u;
         };
-        if (!designOpen) { drawRow(r1, by + 3 * u, lead); drawRow(r2, by + 3 * u + rowH, nullptr); }
+        if (!designOpen && hintsOn) { drawRow(r1, by + 3 * u, lead); drawRow(r2, by + 3 * u + rowH, nullptr); }
         // compass: a strip at the top showing the 180 degrees ahead. Bearing 0 = +z (north), 90 = +x (east).
         struct Waypoint { V3 p; uint32_t col; std::string label; };
         std::vector<Waypoint> waypoints;  // (also marked where they are in the view, below)
-        {
+        if (!settings.minimalHud) {  // (a minimal HUD: no compass, no markers)
           // centered unless that runs into the stats box: then right of it, or below it if there's no room
           const int cw = 150 * u, chh = 10 * u, statsR = 12 + UiList::textWidth(l0, u) + 4 * u + 3 * u;
           int cx = W / 2, cy = 12;
@@ -10292,7 +10338,7 @@ int main(int argc, char **argv) {
           }
         }
         // the bag, bottom right: number keys give a slot to whoever you're talking to
-        if (game && village.bagSlot(0) >= 0 && !bookOpen && !designOpen && scopeT <= 0.f) {  // (not at the telescope's eyepiece)
+        if (game && village.bagSlot(0) >= 0 && !bookOpen && !designOpen && scopeT <= 0.f && (!settings.minimalHud || talkNpc >= 0 || giftMode)) {  // (not at the telescope's eyepiece; a minimal HUD: only to give)
           const char *head = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE" : "BAG";
           struct Slot { std::string key, what; };
           std::vector<Slot> sl;

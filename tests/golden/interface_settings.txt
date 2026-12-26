@@ -1,0 +1,4 @@
+fullscreen 0
+interface 2 2 0 0
+talkmodel 0
+autosave 2

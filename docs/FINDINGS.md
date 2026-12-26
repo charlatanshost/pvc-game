@@ -996,6 +996,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     declared `Camera c;` and set three fields, so the new `focalAdj` was garbage and the talk
     portrait came out wrong (`human_talk` 0.08% to 0.76% of pixels). Now `Camera c{}`. When adding
     a field to a struct copied into kernels, grep for declarations without `{}`.
+- **Interface settings (2026-12-26).** CPU-side only. The UI unit (`uiUnit`) was a constant; it is
+  now set each frame from the text size, capped at what fits the settings panel (`(H - 20) / 200`),
+  since the panels are drawn in whole units: at 640x360 even the usual unit (2) is a little too tall
+  for the settings panel, so Large can't grow there. The dialogue model is started and stopped
+  from the setting (`startLlm`); stopping joins its thread, so turning it off mid-reply waits for
+  that reply, and a talk waiting on it gets its written line. `PVC_LLM`, when set, still wins, so
+  the tests (which set `PVC_LLM=0`) don't depend on the player's settings. Test runs read no
+  settings file unless `PVC_SETTINGS` names one; the new goldens use small settings fixtures.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

@@ -6,6 +6,7 @@
 #include "../pet.hpp"
 #include "../uitext.hpp"
 #include "../controls.hpp"
+#include "../menu.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -4297,6 +4298,23 @@ int main() {
     m.reset(kActJump); CHECK(m.bind[kActJump] == ' ' && m.bind[kActTalk] == 'e');  // (back to space: Talk gets E back)
     m.resetAll(); CHECK(m.isDefault() && m.remap.empty());
     CHECK(std::fabs(fovFocal(67) - 1.5f) < 1e-6f && fovFocal(55) > 1.5f && fovFocal(95) < 1.5f);
+  }
+  {  // the settings file (settings, stages 3 and 4): every choice read back as written; an old file keeps the defaults
+    printf("settings file:\n");
+    char path[] = "/tmp/pvc_settings_testXXXXXX"; const int fd = mkstemp(path); CHECK(fd >= 0); close(fd);
+    GameSettings g; g.sens = 5; g.invertY = true; g.fov = 4; g.textSize = 3; g.msgTime = 0; g.hints = false; g.minimalHud = true; g.talkModel = false; g.autosave = 3;
+    int other = -1; g.keys.set(kActJump, 'e', &other);
+    CHECK(saveSettings(path, g));
+    const GameSettings r = loadSettings(path);
+    CHECK(r.sens == 5 && r.invertY && r.fov == 4 && r.textSize == 3 && r.msgTime == 0 && !r.hints && r.minimalHud && !r.talkModel && r.autosave == 3);
+    CHECK(r.keys.bind[kActJump] == 'e' && r.keys.bind[kActTalk] == ' ' && r.keys.pressed('e') == ' ');
+    FILE *f = fopen(path, "w"); fprintf(f, "fullscreen 0\n"); fclose(f);  // (a file from before: the usual choices)
+    const GameSettings o = loadSettings(path);
+    CHECK(o.sens == 3 && !o.invertY && o.fov == 2 && o.textSize == 1 && o.msgTime == 1 && o.hints && !o.minimalHud && o.talkModel && o.autosave == 1 && o.keys.isDefault());
+    { GameSettings d; CHECK(saveSettings(path, d)); f = fopen(path, "r"); char buf[256] = {}; const size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f);
+      CHECK(std::string(buf, n) == "fullscreen 0\n"); }  // (the usual choices write nothing more)
+    unlink(path);
+    printf("  written and read back; a file from before keeps the usual choices\n");
   }
   {  // how you play (settings, stage 2): creative; the challenge options
     printf("how you play:\n");

@@ -295,6 +295,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/199_settings_challenge.png"><img src="screenshots/thumbs/199_settings_challenge.jpg" alt="The Challenge page of the settings"></a><br>Challenge options</td>
 <td><a href="screenshots/life_sim/200_settings_controls.png"><img src="screenshots/thumbs/200_settings_controls.jpg" alt="The Controls page of the settings"></a><br>Your own keys</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/201_settings_interface.png"><img src="screenshots/thumbs/201_settings_interface.jpg" alt="The Interface page of the settings"></a><br>Interface and saving</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

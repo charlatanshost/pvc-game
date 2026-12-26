@@ -19,7 +19,11 @@
 // The settings screen's choices (saves/settings.txt, one "key values" line each). resW < 0: fit the screen;
 // 0: not chosen (the command line's size, else 1280x720). renderScale < 0: not chosen.
 // Controls (controls.hpp): mouse sensitivity and field of view (indices into kSensChoice, kFovChoice), invert Y, the keys.
-struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; int sens = 3, fov = 2; bool invertY = false; KeyMap keys; };
+// Interface (settings, stage 4): text size (0 small, 1 normal, 2 large, 3 larger), how long messages stay (0 short ..
+// 3 very long), key hints, a minimal HUD, the talking villagers' model, autosave (0 off, 1 each morning, 2-4 every 5,
+// 10, 20 minutes of play).
+struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; int sens = 3, fov = 2; bool invertY = false; KeyMap keys;
+                      int textSize = 1, msgTime = 1, autosave = 1; bool hints = true, minimalHud = false, talkModel = true; };
 inline GameSettings loadSettings(const std::string &path) {
   GameSettings g;
   if (path.empty()) return g;
@@ -27,7 +31,7 @@ inline GameSettings loadSettings(const std::string &path) {
   if (!f) return g;
   char line[256];
   while (fgets(line, sizeof line, f)) {
-    char key[64] = {}, a[64] = {}; float v; int w, h, fs;
+    char key[64] = {}, a[64] = {}; float v; int w, h, fs, v0;
     if (sscanf(line, "%63s", key) != 1) continue;
     if (!strcmp(key, "renderscale") && sscanf(line, "%*s %f", &v) == 1) g.renderScale = v;
     else if (!strcmp(key, "resolution") && sscanf(line, "%*s %d %d", &w, &h) == 2 && w >= 320 && h >= 200 && w <= 7680 && h <= 4320) { g.resW = w; g.resH = h; }
@@ -36,6 +40,11 @@ inline GameSettings loadSettings(const std::string &path) {
     else if (!strcmp(key, "mouse") && sscanf(line, "%*s %d %d", &w, &h) == 2) { g.sens = w >= 0 && w < 7 ? w : 3; g.invertY = h != 0; }
     else if (!strcmp(key, "fov") && sscanf(line, "%*s %d", &w) == 1) g.fov = w >= 0 && w < 6 ? w : 2;
     else if (!strcmp(key, "key")) g.keys.read(line);
+    else if (!strcmp(key, "interface") && sscanf(line, "%*s %d %d %d %d", &w, &h, &fs, &v0) == 4) {
+      g.textSize = std::clamp(w, 0, 3); g.msgTime = std::clamp(h, 0, 3); g.hints = fs != 0; g.minimalHud = v0 != 0;
+    }
+    else if (!strcmp(key, "talkmodel") && sscanf(line, "%*s %d", &w) == 1) g.talkModel = w != 0;
+    else if (!strcmp(key, "autosave") && sscanf(line, "%*s %d", &w) == 1) g.autosave = std::clamp(w, 0, 4);
   }
   g.keys.build();
   fclose(f);
@@ -52,6 +61,9 @@ inline bool saveSettings(const std::string &path, const GameSettings &g) {
   if (g.sens != 3 || g.invertY) fprintf(f, "mouse %d %d\n", g.sens, int(g.invertY));
   if (g.fov != 2) fprintf(f, "fov %d\n", g.fov);
   g.keys.write(f);
+  if (g.textSize != 1 || g.msgTime != 1 || !g.hints || g.minimalHud) fprintf(f, "interface %d %d %d %d\n", g.textSize, g.msgTime, int(g.hints), int(g.minimalHud));
+  if (!g.talkModel) fprintf(f, "talkmodel 0\n");
+  if (g.autosave != 1) fprintf(f, "autosave %d\n", g.autosave);
   fclose(f);
   return true;
 }
