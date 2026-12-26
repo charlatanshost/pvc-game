@@ -186,6 +186,17 @@ More character detail comes later.
        Stage 4 done (2026-12-26): an Interface page (for every game): text size, message time, key hints, a minimal
        HUD, the talking villagers' model on or off, and autosave (off, each morning, or every 5, 10, 20 minutes).
        All eight settings groups are done.
+     - Ideas for next (suggested 2026-12-26, added on request; none started):
+       - Seasons and weather that matter: a harvest festival and winter games (snowball fights, sledging), storms
+         that keep villagers indoors and change their plans, a dry spell that hurts the crops unless you water them,
+         and what villagers say and do changing with it (the seasons and weather are only looks and work today).
+       - Your own work or business: run a stall, a bakery or a tailor's shop of your own, with customers who come by,
+         prices you set, regulars, and a name for your goods (today you swap at villagers' stalls and learn a trade).
+       - Pets that grow: walks together, villagers' pets befriending yours, and from the pet entry's own "next":
+         more kinds (a goat, chickens in the yard), a pet bed and bowl to make, tricks to teach, pets that find
+         things while foraging.
+       - A map and a journal: a drawn map of the island that fills in as you explore (villages, places, your home,
+         where friends live), and a diary of each day (who you met, what happened, the news), in the book.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first
