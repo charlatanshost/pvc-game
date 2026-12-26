@@ -197,7 +197,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
 | `PVC_SOCMENU` | unset | test aid: with `PVC_AUTOTALK`, open the social menu at page n (1: the first) |
-| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question) when they can |
+| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question, ... 10 a secret, 11 a favour) when they can |
 | `PVC_QUESTION` | unset | test aid: with `PVC_LIFEASK=5`, the question (0 where you came from, 1 your season, 2 your hopes, 3 cats or dogs, 4 the spirits, 5 what you make of someone) |
 | `PVC_SOCTOPIC` | off | `n` with `PVC_AUTOSOCIAL` on a compliment or a tease: the topic (1 looks, 2 cooking, 3 work, 4 magic; test aid) |
 | `PVC_EMOTEPAGE` | off | `1` with `PVC_AUTOTALK`: the emote menu open at its second page on frame 60 (test view) |
@@ -296,7 +296,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CRUSH` | unset | test aid: your teen falls for villager n (the next time it can happen) |
 | `PVC_CHEM` | unset | test aid: your chemistry with everyone (-2 a clash to 2 a spark) |
 | `PVC_NOINTRO` | unset | test aid: strangers say hello as before (no first-meeting choice); for views of other things that start with a stranger |
-| `PVC_REP` | unset | test aid: famous for reputation k everywhere (0 kind, 1 charmer, 2 heartbreaker, 3 troublemaker, 4 hard worker, 5 magic, 6 brave) |
+| `PVC_REP` | unset | test aid: famous for reputation k everywhere (0 kind, 1 charmer, 2 heartbreaker, 3 troublemaker, 4 hard worker, 5 magic, 6 brave, 7 gossip, 8 trustworthy) |
 | `PVC_SCRAPE` | unset | test aid: your first child of 5 to 15 gets into a scrape the next morning (1 lost in the woods, 2 a broken window) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
@@ -1610,11 +1610,12 @@ then your child lives in your house with you both.
 
 **Reputation.** What you do gets talked about, village by village. The book's third tab
 (Reputation; D from Life goals) shows what each village says of you and what you did lately.
-- Seven names to make: kind (gifts, favours, hugs, compliments, picnics, cooking and gardening
+- Nine names to make: kind (gifts, favours, hugs, compliments, picnics, cooking and gardening
   together, making peace), a charmer (flirting with people who aren't your sweetheart), a
   heartbreaker (ending a romance, being seen with someone else), a troublemaker (pranks, rows,
   shoves, teasing that goes wrong, rude words), a hard worker (lending a hand, helping at the
-  bridge), the local witch or wizard (casting spells) and brave (hunting, driving off wolves).
+  bridge), the local witch or wizard (casting spells), brave (hunting, driving off wolves), a
+  gossip (letting secrets slip) and trustworthy (keeping secrets, refusing to lie for someone).
   Each grows from "a bit" through "known for it" to "famous for it".
 - Talk fades in time (trouble and heartbreak soonest) and reaches the other villages over a few
   days, a little weaker than at home.
@@ -1628,6 +1629,24 @@ then your child lives in your house with you both.
   not worriers; magic charms some and worries others. Kindness makes things you do together go
   a little better, trouble a little worse (jokers aside), and a heartbreaker finds people slower
   to walk out with them.
+
+**Secrets, favours and taking sides.** Friends who trust you bring you more of their lives.
+- Secrets: a good friend may come to you and confide one (a grudge or a crush on a neighbour,
+  a dream of leaving, something they're ashamed of). Keep it, tell them to own up, or ask why
+  they're telling you (they won't confide again soon). Kept for a week, they thank you and
+  your name for being trustworthy grows. Told to own up, they do, a couple of days later, and
+  it goes well or badly. The book lists each secret you hold under YOU TWO.
+- Letting it slip (LET A SECRET SLIP, in the social menu) makes a good story to some listeners
+  and a poor one to others; told to the person it's about, it changes how they feel about the
+  one who confided. Either way the secret usually gets back to its owner within a few days:
+  they're hurt and the village calls you a gossip.
+- Favours: friends ask to borrow a couple of things from your bag, or to cover for them ("if
+  my wife asks, I was with you"). A cover may be found out. Every favour you do (lending a
+  hand, a borrow, a cover kept) is owed back: CALL IN A FAVOUR and they give you something of
+  their trade. The book shows how many favours each owes you.
+- Taking sides: when two of your friends fall out, one may come and ask whose side you're on.
+  Take theirs (they warm to you, the other cools), stay out of it, or offer to make peace:
+  making peace with the other one in the next two days goes far better than usual.
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

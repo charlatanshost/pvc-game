@@ -928,6 +928,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   Reputation per village is 7 floats, saved only when non-zero, so fixtures and goldens without
   it are unchanged. Word spreads each morning toward 60% of the best village's figure. Deeds
   older than 14 days aren't news. Saved: `rep`, `deed`, `repheard` lines. Test aid: `PVC_REP`.
+- **Secrets and favours (2026-12-25).** CPU-side only. Reputation grew to 9 kinds (gossip,
+  trustworthy); the `rep` loader stops at the first missing number, so 7-value saves still
+  load. Favours owed are derived (`helped - calledIn`), not a second counter, so the existing
+  lend-a-hand bookkeeping feeds it. Life asks past 32 hash bits: `lifeInvite`'s `want()` used
+  `h >> k`, which wraps for k >= 32 on the new asks, so those use a re-hash instead. A
+  told-secret upset reuses the per-villager "why" (`kWhySecret`) so the cold line and the book's
+  "upset because" come for free. `shiftFrom` (removing a villager) now also renumbers deeds,
+  secrets, covers and the side ask. Saved: `secret`, `cover`, `favour` lines.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

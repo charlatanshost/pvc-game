@@ -283,6 +283,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/193_reputation.png"><img src="screenshots/thumbs/193_reputation.jpg" alt="The reputation page of the villager book"></a><br>Reputation</td>
+<td><a href="screenshots/life_sim/194_secret.png"><img src="screenshots/thumbs/194_secret.jpg" alt="A villager confiding a secret"></a><br>Secrets</td>
 </tr>
 </table>
 

@@ -4126,6 +4126,75 @@ int main() {
       Village h = v; h.mem[size_t(who)].friendship = Village::kSweetAsk; h.forceRep = kRepHeart;
       CHECK(who >= 0 && h.romanceCan(c, who) == 1); }  // (a famous heartbreaker: not yet)
   }
+  {  // secrets, favours and taking sides
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {40.f, 44.f, 30.f, 50.f, 35.f, 28.f}; c.seed = 41; c.day = 60; c.hour = 11.f;
+    c.traits = {kTraitWarm, kTraitJoker, kTraitShy, kTraitCurious, kTraitWise, kTraitCheerful}; c.group = {0, 0, 0, 0, 1, 1};
+    c.villages = {"Oakhollow", "Willowmere"};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c); v.forceChem = 0;
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 75; v.mem[size_t(i)].talks = 8; }
+    {  // confided: kept a week, they're grateful (and you're trusted); told: their friend is cross with them
+      int i = -1, kind = 0, about = -1;
+      for (int k = 0; k < 6 && i < 0; ++k) { v.secretFor(c, k, kind, about); if (about >= 0) i = k; }
+      CHECK(i >= 0);
+      Village w = v; v.forceAsk = kAskSecret; std::string line;
+      CHECK(v.lifeInvite(c, i, line) == kAskSecret && line.find(c.names[size_t(about)]) != std::string::npos); v.forceAsk = -1;
+      printf("secret: %s\n", line.c_str());
+      CHECK(w.lifeAskOpts(kAskSecret, c, i).size() == 3);
+      Village::AskResult ar = w.lifeAnswer(c, i, kAskSecret, 0);
+      CHECK(ar.good && w.secrets.size() == 1 && w.secrets[0].state == 0 && w.spillPick(i) < 0 && w.spillPick(about) == 0);
+      Village kept = w; const int f0 = kept.mem[size_t(i)].friendship;
+      for (int d = 1; d <= 7; ++d) { VillageCtx cd = c; cd.day = c.day + d; kept.secretsNewDay(cd); }
+      TalkSpecial s; VillageCtx c7 = c; c7.day = c.day + 7;
+      CHECK(kept.secrets[0].state == 3 && kept.mem[size_t(i)].friendship > f0 && kept.rep[size_t(c.groupOf(i))][kRepTrust] > 0.f && kept.secretNews(c7, i, s) && !kept.secretNews(c7, i, s));
+      printf("kept: %s\n", s.written.c_str());
+      // let slip to the one it's about: they react; the owner finds out by morning and is upset with you
+      Village sl = w; SocialResult r;
+      CHECK(sl.socialCan(c, about, kSocSpill) == 0 && sl.social(c, about, kSocSpill, r) != 2 && sl.secrets[0].state == 1 && sl.rep[size_t(c.groupOf(about))][kRepGossip] > 0.f);
+      printf("spilled to %s: %s\n", c.names[size_t(about)], r.line.c_str());
+      VillageCtx c1 = c; c1.day = c.day + 1; sl.secretsNewDay(c1);
+      CHECK(sl.secrets[0].state == 2 && sl.upset(i) && sl.mem[size_t(i)].upsetWhy == kWhySecret);
+      CHECK(sl.socialCan(c, 3 == i ? 4 : 3, kSocSpill) == 31);  // (nothing left to tell)
+      // "you should tell them": they own up in two days and tell you how it went
+      Village t = v; t.lifeAnswer(c, i, kAskSecret, 1);
+      VillageCtx c2 = c; c2.day = c.day + 2; t.secretsNewDay(c2);
+      CHECK(t.secrets[0].state == 5 && t.secretNews(c2, i, s)); printf("owned up: %s\n", s.written.c_str());
+      Village co = v; co.lifeAnswer(c, i, kAskSecret, 2); CHECK(co.secrets.empty() && co.mem[size_t(i)].friendship < 75); }
+    {  // favours: what they owe you, called in; what they ask of you (lend, or cover for them)
+      Village w = v; w.mem[1].helped = 2; SocialResult r;
+      CHECK(w.owed(1) == 2 && w.socialCan(c, 1, kSocCallFavour) == 0 && w.socialCan(c, 2, kSocCallFavour) == 32);
+      CHECK(w.social(c, 1, kSocCallFavour, r) == 0 && w.owed(1) == 1 && w.bag[kItemHerbs] == 3); printf("favour: %s | %s\n", r.line.c_str(), r.toast.c_str());
+      Village b = v; b.bag[kItemFirewood] = 5; int kind = -1, item = -1, x = -1;
+      int lend = -1, cover = -1;
+      for (int d = 0; d < 40 && (lend < 0 || cover < 0); ++d) {
+        VillageCtx cd = c; cd.day = c.day + d;
+        for (int i = 0; i < 6; ++i) if (b.favourFor(cd, i, kind, item, x)) { if (kind == 0 && lend < 0) lend = d * 10 + i; if (kind == 1 && cover < 0) cover = d * 10 + i; }
+      }
+      CHECK(lend >= 0 && cover >= 0);
+      { VillageCtx cd = c; cd.day = c.day + lend / 10; const int i = lend % 10; Village q = b;
+        const Village::AskResult ar = q.lifeAnswer(cd, i, kAskFavour, 0);
+        CHECK(ar.good && q.bag[kItemFirewood] == 3 && q.owed(i) == 1); }
+      { VillageCtx cd = c; cd.day = c.day + cover / 10; const int i = cover % 10; Village q = b;
+        q.favourFor(cd, i, kind, item, x); printf("cover: %s\n", q.favourText(cd, kind, item, x).c_str());
+        CHECK(q.lifeAnswer(cd, i, kAskFavour, 0).good && q.covers.size() == 1);
+        int caught = 0;
+        for (int sd = 0; sd < 60; ++sd) { Village z = q; VillageCtx cn = cd; cn.seed = uint32_t(sd) + 100u; cn.day = cd.day + 1; z.covers[0].day = cd.day; z.secretsNewDay(cn); caught += z.covers[0].state == 1; CHECK(z.covers[0].state != 0); }
+        CHECK(caught > 8 && caught < 40); printf("covers found out: %d of 60\n", caught); } }
+    {  // a falling-out: the one who knows you comes to you; three answers; talking the other round is easier
+      Village w = v; w.mem[1].friendship = 90; VillageCtx cq = c;
+      for (int t = 0; t < 400 && w.quarrelWith(0) != 1; ++t) { cq.hour = 9.f + float(t % 40) * 0.25f; w.chatTogether(cq, 0, 1); }
+      CHECK(w.quarrelWith(0) == 1 && w.sideA == 1 && w.sideB == 0);
+      std::string line; CHECK(w.lifeInvite(cq, 1, line) == kAskSide && line.find("Rosa") != std::string::npos); printf("side: %s\n", line.c_str());
+      Village a = w; const int fb = a.mem[0].friendship; a.lifeAnswer(cq, 1, kAskSide, 0); CHECK(a.mem[0].friendship < fb && a.mem[1].friendship > 90);
+      Village p = w; p.lifeAnswer(cq, 1, kAskSide, 2); CHECK(p.peaceFor.a == 1 && p.peaceFor.b == 0);
+      std::string l2; CHECK(p.lifeInvite(cq, 1, l2) != kAskSide);  // (asked once)
+      int made = 0, madeP = 0;
+      for (int sd = 0; sd < 100; ++sd) {
+        Village q = w; Village qp = p; q.mem[0].friendship = qp.mem[0].friendship = 30; VillageCtx cs = cq; cs.seed = uint32_t(sd) * 13u + 7u; SocialResult r;
+        made += q.social(cs, 0, kSocPeace, r) == 0; madeP += qp.social(cs, 0, kSocPeace, r) == 0;
+      }
+      CHECK(madeP > made + 10); printf("peace made of 100: %d, after promising %d\n", made, madeP); }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

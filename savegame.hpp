@@ -115,6 +115,11 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "\n");
   }
   for (const Deed &dd : v.deeds) fprintf(f, "deed %d %d %d %d %d\n", dd.kind, dd.day, dd.group, dd.who, dd.who2);  // notable deeds (kDeed, day, village, whom)
+  for (const Secret &sc : v.secrets)  // secrets confided in you: whose, what, about whom, the day, how it stands, told whom (or how it went), when, news for you
+    fprintf(f, "secret %d %d %d %d %d %d %d %d\n", sc.who, sc.kind, sc.about, sc.day, sc.state, sc.told, sc.toldDay, int(sc.news));
+  for (const Cover &cv : v.covers) fprintf(f, "cover %d %d %d %d %d\n", cv.who, cv.from, cv.day, cv.state, int(cv.news));  // you covered for who with from
+  for (size_t i = 0; i < v.mem.size(); ++i)  // favours of theirs you've called in; the last day they confided in you, asked a favour
+    if (v.mem[i].calledIn || v.mem[i].secretDay >= 0 || v.mem[i].favourDay >= 0) fprintf(f, "favour %zu %d %d %d\n", i, v.mem[i].calledIn, v.mem[i].secretDay, v.mem[i].favourDay);
   for (size_t i = 0; i < v.mem.size(); ++i)  // what they've told you of your name, the last deed they spoke of
     if (v.mem[i].repHeard || v.mem[i].deedHeard >= 0) fprintf(f, "repheard %zu %d %d\n", i, v.mem[i].repHeard, v.mem[i].deedHeard);
   for (size_t i = 0; i < v.mem.size(); ++i)  // how you first met: how it went, why, the day; your chemistry known
@@ -513,6 +518,23 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "deed")) {
       Deed dd;
       if (sscanf(v, "%d %d %d %d %d", &dd.kind, &dd.day, &dd.group, &dd.who, &dd.who2) == 5 && dd.kind >= 0 && dd.kind < kDeedKinds) d.village.deeds.push_back(dd);
+    }
+    else if (!strcmp(key, "secret")) {
+      Secret sc; int nw = 0;
+      if (sscanf(v, "%d %d %d %d %d %d %d %d", &sc.who, &sc.kind, &sc.about, &sc.day, &sc.state, &sc.told, &sc.toldDay, &nw) == 8 && sc.who >= 0 && sc.kind >= 0 && sc.kind < kSecKinds) {
+        sc.news = nw != 0; d.village.secrets.push_back(sc);
+      }
+    }
+    else if (!strcmp(key, "cover")) {
+      Cover cv; int nw = 0;
+      if (sscanf(v, "%d %d %d %d %d", &cv.who, &cv.from, &cv.day, &cv.state, &nw) == 5 && cv.who >= 0) { cv.news = nw != 0; d.village.covers.push_back(cv); }
+    }
+    else if (!strcmp(key, "favour")) {
+      int i = -1, ci = 0, sd = -1, fd = -1;
+      if (sscanf(v, "%d %d %d %d", &i, &ci, &sd, &fd) == 4 && i >= 0 && i < 256) {
+        if (size_t(i) >= d.village.mem.size()) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)]; m.calledIn = ci; m.secretDay = sd; m.favourDay = fd;
+      }
     }
     else if (!strcmp(key, "repheard")) {
       int i = -1, b = 0, dh = -1;

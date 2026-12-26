@@ -3808,6 +3808,8 @@ int main(int argc, char **argv) {
       if (socParent(k) && k != kSocHold && k != kSocJoinGame && k != kSocFamMeal && k != kSocAdopt && village.yourChildK(w) < 0) continue;  // (parenting: your own child)
       if (k == kSocFamMeal && !village.familyFolk(w)) continue;  // (your partner or child)
       if (k == kSocAdopt && (village.sweet != w || village.sweetStage != kMarried)) continue;  // (your partner)
+      if (k == kSocSpill && village.spillPick(w) < 0) continue;     // (a secret you know that isn't theirs)
+      if (k == kSocCallFavour && village.owed(w) <= 0) continue;    // (they owe you)
       if (k == kSocJoinGame && (kidGame.kind == kKidGameNone || std::find(kidGame.kids.begin(), kidGame.kids.end(), w) == kidGame.kids.end())) continue;  // (only while they're playing)
       if (k == kSocHold && !(village.holdKid >= 0 ? village.parentCan(villageCtx(), w, kSocHold) == 0 : village.yourBabyWith(villageCtx(), w) >= 0)) continue;  // (your baby, in your partner's arms)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
@@ -6865,7 +6867,7 @@ int main(int argc, char **argv) {
           socialMode = true; socialPage = (autoSocial - 1) / kSocPage;
           village.socAlwaysGood = getenv("PVC_SOCGOOD") != nullptr;
           const std::vector<int> sh = shownActs(talkNpc, socialPage);
-          giveKey = int(std::find(sh.begin(), sh.end(), autoSocial - 1) - sh.begin());
+          giveKey = int(std::find(sh.begin(), sh.end(), autoSocial - 1) - sh.begin()); if (getenv("PVC_TALKLOG")) printf("autosocial: page %d, %zu shown, key %d\n", socialPage, sh.size(), giveKey);
         }
         if (talkPressed && socialMode) { socialMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
         if (talkNpc < 0) socialMode = false;
@@ -9633,7 +9635,7 @@ int main(int argc, char **argv) {
               if (ks.empty()) { L.text(listX + 4 * u, y, u, "Hardly anyone knows you here yet", kDim); y += lineH; }
               for (const auto &kv : ks) {
                 const int lv = village.repLevel(g, kv.second);
-                const bool bad = kv.second == kRepTrouble || kv.second == kRepHeart;
+                const bool bad = repBad(kv.second);
                 std::string t = nice(village.repWord(kv.second, lv, vc.youWoman));
                 if (lv == 3) t += " - famous for it";
                 for (const std::string &l : wrapPx(t, listW - 4 * u, u)) { L.text(listX + 4 * u, y, u, l.c_str(), bad ? kBad : lv >= 2 ? kGood : kText); y += lineH; }
@@ -9944,6 +9946,13 @@ int main(int argc, char **argv) {
                 }
                 if (m.jokeK >= 0 && m.jokeK < kJokes) tg.items.push_back({"", std::string(m.jokeN >= kJokeRunning ? "A running joke: " : "An inside joke: ") + kJokeName[m.jokeK], kBlue});
                 if (const std::string kn = village.knownOfYou(i); !kn.empty()) tg.items.push_back({"Knows", kn});
+                for (const Secret &sc : village.secrets)
+                  if (sc.who == i) {
+                    const std::string st = sc.state == 0 ? " - you've kept it" : sc.state == 3 ? " - kept, and they're grateful" : sc.state == 1 || sc.state == 2 ?
+                                           " - you let it slip to " + std::string(sc.told >= 0 && sc.told < crowd->count() ? crowd->name(sc.told) : "someone") : sc.state == 4 ? " - they mean to own up" : " - they owned up";
+                    tg.items.push_back({"Secret", nice(village.secretShort(vc, sc)) + st, sc.state == 1 || sc.state == 2 ? kBad : kBlue});
+                  }
+                if (const int ow = village.owed(i); ow > 0) tg.items.push_back({"Owes you", std::to_string(ow) + (ow == 1 ? " favour" : " favours") + " - CALL IN A FAVOUR", kBlue});
                 if (const std::string im = village.impressNote(i); !im.empty()) tg.items.push_back({"First met", im, village.mem[size_t(i)].impress < 0 ? kBad : kBlue});
                 if (m.chemKnown && vc.spiritOf(i) < 0) { const int ch = village.chemOf(vc, i); tg.items.push_back({"Chemistry", Village::chemName(ch), ch > 0 ? kPink : ch < 0 ? kBad : kDim}); }
                 if (const int ck = village.yourChildK(i); ck >= 0) {  // your child: their nature, what you've taught them
@@ -9978,7 +9987,7 @@ int main(int argc, char **argv) {
                 if (village.upset(i)) {
                   const int why = m.upsetWhy;
                   std::string r = why == kWhyDeclined ? "you turned them down once too often" : why == kWhyGift ? "that present" : why == kWhyForgot ? "you forgot your anniversary"
-                                : why == kWhyRude ? "what you said to them" : why == kWhyJealous ? "they saw you with someone else"
+                                : why == kWhyRude ? "what you said to them" : why == kWhyJealous ? "they saw you with someone else" : why == kWhySecret ? "you told their secret"
                                 : std::string("you know they can't abide ") + kHateWords[std::clamp(why, 0, kSocKinds - 1)];
                   nw.items.push_back({"Upset", "Over " + r + ". Talk to them and say sorry.", kBad});
                 }
