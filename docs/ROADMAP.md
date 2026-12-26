@@ -178,6 +178,9 @@ More character detail comes later.
        Stage 1 done (2026-12-26): pages (Display; this game's Pace, Life, Play style), day length, friendship pace,
        villagers' requests, romance (on, not for me, off), babies and newcomers, illness, and the elders and you-age
        options moved from the customizer.
+       Stage 2 done (2026-12-26): creative mode and the orb hunt on the Play style page; a Challenge page with things
+       wearing out (tools by days carried, inventions by uses; mended with firewood), food spoiling, friends drifting
+       faster, and bolder wolves in winter.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

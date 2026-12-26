@@ -46,6 +46,7 @@ constexpr float kCreatureRunMul = 1.6f;  // you running: they notice and flee fr
 
 enum CreatureState { kCrGraze = 0, kCrWalk = 1, kCrAlert = 2, kCrFlee = 3, kCrStalk = 4, kCrLunge = 5 };  // (stalk, lunge: wolves)
 constexpr float kWolfFromHouses = 70.f;  // wolves come no nearer the houses than this (the village is safe)
+constexpr float kWolfBolder = 25.f, kWolfBoldReach = 1.4f, kWolfBoldFrom = 17.f, kWolfBoldTo = 7.5f;
 constexpr float kWolfCircle = 7.f;       // stalking: circling you this far off
 
 struct Creature {
@@ -76,6 +77,8 @@ class Creatures {
   float calm = 0.f;  // seconds left of the speak-with-animals spell (main.cpp): nobody flees
   int bites = 0;     // a wolf reached you (main.cpp: it snatches food) - counts up
   bool safe = false; // you're where wolves won't come (main.cpp: indoors, flying...): set before update
+  bool bold = false; // bolder wolves (main.cpp: the challenge option, in winter): out from dusk to after dawn, nearer the
+                     // village (kWolfFromHouses less kWolfBolder), and they notice you from further (kWolfBoldReach)
 
   static uint32_t hash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
@@ -166,7 +169,7 @@ class Creatures {
       const Species &s = kSpecies[c.kind];
       const float dx = c.x - px, dz = c.z - pz, d = std::hypot(dx, dz);
       // coming out or going in: only where you can't see it happen
-      const bool want = outAt(c.kind, hour);
+      const bool want = outAt(c.kind, hour) || (bold && c.kind == kWolf && (hour >= kWolfBoldFrom || hour < kWolfBoldTo));
       if (want != c.out && d > 80.f) {
         c.out = want;
         if (want) {  // back from wherever it went: home, grazing
@@ -321,7 +324,8 @@ class Creatures {
   void wolf(Creature &c, float dt, float px, float pz, float d, bool running, const CreatureWorld &w) {
     const Species &s = kSpecies[kWolf];
     const float dx = c.x - px, dz = c.z - pz;
-    const bool wild = !safe && calm <= 0.f && c.shy <= 0.f && w.houseDist(px, pz) > kWolfFromHouses;
+    const float fromHouses = kWolfFromHouses - (bold ? kWolfBolder : 0.f), reach = s.alert * (bold ? kWolfBoldReach : 1.f);
+    const bool wild = !safe && calm <= 0.f && c.shy <= 0.f && w.houseDist(px, pz) > fromHouses;
     float goalSpeed = 0.f, goalYaw = c.yaw;
     c.timer -= dt;
     switch (c.state) {
@@ -332,7 +336,7 @@ class Creatures {
         break;
       case kCrStalk: {  // circling you, closing in; after a while one lunges
         c.headGoal = 0.35f;
-        if (!wild || d > s.alert * 1.6f) { c.state = kCrWalk; c.tx = c.homeX; c.tz = c.homeZ; c.timer = 60.f; break; }
+        if (!wild || d > reach * 1.6f) { c.state = kCrWalk; c.tx = c.homeX; c.tz = c.homeZ; c.timer = 60.f; break; }
         const float a = std::atan2(dx, dz) + 0.5f * (c.rng & 1u ? 1.f : -1.f);  // (round you, each its own way)
         const float r = d > kWolfCircle + 4.f ? d - 4.f : kWolfCircle;
         const float tx = px + r * std::sin(a), tz = pz + r * std::cos(a);
@@ -356,7 +360,7 @@ class Creatures {
         break;
       default: {  // roaming its woods
         c.headGoal = 0.3f;
-        if (wild && d < s.alert * (running ? 1.3f : 1.f)) {  // you: in reach; the whole pack comes
+        if (wild && d < reach * (running ? 1.3f : 1.f)) {  // you: in reach; the whole pack comes
           for (Creature &o : all)
             if (o.kind == kWolf && o.herd == c.herd && o.out && o.state != kCrLunge) { o.state = kCrStalk; o.timer = 9.f + 6.f * rnd(o.rng); }
           break;
@@ -390,7 +394,7 @@ class Creatures {
         const float nx = c.x + std::sin(a) * st, nz = c.z + std::cos(a) * st;
         const float look = std::max(0.6f, c.speed * 0.35f);
         if (w.walkable(c.x + std::sin(a) * look, c.z + std::cos(a) * look, s.body) && slopeAt(w, nx, nz) < s.maxSlope &&
-            (!keepOut || w.houseDist(nx, nz) > kWolfFromHouses - 10.f || w.houseDist(nx, nz) > w.houseDist(c.x, c.z))) {
+            (!keepOut || w.houseDist(nx, nz) > kWolfFromHouses - (bold ? kWolfBolder : 0.f) - 10.f || w.houseDist(nx, nz) > w.houseDist(c.x, c.z))) {
           c.x = nx; c.z = nz;
           if (off != 0.f) c.yaw += std::clamp(off, -turn * 2.f, turn * 2.f);
           moved = true;

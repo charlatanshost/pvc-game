@@ -87,7 +87,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (size_t b = 0; b < v.garden.size(); ++b)  // your garden: bed, crop, watered days so far, the day last watered
       if (v.garden[b].crop >= 0) fprintf(f, "garden %zu %d %d %d\n", b, v.garden[b].crop, v.garden[b].grown, v.garden[b].watered);
     for (const HomePiece &pc : v.pieces)  // furniture you made: kind, where in the house or yard (the house's frame), turned how far, put down (0: carried)
-      fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
+      if (pc.used) fprintf(f, "piece %d %.3f %.3f %.4f %d %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed), pc.used);  // (an invention's wear)
+      else fprintf(f, "piece %d %.3f %.3f %.4f %d\n", pc.kind, pc.x, pc.z, pc.yaw, int(pc.placed));
   }
   if (v.rod) fprintf(f, "fishing %d %d\n", v.fishCaught, v.bigFish);  // the rod's yours: fish caught, big ones among them
   if (v.axe) fprintf(f, "axe %d\n", v.woodChopped);
@@ -105,6 +106,15 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);
   if (v.noWolves || v.freeMagic || v.noDrama || v.dayMinutes != 20 || v.friendPace != 1 || v.askPace != 1 || v.romanceOpt || v.noGrowth || v.noIllness)
     fprintf(f, "options %d %d %d %d %d %d %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama), v.dayMinutes, v.friendPace, v.askPace, v.romanceOpt, int(v.noGrowth), int(v.noIllness));
+  if (v.creative || v.noOrbs || v.wearOut || v.spoilFood || v.fadeFast || v.boldWolves)  // (settings, stage 2: how you play)
+    fprintf(f, "play %d %d %d %d %d %d\n", int(v.creative), int(v.noOrbs), int(v.wearOut), int(v.spoilFood), int(v.fadeFast), int(v.boldWolves));
+  {
+    bool any = false;
+    for (int k = 0; k < kGearKinds; ++k) any = any || v.gearWear[k];
+    if (any) { fprintf(f, "wear"); for (int k = 0; k < kGearKinds; ++k) fprintf(f, " %d", v.gearWear[k]); fprintf(f, "\n"); }
+    for (int it = 0; it < kItemKinds; ++it)
+      if (v.spoilBag[it] || v.spoilChest[it]) fprintf(f, "spoil %d %d %d\n", it, v.spoilBag[it], v.spoilChest[it]);  // food: days kept in the bag, the chest
+  }
   for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);
   if (v.chemSeed) fprintf(f, "chemseed %u\n", v.chemSeed);  // your chemistry with everyone (drawn at a new game)
   for (size_t g = 0; g < v.rep.size(); ++g) {  // what's said of you in village g (kRep)
@@ -332,7 +342,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "piece")) {
       HomePiece pc; int placed = 0;
-      if (sscanf(v, "%d %f %f %f %d", &pc.kind, &pc.x, &pc.z, &pc.yaw, &placed) == 5 && pc.kind >= 0 && pc.kind < kPieceKinds &&
+      if (sscanf(v, "%d %f %f %f %d %d", &pc.kind, &pc.x, &pc.z, &pc.yaw, &placed, &pc.used) >= 5 && pc.kind >= 0 && pc.kind < kPieceKinds &&
           d.village.piecesIn(pieceYard(pc.kind)) < (pieceYard(pc.kind) ? kYardMax : kPiecesMax) && (placed || d.village.carried() < 0)) {
         pc.placed = placed != 0;
         d.village.pieces.push_back(pc);
@@ -667,6 +677,20 @@ inline bool readSave(SaveData &d, const std::string &path) {
       vg.noWolves = a; vg.freeMagic = b; vg.noDrama = cc;
       vg.dayMinutes = dm == 10 || dm == 40 || dm == 60 ? dm : 20; vg.friendPace = std::clamp(fp, 0, 2); vg.askPace = std::clamp(ap, 0, 2);
       vg.romanceOpt = std::clamp(ro, 0, 2); vg.noGrowth = ng != 0; vg.noIllness = ni != 0;
+    }
+    else if (!strcmp(key, "play")) {
+      int a = 0, b = 0, cc = 0, e = 0, g = 0, h = 0;
+      sscanf(v, "%d %d %d %d %d %d", &a, &b, &cc, &e, &g, &h);
+      Village &vg = d.village;
+      vg.creative = a; vg.noOrbs = b; vg.wearOut = cc; vg.spoilFood = e; vg.fadeFast = g; vg.boldWolves = h;
+    }
+    else if (!strcmp(key, "wear")) {
+      const char *q = v;
+      for (int k = 0, w = 0, used = 0; k < kGearKinds && sscanf(q, "%d%n", &w, &used) == 1; ++k, q += used) d.village.gearWear[k] = std::clamp(w, 0, kGearLife);
+    }
+    else if (!strcmp(key, "spoil")) {
+      int it = -1, a = 0, b = 0;
+      if (sscanf(v, "%d %d %d", &it, &a, &b) == 3 && it >= 0 && it < kItemKinds) { d.village.spoilBag[it] = std::max(0, a); d.village.spoilChest[it] = std::max(0, b); }
     }
     else if (!strcmp(key, "rival")) {
       int i = -1, k = 0, rd = -1;

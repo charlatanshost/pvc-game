@@ -225,6 +225,7 @@ VIEWS=(
   "romance_kiss|GOLDEN_SAVE=tests/golden/date_save.txt PVC_SWEET=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=23 PVC_DUMP_FRAMES=110"
   "date_moment|GOLDEN_SAVE=tests/golden/date_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTODATE=1 PVC_DATEHERE=1 PVC_DATECHOICE= PVC_DUMP_FRAMES=160"
   "menu_options|GOLDEN_SAVE=tests/golden/options_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=3 PVC_SETROW=1"
+  "menu_challenge|GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=1"
   "menu_life|GOLDEN_SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=2 PVC_SETROW=0"
   "menu_resolution|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"

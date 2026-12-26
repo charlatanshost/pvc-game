@@ -292,6 +292,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/198_settings_life.png"><img src="screenshots/thumbs/198_settings_life.jpg" alt="The Life page of the settings"></a><br>This game's options</td>
+<td><a href="screenshots/life_sim/199_settings_challenge.png"><img src="screenshots/thumbs/199_settings_challenge.jpg" alt="The Challenge page of the settings"></a><br>Challenge options</td>
 </tr>
 </table>
 

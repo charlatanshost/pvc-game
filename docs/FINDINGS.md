@@ -965,6 +965,18 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   to mean one-minute days). The `options` save line grew from 3 numbers to 9; shorter lines still
   load. Settings pages are a list of rows (name, choices, good side and cost of each, a setter),
   so the next stages only add rows.
+- **Creative and challenge options (2026-12-26).** CPU-side only. Creative mode is two checks
+  in `Village::canMake` and `use`, which every recipe goes through (cooking, brewing, the
+  workbench, the home designer), plus the few costs that don't use a recipe (sewing, dyeing,
+  forging, village projects through `projTake`). Worn-out tools are taken out of `village.gear`
+  where main.cpp sets it each frame (`gearHeld & ~wornMask()`), so no gear effect needed
+  touching. Wear counts days carried, not uses, since the uses are spread across many places.
+  Bold wolves needed the coming-out hours, the reach and the distance from the houses changed in
+  `creatures.hpp`; a wolf only comes out or goes in more than 80 m from you, so a test has to
+  start with the pack already out. (A four-line save fixture lost its village options on
+  load; one copied from a full fixture kept them. Not looked into.) The orb hunt switch hides the count, the
+  compass ticks and orb errands but leaves the GPU's orb state alone, so the orbs still glow and
+  turning it back on loses nothing.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

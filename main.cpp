@@ -963,6 +963,7 @@ int main(int argc, char **argv) {
   *gameHost = gameStart;
   orbAliveHost = &gameHost->alive;
   bool fly = false, jumpPressed = false, restart = false, shiftDown = false, talkPressed = false;
+  bool mendKey = false;  // M at the workbench: mend worn-out tools
   int giveKey = -1;  // 1-9 pressed: give that slot of the bag to the villager you're talking to (0-8)
   // the villages' cooking fires ("fire" lines): E beside one opens the recipes, 1-5 cooks one. The first is
   // the home village's (fireP): lantern night's lanterns, the feast's tables and the woodpile are there
@@ -1630,8 +1631,8 @@ int main(int argc, char **argv) {
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
   // the settings screen's pages: Display (render resolution, game resolution, display: kept in settings.txt), and this
   // game's own options (kept with its save): Pace, Life, Play style
-  enum { kSetDisplay = 0, kSetPace, kSetLife, kSetPlay, kSetTabs };
-  static const char *kSetTabName[kSetTabs] = {"Display", "Pace", "Life", "Play style"};
+  enum { kSetDisplay = 0, kSetPace, kSetLife, kSetPlay, kSetChallenge, kSetTabs };
+  static const char *kSetTabName[kSetTabs] = {"Display", "Pace", "Life", "Play style", "Challenge"};
   int setTab = 0;
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
@@ -1730,7 +1731,7 @@ int main(int argc, char **argv) {
     c.youCarry = carryUse(charParams); c.youCarryName = carryWord(charParams); c.youWet = wetT > 0.f;
     c.youOdd = (charParams.wear[kWHorns] ? 1 : 0) | (charParams.wear[kWWings] ? 2 : 0) | (charParams.wear[kWTail] ? 4 : 0) | (charParams.wear[kWMask] ? 8 : 0);
     c.discovered = discovered; c.alive = gameHost->alive; c.collected = gameHost->collected;
-    c.orbsLeft = kOrbs - gameHost->collected; c.seed = terrainEntry ? terrainEntry->seed : 1u;
+    c.orbsLeft = village.noOrbs ? 0 : kOrbs - gameHost->collected; c.orbsOff = village.noOrbs; c.seed = terrainEntry ? terrainEntry->seed : 1u;  // (no orb hunt: no orb errands)
     c.px = gameHost->pos.x; c.pz = gameHost->pos.z; c.day = day; c.forage = !forage.spots.empty();
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atWork.push_back(crowd->atWork(i) ? 1 : 0);
     if (crowd) for (int i = 0; i < crowd->count(); ++i) c.atHome.push_back(char(crowd->atHome(i, hour)));
@@ -4421,6 +4422,27 @@ int main(int argc, char **argv) {
       static const char *dp[2] = {"Rivals, rows and rivals in love: the village has its ups and downs.", "A gentler village: nobody picks a fight or steals your sweetheart."};
       static const char *dc[2] = {"A neglected sweetheart can leave you for another; an unhappy partner can leave.", "Less at stake: no arguing, shoving or rivals (falling out with you still can)."};
       o.push_back({"Drama", "Rivals, rows and heartbreak with the villagers.", int(v.noDrama), 2, wv, dp, dc, [&v](int k) { v.noDrama = k != 0; }});
+      static const char *cv[2] = {"Off", "On"};
+      static const char *cp[2] = {"Gather, save up and trade for what you build and make.", "Build, craft, sew and dye for nothing; every recipe known; a bottomless bag."};
+      static const char *cc[2] = {"It takes a while to have what you want.", "Nothing to work for: foraging, mining and trading matter less."};
+      o.push_back({"Creative mode", "Making things for nothing, for decorating and stories.", int(v.creative), 2, cv, cp, cc, [&v](int k) { v.creative = k != 0; }});
+      static const char *op[2] = {"Glowing orbs to find all over the island, and a count of them.", "The orbs still glow at night, but no count, no orb errands."};
+      static const char *oc[2] = {"The count on screen, and villagers send you looking.", "No orb hunt to finish (the ones you find still count)."};
+      o.push_back({"Orb hunt", "The glowing orbs as a goal.", int(v.noOrbs), 2, wv, op, oc, [&v](int k) { v.noOrbs = k != 0; }});
+    } else if (tab == kSetChallenge) {
+      static const char *cv[2] = {"Off", "On"};
+      static const char *tp[2] = {"Tools and gear last for ever.", "A week of carrying wears a tool out; inventions wear out with use."};
+      static const char *tc[2] = {"Nothing to look after.", "Mend them (2 firewood each): tools at your workbench, inventions with E."};
+      o.push_back({"Things wear out", "Tools, gear and inventions need mending.", int(v.wearOut), 2, cv, tp, tc, [&v](int k) { v.wearOut = k != 0; }});
+      static const char *fp[2] = {"Food keeps for ever, in the bag or the chest.", "Food goes off: fish and meat in 2 days, dishes in 3 (the chest, twice as long)."};
+      static const char *fc[2] = {"Stock up once, eat whenever.", "Gather and cook as you need it; half a stale stack is lost."};
+      o.push_back({"Food spoils", "Fresh food doesn't keep.", int(v.spoilFood), 2, cv, fp, fc, [&v](int k) { v.spoilFood = k != 0; }});
+      static const char *dp[2] = {"Friends you stay away from drift slowly.", "Friends miss you a day sooner, and drift twice as fast."};
+      static const char *dc[2] = {"Room to wander off for a while.", "Keep up with people, or lose them (best friends and housemates stay)."};
+      o.push_back({"Friends drift", "How fast neglected friendships fade.", int(v.fadeFast), 2, cv, dp, dc, [&v](int k) { v.fadeFast = k != 0; }});
+      static const char *bp[2] = {"Wolves are the same all year.", "In winter, wolves come out from dusk, nearer the village, and from further."};
+      static const char *bc[2] = {"Winter nights are like any other.", "Winter evenings out are a risk (Wolf attacks on: the Play style page)."};
+      o.push_back({"Winter wolves", "Bolder wolves when it snows.", int(v.boldWolves), 2, cv, bp, bc, [&v](int k) { v.boldWolves = k != 0; }});
     }
     return o;
   };
@@ -4825,7 +4847,8 @@ int main(int argc, char **argv) {
         if (down && ks == XK_h && craftOpen && homeIdx >= 0 && world.homeHouse == homeIdx) designOpenNow();
         if (down && ks == XK_c && openWorld && gameHost && !bookOpen && !typing && !(swimming && (village.gear & kGearDive))) { charmOpen = !charmOpen; charmPg = 0; spellOpen = false; }
         if (down && ks == XK_i && openWorld && gameHost && !bookOpen && !typing && !customizing) useKey = true;  // (use what's in your hands)
-        if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) {
+        if (down && ks == XK_m && craftOpen && village.wornMask() && !typing) mendKey = true;  // (at the workbench, with something worn out: mend)
+        else if (down && ks == XK_m && openWorld && gameHost && !bookOpen && !typing && village.magicAwake()) {
           spellOpen = !spellOpen; spellPg = 0; charmOpen = false; spellAim = -1; spellOn = -1;
           if (spellOpen && talkNpc >= 0) { spellOn = talkNpc; talkNpc = -1; talkT = 0.f; socialMode = giftMode = askMode = proposing = false; }  // (talking: a spell on them)
         }  // (talking: 0 COME TO MY PARTY?)
@@ -4858,7 +4881,8 @@ int main(int argc, char **argv) {
     frameMs[frameMsAt] = dt * 1000.f; frameMsAt = (frameMsAt + 1) % kGraphN;  // wall time, before any override
     if (menu == kMenuNone && dt > 0.f && dt < 0.5f) playMs = playMs <= 0.f ? dt * 1000.f : playMs * 0.97f + dt * 30.f;
     if (dumpFrames > 0) dt = 1.f / 30.f;  // repeatable: no wall-clock time in the simulation
-    village.gear = gearOf(charParams);  // (what you have on that helps: a bag, an apron, a hammer...)
+    village.gearHeld = gearOf(charParams);  // (what you have on that helps: a bag, an apron, a hammer...)
+    village.gear = village.gearHeld & ~village.wornMask();  // (... less what's worn out: the challenge option)
     { static const int autoScale = getenv("PVC_AUTOSCALE") ? atoi(getenv("PVC_AUTOSCALE")) : 0;  // test: the settings screen's next choice on this frame
       if (autoScale > 0 && frames == autoScale) setScale(1); }
     if (pendingScale >= 0) {  // a new render resolution from the settings screen
@@ -5509,9 +5533,10 @@ int main(int argc, char **argv) {
           }
       }
       const int bites0 = creatures.bites, stalk0 = creatures.stalking(me.x, me.z);
+      creatures.bold = village.boldWolves && seasonOf(day) == kWinter;  // (the challenge option: bolder in winter)
       creatures.update(mdt, me.x, me.z, sp > 7.f, hour, creatureWorld);
       if (wolfTest) { static int f = 0; if (++f % 30 == 0) { float nd = 1e30f; int st = -1; for (const Creature &c : creatures.all) if (c.kind == kWolf && std::hypot(c.x - me.x, c.z - me.z) < nd) { nd = std::hypot(c.x - me.x, c.z - me.z); st = c.state * 10 + c.out; }
-        printf("wolves: f %d nearest %.1f m (state %d out %d) stalking %d safe %d house %.0f\n", f, nd, st / 10, st % 10, creatures.stalking(me.x, me.z), int(creatures.safe), creatureWorld.houseDist(me.x, me.z)); } }
+        printf("wolves: f %d nearest %.1f m (state %d out %d) stalking %d safe %d house %.0f bold %d day %d hour %.1f\n", f, nd, st / 10, st % 10, creatures.stalking(me.x, me.z), int(creatures.safe), creatureWorld.houseDist(me.x, me.z), int(creatures.bold), day, hour); } }
       if (game && stalk0 == 0 && creatures.stalking(me.x, me.z) > 0)
         say(carryUse(charParams) == kUseMelee ? "WOLVES! PRESS I TO DRIVE THEM OFF" : "WOLVES! A BLADE WOULD DRIVE THEM OFF - OR MAKE FOR THE VILLAGE", 4.f);
       if (game && toastT <= 0.f && creatures.stalking(me.x, me.z) > 0) say("WOLVES ARE CIRCLING YOU", 0.3f);  // (until they're gone)
@@ -5922,8 +5947,16 @@ int main(int argc, char **argv) {
           if (sitPiece >= 0) nearPiece = -1;
           static const bool autoInvent = getenv("PVC_AUTOINVENT") != nullptr;  // test: E on the invention in reach, on frame 40
           { static int f = 0; if (autoInvent && ++f == 40 && nearPiece >= 0 && pieceInvention(village.pieces[size_t(nearPiece)].kind)) talkPressed = true; }
+          if (nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && village.pieceBroken(nearPiece)) {  // worn out (the challenge option): E mends it
+            talkPressed = false;
+            const std::string w = pieceWord(village.pieces[size_t(nearPiece)].kind);
+            const int res = village.mendPiece(nearPiece);
+            say(res == 0 ? "YOU MEND THE " + w + " - IT WORKS AGAIN" : "THE " + w + " HAS WORN OUT - MENDING IT TAKES " + std::to_string(kMendWood) + " FIREWOOD", 3.5f);
+            if (talkLog) printf("piece %d: mend %d\n", village.pieces[size_t(nearPiece)].kind, res);
+          }
           if (nearPiece >= 0 && talkPressed && nearNpc < 0 && talkNpc < 0 && pieceInvention(village.pieces[size_t(nearPiece)].kind)) {  // E: use it (Q picks it up)
             talkPressed = false;
+            village.pieceUse(nearPiece);
             const HomePiece &pc = village.pieces[size_t(nearPiece)];
             const V3 w = homeC + homeSide * pc.x + homeOut * pc.z;
             if (pc.kind == kPieceMusicBox) {  // a tune: anyone about dances, or claps along
@@ -6440,6 +6473,15 @@ int main(int argc, char **argv) {
           if (res == 0) craftOpen = false;
           giveKey = -1;
         }
+        if (mendKey && craftOpen) {  // M: mend your worn-out tools (challenge: things wear out)
+          const std::string what = village.wornWords();
+          const int res = village.mendGear();
+          std::string m = res == 0 ? "YOU MEND YOUR " + what + " - GOOD AS NEW" : res == 2 ? "MENDING YOUR " + what + " TAKES " + std::to_string(kMendWood * __builtin_popcount(unsigned(village.wornMask()))) + " FIREWOOD" : std::string("NOTHING NEEDS MENDING");
+          for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
+          say(m, 3.f);
+          if (talkLog) printf("mend: %s\n", m.c_str());
+        }
+        mendKey = false;
         if (craftOpen && giveKey >= 0) {  // 1-4: make one
           if (giveKey < kCraftCount) {
             const int r = giveKey, res = village.craft(r);
@@ -7933,12 +7975,12 @@ int main(int argc, char **argv) {
           ti.mood = size_t(talkNpc) < moods.size() ? moods[size_t(talkNpc)] : 0;
           if (ti.sp.chat) ti.sp.written = chatFallback(ti, talkHash(frameCounter * 7u + uint32_t(chatLog.size())), chatToneNow);  // (cross ones are short with you)
           ti.hour = hour; ti.weather = weather; ti.rain = rain > 0.f; ti.season = seasonOf(day);  // (in winter, rain is snow: dialogue.hpp)
-          ti.won = gameHost->won; ti.orbsLeft = kOrbs - gameHost->collected;
+          ti.won = gameHost->won && !village.noOrbs; ti.orbsLeft = village.noOrbs ? 0 : kOrbs - gameHost->collected;
           ti.orbDist = -1.f;
           auto bearing = [&](V3 p) { return std::atan2(p.x - ns.pos.x, p.z - ns.pos.z) * 57.29578f; };
           auto flat = [&](V3 p) { float dx = p.x - ns.pos.x, dz = p.z - ns.pos.z; return std::sqrt(dx * dx + dz * dz); };
           int orbK = -1, poiK = -1;
-          for (int k = 0; k < kOrbs; ++k) {
+          for (int k = 0; k < kOrbs && !village.noOrbs; ++k) {  // (no orb hunt: nobody points you to one)
             if (!(gameHost->alive >> k & 1u)) continue;
             int oi = k / kOrbGrid - kOrbGrid / 2, oj = k % kOrbGrid - kOrbGrid / 2;
             V3 op{orbOrigin.x + orbSpacing * oi, 0.f, orbOrigin.z + orbSpacing * oj};
@@ -9428,8 +9470,9 @@ int main(int argc, char **argv) {
           }
           snprintf(l0, sizeof l0, "%s%s%s%s", gl.c_str(), clock, favors, fly ? "   FLY" : "");
         } else
-          snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");
-        snprintf(l1, sizeof l1, "%s", g.won ? "ALL ORBS FOUND!  R = PLAY AGAIN"
+          if (village.noOrbs) snprintf(l0, sizeof l0, "TIME %.1f%s%s%s", g.time, clock, favors, fly ? "   FLY" : "");  // (no orb hunt: no count)
+          else snprintf(l0, sizeof l0, "ORBS %d/%d   TIME %.1f%s%s%s", g.collected, kOrbs, g.time, clock, favors, fly ? "   FLY" : "");
+        snprintf(l1, sizeof l1, "%s", g.won && !village.noOrbs ? "ALL ORBS FOUND!  R = PLAY AGAIN"
                                     : openWorld ? "WASD MOVE  SHIFT RUN  SPACE JUMP  F FLY  V VIEW  TAB CHARACTER"
                                                 : "WASD MOVE  SPACE JUMP  V VIEW  TAB CHARACTER");
         snprintf(l2, sizeof l2, "%s", openWorld ? "[ ] TIME  G WEATHER  F5 SAVE  F9 LOAD  R NEW GAME" : "F5 SAVE  F9 LOAD  R NEW GAME");
@@ -9517,7 +9560,7 @@ int main(int argc, char **argv) {
           }
           // orbs still out there: green ticks; the nearest one is bigger
           int nearest = -1; float nd = 1e30f; V3 np{};
-          for (int k = 0; k < kOrbs; ++k) {
+          for (int k = 0; k < kOrbs && !village.noOrbs; ++k) {  // (no orb hunt: no ticks, no nearest)
             if (!(g.alive >> k & 1u)) continue;
             int i = k / kOrbGrid - kOrbGrid / 2, j = k % kOrbGrid - kOrbGrid / 2;
             V3 p{orbOrigin.x + orbSpacing * i, 0.f, orbOrigin.z + orbSpacing * j};
@@ -10428,6 +10471,11 @@ int main(int argc, char **argv) {
             }
             lines.push_back(craftTinker || (craftYard && !(village.tinkerTold & 1) && !village.enchantKnown()) ? "0  BACK TO THINGS FOR THE HOUSE" : craftYard ? "0  INVENTIONS" : "0  THINGS FOR THE YARD"); cols.push_back(0xd8d8d8);
             lines.push_back("H  DESIGN YOUR HOME"); cols.push_back(0xd8d8d8);
+            if (village.wornMask()) {  // worn-out tools (the challenge option): mend them here
+              std::string l = "M  MEND YOUR " + village.wornWords() + (village.creative ? std::string(" (FREE)") : " (" + std::to_string(kMendWood * __builtin_popcount(unsigned(village.wornMask()))) + " FIREWOOD)");
+              for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
+              lines.push_back(l); cols.push_back(0xffc080);
+            }
           } else if (talkNpc < 0 && chestOpen) {  // the chest: what's in it, and the keys
             lines.push_back("CHEST - 1-9 PUT IN, SHIFT+1-9 TAKE OUT"); cols.push_back(0xffd040);
             int nk = 0;

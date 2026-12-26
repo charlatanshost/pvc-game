@@ -4268,6 +4268,54 @@ int main() {
       r.sweet = 0; r.sweetStage = kMarried; r.sweetDay = c.day - 10; r.forcePoorly = c.day + 41; VillageCtx cp = c; cp.day = c.day + 41; r.togetherNewDay(cp); CHECK(r.ailDay < 0);
     }
   }
+  {  // how you play (settings, stage 2): creative; the challenge options
+    printf("how you play:\n");
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {62.f, 44.f, 30.f, 41.f, 35.f, 28.f}; c.seed = 53; c.day = 60; c.hour = 11.f;
+    c.traits = {kTraitWarm, kTraitJoker, kTraitShy, kTraitCurious, kTraitWise, kTraitCheerful}; c.group = {0, 0, 0, 0, 0, 0};
+    c.villages = {"Oakhollow"};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c); v.forceChem = 0;
+    {  // creative: makes things from an empty bag, knows it all, a bottomless bag; sewing and dyeing free
+      Village q = v; CHECK(!q.canCraft(0) && !q.inventKnown(kPieceInvent0) && !q.brewKnown(kPotionCount - 1));
+      q.creative = true;
+      CHECK(q.canCraft(0) && q.craft(0) == 0 && q.bag[size_t(kItemCraft)] == 1 && q.inventKnown(kPieceInvent0) && q.brewKnown(kPotionCount - 1) && q.bagMax() == kBagCreative);
+      int total = 0; for (int it = 0; it < kItemKinds; ++it) if (it != kItemCraft) total += q.bag[size_t(it)];
+      CHECK(total == 0);  // (nothing was taken: there was nothing)
+      q.bag[size_t(kItemFirewood)] = 3; CHECK(q.cook(0, false) >= 0 && q.bag[size_t(kItemFirewood)] == 3);
+      printf("  creative: crafted from an empty bag, the bag holds %d\n", q.bagMax());
+    }
+    {  // tools wear out: a week carried, then they stop helping until mended (2 firewood each)
+      Village q = v; q.wearOut = true; q.gearHeld = kGearHammer | kGearGloves;
+      for (int d = 1; d <= kGearLife; ++d) { CHECK(q.wornMask() == 0); VillageCtx cd = c; cd.day = c.day + d; q.dramaNews.clear(); q.newDay(cd); }
+      CHECK(q.wornMask() == (kGearHammer | kGearGloves) && q.dramaNews.size() >= 2 && q.wornWords() == "hammer and gloves");
+      printf("  news: %s\n", q.dramaNews[0].c_str());
+      CHECK(q.mendGear() == 2);
+      q.bag[size_t(kItemFirewood)] = 5; CHECK(q.mendGear() == 0 && q.wornMask() == 0 && q.bag[size_t(kItemFirewood)] == 1 && q.mendGear() == 1);
+      Village o = v; o.gearHeld = kGearHammer; for (int d = 1; d <= 9; ++d) { VillageCtx cd = c; cd.day = c.day + d; o.newDay(cd); } CHECK(o.wornMask() == 0);  // (off: no wear)
+      // inventions: kPieceUses uses, then E mends
+      Village p = v; p.wearOut = true; HomePiece pc; pc.kind = kPieceInvent0; pc.placed = true; p.pieces.push_back(pc);
+      for (int k = 0; k < kPieceUses; ++k) { CHECK(!p.pieceBroken(0)); p.pieceUse(0); }
+      CHECK(p.pieceBroken(0) && p.mendPiece(0) == 2); p.bag[size_t(kItemFirewood)] = 2; CHECK(p.mendPiece(0) == 0 && !p.pieceBroken(0));
+    }
+    {  // food spoils: fish after 2 days in the bag (half the stack), 4 in the chest; firewood keeps
+      Village q = v; q.spoilFood = true; q.bag[size_t(kItemFish)] = 5; q.chest[size_t(kItemFish)] = 4; q.bag[size_t(kItemFirewood)] = 6;
+      int fishBag[5], fishChest[5];
+      for (int d = 1; d <= 5; ++d) { VillageCtx cd = c; cd.day = c.day + d; q.newDay(cd); fishBag[d - 1] = q.bag[size_t(kItemFish)]; fishChest[d - 1] = q.chest[size_t(kItemFish)]; }
+      CHECK(fishBag[0] == 5 && fishBag[1] == 2 && fishBag[3] == 1 && fishChest[2] == 4 && fishChest[3] == 2 && q.bag[size_t(kItemFirewood)] == 6);
+      printf("  fish in the bag, days 1-5: %d %d %d %d %d; in the chest: %d %d %d %d %d\n", fishBag[0], fishBag[1], fishBag[2], fishBag[3], fishBag[4],
+             fishChest[0], fishChest[1], fishChest[2], fishChest[3], fishChest[4]);
+      Village o = v; o.bag[size_t(kItemFish)] = 5; for (int d = 1; d <= 5; ++d) { VillageCtx cd = c; cd.day = c.day + d; o.newDay(cd); } CHECK(o.bag[size_t(kItemFish)] == 5);
+    }
+    {  // friends drift: sooner and faster
+      int f[2];
+      for (int fast = 0; fast < 2; ++fast) {
+        Village q = v; q.fadeFast = fast; q.bestFriend = q.housemate = -1;
+        for (auto &m : q.mem) { m.friendship = 60; m.lastTalkDay = c.day; }
+        for (int d = 1; d <= 10; ++d) { VillageCtx cd = c; cd.day = c.day + d; q.newDay(cd); }
+        f[fast] = q.mem[2].friendship;
+      }
+      CHECK(f[1] < f[0] && f[0] < 60); printf("  ten days away, from 60: %d, or %d drifting fast\n", f[0], f[1]);
+    }
+  }
   {  // growing old together (round 3, stage 5)
     printf("growing old together:\n");
     VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {62.f, 74.f, 30.f, 71.f, 35.f, 28.f}; c.seed = 43; c.day = 60; c.hour = 11.f;

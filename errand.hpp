@@ -471,7 +471,12 @@ constexpr int kBagMax = 9;                       // of each kind (Village::bagMa
 constexpr int kBagBig = 12;                      // ... with one (a handbag, a shopping bag, a suitcase: main.cpp's gear)
 // What you have on that helps (Village::gear, set by main.cpp from the items worn: wardrobe.hpp itemUse)
 enum { kGearBag = 1, kGearCook = 2, kGearSceptre = 4, kGearMagicHat = 8, kGearHammer = 16, kGearFish = 32, kGearGloves = 64,
-       kGearRacket = 128, kGearHealer = 256, kGearDive = 512, kGearRig = 1024 };  // (racket: catch is tennis; healer: tend the sick; dive: goggles or the rig; rig: no need to come up for air)
+       kGearRacket = 128, kGearHealer = 256, kGearDive = 512, kGearRig = 1024 };
+constexpr int kGearKinds = 11;  // (bits of kGear)
+[[maybe_unused]] static const char *kGearWord[kGearKinds] = {"bag", "apron", "sceptre", "wizard's hat", "hammer", "fishing hat", "gloves", "racket", "healer's kit", "goggles", "diving rig"};
+[[maybe_unused]] static const bool kGearPlural[kGearKinds] = {false, false, false, false, false, false, true, false, false, true, false};
+constexpr int kGearLife = 7, kPieceUses = 25, kMendWood = 2;  // challenge: days a tool lasts carried; uses an invention lasts; firewood to mend one
+constexpr int kBagCreative = 99;  // creative: the bag holds everything  // (racket: catch is tennis; healer: tend the sick; dive: goggles or the rig; rig: no need to come up for air)
 constexpr int kChestMax = 99;                    // the chest at home: of each kind
 constexpr int kFriendLent = 5;                    // lending a worker a hand (once a day each)
 constexpr float kLendTime = 15.f;                // seconds of work beside them
@@ -528,6 +533,15 @@ static inline int potionOf(int item) {
 }
 static inline bool isMined(int item) { return item == kItemStone || item == kItemOre; }
 static inline bool isGrown(int item) { return item >= kItemCarrots && item <= kItemPumpkin; }
+// Challenge (food spoils): days food keeps in the bag (0: keeps; the chest, twice as long)
+static inline int shelfLife(int it) {
+  if (it == kItemFish || it == kItemMeat) return 2;
+  if (it == kItemFlowers || it == kItemBerries || (it >= kItemDish && it < kItemDish + kDishBase) || (it >= kItemDish2 && it < kItemDish2 + 5) || it == kItemDish3 || it == kItemDish3 + 1) return 3;
+  if (it == kItemMushrooms) return 4;
+  if (it == kItemVegetables || it == kItemCarrots || it == kItemTomatoes) return 6;
+  if (it == kItemPumpkin) return 12;
+  return 0;
+}
 static inline int dishItem(int r) { return r < kDishBase ? kItemDish + r : r < kDishMeat ? kItemDish2 + (r - kDishBase) : kItemDish3 + (r - kDishMeat); }  // recipe r's dish
 static inline int dishOf(int item) {  // the recipe of a dish (-1: not a dish)
   return item >= kItemDish && item < kItemDish + kDishBase ? item - kItemDish
@@ -956,7 +970,7 @@ static inline int dayWeather(uint32_t seed, int day, int season) {
 [[maybe_unused]] static const char *kForecast[4] = {"clear skies", "fair weather", "clouds", "rain"};
 // A piece of furniture at home, in the house's own frame: x along the door wall, z out of
 // it (meters from its center), yaw from the house's. Not placed: you're carrying it.
-struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; };
+struct HomePiece { int kind = 0; float x = 0.f, z = 0.f, yaw = 0.f; bool placed = false; int used = 0; };  // (used: times an invention was used, for wear)
 constexpr int kFriendGrown = 6;  // something from your garden
 static const char *kItemPlural[] = {"bundles of herbs", "bunches of mushrooms", "bunches of wildflowers", "handfuls of berries"};  // 8-11
 static inline const char *itemPlural(int item) {  // (what a gather errand asks for: wild things, or stone and ore)
@@ -1388,6 +1402,7 @@ struct VillageCtx {
   uint32_t discovered = 0;           // bit k: poi k found
   uint32_t alive = 0;                // bit k: orb k still out there
   int collected = 0, orbsLeft = 0;
+  bool orbsOff = false;  // (this save: no orb hunt)
   uint32_t seed = 1;                 // varies the choices
   int swapped = -1;                  // the body swap spell: the villager wearing your looks (and you theirs), else -1
   // villagers you know near you (within 15 m, nearest first; not spirits), and which of them could come over now (nearFree);
@@ -1592,6 +1607,73 @@ struct Village {
   // by you, 2 off: no new couples at all); no growth (no babies born in the village, no newcomers); no illness
   int dayMinutes = 20, friendPace = 1, askPace = 1, romanceOpt = 0;
   bool noGrowth = false, noIllness = false;
+  // ... (settings, stage 2) creative: building, crafting, sewing and dyeing cost nothing, every recipe and invention is
+  // known, the bag holds everything; no orb hunt (the orbs still glow, but no counter, errands or win); and the challenge
+  // options: tools wear out (kGearLife days carried; mend at the workbench), inventions wear out (kPieceUses uses;
+  // E mends), food spoils (shelfLife days in the bag, twice that in the chest), friends drift sooner and faster, and
+  // wolves are bolder in winter (out from dusk, coming closer to the village and from further: main.cpp, creatures.hpp)
+  bool creative = false, noOrbs = false, wearOut = false, spoilFood = false, fadeFast = false, boldWolves = false;
+  int gearHeld = 0;  // kGear: what you have on that helps, worn out or not (main.cpp sets it; gear = gearHeld minus the worn out)
+  int gearWear[kGearKinds] = {};  // days each kind of gear has been carried (saved)
+  int spoilBag[kItemKinds] = {}, spoilChest[kItemKinds] = {};  // days the food in the bag and the chest has kept (saved)
+  int wornMask() const { int m = 0; if (wearOut) for (int k = 0; k < kGearKinds; ++k) if (gearWear[k] >= kGearLife) m |= 1 << k; return m; }
+  // Tools and gear: a day's wear for each carried (the morning); what just wore out, for the news.
+  void wearNewDay() {
+    if (!wearOut) return;
+    for (int k = 0; k < kGearKinds; ++k)
+      if ((gearHeld >> k & 1) && gearWear[k] < kGearLife && ++gearWear[k] == kGearLife)
+        dramaNews.push_back(caps(std::string("Your ") + kGearWord[k] + (kGearPlural[k] ? " are" : " is") + " worn out: mend " + (kGearPlural[k] ? "them" : "it") + " at your workbench"));
+  }
+  // Mend every worn-out tool at the workbench: 0 done, 1 nothing to mend, 2 not enough firewood (kMendWood each)
+  int mendGear() {
+    const int m = wornMask();
+    if (!m) return 1;
+    const int n = __builtin_popcount(unsigned(m));
+    bag.resize(size_t(kItemKinds));
+    if (!creative && bag[size_t(kItemFirewood)] < kMendWood * n) return 2;
+    if (!creative) bag[size_t(kItemFirewood)] -= kMendWood * n;
+    for (int k = 0; k < kGearKinds; ++k) if (m >> k & 1) gearWear[k] = 0;
+    return 0;
+  }
+  std::string wornWords() const {  // "hammer and gloves"
+    std::string t; const int m = wornMask(); const int n = __builtin_popcount(unsigned(m)); int i = 0;
+    for (int k = 0; k < kGearKinds; ++k) if (m >> k & 1) { t += (i == 0 ? "" : i == n - 1 ? " and " : ", ") + std::string(kGearWord[k]); ++i; }
+    return t;
+  }
+  bool pieceBroken(int i) const { return wearOut && i >= 0 && size_t(i) < pieces.size() && pieceInvention(pieces[size_t(i)].kind) && pieces[size_t(i)].used >= kPieceUses; }
+  void pieceUse(int i) { if (wearOut && i >= 0 && size_t(i) < pieces.size()) ++pieces[size_t(i)].used; }
+  int mendPiece(int i) {  // 0 mended, 2 not enough firewood
+    bag.resize(size_t(kItemKinds));
+    if (!creative && bag[size_t(kItemFirewood)] < kMendWood) return 2;
+    if (!creative) bag[size_t(kItemFirewood)] -= kMendWood;
+    pieces[size_t(i)].used = 0;
+    return 0;
+  }
+  // Food going off (the morning): a stack past its shelf life loses half (rounded up), and keeps on from fresh.
+  void spoilNewDay() {
+    if (!spoilFood) return;
+    bag.resize(size_t(kItemKinds)); chest.resize(size_t(kItemKinds));
+    for (int box = 0; box < 2; ++box) {
+      std::vector<int> &b = box ? chest : bag;
+      int *age = box ? spoilChest : spoilBag;
+      for (int it = 0; it < kItemKinds; ++it) {
+        const int life = shelfLife(it) * (box ? 2 : 1);
+        if (!life || b[size_t(it)] <= 0) { age[it] = 0; continue; }
+        if (++age[it] < life) continue;
+        const int lost = (b[size_t(it)] + 1) / 2;
+        b[size_t(it)] -= lost; age[it] = 0;
+        dramaNews.push_back(caps(std::to_string(lost) + " " + kErrandItems[it][lost == 1 ? 0 : 1] + (box ? " in your chest " : " in your bag ") + (lost == 1 ? "has" : "have") + " gone off"));
+      }
+    }
+  }
+  // Take up to want of item from the bag for a village project (what went in; creative: all of it, free)
+  int projTake(int it, int want) {
+    if (want <= 0) return 0;
+    if (creative) return want;
+    const int n = std::min(bag[size_t(it)], want);
+    bag[size_t(it)] -= n;
+    return n;
+  }
   std::vector<int> paceSeen; std::vector<float> paceFrac;  // (paceTick: friendship as last seen, and the part of a point carried)
   // Friendship gained since the last call, scaled by the pace (losses as they are). main.cpp calls it every frame, so every
   // way of gaining friendship is covered without touching each one.
@@ -1615,7 +1697,7 @@ struct Village {
   int tended = 0;
   int hunted = 0, wolvesOff = 0, snatched = 0;  // animals you've hunted; times you drove wolves off; food they snatched from you    // the sick you've tended this session
   int cookN = 0;     // dishes cooked this session (an apron or a chef's hat: an extra one every other)
-  int bagMax() const { return gear & kGearBag ? kBagBig : kBagMax; }
+  int bagMax() const { return creative ? kBagCreative : gear & kGearBag ? kBagBig : kBagMax; }
   int spellCost(int k) const { return kSpellCost[k] - (gear & kGearSceptre && kSpellCost[k] > 1 ? 1 : 0); }  // (a sceptre: the dear ones cheaper)
   int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9, -9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
   int spiritJoin = -1, spiritJoin2 = -1;  // (spiritJoin2: the day the later three joined: the mountain, wind and moon)  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
@@ -1653,8 +1735,8 @@ struct Village {
     bag.resize(size_t(kItemKinds));
     int given = 0;
     for (int k = 0; k < 2; ++k) {
-      const int it = kPathLamps.item[k], n = std::min(bag[size_t(it)], kPathLamps.n[k] - lampGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; lampGot[k] += n; given += n; }
+      const int it = kPathLamps.item[k], n = projTake(it, kPathLamps.n[k] - lampGot[k]);
+      if (n > 0) { lampGot[k] += n; given += n; }
     }
     if (lampsReady()) lampReadyDay = day;
     return given;
@@ -1686,8 +1768,8 @@ struct Village {
     bag.resize(size_t(kItemKinds));
     int given = 0;
     for (int k = 0; k < 2; ++k) {
-      const int it = kForge.item[k], n = std::min(bag[size_t(it)], kForge.n[k] - forgeGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; forgeGot[k] += n; given += n; }
+      const int it = kForge.item[k], n = projTake(it, kForge.n[k] - forgeGot[k]);
+      if (n > 0) { forgeGot[k] += n; given += n; }
     }
     if (forgeReady()) forgeReadyDay = day;
     return given;
@@ -1719,8 +1801,8 @@ struct Village {
     bag.resize(size_t(kItemKinds));
     int given = 0;
     for (int k = 0; k < 2; ++k) {
-      const int it = kPump.item[k], n = std::min(bag[size_t(it)], kPump.n[k] - pumpGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; pumpGot[k] += n; given += n; }
+      const int it = kPump.item[k], n = projTake(it, kPump.n[k] - pumpGot[k]);
+      if (n > 0) { pumpGot[k] += n; given += n; }
     }
     if (pumpReady()) pumpReadyDay = day;
     return given;
@@ -1757,8 +1839,8 @@ struct Village {
     if (hasIron(k)) return 2;
     if (!ironBase(k)) return 3;
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(kItemOre)] < kIronCost[k][0] || bag[size_t(kItemFirewood)] < kIronCost[k][1]) return 4;
-    bag[size_t(kItemOre)] -= kIronCost[k][0]; bag[size_t(kItemFirewood)] -= kIronCost[k][1];
+    if (!creative && (bag[size_t(kItemOre)] < kIronCost[k][0] || bag[size_t(kItemFirewood)] < kIronCost[k][1])) return 4;
+    if (!creative) { bag[size_t(kItemOre)] -= kIronCost[k][0]; bag[size_t(kItemFirewood)] -= kIronCost[k][1]; }
     iron |= 1 << k;
     return 0;
   }
@@ -1809,8 +1891,8 @@ struct Village {
     for (int k = 0; k < 2; ++k) {
       const int it = plotItem(plotStage, k);
       if (it < 0) continue;
-      const int n = std::min(bag[size_t(it)], plotNeed(plotStage, k, plotArea) - plotGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; plotGot[k] += n; given += n; }
+      const int n = projTake(it, plotNeed(plotStage, k, plotArea) - plotGot[k]);
+      if (n > 0) { plotGot[k] += n; given += n; }
     }
     if (plotReady()) plotReadyDay = day;
     return given;
@@ -1853,8 +1935,8 @@ struct Village {
     for (int k = 0; k < 2; ++k) {
       const int it = kMill[millStage].item[k];
       if (it < 0) continue;
-      const int n = std::min(bag[size_t(it)], kMill[millStage].n[k] - millGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; millGot[k] += n; given += n; }
+      const int n = projTake(it, kMill[millStage].n[k] - millGot[k]);
+      if (n > 0) { millGot[k] += n; given += n; }
     }
     if (millReady()) millReadyDay = day;
     return given;
@@ -1885,8 +1967,8 @@ struct Village {
     for (int k = 0; k < 2; ++k) {
       const int it = kProj[projStage].item[k];
       if (it < 0) continue;
-      const int n = std::min(bag[size_t(it)], kProj[projStage].n[k] - projGot[k]);
-      if (n > 0) { bag[size_t(it)] -= n; projGot[k] += n; given += n; }
+      const int n = projTake(it, kProj[projStage].n[k] - projGot[k]);
+      if (n > 0) { projGot[k] += n; given += n; }
     }
     return given;
   }
@@ -2048,6 +2130,7 @@ struct Village {
     return n;
   }
   bool canMake(const Recipe &rc) const {
+    if (creative) return true;  // (creative: it all costs nothing)
     for (int k = 0; k < 3; ++k)
       if (rc.in[k] >= 0 && have(rc.in[k]) < rc.n[k]) return false;
     return true;
@@ -2061,6 +2144,7 @@ struct Village {
     return 0;
   }
   void use(const Recipe &rc) {  // (canMake first)
+    if (creative) return;
     for (int k = 0; k < 3; ++k) {
       if (rc.in[k] < 0) continue;
       int need = rc.n[k];
@@ -2101,7 +2185,7 @@ struct Village {
     enchanted |= 1 << k;
     return 0;
   }
-  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r]; }
+  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (creative || ((kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r])); }
   // The brew you work out with the brews made now (brewed: already counted), else -1
   int brewLearnedNow() const { for (int r = 0; r < kPotionCount; ++r) if (kBrewAfter[r] > 0 && kBrewAfter[r] == brewed) return r; return -1; }
   bool canBrew(int r) const { return brewKnown(r) && canMake(kBrews[r]); }
@@ -2315,7 +2399,7 @@ struct Village {
   }
   bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && inventKnown(k) && canMake(kPieceRecipe[k]); }
   // The inventions the tinker has taught you (other pieces: always)
-  bool inventKnown(int k) const { return !pieceInvention(k) || (pieceMagic(k) ? enchantKnown() : (tinkerTold & (1 << (k - kPieceInvent0))) != 0); }
+  bool inventKnown(int k) const { return !pieceInvention(k) || creative || (pieceMagic(k) ? enchantKnown() : (tinkerTold & (1 << (k - kPieceInvent0))) != 0); }
   bool hasCart() const { for (const HomePiece &p : pieces) if (p.kind == kPieceCart && p.placed) return true; return false; }  // (firewood, stone and ore come two at a time)
   bool shopOpen() const { return shopDay >= 0; }
   // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the
@@ -2465,13 +2549,16 @@ struct Village {
     loveNewDay(c);
     kidsNewDay(c);
     hurtNewDay(c);
+    wearNewDay();
+    spoilNewDay();
     for (int k = 0; k < int(mem.size()); ++k) {  // friends you stay away from drift apart (sooner or later, as they are)
       NpcMemory &m = mem[size_t(k)];
       if (k == bestFriend || k == housemate) continue;  // (a best friend, a housemate: no drifting apart)
       bool god = false;  // (nor your godchild's parents)
       for (int g : godchildren) god = god || (g >= 0 && size_t(g) < children.size() && parentOf(children[size_t(g)], k));
       if (god) continue;
-      if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > kCompanyAway[companyOf(c, k)]) m.friendship = std::max(0, m.friendship - kFriendFade);
+      if (m.lastTalkDay >= 0 && c.day - m.lastTalkDay > (fadeFast ? std::max(1, kCompanyAway[companyOf(c, k)] - 1) : kCompanyAway[companyOf(c, k)]))
+        m.friendship = std::max(0, m.friendship - kFriendFade * (fadeFast ? 2 : 1));  // (challenge: sooner, and twice as fast)
     }
     int sick = 0;
     for (int i = 0; i < n; ++i) {
@@ -10768,10 +10855,10 @@ struct Village {
     int item; const int n = sewCost(slot, style, item);
     if (n < 0) return 3;
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(item)] < n) return 1;
+    if (!creative && bag[size_t(item)] < n) return 1;
     const int k = addGarment(slot, style, slot == kWearHat && style == 3 ? kStraw : kLinen, -1);
     if (k < 0) return 2;
-    bag[size_t(item)] -= n;
+    if (!creative) bag[size_t(item)] -= n;
     worn[slot] = k; newest = slot; ++life.sewn;
     return 0;
   }
@@ -10784,8 +10871,8 @@ struct Village {
     Garment &g = clothes[size_t(k)];
     if (dyeOf(g.rgb) == d) return 3;
     bag.resize(size_t(kItemKinds));
-    if (bag[size_t(kDyes[d].item)] <= 0) return 1;
-    --bag[size_t(kDyes[d].item)];
+    if (!creative && bag[size_t(kDyes[d].item)] <= 0) return 1;
+    if (!creative) --bag[size_t(kDyes[d].item)];
     for (int c = 0; c < 3; ++c) g.rgb[c] = kDyes[d].rgb[c];
     newest = slot; life.dyes |= 1 << d;
     return 0;
@@ -11208,7 +11295,7 @@ struct Village {
           if (mem[i].talks > 0 && (!others || (i < c.group.size() && c.group[i] != 0))) return 1;
         return 0;
       }
-      case kMetOrbsAll: return c.collected > 0 && c.orbsLeft == 0 ? 1 : 0;
+      case kMetOrbsAll: return c.collected > 0 && c.orbsLeft == 0 && !c.orbsOff ? 1 : 0;
       case kMetProject: return projStage + 1;
       case kMetProjHelp: return life.projHelp;
     }
