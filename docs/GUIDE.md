@@ -197,7 +197,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
 | `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
 | `PVC_SOCMENU` | unset | test aid: with `PVC_AUTOTALK`, open the social menu at page n (1: the first) |
-| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question, ... 10 a secret, 11 a favour) when they can |
+| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question, ... 10 a secret, 11 a favour, 13 their party) when they can |
 | `PVC_QUESTION` | unset | test aid: with `PVC_LIFEASK=5`, the question (0 where you came from, 1 your season, 2 your hopes, 3 cats or dogs, 4 the spirits, 5 what you make of someone) |
 | `PVC_SOCTOPIC` | off | `n` with `PVC_AUTOSOCIAL` on a compliment or a tease: the topic (1 looks, 2 cooking, 3 work, 4 magic; test aid) |
 | `PVC_EMOTEPAGE` | off | `1` with `PVC_AUTOTALK`: the emote menu open at its second page on frame 60 (test view) |
@@ -544,6 +544,30 @@ GUESTS CAME, 4 ATE YOUR COOKING - A NICE EVENING"). Every guest is a little clos
 I've had in ages", or "I could have eaten a horse" if you didn't feed them. A good friend in the village
 you didn't ask will tell you their invitation must have got lost (those who love company take it a
 little harder); one who said no won't. `PVC_AUTOINVITE=1` asks whoever you talk to (test aid).
+
+**Kinds of party.** The first 0 for an evening asks what kind of party it is. The next guests you ask
+come to the same one:
+- A dinner: the food matters most. Guests who go hungry have a poor night.
+- A dance: music matters most (the dance emote, playing an instrument, or winding your music box).
+  Without music it falls flat. The shy and the grumpy sometimes won't come to a dance.
+- Your birthday (on your birthday, or the day either side): good friends always come, and each
+  guest brings a present of their trade ("A PRESENT FOR YOU: FRESH FISH").
+- A party for you two (married): your partner has the best night of all. It's called your
+  anniversary when that's within three days, and on the day itself it counts as marking it.
+
+Your name counts too: with a name for kindness or charm, friends rarely say no; a famous
+troublemaker gets some refusals and unsettles the worriers and the shy.
+
+Every half hour two guests mingle. Two who've fallen out may make up, or have words, which spoils
+the night a little for everyone and more for those two. Two who hardly know each other may hit it
+off and become friends; friends chat as they do anywhere. At ten you see the night in a few words
+("YOUR DINNER: 5 GUESTS, 4 ATE YOUR COOKING, MUSIC AND DANCING, NEW FRIENDS MADE - WHAT A NIGHT!").
+A great night (three or more guests who all had a fine time) is talked about for two weeks, by
+those who weren't there, and your name for kindness grows.
+
+**Their parties.** Good friends throw parties of their own and ask you by day: a dance, or dinner
+with friends, at seven at their house. Go to their door like a supper. Miss it and they'll say so.
+`PVC_PARTYKIND=n` throws kind n without asking (0 dinner, 1 dance, 2 birthday, 3 for you two; test aid).
 
 **Hedge magic.** At a fire or your stove, the cook menu's 0 turns to BREW: five brews and charms made
 from what grows wild. A bloom tonic (2 herbs, a wildflower) ripens everything you've planted; a

@@ -936,6 +936,16 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   told-secret upset reuses the per-villager "why" (`kWhySecret`) so the cold line and the book's
   "upset because" come for free. `shiftFrom` (removing a villager) now also renumbers deeds,
   secrets, covers and the side ask. Saved: `secret`, `cover`, `favour` lines.
+- **Hosting parties (2026-12-25).** CPU-side only. Built on the existing party, not beside it.
+  The kind is chosen once per evening: `partyPlan` sets `partyDay` up front, so `partyPlanned` is
+  just `partyDay >= day`. An evening where everyone said no now ends "NOBODY COULD COME" rather
+  than "NOBODY WAS ASKED" (the per-villager `partyAsked` tells them apart). An older bug: `partyFed`
+  was cleared at the end of the party, before the next day's "I could have eaten a horse" check
+  read it, so every so-so guest said it. It is now reset as each guest arrives. Mingling is one
+  pair per half hour, each pair once, two at odds first. Its `relAdd(10)` stays inside the
+  chemistry-scaled range (|d| <= 10). `lifeInvite` is const, so the kind a host offers is a `mutable` field.
+  The `party` save line gained two numbers (kind, last kind); old 2-number lines still load.
+  Test aids: `PVC_PARTYKIND`, `PVC_LIFEASK=13`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

@@ -167,8 +167,10 @@ More character detail comes later.
        strangers meeting you with it, swaying first impressions, social acts and courting; the book's Reputation
        tab. Stage 3 done (2026-12-25): secrets (confided by good friends; keep, urge
        them to own up, or let one slip, and it gets back), favours (borrow and cover-for-me asks; every favour owed
-       back and called in), taking sides when two friends quarrel, gossip and trustworthy reputations. Next:
-       hosting parties.
+       back and called in), taking sides when two friends quarrel, gossip and trustworthy reputations. Stage 4
+       done (2026-12-25): hosting parties (a dinner, a dance, your birthday, one for you two; guests mingle, make
+       up, hit it off or have words; food, music, the mix and your name decide the night; a great one is news;
+       villagers throw their own and ask you). Next: growing old together.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

@@ -77,7 +77,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     for (int b = a + 1; b < v.relN; ++b)
       if (const int d = v.relD[size_t(a * v.relN + b)]) fprintf(f, "rel %d %d %d\n", a, b, d);
   for (const Village::Quarrel &q : v.quarrels) fprintf(f, "quarrel %d %d %d\n", q.a, q.b, q.day);  // at odds since that day
-  if (v.partyDay >= 0 || v.partyEnded >= 0) fprintf(f, "party %d %d\n", v.partyDay, v.partyEnded);  // your party: the evening planned, the last held
+  if (v.partyDay >= 0 || v.partyEnded >= 0) fprintf(f, "party %d %d %d %d\n", v.partyDay, v.partyEnded, v.partyKind, v.partyEndKind);  // your party: the evening planned, the last held
   if (v.homeOwned()) {  // your house: since when; what's in the chest (a count per item kind); a friend calling today
     fprintf(f, "home %d\nchest", v.homeDay);
     for (int k = 0; k < kItemKinds; ++k) fprintf(f, " %d", size_t(k) < v.chest.size() ? v.chest[size_t(k)] : 0);
@@ -455,7 +455,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (std::none_of(sv.begin(), sv.end(), [&](const SharedMem &o) { return o.kind == e.kind; })) sv.push_back(e);
       }
     }
-    else if (!strcmp(key, "party")) sscanf(v, "%d %d", &d.village.partyDay, &d.village.partyEnded);
+    else if (!strcmp(key, "party")) {
+      sscanf(v, "%d %d %d %d", &d.village.partyDay, &d.village.partyEnded, &d.village.partyKind, &d.village.partyEndKind);
+      d.village.partyKind = std::clamp(d.village.partyKind, 0, kPartyKinds - 1); d.village.partyEndKind = std::clamp(d.village.partyEndKind, 0, kPartyKinds - 1);
+    }
     else if (!strcmp(key, "partyguest")) {
       int i = -1, a = -1, b = -1, w = -1, sd = -1, ak = -1;
       if (sscanf(v, "%d %d %d %d %d %d", &i, &a, &b, &w, &sd, &ak) >= 5 && i >= 0 && i < 256) {
@@ -649,14 +652,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
         m.adviceDay = t.adviceDay; m.adviceProb = std::clamp(t.adviceProb, -1, kProbKinds - 1); m.adviceChoice = std::clamp(t.adviceChoice, -1, 2);
         if (m.adviceProb < 0 || m.adviceChoice < 0) { m.adviceProb = m.adviceChoice = -1; }
         m.adviceJ = t.adviceJ; m.adviceRes = m.adviceProb >= 0 ? std::clamp(t.adviceRes, 0, 2) : 0;
-        m.supperAsked = t.supperAsked; m.bestAsked = t.bestAsked; m.stoodUp = std::clamp(t.stoodUp, 0, 2); m.godAsked = std::max(0, t.godAsked);
+        m.supperAsked = t.supperAsked; m.bestAsked = t.bestAsked; m.stoodUp = std::clamp(t.stoodUp, 0, 4); m.godAsked = std::max(0, t.godAsked);
         m.bdayWished = t.bdayWished; m.bdayGift = t.bdayGift;
       }
     }
     else if (!strcmp(key, "lifev")) {
       Village &vg = d.village;
       sscanf(v, "%d %d %d %d %d %d", &vg.dinnerWho, &vg.dinnerDay, &vg.dinnerKind, &vg.myBirthday, &vg.bestFriend, &vg.bestDay);
-      vg.dinnerKind = std::clamp(vg.dinnerKind, 0, 1); vg.myBirthday = std::clamp(vg.myBirthday, -1, kYearDays - 1);
+      vg.dinnerKind = std::clamp(vg.dinnerKind, 0, 3); vg.myBirthday = std::clamp(vg.myBirthday, -1, kYearDays - 1);
     }
     else if (!strcmp(key, "bonds")) {
       Village &vg = d.village;

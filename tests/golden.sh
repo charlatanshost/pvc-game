@@ -128,6 +128,8 @@ VIEWS=(
   "gift_worn|GOLDEN_SAVE=screenshots/fixtures/gift_worn_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "interest|GOLDEN_SAVE=screenshots/fixtures/interest_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=60"
   "party|GOLDEN_SAVE=screenshots/fixtures/party_save.txt NOPAUSE=1 PVC_DAY_MINUTES=2 PVC_DUMP_FRAMES=380"
+  "party_birthday|GOLDEN_SAVE=tests/golden/party_bday_save.txt NOPAUSE=1 PVC_DAY_MINUTES=2 PVC_DUMP_FRAMES=380"
+  "party_pick|GOLDEN_SAVE=tests/golden/party_pick_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_NOINTRO=1 PVC_AUTOINVITE=1 PVC_DUMP_FRAMES=110"
   "magic|GOLDEN_SAVE=screenshots/fixtures/magic_save.txt PVC_CHARMS=1 PVC_DUMP_FRAMES=100"
   "spells|GOLDEN_SAVE=screenshots/fixtures/spells_save.txt PVC_AUTOCAST=1 PVC_SPELLS=1 PVC_DUMP_FRAMES=100"
   "spirit|GOLDEN_SAVE=screenshots/fixtures/spirit_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOGIVE=2 PVC_DUMP_FRAMES=150"

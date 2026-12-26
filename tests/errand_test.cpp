@@ -2983,7 +2983,7 @@ int main() {
       q.partyDanced = 1;
       std::vector<int> f0; for (int i : g) f0.push_back(q.mem[size_t(i)].friendship);
       std::string res; VillageCtx eve = pc2; eve.hour = 22.f;
-      CHECK(q.partyEnd(eve, res) == int(g.size()) && res.find("CAME") != std::string::npos);
+      CHECK(q.partyEnd(eve, res) == int(g.size()) && res.find("YOUR DINNER: ") == 0 && res.find("GUESTS") != std::string::npos);
       printf("  party: %s\n", res.c_str());
       for (size_t k = 0; k < g.size(); ++k) { CHECK(q.mem[size_t(g[k])].friendship > f0[k] && q.memoryOf(g[k], kMemParty)); CHECK(q.mem[size_t(g[k])].partyFor == -1); }
       CHECK(q.partyDay == -1 && q.partyEnded == pc2.day);
@@ -2998,6 +2998,86 @@ int main() {
       if (left >= 0) { q.mem[size_t(left)].friendship = 70; CHECK(q.partyLine(nd, left, s) && s.written.find("invitation") != std::string::npos); printf("  %-6s %s\n", kNm[left], s.written.c_str()); }
       { // nobody came
         Village e = o; std::string r2; CHECK(e.partyEnd(eve, r2) == 0 && r2.find("NOBODY") != std::string::npos); }
+      printf("throwing parties (round 3, stage 4):\n");
+      {  // the kinds: a dinner and a dance always; your birthday near it; one for you two when married
+        Village k = o; k.partyDay = -1;
+        CHECK(k.partyKindOk(pc2, kPartyDinner) && k.partyKindOk(pc2, kPartyDance) && !k.partyKindOk(pc2, kPartyCouple));
+        k.myBirthday = Village::dayOfYear(pc2.day + 5); CHECK(!k.partyKindOk(pc2, kPartyBirthday));
+        k.myBirthday = Village::dayOfYear(pc2.day + 1); CHECK(k.partyKindOk(pc2, kPartyBirthday));
+        k.sweet = nb[0]; k.sweetStage = kMarried; k.sweetDay = pc2.day - 10; CHECK(k.partyKindOk(pc2, kPartyCouple) && k.partyKindLabel(kPartyCouple, pc2.day) == "A PARTY FOR YOU TWO");
+        k.sweetDay = pc2.day - kYearDays + 2; CHECK(k.partyKindLabel(kPartyCouple, pc2.day) == "YOUR ANNIVERSARY");
+        CHECK(!k.partyPlanned(pc2)); k.partyPlan(pc2, kPartyDance); CHECK(k.partyPlanned(pc2) && k.partyDay == pc2.day && k.partyKind == kPartyDance);
+        std::string l; int a = -1; for (int i : nb) if (i != k.sweet) { k.mem[size_t(i)].friendship = 90; k.mem[size_t(i)].partyFor = -1; if (k.invite(pc2, i, l) == 1) { a = i; break; } }
+        CHECK(a >= 0 && k.partyKind == kPartyDance); printf("  dance: %s\n", l.c_str());
+      }
+      // the evening, kind by kind: same guests, same doings, different nights
+      auto night = [&](int kind, bool food, bool music, std::string &say, Village *out = nullptr) {
+        Village q2 = o; q2.partyDay = -1;
+        for (int i : nb) q2.mem[size_t(i)].partyFor = -1;
+        q2.partyPlan(pc2, kind);
+        for (size_t x = 0; x < 4 && x < nb.size(); ++x) q2.mem[size_t(nb[x])].partyFor = pc2.day;
+        q2.bag[size_t(kItemDish)] = food ? 4 : 0;
+        for (int i = 0; i < kDishCount; ++i) if (dishItem(i) != kItemDish) q2.bag[size_t(dishItem(i))] = 0;
+        for (size_t x = 0; x < 4 && x < nb.size(); ++x) q2.partyArrive(nb[x]);
+        q2.partyDanced = music;
+        int hows = 0; q2.partyEnd(eve, say);
+        for (size_t x = 0; x < 4 && x < nb.size(); ++x) hows += q2.mem[size_t(nb[x])].partyHow;
+        if (out) *out = q2;
+        return hows;
+      };
+      std::string s1, s2, s3, s4;
+      const int dinFed = night(kPartyDinner, true, false, s1), dinHungry = night(kPartyDinner, false, false, s2);
+      const int danMusic = night(kPartyDance, false, true, s3), danQuiet = night(kPartyDance, false, false, s4);
+      CHECK(dinFed > dinHungry && danMusic > danQuiet && s1.find("YOUR DINNER") == 0 && s3.find("YOUR DANCE") == 0 && s3.find("MUSIC") != std::string::npos);
+      printf("  %s\n  %s\n  %s\n", s1.c_str(), s2.c_str(), s4.c_str());
+      {  // a great night: the village talks of it (not to the guests: they were there), and your name for kindness grows
+        Village q2; std::string sg; const float k0 = o.rep.empty() ? 0.f : o.rep[0][kRepKind];
+        night(kPartyDinner, true, true, sg, &q2);
+        CHECK(sg.find("WHAT A NIGHT") != std::string::npos && !q2.deeds.empty() && q2.deeds.back().kind == kDeedParty && q2.rep[0][kRepKind] > k0);
+        int out = -1; for (int i : nb) if (q2.mem[size_t(i)].partyHow < 0 && q2.mem[size_t(i)].partyWhen != pc2.day) { out = i; break; }
+        VillageCtx nd2 = pc2; nd2.day += 1;
+        CHECK(q2.deedKnown(nd2, nb[0]) < 0 || q2.deeds[size_t(q2.deedKnown(nd2, nb[0]))].kind != kDeedParty);
+        if (out >= 0) { const int dk = q2.deedKnown(nd2, out); CHECK(dk >= 0 && q2.deeds[size_t(dk)].kind == kDeedParty); printf("  %-6s %s\n", kNm[out], q2.deedSay(nd2, dk, false, out).c_str()); }
+        TalkSpecial ts; CHECK(q2.partyLine(nd2, nb[0], ts)); printf("  %-6s %s\n", kNm[nb[0]], ts.written.c_str());
+      }
+      {  // your birthday: presents as they come
+        Village q2 = o; q2.partyDay = -1; for (int i : nb) q2.mem[size_t(i)].partyFor = -1;
+        q2.myBirthday = Village::dayOfYear(pc2.day); q2.partyPlan(pc2, kPartyBirthday);
+        for (size_t x = 0; x < 3; ++x) q2.mem[size_t(nb[x])].partyFor = pc2.day;
+        int got = 0; for (size_t x = 0; x < 3; ++x) { q2.partyArrive(nb[x]); got += q2.partyGiftNow >= 0; }
+        CHECK(got == 3 && q2.partyGifts == 3);
+        std::string sb; q2.partyEnd(eve, sb); CHECK(sb.find("BIRTHDAY") != std::string::npos && sb.find("3 PRESENTS") != std::string::npos); printf("  %s\n", sb.c_str());
+      }
+      {  // mingling: each pair once; two at odds first, and they make up or have words
+        Village q2 = o; q2.partyDay = -1; for (int i : nb) q2.mem[size_t(i)].partyFor = -1;
+        q2.partyPlan(pc2, kPartyDinner);
+        for (size_t x = 0; x < 4; ++x) { q2.mem[size_t(nb[x])].partyFor = pc2.day; q2.partyArrive(nb[x]); }
+        q2.quarrels.push_back(Village::Quarrel{std::min(nb[1], nb[2]), std::max(nb[1], nb[2]), pc2.day - 1});
+        VillageCtx ev = pc2; ev.hour = 19.f;
+        int a = -1, b = -1; std::string m = q2.partyMingle(ev, a, b);
+        CHECK(std::min(a, b) == std::min(nb[1], nb[2]) && std::max(a, b) == std::max(nb[1], nb[2]) && (m.find("MADE UP") != std::string::npos || m.find("WORDS") != std::string::npos));
+        printf("  %s and %s %s\n", kNm[a], kNm[b], m.c_str());
+        int pairs = 1; while (true) { int x = -1, y = -1; q2.partyMingle(ev, x, y); if (x < 0) break; ++pairs; CHECK(pairs <= 6); }
+        CHECK(pairs == 6 && q2.partyPairs.size() == 6);
+        // strangers hitting it off: across many evenings, some do
+        int hit = 0;
+        for (int t = 0; t < 30; ++t) {
+          Village q3 = o; q3.partyDay = -1; for (int i : nb) q3.mem[size_t(i)].partyFor = -1;
+          VillageCtx e3 = pc2; e3.day = pc2.day + t; q3.partyPlan(e3, kPartyDance);
+          for (size_t x = 0; x < 2; ++x) { q3.mem[size_t(nb[x])].partyFor = e3.day; q3.partyArrive(nb[x]); }
+          q3.relAdd(e3, nb[0], nb[1], -q3.rel(e3, nb[0], nb[1]));  // (as good as strangers)
+          int x = -1, y = -1; const std::string mm = q3.partyMingle(e3, x, y); hit += !mm.empty() && mm.find("WORDS") == std::string::npos && q3.rel(e3, x, y) > 0;
+        }
+        CHECK(hit > 5 && hit < 30); printf("  strangers at a dance: %d of 30 got on\n", hit);
+      }
+      {  // a party for you two: your partner has the best night of all
+        Village q2 = o; q2.partyDay = -1; for (int i : nb) q2.mem[size_t(i)].partyFor = -1;
+        q2.sweet = nb[0]; q2.sweetStage = kMarried; q2.sweetDay = pc2.day - 10;
+        q2.partyPlan(pc2, kPartyCouple);
+        for (size_t x = 0; x < 2; ++x) { q2.mem[size_t(nb[x])].partyFor = pc2.day; q2.partyArrive(nb[x]); }
+        std::string sc; q2.partyEnd(eve, sc);
+        CHECK(q2.mem[size_t(nb[0])].partyHow > q2.mem[size_t(nb[1])].partyHow); printf("  %s\n", sc.c_str());
+      }
     }
 
     printf("falling out:\n");
@@ -3602,6 +3682,23 @@ int main() {
       w.lifeAnswer(cb, 2, kAskParty, 0); CHECK(w.dinnerKind == 1);
       const int f3 = w.mem[3].friendship; int dish = -1; cb.hour = 19.f;
       CHECK(w.supperHave(cb, dish).find("BIRTHDAY PARTY") != std::string::npos && w.mem[3].friendship == f3 + 2 && w.memoryOf(2, kMemBirthday)); }
+    // their own party (a dance, or dinner with friends): asked by day; missed, they say so
+    { Village w = v; w.forceAsk = kAskHost;
+      VillageCtx ch = c; ch.hour = 10.f; if (w.birthdayToday(ch, 2)) ch.day += 1;
+      w.mem[2].friendship = std::max(w.mem[2].friendship, 60);
+      const int a = w.lifeInvite(ch, 2, line);
+      CHECK(a == kAskHost && (line.find("dancing") != std::string::npos || line.find("dinner") != std::string::npos)); printf("  Ida: %s\n", line.c_str());
+      CHECK(w.lifeAskOpts(kAskHost, ch, 2).size() == 2);
+      const int hk = w.hostKind;
+      Village miss = w;
+      Village::AskResult ar = w.lifeAnswer(ch, 2, kAskHost, 0);
+      CHECK(ar.good && w.dinnerWho == 2 && w.dinnerKind == hk && (hk == 2 || hk == 3));
+      int dish = -1; ch.hour = 19.f;
+      const std::string t = w.supperHave(ch, dish);
+      CHECK(t.find(hk == 2 ? "THE DANCE AT Ida'S" : "DINNER AT Ida'S") != std::string::npos && w.memoryOf(2, kMemParty)); printf("  %s\n", t.c_str());
+      miss.lifeAnswer(ch, 2, kAskHost, 0);
+      VillageCtx cn = ch; cn.day += 1; cn.hour = 9.f; miss.newDay(cn);
+      TalkSpecial ts; CHECK(miss.lifeLine(cn, 2, ts) && (ts.written.find("dance") != std::string::npos || ts.written.find("dinner") != std::string::npos)); printf("  Ida: %s\n", ts.written.c_str()); }
     // a best friend: a very close friend asks; one at a time; not your sweetheart
     { Village w = v; w.forceAsk = kAskBest;
       CHECK(w.lifeInvite(c, 1, line) != kAskBest);  // (not close enough)

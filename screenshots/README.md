@@ -206,6 +206,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 190_kids_tag.png | Family life, stage 2: your children Vide and Rune playing tag on the green |
 | 191_lost_found.png | Family life, stage 3: Rune wandered into the woods; you find them and they hug you tight |
 | 192_first_meet.png | Chemistry and first impressions: meeting Hugo for the first time - choose how to say hello |
+| 195_party.png | Throwing a party: choosing what kind (a dinner, a dance, your birthday, one for you and your partner) |
 | 194_secret.png | Secrets: a villager confides a secret and asks you to keep it |
 | 193_reputation.png | Reputation: what each village says of you, and the deeds they talk about |
 | 178_romance.png | Relationships, stage 3: a cuddle on the grass with your sweetheart, your arm round their shoulders |
