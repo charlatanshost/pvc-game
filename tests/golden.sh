@@ -231,6 +231,9 @@ VIEWS=(
   "hud_nohints|GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/interface_settings.txt"
   "hud_minimal|GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SETTINGS=tests/golden/minimal_settings.txt"
   "menu_challenge|GOLDEN_SAVE=tests/golden/options_play_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=6 PVC_SETROW=1"
+  # rigged glTF characters (gltfchar.hpp): the Knight chosen in the settings file, standing (its idle); the robot mid-stride
+  "gltf_knight|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_SETTINGS=tests/golden/knight_settings.txt"
+  "gltf_robot_walk|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/RobotExpressive.glb PVC_CHARCLIP=Walking:0.3"
   "menu_life|GOLDEN_SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=0"
   "menu_resolution|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1"
   "human_market|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200"

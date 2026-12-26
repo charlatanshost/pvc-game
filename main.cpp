@@ -46,6 +46,7 @@ using namespace sycl;
 #include "world.hpp"
 #include "customizer.hpp"
 #include "human.hpp"
+#include "gltfchar.hpp"
 #include "upscale.hpp"
 #include "post.hpp"
 #include "vkpresent.hpp"
@@ -325,6 +326,31 @@ static const char *compassWord(float dx, float dz) {
   static const char *kDir[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
   const float a = std::atan2(dx, -dz);  // (0: north; clockwise)
   return kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8];
+}
+
+// Rigged glTF characters to be (gltfchar.hpp): the ones that come with the game (assets/characters) and
+// your own (characters/, not in git), by path, sorted
+static std::vector<std::string> characterFiles() {
+  std::vector<std::string> out;
+  for (const char *dir : {"assets/characters", "characters"}) {
+    std::vector<std::string> here;
+    if (DIR *d = opendir(dir)) {
+      while (dirent *e = readdir(d)) {
+        const std::string n = e->d_name; const size_t dot = n.find_last_of('.');
+        if (n[0] == '.' || dot == std::string::npos) continue;
+        std::string ext = n.substr(dot); for (char &c : ext) c = char(std::tolower((unsigned char)c));
+        if (ext == ".glb" || ext == ".gltf") here.push_back(std::string(dir) + "/" + n);
+      }
+      closedir(d);
+    }
+    std::sort(here.begin(), here.end());
+    out.insert(out.end(), here.begin(), here.end());
+  }
+  return out;
+}
+static std::string characterName(const std::string &path) {
+  const size_t a = path.find_last_of('/') + 1, b = path.find_last_of('.');
+  return path.substr(a, b == std::string::npos || b < a ? std::string::npos : b - a);
 }
 
 // Keycaps in the player's own keys (settings, Controls), not in the game menu (its keys don't change)
@@ -4442,6 +4468,26 @@ int main(int argc, char **argv) {
       static const char *ap[5] = {"Only when you save (F5, or the menu).", "Saved each game morning.", "Saved every 5 minutes of play.", "Saved every 10 minutes of play.", "Saved every 20 minutes of play."};
       static const char *ac[5] = {"Lose whatever happened since you last saved.", "A day's play can be lost.", "A \"Saved\" message every few minutes.", "Up to 10 minutes can be lost.", "Up to 20 minutes can be lost."};
       o.push_back({"Autosave", "How often your game saves itself.", settings.autosave, 5, av, ap, ac, [&](int k) { settings.autosave = k; }});
+      {  // your body: MakeHuman (the character screen's) or a rigged glTF model (assets/characters, characters/)
+        static std::vector<std::string> files, vals, pros; static std::vector<const char *> vp, pp, cp; static double scanned = -1e9;
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - scanned > 2.0) {  // (a file dropped in while playing: seen in a moment)
+          scanned = now; files = characterFiles();
+          vals = {"Your own (MakeHuman)"}; pros = {"The look you make on the character screen: every slider, the clothes, the face."};
+          for (const std::string &f : files) { vals.push_back(characterName(f)); pros.push_back("A rigged model (" + f + "): its own look and moves."); }
+          vp.clear(); pp.clear(); cp.clear();
+          for (size_t i = 0; i < vals.size(); ++i) {
+            vp.push_back(vals[i].c_str()); pp.push_back(pros[i].c_str());
+            cp.push_back(i ? "The character screen doesn't change it, and nothing shows in its hands yet." : "(Any .glb in the characters folder can be your body instead.)");
+          }
+        }
+        int cur = 0;
+        for (size_t i = 0; i < files.size(); ++i) if (files[i] == settings.character) cur = int(i) + 1;
+        SetOpt co{"Your body", "Who you are in the world: drop a rigged .glb in the characters folder to add one.", cur, int(vals.size()), vp.data(), pp.data(), cp.data(),
+                  [&](int k) { settings.character = k > 0 && size_t(k) <= files.size() ? files[size_t(k - 1)] : std::string(); }};
+        if (getenv("PVC_CHAR")) co.what = "Set by PVC_CHAR for this run (the setting applies next time).";
+        o.push_back(co);
+      }
     } else if (tab == kSetPace) {
       static const char *dv[4] = {"10 minutes", "20 minutes", "40 minutes", "An hour"};
       static const char *dp[4] = {"Days fly by: seasons, birthdays and growing up come round quickly.", "The usual pace: a day in twenty minutes of play.",
@@ -5574,7 +5620,51 @@ int main(int argc, char **argv) {
         static CharacterParams hLast; static bool hHave = false;
         hsys.init(q, wf != nullptr);
         const CharacterParams &hLook = swapNpc >= 0 && !customizing ? swapTheirs : charParams;  // (the body swap spell: theirs)
-        if (hsys.on() && (!hHave || memcmp(&hLast, &hLook, sizeof hLook))) {
+        // a rigged glTF model as your body (gltfchar.hpp): PVC_CHAR, else the setting; each loaded once (kept, its
+        // materials in the shared set), sized to your height
+        static std::map<std::string, std::unique_ptr<GltfChar>> gchs; static GltfChar *gch = nullptr; static std::string gchPath; static float gchH = 0.f;
+        {
+          const std::string want = hsys.on() && !(swapNpc >= 0 && !customizing) ? (getenv("PVC_CHAR") ? getenv("PVC_CHAR") : settings.character) : std::string();
+          if (want != gchPath || (gch && std::fabs(charParams.height - gchH) > 1e-4f)) {
+            gchPath = want; gchH = charParams.height; gch = nullptr; hHave = false;  // (MakeHuman again: rebuilt)
+            if (!want.empty()) {
+              hsys.finishJob();  // (a villager's build shares the materials)
+              const auto t0 = std::chrono::steady_clock::now();
+              auto &slotG = gchs[want];
+              if (!slotG) {
+                slotG = std::make_unique<GltfChar>();
+                if (!loadGltfChar(want, hsys.assets->mats.set, charParams.height, *slotG)) {
+                  fprintf(stderr, "Character %s: %s (your MakeHuman body instead)\n", want.c_str(), slotG->error.c_str());
+                  say("Couldn't load " + characterName(want) + ": " + slotG->error + ".");
+                }
+              } else if (slotG->error.empty()) slotG->fit(charParams.height);
+              if (slotG->error.empty()) {
+                gch = slotG.get();
+                q.wait();
+                hsys.playerView = hsys.player->upload(gch->mesh, hsys.assets->mats.set, *hsys.shared);
+                hsys.refreshMaterials();
+                printf("Character %s: %zu triangles, %zu bones, %zu clips (idle %s, walk %s, run %s), ready in %.0f ms\n", want.c_str(), gch->mesh.tris.size(), gch->bones(),
+                       gch->clips.size(), gch->clipOf[kGIdle] >= 0 ? gch->clips[size_t(gch->clipOf[kGIdle])].name.c_str() : "-",
+                       gch->clipOf[kGWalk] >= 0 ? gch->clips[size_t(gch->clipOf[kGWalk])].name.c_str() : "-",
+                       gch->clipOf[kGRun] >= 0 ? gch->clips[size_t(gch->clipOf[kGRun])].name.c_str() : "-",
+                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+              }
+            }
+          }
+        }
+        if (gch) {  // posed from its own clips by how you move (skinned on the GPU, the BVH refitted)
+          humanDrawn = true;
+          hsys.playerView.props = 0; hsys.playerView.who = 0;  // (nothing in its hands yet: the figure's tools would float off them)
+          static const char *hold = getenv("PVC_CHARCLIP");  // test: a clip held (name:seconds)
+          std::vector<HBoneM> M;
+          if (hold) {
+            const std::string h = hold; const size_t c = h.find(':');
+            const int ci = gch->findClip(h.substr(0, c));
+            M = gch->clipMats(ci >= 0 ? ci : gch->clipOf[kGIdle], c == std::string::npos ? 0.f : float(atof(h.c_str() + c + 1)));
+          } else M = gch->animate(animPaused ? 0.f : dt, customizing ? 0.f : charAnim.vel, charAnim.air, charAnim.sitAmt);
+          hsys.player->keepPrev();
+          hsys.player->pose(M, {});
+        } else if (hsys.on() && (!hHave || memcmp(&hLast, &hLook, sizeof hLook))) {
           memcpy(&hLast, &hLook, sizeof hLook); hHave = true;
           hsys.finishJob();  // (a villager's build shares the materials)
           const auto t0 = std::chrono::steady_clock::now();
@@ -5594,9 +5684,11 @@ int main(int argc, char **argv) {
             printf("MakeHuman body: %zu triangles, %zu textures (%.0f MB), built in %.1f ms\n", hm.tris.size(), hsys.assets->mats.set.texs.size(),
                    hsys.assets->mats.set.texels.size() * 4e-6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         }
+        if (!gch) {
         humanDrawn = hsys.on() && hHave;
         hsys.playerView.props = humanProps; hsys.playerView.who = 0;
-        if (humanDrawn && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
+        }
+        if (!gch && humanDrawn && !getenv("PVC_HUMAN_STILL")) {  // posed as the figure is, every frame (skinned on the GPU, the BVH refitted)
           const auto t0 = std::chrono::steady_clock::now();
           hsys.player->keepPrev();
           hsys.player->pose(hsys.assets->poseMats(hsys.playerBody, poseRing[slot].rig, hsys.playerRig0), humanUnitWeights(poseRing[slot].rig));

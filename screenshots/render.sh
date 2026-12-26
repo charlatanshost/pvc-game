@@ -251,6 +251,26 @@ for t in range(6):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/114_body_types.png" && echo "wrote $OUT/114_body_types.png"
 fi
 
+# 202_gltf_characters: rigged glTF models as your body (assets/characters, CC0): the Knight standing and
+# walking, the robot walking and waving, in the customizer, side by side
+if [ -z "$FILTER" ] || [[ 202_gltf_characters == *"$FILTER"* ]]; then
+  i=0
+  for c in "Knight.glb Idle:0" "Knight.glb Walking_A:0.3" "RobotExpressive.glb Walking:0.3" "RobotExpressive.glb Wave:0.6"; do
+    read -r m clip <<<"$c"; rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/g$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_CHAR_SEED=5 PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/$m PVC_CHARCLIP=$clip \
+        timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 202_gltf_characters (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 800))
+for i in range(4):
+    W.paste(Image.open(sys.argv[1] + '/g%d.ppm' % i).crop((1000, 90, 1540, 990)).resize((480, 800), Image.LANCZOS), (i * 480, 0))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/202_gltf_characters.png" && echo "wrote $OUT/202_gltf_characters.png"
+fi
+
 # 96_outfits: five people dressed from screenshots/outfits/ (a jacket over a shirt, a button-up shirt,
 # a dress with a straw hat, a hoodie and shorts, a tee and trousers) in the customizer, side by side
 if [ -z "$FILTER" ] || [[ 96_outfits == *"$FILTER"* ]]; then

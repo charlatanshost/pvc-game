@@ -1004,6 +1004,27 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   that reply, and a talk waiting on it gets its written line. `PVC_LLM`, when set, still wins, so
   the tests (which set `PVC_LLM=0`) don't depend on the player's settings. Test runs read no
   settings file unless `PVC_SETTINGS` names one; the new goldens use small settings fixtures.
+- **Rigged glTF characters as your body (2026-12-26).** No kernel change: the model goes through the
+  MakeHuman path (`HumanGPU`: skinning, triangle rebuild, BVH refit), so it is traced in the same
+  character pass. Render kernel in the talk save at 1920x1080 (`PVC_PROFILE`): 12.13 / 11.89 ms with
+  the MakeHuman body, 12.17 / 11.95 ms with the Knight (4712 triangles, 98 bones), the same within
+  noise. Loading takes 30 ms (Knight, 76 clips, one small texture) and 10 ms (robot); the clips are
+  sampled on the host each frame (a few dozen nodes: negligible).
+  - **Every node is a bone.** The robot is mostly rigid meshes parented to bones, with two skinned
+    hands. Making bones `[0, nodes)` each node's own world transform, followed by one per skin joint
+    (world times inverse bind), lets rigid and skinned parts share `humanSkinVert` unchanged: a rigid
+    vertex is one bone at weight 1. The 3x4 bone matrix also carries the fit (scale to your height,
+    feet at 0), so the vertices stay in the model's own units.
+  - **Walk speed.** The game walks at 5 m/s and runs at 12, far faster than a walk clip's own pace
+    (about 1.4). With the clip's speed taken as 1.4 the 5 m/s walk picked the run clip; the defaults
+    are now 3 and 8 m/s (the walk at 1.67x its pace, the run at 1.5x), and the side file can change them.
+  - **Clip names** vary (`Walking_A`, `WalkJump`, `Sit_Chair_Down`): the exact word, else the
+    shortest name holding it, skipping names that hold another action's word or a direction or a
+    transition (start, land, down). That picks the right five for both test models.
+  - **Root motion** is taken out at the top animated node: the straight line from the clip's first to
+    last key, so in-place clips keep their sway.
+  - Hand props (the Knight's swords and shields) hang from `handslot` bones and must be hidden by the
+    side file; nothing the SDF figure holds is drawn on a glTF body yet (its hands are elsewhere).
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

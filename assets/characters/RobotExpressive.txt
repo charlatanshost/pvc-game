@@ -1,0 +1,2 @@
+# RobotExpressive (Tomás Laulhé / Quaternius, CC0; RobotExpressive_LICENSE.md)
+# Its clips are named plainly (Idle, Walking, Running, Sitting, Jump): found without help

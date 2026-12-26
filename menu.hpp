@@ -23,13 +23,14 @@
 // 3 very long), key hints, a minimal HUD, the talking villagers' model, autosave (0 off, 1 each morning, 2-4 every 5,
 // 10, 20 minutes of play).
 struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; int sens = 3, fov = 2; bool invertY = false; KeyMap keys;
-                      int textSize = 1, msgTime = 1, autosave = 1; bool hints = true, minimalHud = false, talkModel = true; };
+                      int textSize = 1, msgTime = 1, autosave = 1; bool hints = true, minimalHud = false, talkModel = true;
+                      std::string character; };  // character: a rigged glTF model as your body (gltfchar.hpp), its path; empty: MakeHuman
 inline GameSettings loadSettings(const std::string &path) {
   GameSettings g;
   if (path.empty()) return g;
   FILE *f = fopen(path.c_str(), "r");
   if (!f) return g;
-  char line[256];
+  char line[512];
   while (fgets(line, sizeof line, f)) {
     char key[64] = {}, a[64] = {}; float v; int w, h, fs, v0;
     if (sscanf(line, "%63s", key) != 1) continue;
@@ -45,6 +46,12 @@ inline GameSettings loadSettings(const std::string &path) {
     }
     else if (!strcmp(key, "talkmodel") && sscanf(line, "%*s %d", &w) == 1) g.talkModel = w != 0;
     else if (!strcmp(key, "autosave") && sscanf(line, "%*s %d", &w) == 1) g.autosave = std::clamp(w, 0, 4);
+    else if (!strcmp(key, "character")) {  // (the rest of the line: a path may hold spaces)
+      std::string v = line + strlen("character");
+      while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
+      while (!v.empty() && v[0] == ' ') v.erase(0, 1);
+      g.character = v;
+    }
   }
   g.keys.build();
   fclose(f);
@@ -64,6 +71,7 @@ inline bool saveSettings(const std::string &path, const GameSettings &g) {
   if (g.textSize != 1 || g.msgTime != 1 || !g.hints || g.minimalHud) fprintf(f, "interface %d %d %d %d\n", g.textSize, g.msgTime, int(g.hints), int(g.minimalHud));
   if (!g.talkModel) fprintf(f, "talkmodel 0\n");
   if (g.autosave != 1) fprintf(f, "autosave %d\n", g.autosave);
+  if (!g.character.empty()) fprintf(f, "character %s\n", g.character.c_str());
   fclose(f);
   return true;
 }

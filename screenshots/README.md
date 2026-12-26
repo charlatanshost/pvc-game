@@ -209,6 +209,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 198_settings_life.png | Settings: this game's options on pages (Pace, Life, Play style); here romance, growth, illness and ageing |
 | 200_settings_controls.png | Settings, the Controls page (for every game): mouse sensitivity, invert Y, field of view, and keys you can rebind (here the arrows to move) |
 | 201_settings_interface.png | Settings, the Interface page (for every game): text size, message time, key hints, a minimal HUD, the talking villagers' model on or off, autosave |
+| 202_gltf_characters.png | Rigged glTF characters as your body (assets/characters, both CC0): the KayKit Knight standing and walking, the Quaternius robot walking and waving, each from its own clips |
 | 199_settings_challenge.png | Settings, the Challenge page: things wear out, food spoils, friends drift, winter wolves (creative mode and the orb hunt are on Play style) |
 | 197_comfort.png | Growing old together: a friend comes with soup after your partner has passed on |
 | 196_looking_after.png | Growing old together: looking after your poorly partner |

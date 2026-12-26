@@ -4303,14 +4303,16 @@ int main() {
     printf("settings file:\n");
     char path[] = "/tmp/pvc_settings_testXXXXXX"; const int fd = mkstemp(path); CHECK(fd >= 0); close(fd);
     GameSettings g; g.sens = 5; g.invertY = true; g.fov = 4; g.textSize = 3; g.msgTime = 0; g.hints = false; g.minimalHud = true; g.talkModel = false; g.autosave = 3;
+    g.character = "characters/My Hero.glb";  // (a path with a space)
     int other = -1; g.keys.set(kActJump, 'e', &other);
     CHECK(saveSettings(path, g));
     const GameSettings r = loadSettings(path);
     CHECK(r.sens == 5 && r.invertY && r.fov == 4 && r.textSize == 3 && r.msgTime == 0 && !r.hints && r.minimalHud && !r.talkModel && r.autosave == 3);
+    CHECK(r.character == "characters/My Hero.glb");
     CHECK(r.keys.bind[kActJump] == 'e' && r.keys.bind[kActTalk] == ' ' && r.keys.pressed('e') == ' ');
     FILE *f = fopen(path, "w"); fprintf(f, "fullscreen 0\n"); fclose(f);  // (a file from before: the usual choices)
     const GameSettings o = loadSettings(path);
-    CHECK(o.sens == 3 && !o.invertY && o.fov == 2 && o.textSize == 1 && o.msgTime == 1 && o.hints && !o.minimalHud && o.talkModel && o.autosave == 1 && o.keys.isDefault());
+    CHECK(o.sens == 3 && !o.invertY && o.fov == 2 && o.textSize == 1 && o.msgTime == 1 && o.hints && !o.minimalHud && o.talkModel && o.autosave == 1 && o.keys.isDefault() && o.character.empty());
     { GameSettings d; CHECK(saveSettings(path, d)); f = fopen(path, "r"); char buf[256] = {}; const size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f);
       CHECK(std::string(buf, n) == "fullscreen 0\n"); }  // (the usual choices write nothing more)
     unlink(path);

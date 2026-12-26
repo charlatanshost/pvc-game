@@ -1,0 +1,10 @@
+# KayKit Adventurers: Knight (Kay Lousberg, CC0; Knight_LICENSE.txt)
+# The weapons and shields hang from the hands: hidden (all of them at once would be a lot to carry)
+hide 1H_Sword_Offhand
+hide Badge_Shield
+hide Rectangle_Shield
+hide Round_Shield
+hide Spike_Shield
+hide 1H_Sword
+hide 2H_Sword
+clip sit Sit_Chair_Idle

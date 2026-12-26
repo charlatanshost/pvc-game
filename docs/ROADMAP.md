@@ -249,6 +249,10 @@ More character detail comes later.
    - Still to do: less mannequin-like faces (skin detail, eyes), smoother glasses arms. (N/A: the MakeHuman people, textured skin and eyes, are the default now; these figures are the fallback.)
    - Finer hands, more clothing, accessories, expressions. (N/A or done: MakeHuman hands and its wardrobe; expressions and gestures done.)
 7. **Imported skinned glTF characters (realistic look)** (the realistic look came from the MakeHuman people instead, 2026-12-20; importing other rigged glTF characters is still open, and wanted: a way for others to add their own characters, made and rigged in Blender, by hand or with an AI model driving Blender)
+   - **Stage 1, done (2026-12-26):** a rigged glTF model as the player's body (gltfchar.hpp; Settings, Interface, Your body; `characters/` for your own, `assets/characters/` the CC0 Knight and robot). Skins and meshes parented to bones, textures, the idle, walk, run, sit and jump clips found by name and cross-faded, a side file (hide, clip, height, speeds, turn). Skinned and refitted on the GPU through the MakeHuman path (HumanGPU), the same render cost.
+   - **Stage 2:** villagers from the folder; more of what you do mapped to clips (wave, dance, talk, work, sit on the ground), with Mixamo, Rigify and VRM names known; tools and the lantern in its hands (attached to the hand bones).
+   - **Stage 3:** choosing it on the character screen, material tints, morph targets (blinks, smiles, the mouth when talking).
+   - **Stage 4, if needed:** Mixamo-style models with many bones and clips (only the clips used kept), and the GPU evaluating the clips too.
    - Alongside the SDF characters, not replacing them: SDF for stylized or custom characters, skinned meshes for realistic ones.
    - **Loading:** glTF skins (joints, inverse bind matrices, JOINTS_0/WEIGHTS_0), animation clips (keyframes, interpolation), morph targets.
    - **Per frame:**

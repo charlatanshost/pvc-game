@@ -1,0 +1,2 @@
+fullscreen 0
+character assets/characters/Knight.glb

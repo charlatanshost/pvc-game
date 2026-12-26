@@ -28,7 +28,7 @@ Pick a window that fits your screen (the title bar needs some room too).
   - **Render resolution:** 50%, 67% or 80% with upscaling, or 100% (no upscaling), with how many pixels it traces and how fast play just ran. Applies at once (`PVC_AUTOSCALE=n` picks the next choice on frame n).
   - **Game resolution:** 1280x720, 1600x900, 1920x1080, 2560x1440, or fit the screen (its own size). Applies the next time you start the game. A size on the command line (`./play.sh open 1600 850`) wins over it; start without one to use the setting.
   - **Display:** windowed or fullscreen, at once. Either way the picture scales to fit the window, its shape kept (black bars where the shapes differ), so you can resize the window freely. On a remote desktop the displayed frame rate drops with the window's size (FINDINGS.md "Display path").
-  - **Interface** (for every game, in settings.txt): **Text size** (small, normal, large, larger; never bigger than the settings panel fits the window, so in a small window large stays normal), **Message time** (how long messages stay: short, normal, long, very long), **Key hints** (the keys along the bottom, on or off), **Minimal HUD** (just the picture: no goal line, clock, compass, markers or bag; talking, menus and messages still show), **Talking villagers** (the language model on or off, at once; on, a reply takes 2 seconds or so and uses the CPU while it thinks; it needs the model, see "Talking villagers" below; `PVC_LLM`, when set, wins for that run), **Autosave** (off, each morning as before, or every 5, 10 or 20 minutes of play, saying "Saved").
+  - **Interface** (for every game, in settings.txt): **Text size** (small, normal, large, larger; never bigger than the settings panel fits the window, so in a small window large stays normal), **Message time** (how long messages stay: short, normal, long, very long), **Key hints** (the keys along the bottom, on or off), **Minimal HUD** (just the picture: no goal line, clock, compass, markers or bag; talking, menus and messages still show), **Talking villagers** (the language model on or off, at once; on, a reply takes 2 seconds or so and uses the CPU while it thinks; it needs the model, see "Talking villagers" below; `PVC_LLM`, when set, wins for that run), **Autosave** (off, each morning as before, or every 5, 10 or 20 minutes of play, saying "Saved"), **Your body** (your own MakeHuman look, or a rigged glTF character: see "Your own character" below).
   - **Controls** (for every game, in settings.txt): **Mouse sensitivity** (seven steps from very slow to very fast), **Invert Y** (drag up to look down), **Field of view** (55 to 95 degrees top to bottom; the usual is 67, and a wider view costs no more to draw), and a row for each action you can rebind: move forward, back, left and right, run, jump, charms and diving, talk, pick up, use what you hold, fly, camera view, your character, your book, emotes and magic. Choose a row, press Enter (or A, D), then the key you want: Esc keeps the old one, Backspace puts back the usual one. A key another action uses swaps with it (the page says which moved where). Fixed shortcuts (the number keys, F-keys, the time, weather, a new game and the display keys) can't be used. The hints on screen and the Controls list show your keys (all four arrows for moving show as ARROWS); the game menu keeps its own keys (W S, A D, Enter, Esc). **Reset all keys** puts every key back.
   - The screen has pages: TAB (or Q and R, or a click) moves between them. **Display** holds the three above, **Controls** the mouse and keys and **Interface** the screen and saving, all kept for every game. The other four pages are **this game's options**, kept with each save (not in settings.txt) and set from the pause menu's Settings, so one game can be cozy and another not:
     - **Pace:** **Day length** (10, 20, 40 minutes or an hour of play a day; `PVC_DAY_MINUTES` overrides it), **Friendship pace** (slow: half the friendship you'd gain; fast: double; losses as they are), **Villagers' requests** (rarely, normal, often: how often villagers need things and come to you).
@@ -342,6 +342,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_FEAST` | off | `1`: every day has the harvest feast (tables out, the village gathers from noon to four) |
 | `PVC_BOAT` | off | with `PVC_STORYALL=1`: every fisher with a boat goes out today; `1` out fishing already, `2` rowing out (halfway), `3` setting off when due (test views) |
 | `PVC_EXPR` | off | `e,g,t`: everyone's expression `e` (0 neutral, 1 happy, 2 laughing, 3 sad, 4 cross, 5 surprised, 6 tired, 7 shy), gesture `g` (0 none, 1 wave, 2 cheer, 3 bow, 4 hug, 5 dance, 6 shrug, 7 laugh, 8 clap, 9 pat, 10 nod, 11 think) at `t` seconds into it (test views) |
+| `PVC_CHAR` | the setting | a rigged glTF character as your body (`assets/characters/Knight.glb`), for this run; empty: your MakeHuman body. Unset: Settings, Interface, Your body decides |
+| `PVC_CHARCLIP` | off | test: with a glTF body, one of its clips held at a time (`Walking_A:0.3`, seconds) |
 | `PVC_HUMAN_STILL` | off | `1`: MakeHuman bodies stay standing (no posing each frame: a comparison) |
 | `PVC_CHARANIM` | off | `key:value,...`: hold your character in a pose (test views): `stride` 0-1 and `phase` (walking), `sit` 0-1 and `seat` (m), `gest` (a gesture, as `PVC_EXPR`'s) and `gestt`, `work` (a work pose) and `workt`, `lantern` 0-1, `time` |
 | `PVC_HUMAN` | on | MakeHuman people: you and the villagers (pt mode, when `tools/get_makehuman.sh` has been run; your sliders, colors and clothes carry over). `0`: the rounded SDF figures instead |
@@ -453,7 +455,7 @@ Use **glTF 2.0** (`.glb` preferred, or `.gltf` with its files next to it).
 | Textures | PNG, JPEG | no |
 
 **Not supported yet:**
-- Skinned or animated models (they load in their rest pose).
+- Skinned or animated models in a scene (they load in their rest pose; as your body they move: see "Your own character").
 - Morph targets.
 - Draco and meshopt compression (turn it off when exporting).
 - KTX2/Basis and WebP textures.
@@ -472,6 +474,46 @@ Test assets in [assets/](../assets/), all Khronos glTF samples unless noted:
 | `DamagedHelmet.glb` | CC BY 4.0 |
 | `khronos/Lantern`, `khronos/BoomBox`, `khronos/WaterBottle`, `khronos/Avocado` | CC0 / CC BY 4.0; see the `LICENSE.md` next to each |
 | `cutout_test.glb` | alpha cutout test, generated |
+
+## Your own character
+
+Any rigged, animated glTF character can be your body: one you made and rigged in Blender (by hand,
+or with an AI model driving Blender), or a free one from the web. Put the `.glb` in the `characters/`
+folder (it isn't in git, so models you may not share stay yours) and pick it in Settings, Interface,
+**Your body**. (It draws with the MakeHuman bodies, so it needs their data, `tools/get_makehuman.sh`, and the
+path tracer `play.sh` runs.) Two CC0 test characters come with the game in `assets/characters/`: the KayKit Knight
+(Kay Lousberg) and the Quaternius robot (`RobotExpressive`).
+
+What the model needs:
+- **A skeleton and skin** (JOINTS_0 and WEIGHTS_0, up to 4 bones a vertex), or meshes parented to
+  bones (the robot's parts), or both.
+- **Clips** for what you do: an idle, a walk and a run, and if it has them a sit and a jump. They're
+  found by name (`Idle`, `Walking_A`, `Running`, `Sit_Chair_Idle`, `Jump`): the exact word first, else the
+  shortest name holding it, never a name that also says left, right, back, strafe, attack, start, land
+  and so on. With none, it stands in its rest pose.
+- **Up +Y, facing +Z**, as Blender's glTF export does. Size doesn't matter: it's scaled to your height
+  (the character screen's), standing on the ground.
+- Clips made to walk forward (root motion) are fine: the travel is taken out, as the game moves you.
+
+The game walks you at 5 m/s and runs you at 12; the walk clip plays faster or slower to match (as if
+made for 3 m/s, between half and twice its own pace), and the run as if made for 8.
+
+**A side file** next to the model, with the same name (`Knight.glb`, `Knight.txt`), changes how it's
+used, one setting a line (`#` starts a note):
+
+| Line | What it does |
+|---|---|
+| `hide NODE` | leaves out a node and everything under it (`hide 2H_Sword`: props held in a hand) |
+| `show NODE` | puts one back |
+| `clip ACTION NAME` | the clip for `idle`, `walk`, `run`, `sit` or `jump` (`clip sit Sit_Chair_Idle`) |
+| `height M` | its height in metres, instead of yours |
+| `walkspeed M`, `runspeed M` | the m/s its walk and run clips are made for (3 and 8 unless set) |
+| `turn DEGREES` | turns it about up, if it doesn't face +Z |
+
+Not yet (planned, docs/ROADMAP.md): villagers with glTF bodies, more clips (wave, dance, talk, work),
+tools and lanterns in its hands (nothing shows in them yet), choosing it on the character screen with
+tints, and its morph targets (faces). The character screen's sliders and clothes change only your
+MakeHuman body. While the body swap spell lasts you wear theirs, as usual.
 
 ## Villagers' needs, errands and what they remember
 
@@ -1850,6 +1892,7 @@ tests/footprints_test.sh   # footprints in the snow, no GPU (under a second)
 tests/creatures_test.sh    # the animals' placement and behaviour on a made-up island, no GPU (under a second)
 tests/house_test.sh        # house layouts: walls, rooms, stairs, plots, no GPU
 tests/body_test.sh         # every customizer slider moves a MakeHuman body; every wardrobe item fits (-v: all numbers)
+tests/gltfchar_test.sh     # the glTF test characters load, find their clips, stand and walk in place (-v: all numbers)
 ```
 
 Every test render is deterministic, so on this machine the images match exactly. See

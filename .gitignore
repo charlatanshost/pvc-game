@@ -28,3 +28,6 @@
 # MakeHuman assets (CC0): fetched and packed locally (tools/get_makehuman.sh)
 /third_party/makehuman2/
 /third_party/makehuman_assets/
+
+# your own glTF characters (docs/GUIDE.md: Your own character): models you may not be free to share
+/characters/
