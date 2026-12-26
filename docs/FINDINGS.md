@@ -902,6 +902,15 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   the save's order; children are small at the third-person camera's distance, so the forced test
   game (`PVC_KIDGAME`) is placed a few metres ahead and to the side. Saved: the crush (three more
   numbers on `child`).
+- **Family events (2026-12-25).** CPU-side only (no re-measure). A child's birthday is every 7
+  days (a year a season), so an adopted child's birth day is set 1 to 5 days past one: otherwise
+  every adoption lands on a birthday. `NpcCrowd::placeAt` now also sends the GPU an appear
+  command: villager positions live on the device, and setting only the host copy was undone the
+  next frame (the old caller, `PVC_BABYNEAR`, ran before the first upload, so it never showed).
+  Measure distances to the spot you placed someone at, not their body position, which lags by a
+  frame. A neighbour with a broken window comes over only when free (not at work), so in a test
+  use `PVC_APPROACH`. Saved: pending adoptions (`adopt` lines); scrapes last one day and aren't
+  saved. Test aid: `PVC_SCRAPE`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

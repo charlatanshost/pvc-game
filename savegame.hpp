@@ -179,6 +179,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born,
                            k.skill[0], k.skill[1], k.skill[2], k.skill[3], k.firsts, k.care, k.crush, k.crushState, k.crushDay);
   for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d\n", e.a, e.b, e.told, e.due);
+  for (const Adopting &a : v.adopting) fprintf(f, "adopt %d %d %d\n", a.a, a.due, a.age);
   // newcomers (name, surname, woman, looks seed, age on arrival, village, house, the day, partner: index among them) and
   // grown children who moved into a house of their own (villager, house, day); what each villager has said of them
   for (const Newcomer &n : v.newcomers)
@@ -484,6 +485,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
         for (int &q : k.skill) q = std::clamp(q, 0, kKidSkillMax);
         d.village.children.push_back(k);
       }
+    }
+    else if (!strcmp(key, "adopt")) {
+      Adopting a;
+      if (sscanf(v, "%d %d %d", &a.a, &a.due, &a.age) == 3 && a.a >= 0) d.village.adopting.push_back(a);
     }
     else if (!strcmp(key, "expect")) {
       Expecting e;

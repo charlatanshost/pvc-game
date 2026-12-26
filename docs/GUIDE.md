@@ -294,6 +294,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_KIDGAME` | off | test aid: `1` tag, `2` hide and seek: the nearest children start it at once, before you |
 | `PVC_KIDLOG` | off | `1`: print the children's places during a game of tag |
 | `PVC_CRUSH` | unset | test aid: your teen falls for villager n (the next time it can happen) |
+| `PVC_SCRAPE` | unset | test aid: your first child of 5 to 15 gets into a scrape the next morning (1 lost in the woods, 2 a broken window) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
 | `PVC_ROUTE` | unset | `x0,z0,x1,z1,...`: print the ground along those points every 10 m: the lowest point (WET under the water) and the steepest step (STEEP) |
@@ -1564,6 +1565,26 @@ then your child lives in your house with you both.
   farmer retires (ahead of the retiring worker's own children).
 - Grown children at home (16 and up, not moved out) help every other morning with their best
   skill at 5 or more: a fish, a dish, the garden watered, or herbs for brewing.
+
+**Family events.**
+- Birthdays: children grow a year each season, so each has a birthday every 7 days until 18.
+  It's news that morning ("Rune turns 6 today"); a present means more that day, and a family
+  meal on it becomes a birthday supper or picnic with a cake. The villager book shows a child's
+  next birthday and the age they'll turn.
+- A FAMILY MEAL (ask your partner or a child, once a day, 7:00 to 21:00): with your partner and
+  children within 15 m, supper in the evening or a picnic by day. It takes food from your bag
+  (two portions for three or more) and everyone at it warms to you and to each other.
+- ADOPT A CHILD (ask your married partner, with a home of your own, while there's room): a child
+  of 4 to 9 who needs a home comes over the water three days later, already walking and talking,
+  with a nature of their own. A worried or practical partner may want to sleep on it first.
+- Scrapes, now and then for a child of yours aged 5 to 15:
+  - Lost in the woods: the morning's news says they didn't come home. They're sitting among the
+    trees 40 to 120 m from home, and on your compass. Walk up to them for a hug; by 20:00 a
+    neighbour brings them home instead (and they're a little hurt you didn't come).
+  - A broken window: a neighbour comes over cross about it. Say sorry and make it right (they
+    take 2 firewood if you have it, and telling your child off is fair that day), ask if they're
+    sure it was them (your child is grateful, the neighbour isn't), or send your child to say
+    sorry (the two get on after).
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

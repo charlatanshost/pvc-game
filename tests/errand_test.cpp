@@ -3942,7 +3942,7 @@ int main() {
     for (auto &n : v.needs) n = NpcNeed{};
     for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; }
     v.couples.clear(); v.children.clear();
-    Child elsa; elsa.name = "Elsa"; elsa.woman = 1; elsa.pa = 0; elsa.pb = kYou; elsa.born = c.day - 112; elsa.seed = 777u; elsa.npc = 2; elsa.firsts = 7;
+    Child elsa; elsa.name = "Elsa"; elsa.woman = 1; elsa.pa = 0; elsa.pb = kYou; elsa.born = c.day - 113; elsa.seed = 777u; elsa.npc = 2; elsa.firsts = 7;
     v.children.push_back(elsa);
     {  // moody days: about one in three; then play and stories are refused
       int moody = 0, day = -1;
@@ -3984,6 +3984,56 @@ int main() {
       CHECK(w.socialCan(c, 4, kSocJoinGame) == 21 && w.socialCan(cg, 4, kSocJoinGame) == 0 && w.socialCan(cg, 0, kSocJoinGame) == 21);
       const int f5 = w.mem[5].friendship;
       CHECK(w.social(cg, 4, kSocJoinGame, r) == 0 && w.mem[5].friendship > f5 && r.toast.find("TAG") != std::string::npos); printf("join game: %s | %s\n", r.line.c_str(), r.toast.c_str()); }
+  }
+  {  // family events: birthdays every season, a family meal, adopting, scrapes (lost in the woods, a broken window)
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Pip", "Ada"}; c.ages = {40.f, 44.f, 8.f, 30.f}; c.seed = 13; c.day = 120; c.hour = 18.f;
+    c.traits = {kTraitWarm, kTraitGrumpy, kTraitJoker, kTraitCheerful}; c.group = {0, 0, 0, 0};
+    Village v; v.resize(4); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 4; ++i) { v.mem[size_t(i)].friendship = 60; v.mem[size_t(i)].talks = 5; }
+    v.couples.clear(); v.children.clear(); v.sweet = 0; v.sweetStage = kMarried; v.sweetDay = 20;
+    Child pip; pip.name = "Pip"; pip.woman = 0; pip.pa = 0; pip.pb = kYou; pip.born = c.day - 59; pip.seed = 4242u; pip.npc = 2; pip.firsts = 7;
+    v.children.push_back(pip);
+    {  // birthdays: every 7 days, told in the morning
+      Village w = v; VillageCtx cb = c; cb.day = pip.born + 63;
+      CHECK(w.birthdayToday(cb, 2) && !w.birthdayToday(c, 2));
+      w.familyNews(cb); CHECK(w.famNews.size() == 1 && w.famNews[0].find("PIP TURNS 9") != std::string::npos); printf("birthday: %s\n", w.famNews.empty() ? "-" : w.famNews[0].c_str()); }
+    {  // a family meal: needs the family about and food; everyone warms; a birthday makes it a birthday supper
+      Village w = v; VillageCtx cm = c; SocialResult r;
+      CHECK(w.socialCan(cm, 0, kSocFamMeal) == 23 && w.socialCan(cm, 3, kSocFamMeal) == 18);
+      cm.nearYou = {0, 2};
+      CHECK(w.socialCan(cm, 0, kSocFamMeal) == 5);
+      w.bag[kItemBerries] = 2;
+      const int f0 = w.mem[0].friendship, f2 = w.mem[2].friendship;
+      CHECK(w.social(cm, 0, kSocFamMeal, r) == 0 && w.mem[0].friendship > f0 && w.mem[2].friendship > f2 && r.toast.find("SUPPER WITH THE FAMILY") != std::string::npos && w.bag[kItemBerries] == 1);
+      CHECK(w.socialCan(cm, 0, kSocFamMeal) == 22); printf("family meal: %s | %s\n", r.toast.c_str(), r.line.c_str());
+      Village b = v; VillageCtx cb = cm; cb.day = pip.born + 63; cb.hour = 12.f; b.bag[kItemBerries] = 2; SocialResult rb;
+      CHECK(b.social(cb, 0, kSocFamMeal, rb) == 0 && rb.toast.find("BIRTHDAY PICNIC FOR Pip") != std::string::npos); printf("birthday meal: %s\n", rb.toast.c_str()); }
+    {  // adopting: married, a home; a child of 4-9 comes in three days, already walking, not on their birthday
+      Village w = v; SocialResult r;
+      CHECK(w.socialCan(c, 0, kSocAdopt) == 25 && w.socialCan(c, 1, kSocAdopt) == 24);
+      w.homeDay = 5;
+      int got = -1;
+      for (int d = 0; d < 6 && got != 0; ++d) { Village q = w; VillageCtx cd = c; cd.day = c.day + d; SocialResult rq; got = q.social(cd, 0, kSocAdopt, rq); if (got == 0) { w = q; r = rq; c.day = cd.day; } }
+      CHECK(got == 0 && w.adopting.size() == 1 && w.socialCan(c, 0, kSocAdopt) == 26); printf("adopt: %s\n", r.line.c_str());
+      const int age = w.adopting[0].age, n0 = int(w.children.size());
+      VillageCtx c2 = c; c2.day = c.day + 2; w.kidsNewDay(c2); CHECK(int(w.children.size()) == n0);
+      VillageCtx c3 = c; c3.day = c.day + 3; w.kidsNewDay(c3);
+      CHECK(int(w.children.size()) == n0 + 1 && w.adopting.empty() && w.births.size() == 1);
+      const Child &k = w.children.back();
+      CHECK((k.firsts & kFirstAdopted) && k.pa == 0 && k.pb == kYou && age >= 4 && age <= 9 && int(childAgeAt(k, c3.day, 12.f)) == age && (c3.day - k.born) % kSeasonDays != 0);
+      printf("adopted: %s, %d\n", k.name.c_str(), age);
+      c.day = 120; }
+    {  // scrapes: lost in the woods (news), a broken window (a neighbour comes; three answers)
+      Village w = v; w.forceScrape = 1; VillageCtx cs = c; cs.day = c.day + 1;
+      w.familyNews(cs); CHECK(w.lostKid == 0 && w.lostDay == cs.day && w.famNews.size() == 1 && w.famNews[0].find("WOODS") != std::string::npos);
+      Village x = v; x.forceScrape = 2; x.familyNews(cs);
+      CHECK(x.scrapeKid == 0 && (x.scrapeBy == 1 || x.scrapeBy == 3) && x.scrapePending(cs.day) && x.famNews.empty());
+      std::string line; const int nb = x.scrapeBy; CHECK(x.propose(cs, nb, false, false, line) == kAskScrape && line.find("Pip") != std::string::npos); printf("scrape: %s\n", line.c_str());
+      CHECK(x.lifeAskOpts(kAskScrape, cs, nb).size() == 3 && x.mischief(cs, 0) == 8);
+      int f3[3], f2[3];
+      for (int k = 0; k < 3; ++k) { Village q = x; q.bag[kItemFirewood] = 2; q.lifeAnswer(cs, nb, kAskScrape, k); f3[k] = q.mem[size_t(nb)].friendship; f2[k] = q.mem[2].friendship; CHECK(!q.scrapePending(cs.day)); if (k == 0) CHECK(q.bag[kItemFirewood] == 0); }
+      CHECK(f3[0] > 60 && f3[1] < 60 && f3[2] > 60 && f2[1] > 60 && f2[2] < 60); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

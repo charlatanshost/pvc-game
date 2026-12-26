@@ -3410,6 +3410,10 @@ int main(int argc, char **argv) {
   // villager indices then match a save's. The grown look of each (childLook) is kept in kidGrown.
   std::vector<CharacterParams> kidGrown;
   auto kidParentLook = [&](int p) { return p == kYou ? charParams : crowd && p >= 0 && p < crowd->count() ? crowd->look(p) : randomCharacter(uint32_t(p + 7) * 2654435761u); };
+  auto kidLookOf = [&](const Child &c) {  // a child's grown look: from their parents (adopted: from parents of their own, over the water)
+    if (c.firsts & kFirstAdopted) return childLook(randomCharacter(c.seed * 3u + 1u), randomCharacter(c.seed * 5u + 2u), c.seed, c.woman);
+    return childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
+  };
   auto kidDay = [](float age, float &wake, float &bed, float &speed) {
     if (age < 4.f) { wake = 7.5f; bed = 19.f; speed = 0.7f; } else if (age < 10.f) { wake = 7.f; bed = 20.f; speed = 1.05f; }
     else if (age < 14.f) { wake = 7.f; bed = 21.f; speed = 1.15f; } else { wake = 6.5f; bed = 22.f; speed = 1.2f; }
@@ -3488,7 +3492,7 @@ int main(int argc, char **argv) {
     kidGrown.resize(village.children.size());
     for (size_t k = 0; k < village.children.size(); ++k) {
       const Child &c = village.children[k];
-      kidGrown[k] = childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
+      kidGrown[k] = kidLookOf(c);
     }
     // who joins now, in the order they did (children from the day they walk, newcomers from the day they came;
     // on the same day the children first): the villager indices then match a save's
@@ -3536,7 +3540,8 @@ int main(int argc, char **argv) {
       const int i = crowd->addNpc(childAt(kidGrown[size_t(k)], age), c.name, c.group, c.house, at, wake, bed, speed);
       if (i < 0) break;
       c.npc = i;
-      if (!c.island) crowd->setTrait(i, childNature(c, c.pa >= 0 && c.pa < crowd->count() ? crowd->traitKind(c.pa) : -1, c.pb >= 0 && c.pb < crowd->count() ? crowd->traitKind(c.pb) : -1));
+      if (c.firsts & kFirstAdopted) crowd->setTrait(i, int(talkHash(c.seed * 0x2C1B3C6Du + 77u) >> 8) % 10);  // (adopted: a nature all their own)
+      else if (!c.island) crowd->setTrait(i, childNature(c, c.pa >= 0 && c.pa < crowd->count() ? crowd->traitKind(c.pa) : -1, c.pb >= 0 && c.pb < crowd->count() ? crowd->traitKind(c.pb) : -1));
       families.addChild(i, c.pa, c.pb);
       npcHouse0.push_back(c.house);
       village.resize(std::max(crowd->count(), int(village.mem.size())));
@@ -3800,7 +3805,9 @@ int main(int argc, char **argv) {
       if (k == kSocVows && village.sweetStage != kMarried) continue;  // (vows: once wed)
       if ((k == kSocHands || k == kSocNight) && crowd && crowd->spirit(w)) continue;  // (a spirit stays where it is)
       if (k >= kSocGame && crowd && crowd->spirit(w)) continue;  // (a spirit has its own things to do)
-      if (socParent(k) && k != kSocHold && k != kSocJoinGame && village.yourChildK(w) < 0) continue;  // (parenting: your own child)
+      if (socParent(k) && k != kSocHold && k != kSocJoinGame && k != kSocFamMeal && k != kSocAdopt && village.yourChildK(w) < 0) continue;  // (parenting: your own child)
+      if (k == kSocFamMeal && !village.familyFolk(w)) continue;  // (your partner or child)
+      if (k == kSocAdopt && (village.sweet != w || village.sweetStage != kMarried)) continue;  // (your partner)
       if (k == kSocJoinGame && (kidGame.kind == kKidGameNone || std::find(kidGame.kids.begin(), kidGame.kids.end(), w) == kidGame.kids.end())) continue;  // (only while they're playing)
       if (k == kSocHold && !(village.holdKid >= 0 ? village.parentCan(villageCtx(), w, kSocHold) == 0 : village.yourBabyWith(villageCtx(), w) >= 0)) continue;  // (your baby, in your partner's arms)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
@@ -4038,6 +4045,7 @@ int main(int argc, char **argv) {
     village.resize(crowd->count());
   }
   if (getenv("PVC_CRUSH")) village.forceCrush = atoi(getenv("PVC_CRUSH"));
+  if (getenv("PVC_SCRAPE")) village.forceScrape = atoi(getenv("PVC_SCRAPE"));
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
     int a = -1, b = -1, d = 0;
@@ -5059,8 +5067,11 @@ int main(int argc, char **argv) {
           Child &c = village.children[size_t(k)];
           c.house = c.pb == kYou ? homeIdx : c.pa >= 0 && size_t(c.pa) < npcHouse0.size() ? npcHouse0[size_t(c.pa)] : -1;
           kidGrown.resize(village.children.size());
-          kidGrown[size_t(k)] = childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
-          if (c.pb == kYou) {  // yours: name them
+          kidGrown[size_t(k)] = kidLookOf(c);
+          if (c.firsts & kFirstAdopted) {  // come over the water to you: already named, and walking
+            say(caps(std::string(c.woman ? "MEET YOUR NEW DAUGHTER, " : "MEET YOUR NEW SON, ") + c.name + " - " + std::to_string(int(childAgeAt(c, day, hour) + 0.01f)) + " - HOME AT LAST"), 5.f);
+            syncKids(false);
+          } else if (c.pb == kYou) {  // yours: name them
             say("YOUR BABY IS HERE!", 4.f);
             naming = true; namingPet = -1; namingKid = k; nameBuf.clear();
             for (char ch : c.name) nameBuf += char(std::toupper((unsigned char)ch));
@@ -5073,6 +5084,7 @@ int main(int argc, char **argv) {
         }
         for (const std::string &fn : village.famNews) { say(fn, 4.5f); if (getenv("PVC_TALKLOG")) printf("family: %s\n", fn.c_str()); }
         village.famNews.clear();
+        if (getenv("PVC_TALKLOG") && village.scrapeDay == day && village.scrapeBy >= 0 && crowd && village.scrapeBy < crowd->count()) { static int told = -1; if (told != day) { told = day; printf("family: %s's window broken today (villager %d, %.0f m away)\n", crowd->name(village.scrapeBy), village.scrapeBy, len(crowd->body(village.scrapeBy).pos - gameHost->pos)); } }
         std::string m = village.update(vc, near);
         if (!m.empty()) say(m, 4.f);
         if (crowd && seasonOf(day) != workSeason) applySeason(seasonOf(day), true);  // the season turned: its work
@@ -6718,7 +6730,7 @@ int main(int argc, char **argv) {
           }
           if (act == kSocJoinGame && r.res == 0) { talkT = 2.5f; talkBye = true; }  // (back to the game: off they run)
           std::vector<int> picnicExtra;  // a picnic with friends: a picnic, with more round the blanket
-          if (act == kSocGroupPicnic && r.res == 0) { picnicExtra = r.group; act = kSocPicnic; }
+          if ((act == kSocGroupPicnic || act == kSocFamMeal) && r.res == 0) { picnicExtra = r.group; act = kSocPicnic; }
           if (act == kSocPlay && r.res == 0 && crowd->age(w) >= 5.f) act = kSocCatch;  // (playing with your child: catch, from five)
           if (act == kSocRead && r.res == 0) act = kSocStories;                       // (a story: sitting side by side)
           auto secs = [](int g) { return g == kGestDance ? 6.f : g == kGestHug ? 3.5f : g == kGestNone ? 2.f : 2.5f; };
@@ -7196,7 +7208,8 @@ int main(int argc, char **argv) {
           const bool walked = len(mv) > (together.spirit >= 0 ? 1.6f : 0.8f) || crowd->body(w).hidden;  // (a spirit's: sitting on a shore's slope drifts a little)
           if (together.t >= together.dur || walked) {
             const char *nm = crowd->name(w);
-            if (!walked && together.orig == kSocRead) say(caps(std::string("YOU READ A STORY TO ") + nm), 3.f);
+            if (!walked && together.orig == kSocFamMeal) say("A LOVELY MEAL WITH THE FAMILY", 3.f);
+            else if (!walked && together.orig == kSocRead) say(caps(std::string("YOU READ A STORY TO ") + nm), 3.f);
             else if (!walked && together.orig == kSocPlay) say(caps(std::string("A GOOD GAME OF CATCH WITH ") + nm), 3.f);
             else if (!walked) say(caps(together.spirit >= 0 ? std::string(kSpiritActDone[together.spirit]) + nm
                                   : together.act == kSocCatch ? std::string(village.gear & kGearRacket ? "A GOOD GAME OF TENNIS WITH " : "A GOOD GAME OF CATCH WITH ") + nm : together.act == kSocPicnic ? std::string("A LOVELY PICNIC WITH ") + nm + (together.extra[0] >= 0 ? " AND FRIENDS" : "")
@@ -7391,6 +7404,40 @@ int main(int argc, char **argv) {
             }
           }
         }
+        {  // your child lost in the woods: off among the trees (mushrooms, deadwood) 40-120 m out, on your compass; find them before dark
+          static int lostPlaced = -1; static V3 lostAt{};
+          const int lk = village.lostKid;
+          const int ln = lk >= 0 && size_t(lk) < village.children.size() ? village.children[size_t(lk)].npc : -1;
+          if (lk >= 0 && (ln < 0 || ln >= crowd->count())) village.lostKid = -1;
+          else if (lk >= 0 && lostPlaced != village.lostDay) {
+            const V3 from = crowd->body(ln).pos;
+            float best = 1e30f; lostAt = from + V3{60.f, 0.f, 0.f};
+            for (const ForageSpot &fs : forage.spots) {
+              if (fs.kind != kItemMushrooms && fs.kind != kItemFirewood) continue;
+              const float dd = std::hypot(fs.x - from.x, fs.z - from.z);
+              const float want = std::fabs(dd - 70.f) + float(talkHash(uint32_t(&fs - forage.spots.data()) * 31u + uint32_t(day)) % 20u);
+              if (dd > 40.f && dd < 120.f && want < best) { best = want; lostAt = V3{fs.x + 1.2f, fs.y, fs.z}; }
+            }
+            if (terrain) lostAt.y = terrain->heightAt(lostAt.x, lostAt.z);
+            crowd->placeAt(ln, lostAt); crowd->setActivity(ln, true, lostAt, lostAt + V3{0.f, 0.f, 1.f}, true);
+            lostPlaced = village.lostDay; trackNpc = ln;
+            if (talkLog) printf("family: %s lost at %.1f %.1f (%.0f m out)\n", crowd->name(ln), lostAt.x, lostAt.z, std::hypot(lostAt.x - from.x, lostAt.z - from.z));
+          } else if (lk >= 0) {
+            V3 dv = lostAt - me; dv.y = 0.f;  // (the spot: the body moves there a frame or two later)
+            const bool found = len(dv) < 3.f, late = hour >= 20.f || village.lostDay != day;
+            if (found || late) {
+              crowd->setActivity(ln, false);
+              NpcMemory &lm = village.mem[size_t(ln)];
+              lm.friendship = std::clamp(lm.friendship + (found ? 8 : -3), 0, 100);
+              const std::string nm = village.children[size_t(lk)].name;
+              if (found) { crowd->react(ln, kExprHappy, kGestHug, 3.f); playerGest = kGestHug; playerExpr = kExprHappy; playerReactT = 3.f; say(caps("YOU FOUND " + nm + " - SAFE AND SOUND. THEY HUG YOU TIGHT"), 4.f); }
+              else say(caps("A NEIGHBOUR FOUND " + nm + " AND BROUGHT THEM HOME"), 4.f);
+              if (trackNpc == ln) trackNpc = -1;
+              village.lostKid = -1;
+              if (talkLog) printf("family: %s %s\n", nm.c_str(), found ? "found by you" : "brought home by a neighbour");
+            } else if (crowd->brain(ln).act == false) crowd->setActivity(ln, true, lostAt, lostAt + V3{0.f, 0.f, 1.f}, true);  // (stay put, sniffling)
+          }
+        }
         if (village.holdKid >= 0) {  // your baby in your arms: back to your partner if you wander off, they go in, or the baby's walking now
           const int hk = village.holdKid;
           const Child &hc = village.children[size_t(hk)];
@@ -7441,7 +7488,8 @@ int main(int argc, char **argv) {
               proposing = true; proposeWho = w; approachWho = -1; approachCool = 150.f;  // (about five game hours before the next)
               const bool missed = village.missing(soc, w) > 0;
               village.cameToYou(villageCtx(), w);
-              crowd->react(w, missed ? kExprLaugh : kExprHappy, missed ? kGestCheer : kGestWave, missed ? 2.2f : 1.5f);
+              if (proposeAct == kAskScrape) crowd->react(w, kExprCross, kGestArgue, 2.f);  // (cross about the window)
+              else crowd->react(w, missed ? kExprLaugh : kExprHappy, missed ? kGestCheer : kGestWave, missed ? 2.2f : 1.5f);
               if (talkLog) printf("propose %s (%s): %s\n", crowd->name(w), isLifeAsk(proposeAct) ? kAskWhat[proposeAct - kAskAdvice] : kSocName[proposeAct], proposeLine.c_str());
             } else if (approachT > 40.f || len(d) > 40.f || crowd->body(w).hidden || (busy && talkNpc != w)) {
               crowd->setApproach(w, false); approachWho = -1; approachCool = 30.f;
@@ -7451,12 +7499,13 @@ int main(int argc, char **argv) {
             approachCool = 5.f;
             int pick = -1;
             for (int k = 0; k < crowd->count() && pick < 0; ++k) {
-              const int i = forceApproach >= 0 ? forceApproach : int((talkHash(frameCounter * 31u) + uint32_t(k)) % uint32_t(crowd->count()));
+              const bool scrape = forceApproach < 0 && k == 0 && village.scrapePending(day) && village.scrapeBy < crowd->count() && crowd->isFree(village.scrapeBy);  // (a neighbour with a broken window: first)
+              const int i = forceApproach >= 0 ? forceApproach : scrape ? village.scrapeBy : int((talkHash(frameCounter * 31u) + uint32_t(k)) % uint32_t(crowd->count()));
               if (forceApproach < 0 && (nowH - proposeAt[size_t(i)] < 3.f || !crowd->isFree(i))) continue;
               V3 d = crowd->body(i).pos - me; d.y = 0.f;
               const bool missed = village.missing(soc, i) > 0;  // days apart: they come looking for you, from farther off
-              if (forceApproach < 0 && (len(d) < 4.f || len(d) > (missed ? 45.f : 25.f))) continue;
-              if (forceApproach < 0 && !missed && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)) + (i == village.bestFriend ? 0.08f : 0.f) + (i == village.sweet && village.honeymoon(day) ? 0.12f : 0.f))) continue;  // (your best friend, a honeymoon: more often)
+              if (forceApproach < 0 && (len(d) < 4.f || len(d) > (missed || scrape ? 60.f : 25.f))) continue;
+              if (forceApproach < 0 && !missed && !scrape && float(talkHash(frameCounter * 7u + uint32_t(i)) % 1000u) > 1000.f * (0.02f + 0.04f * float(village.level(i)) + (i == village.bestFriend ? 0.08f : 0.f) + (i == village.sweet && village.honeymoon(day) ? 0.12f : 0.f))) continue;  // (your best friend, a honeymoon: more often)
               const V3 np = crowd->body(i).pos;
               const bool gath = festive && fireOn && nearFireAt(np.x, np.z, 12.f), fire = fireOn && nearFireAt(np.x, np.z, 10.f);
               std::string line;
@@ -9722,7 +9771,12 @@ int main(int argc, char **argv) {
                 } else ab.items.push_back({"Likes", q, kDim});
                 ab.items.push_back((m.tasteKnown & 1) ? It{"Loves", nice(kLoveWords[village.loveAct(vc, i)])} : It{"Loves", q, kDim});
                 ab.items.push_back((m.tasteKnown & 2) ? It{"Can't abide", nice(kHateWords[village.hateAct(vc, i)])} : It{"Can't abide", q, kDim});
-                if (vc.spiritOf(i) < 0 && (lv >= 1 || m.bdayWished >= 0)) {  // their birthday (once friendly)
+                if (const int bk = village.childOf(i); bk >= 0 && childAgeAt(village.children[size_t(bk)], day, hour) < 18.f) {  // a child: a year older each season, a birthday every 7 days
+                  const Child &kc = village.children[size_t(bk)];
+                  const int into = ((day - kc.born) % kSeasonDays + kSeasonDays) % kSeasonDays, left = into == 0 && day > kc.born ? 0 : kSeasonDays - into;
+                  const std::string na = std::to_string(int(childAgeAt(kc, day + left, 12.f) + 0.01f));
+                  ab.items.push_back({"Birthday", left == 0 ? "today - " + na + "!" : left == 1 ? "tomorrow, turning " + na : "in " + std::to_string(left) + " days, turning " + na});
+                } else if (vc.spiritOf(i) < 0 && (lv >= 1 || m.bdayWished >= 0)) {  // their birthday (once friendly)
                   const int bd = village.birthdayOf(vc, i);
                   ab.items.push_back({"Birthday", nice(Village::dayName(bd)) + (village.birthdayToday(vc, i) ? " - today!" : "")});
                 }
@@ -9836,6 +9890,7 @@ int main(int argc, char **argv) {
                 if (const int ck = village.yourChildK(i); ck >= 0) {  // your child: their nature, what you've taught them
                   const Child &kc = village.children[size_t(ck)];
                   tg.items.push_back({"", std::string(kc.woman ? "Your daughter" : "Your son") + (village.mischief(vc, ck) >= 0 ? " - up to mischief today" : ""), kPink});
+                  if (kc.firsts & kFirstAdopted) tg.items.push_back({"", "Adopted - came over the water to you", kPink});
                   std::string sk;
                   for (int q = 0; q < kKidSkills; ++q)
                     if (kc.skill[q] > 0) { std::string nmq = kKidSkillName[q]; for (char &ch : nmq) ch = char(std::tolower((unsigned char)ch)); sk += (sk.empty() ? "" : ", ") + nmq + " " + std::to_string(kc.skill[q]) + "/10"; }

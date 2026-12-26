@@ -840,7 +840,8 @@ class NpcCrowd {
     if (i < 0 || i >= n_) return;
     NpcBrain &b = brains_[size_t(i)];
     p.y = groundAt(p.x, p.z, host_[i].pos.y);
-    host_[i].pos = p; setTarget(b, p, false); b.wait = 60.f;
+    host_[i].pos = p; setTarget(b, p, false); b.wait = 60.f; b.appear = true;
+    cmdHost_[i] = NpcCmd{p, kNpcAppear, p, 0, b.walkSpeed, b.serial, {0, 0}};  // (the GPU copy moves there too)
   }
   // (test aid, PVC_MEET) villager i appears beside j, and the two stop to talk (with the clock running)
   void startMeet(int i, int j) {
