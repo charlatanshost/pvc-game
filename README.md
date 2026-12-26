@@ -279,6 +279,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/190_kids_tag.png"><img src="screenshots/thumbs/190_kids_tag.jpg" alt="Your children playing tag on the green"></a><br>Children's games</td>
 <td><a href="screenshots/life_sim/191_lost_found.png"><img src="screenshots/thumbs/191_lost_found.jpg" alt="Finding your child lost in the woods"></a><br>Lost in the woods</td>
+<td><a href="screenshots/life_sim/192_first_meet.png"><img src="screenshots/thumbs/192_first_meet.jpg" alt="Meeting a villager for the first time"></a><br>First impressions</td>
 </tr>
 </table>
 

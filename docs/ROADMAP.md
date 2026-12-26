@@ -158,6 +158,11 @@ More character detail comes later.
        friends to each other, a picnic with up to three friends, a few words (toast, story, thanks, song) at a
        gathering, joining two who are chatting (side with one, call it even, a joke), and being waved over.
        Round 2 is done.
+     - More relationships, round 3 (chosen 2026-12-25): chemistry and first impressions, reputation, secrets,
+       favours and peacemaking, hosting parties, growing old together. In stages. Stage 1 done (2026-12-25):
+       chemistry (hidden, per game: a clash to a spark, with you and between villagers) and first meetings (you
+       choose how to say hello; their nature and what they see of you decide how it lands; a bad start takes days
+       to get over). Next: reputation (what the village thinks of you, and word of it between villages).
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

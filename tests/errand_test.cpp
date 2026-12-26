@@ -3147,7 +3147,7 @@ int main() {
       };
       SocialResult r; TalkSpecial s; std::string line;
       VillageCtx hc; int i = -1;
-      auto setUp = [&](Village &q, int f) { q = v; q.sweet = -1; q.match = Village::Match{}; for (auto &nd : q.needs) nd = NpcNeed{}; q.errand = Errand{};
+      auto setUp = [&](Village &q, int f) { q = v; q.forceChem = 0; q.sweet = -1; q.match = Village::Match{}; for (auto &nd : q.needs) nd = NpcNeed{}; q.errand = Errand{};
                                             NpcMemory &m = q.mem[size_t(i)]; m = NpcMemory{}; m.talks = 9; m.friendship = f; m.lastTalkDay = hc.day; };
       // would rather stay friends: a kind no, no sting, and now you know; they never ask
       CHECK(find(kHeartFriends, hc, i));
@@ -4034,6 +4034,52 @@ int main() {
       int f3[3], f2[3];
       for (int k = 0; k < 3; ++k) { Village q = x; q.bag[kItemFirewood] = 2; q.lifeAnswer(cs, nb, kAskScrape, k); f3[k] = q.mem[size_t(nb)].friendship; f2[k] = q.mem[2].friendship; CHECK(!q.scrapePending(cs.day)); if (k == 0) CHECK(q.bag[kItemFirewood] == 0); }
       CHECK(f3[0] > 60 && f3[1] < 60 && f3[2] > 60 && f2[1] > 60 && f2[2] < 60); }
+  }
+  {  // chemistry and first impressions
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Pip", "Ada", "Bo"}; c.ages = {40.f, 44.f, 8.f, 30.f, 50.f}; c.seed = 21; c.day = 30; c.hour = 11.f;
+    c.traits = {kTraitCheerful, kTraitGrumpy, kTraitJoker, kTraitWorrier, kTraitCurious}; c.group = {0, 0, 0, 0, 0};
+    Village v; v.resize(5); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c);
+    for (auto &n : v.needs) n = NpcNeed{};
+    {  // your chemistry: about 8% a clash and 8% a spark, per game; your own child never clashes
+      int n[5] = {}; VillageCtx cb = c; cb.names.assign(400, "X"); cb.ages.assign(400, 30.f);
+      Village w; w.resize(400); w.chemSeed = 12345u;
+      for (int i = 0; i < 400; ++i) ++n[w.chemOf(cb, i) + 2];
+      CHECK(n[0] > 15 && n[0] < 55 && n[4] > 15 && n[4] < 55 && n[2] > 150); printf("chemistry of 400: %d %d %d %d %d\n", n[0], n[1], n[2], n[3], n[4]);
+      int same = 0; Village w2 = w; w2.chemSeed = 999u; for (int i = 0; i < 400; ++i) same += w.chemOf(cb, i) == w2.chemOf(cb, i);
+      CHECK(same < 300);  // (another game, other chemistry)
+      int pc[5] = {}; for (int i = 0; i < 40; ++i) for (int j = i + 1; j < 40; ++j) ++pc[Village::pairChem(cb, i, j) + 2];
+      CHECK(pc[0] > 30 && pc[4] > 30); }
+    {  // first meeting: who, the opener, how it lands; strangers only, adults only
+      Village w = v;
+      CHECK(w.introCan(c, 0) && w.introCan(c, 1) && !w.introCan(c, 2));  // (Pip's a child)
+      CHECK(w.introLine(c, 0).find("I'm Rosa") != std::string::npos && w.introOpts().size() == 4);
+      w.forceChem = 0;
+      int lo = 9, hi = -9; for (int k = 0; k < 4; ++k) { const int sc = w.introScore(c, 1, k); lo = std::min(lo, sc); hi = std::max(hi, sc); }
+      CHECK(w.introScore(c, 1, 3) >= 1 && w.introScore(c, 1, 1) <= -1 && w.introScore(c, 0, 0) >= 1);  // (grumpy: a nod, not a joke; cheerful: a warm hello)
+      Village g = w; const Village::AskResult ar = g.introAnswer(c, 0, 0);
+      CHECK(ar.good && g.mem[0].friendship >= 6 && g.mem[0].metDay == c.day && g.mem[0].talks == 1 && !g.introCan(c, 0) && !ar.toast.empty());
+      printf("intro: %s | %s | %s\n", w.introLine(c, 0).c_str(), ar.line.c_str(), g.impressNote(0).c_str());
+      Village b = w; const Village::AskResult br = b.introAnswer(c, 1, 1);
+      CHECK(!br.good && b.mem[1].impress <= -1 && b.impressSlow(c, 1) && b.impressNote(1).find("joke") != std::string::npos); printf("bad start: %s | %s\n", br.line.c_str(), b.impressNote(1).c_str());
+      VillageCtx later = c; later.day = c.day + 5; CHECK(!b.impressSlow(later, 1));
+      TalkSpecial s; VillageCtx c1 = c; c1.day = c.day + 1; const int f1 = b.mem[1].friendship; b.greeting(c1, 1, s); CHECK(b.mem[1].friendship == f1);  // (no friendship from a talk yet)
+      // their favorite color worn: noticed, and it helps
+      Village f = w; const int fd = f.favDye(c, 3); f.worn[kWearTop] = f.addGarment(kWearTop, 0, kDyes[fd].rgb, -1);
+      CHECK(f.wearsFav(c, 3) && f.introLine(c, 3).find(kDyes[fd].name) != std::string::npos && f.introScore(c, 3, 0) >= w.introScore(c, 3, 0));
+      // armed: a worrier is wary
+      VillageCtx ca = c; ca.youCarry = kUseBow; ca.youCarryName = "bow";
+      CHECK(w.introLine(ca, 3).find("point it") != std::string::npos && w.introScore(ca, 3, 0) <= w.introScore(c, 3, 0)); }
+    {  // chemistry at work: a spark, things land more often and a talk gives more; a clash, less
+      int good[2] = {};
+      for (int side = 0; side < 2; ++side)
+        for (int sd = 0; sd < 200; ++sd) {
+          Village q = v; q.forceChem = side ? -2 : 2; VillageCtx cs = c; cs.seed = uint32_t(sd) * 7u + 3u; cs.day = 40 + sd;
+          q.mem[4].friendship = 50; q.mem[4].talks = 5; SocialResult r;
+          good[side] += q.social(cs, 4, kSocJoke, r) == 0;
+        }
+      CHECK(good[0] > good[1] + 10); printf("jokes that went well of 200: spark %d, clash %d\n", good[0], good[1]);
+      Village q = v; q.mem[4].friendship = 50; q.mem[4].talks = 5; q.mem[4].lastTalkDay = c.day - 1; q.forceChem = 2; TalkSpecial s;
+      q.greeting(c, 4, s); CHECK(q.mem[4].friendship > 50 + kFriendTalk - 1 && q.mem[4].chemKnown); }
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

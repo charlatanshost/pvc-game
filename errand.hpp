@@ -125,6 +125,9 @@ struct NpcMemory {
   int socialTimes[56] = {};    // ... and how many times each (kSoc)
   int spark = 0, sparkDay = -1;  // flirting that went well: readier to walk out with you (fades kSparkFade a day; not saved)
   int dateDay = -1;              // the last day you went on a date or outing together (one a day; not saved)
+  // the first time you met (saved: impress): how it went (-2..2), why (bits: your opener + 1 in the low 3, 8 their color, 16 your
+  // unusual looks, 32 soaked, 64 armed, 128 they took to you at once), the day; your chemistry known (after a few talks, or felt at once)
+  int impress = 0, impressWhy = 0, metDay = -1; bool chemKnown = false;
   int heartDay = -1, heartBy = -1, heartSaid = 0;  // their heart broken (the day, for whom; -1 a parting), spoken of (saved: broke)
   int youSaid = 0;             // sweet on you, as is another: they've let it show (saved: broke)
   // talking and reactions (saved: talkq): your answers they know (bits, kQ; asked or heard), the ones they've spoken of,
@@ -220,14 +223,14 @@ constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be
 static_assert(kSocKinds <= 56, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
-enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush, kAskScrape };  // (join: two chatting, you joined them; crush: your teen's)
-static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskScrape; }
+enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush, kAskScrape, kAskIntro };  // (intro: meeting someone for the first time)  // (join: two chatting, you joined them; crush: your teen's)
+static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskIntro; }
 // The children's games out on the green (main.cpp runs them): none, tag, hide and seek
 enum { kKidGameNone = 0, kKidGameTag, kKidGameHide };
 // Your teen's first crush (Child::crushState): none, sweet on someone, sweethearts, heartbroken, over; told
 // tomorrow: it went well, it didn't
 enum { kCrushNone = 0, kCrushOn, kCrushTogether, kCrushBroken, kCrushOver, kCrushYes, kCrushNo };
-[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN", "A CRUSH", "YOUR CHILD'S SCRAPE"};
+[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN", "A CRUSH", "YOUR CHILD'S SCRAPE", "MEETING YOU"};
 // Group moments (relationships round 2, stage 4). Joining two villagers who are chatting: what they're on about, each
 // taking a side (Village::joinStart); a few words to everyone at a gathering (kSocSpeech: Village::socTopic is the kind)
 constexpr int kJoinTopics = 8;
@@ -2744,7 +2747,10 @@ struct Village {
       m.lastTalkDay = c.day;
       const int co = companyOf(c, i);
       // (free: day after day is a bit much, the talk gives nothing; close: a talk on the day after, a little more)
-      const int gain = co == kCompanyFree && m.streak >= kCompanyStreak ? 0 : kFriendTalk + (co == kCompanyClose && m.streak >= 2 && level(i) >= 1 ? 1 : 0);
+      int gain = co == kCompanyFree && m.streak >= kCompanyStreak ? 0 : kFriendTalk + (co == kCompanyClose && m.streak >= 2 && level(i) >= 1 ? 1 : 0);
+      const int chem = chemOf(c, i);
+      if (gain > 0) gain = impressSlow(c, i) ? 0 : std::max(0, gain + (chem >= 2 ? 1 : chem <= -2 && m.streak % 2 ? -1 : 0));  // (a spark: a bit more; a clash: less)
+      if (m.talks >= 4 && !m.chemKnown) m.chemKnown = true;  // (you've a feel for each other by now: the book says)
       if (m.upsetDay < 0) m.friendship = std::min(100, m.friendship + gain);
     } else m.awayDays = 0;
     const bool said = greetingLine(c, i, s);
@@ -4359,6 +4365,9 @@ struct Village {
   int lostKid = -1, lostDay = -1;   // your child lost in the woods today (children's index; not saved)
   int scrapeKid = -1, scrapeBy = -1, scrapeDay = -1, scrapeAsked = -1;  // your child broke a neighbour's window: who, whose, today; you answered
   int famMealDay = -1;
+  uint32_t chemSeed = 0;            // your chemistry with each villager (chemOf): drawn at a new game (saved: chemseed; 0 in older saves)
+  bool noIntro = false;             // (tests: PVC_NOINTRO, strangers say hello as before - no first-meeting choice)
+  int forceChem = -9;               // (tests: PVC_CHEM, everyone's chemistry with you, -2..2)
   int forceScrape = 0;              // (tests: PVC_SCRAPE, 1 lost in the woods, 2 a broken window, for your first child the next morning)
   int yourKidsHome(const VillageCtx &c) const {  // your children (walking, not moved out)
     int n = 0;
@@ -4374,6 +4383,119 @@ struct Village {
       if (kid || part) v.push_back(o);
     }
     return v;
+  }
+  // Chemistry: some people just click and some clash, whatever you do. Yours with villager i (-2 like oil and water, -1 cool,
+  // 0 nothing either way, 1 warm, 2 a spark), drawn per game; your own children never clash with you. It nudges how things you
+  // do together land, the friendship from a talk, and how ready they are to walk out with you. Between villagers (pairChem),
+  // from the same draw as how they first got on (relBase): it speeds up or slows down how they warm to each other.
+  int chemOf(const VillageCtx &c, int i) const {
+    if (forceChem >= -2) return forceChem;
+    const uint32_t h = talkHash(c.seed * 0x51ED27u + chemSeed * 0x2545F491u + uint32_t(i) * 0x9E3779B1u + 77u) % 100u;
+    const int v = h < 8u ? -2 : h < 25u ? -1 : h < 75u ? 0 : h < 92u ? 1 : 2;
+    return yourChildK(i) >= 0 ? std::max(v, 0) : v;
+  }
+  static int pairChem(const VillageCtx &c, int i, int j) {
+    if (i == j || c.spiritOf(i) >= 0 || c.spiritOf(j) >= 0) return 0;
+    const int a = std::min(i, j), b = std::max(i, j);
+    const uint32_t r = talkHash(c.seed * 0x27D4EB2Du + uint32_t(a) * 7919u + uint32_t(b) * 104729u) % 61u;  // (relBase's draw)
+    return r < 6u ? -2 : r < 15u ? -1 : r > 55u ? 2 : r > 46u ? 1 : 0;
+  }
+  static const char *chemName(int v) {
+    static const char *k[5] = {"Like oil and water - you rub each other up the wrong way", "A little cool - you don't quite click",
+                               "Easy enough - no spark, no clash", "Warm - you get on easily", "A spark - you just click"};
+    return k[std::clamp(v, -2, 2) + 2];
+  }
+  // First impressions: meeting an adult for the first time, they say hello and you choose how to answer (kAskIntro)
+  bool wearsFav(const VillageCtx &c, int i) const {
+    const int fd = favDye(c, i);
+    for (int sl = 0; sl < kWearSlots; ++sl)
+      if (worn[sl] >= 0 && size_t(worn[sl]) < clothes.size() && dyeOf(clothes[size_t(worn[sl])].rgb) == fd) return true;
+    return false;
+  }
+  bool introCan(const VillageCtx &c, int i) const {
+    if (noIntro || size_t(i) >= mem.size()) return false;
+    const NpcMemory &m = mem[size_t(i)];  // (a true stranger: never talked, no friendship, not your sweetheart)
+    return m.talks == 0 && m.friendship < 5 && m.lastTalkDay < 0 && sweet != i && bestFriend != i && c.spiritOf(i) < 0 && !young(c, i) &&
+           yourChildK(i) < 0 && newcomerOf(i) < 0 && c.swapped < 0 && !passed(i);
+  }
+  std::string introLine(const VillageCtx &c, int i) const {
+    const int tr = c.traitOf(i) % 10, ch = chemOf(c, i);
+    const bool armed = c.youCarry == kUseBow || c.youCarry == kUseMelee;
+    std::string s = std::string("Oh! I don't think we've met. I'm ") + c.names[size_t(i)] + ".";
+    if (armed) s += tr == kTraitWorrier ? " Is that a " + c.youCarryName + "? You're not going to point it at anyone, are you?" : " That's quite a thing to carry about - a " + c.youCarryName + "!";
+    else if (c.youOdd) {
+      const char *what = c.youOdd & 2 ? "wings" : c.youOdd & 1 ? "horns" : c.youOdd & 4 ? "a tail" : "a mask";
+      s += tr == kTraitCurious || tr == kTraitDreamy || tr == kTraitJoker ? std::string(" Are those ") + (c.youOdd & 2 ? "wings? Real ones? How wonderful!" : c.youOdd & 1 ? "horns? Real ones? How wonderful!" : c.youOdd & 4 ? "- is that a tail? How wonderful!" : "- a mask! How mysterious!")
+         : tr == kTraitWorrier ? std::string(" Is that... ") + what + "? Oh my." : std::string(" That's... quite a look. ") + (c.youOdd & 2 ? "Wings." : c.youOdd & 1 ? "Horns." : c.youOdd & 4 ? "A tail." : "A mask.");
+    }
+    else if (c.youWet) s += " You're dripping wet! Been in the lake?";
+    else if (wearsFav(c, i)) s += std::string(" Ooh, that ") + kDyes[favDye(c, i)].name + " - my favorite color!";
+    else if (ch >= 2) s += " ...Have we met before? I feel like I know you already.";
+    return s;
+  }
+  static std::vector<std::string> introOpts() { return {"A WARM HELLO", "A JOKE TO BREAK THE ICE", "POLITE AND PROPER", "JUST A NOD"}; }
+  // How opener k lands (-2..2): their nature, what they see of you, your chemistry, a little luck
+  int introScore(const VillageCtx &c, int i, int k, int *why = nullptr) const {
+    static const int kTake[10][4] = {{2, 1, 0, -1}, {-1, -2, 1, 2}, {0, -1, 2, 1}, {1, 1, 0, -1}, {2, 0, 0, -1},
+                                     {0, -1, 2, 1}, {2, 0, 1, -1}, {1, 2, -1, -1}, {0, 0, 2, 1}, {1, -2, 1, 0}};  // (warm, joke, polite, nod) by kTrait
+    const int tr = c.traitOf(i) % 10, ch = chemOf(c, i);
+    k = std::clamp(k, 0, 3);
+    int s = kTake[tr][k], w = k + 1;
+    const bool armed = c.youCarry == kUseBow || c.youCarry == kUseMelee;
+    if (wearsFav(c, i)) { ++s; w |= 8; }
+    if (c.youOdd) { const int d = tr == kTraitCurious || tr == kTraitDreamy || tr == kTraitJoker ? 1 : tr == kTraitWorrier || tr == kTraitPractical ? -1 : 0; s += d; if (d) w |= 16; }
+    if (c.youWet) { const int d = tr == kTraitJoker || tr == kTraitCheerful ? 1 : tr == kTraitPractical || tr == kTraitWise ? -1 : 0; s += d; if (d) w |= 32; }
+    if (armed && (tr == kTraitWorrier || tr == kTraitShy || tr == kTraitWarm)) { --s; w |= 64; }
+    if (ch >= 2) { ++s; w |= 128; } else if (ch <= -2) --s;
+    const uint32_t h = talkHash(c.seed * 0x1B873593u + uint32_t(i) * 2654435761u + uint32_t(k) * 97u) % 6u;
+    s += h == 0u ? 1 : h == 1u ? -1 : 0;
+    if (why) *why = w;
+    return std::clamp(s, -2, 2);
+  }
+  AskResult introAnswer(const VillageCtx &c, int i, int k) {
+    AskResult r;
+    if (size_t(i) >= mem.size()) return r;
+    NpcMemory &m = mem[size_t(i)];
+    int why = 0;
+    const int v = introScore(c, i, k, &why);
+    k = std::clamp(k, 0, 3);
+    m.impress = v; m.impressWhy = why; m.metDay = c.day; m.talks = std::max(m.talks, 1); m.lastTalkDay = c.day;
+    if (why & 128) m.chemKnown = true;  // (felt at once)
+    static const int kStart[5] = {0, 0, 3, 6, 10};
+    m.friendship = std::clamp(m.friendship + kStart[v + 2], 0, 100);
+    static const char *kGood[4] = {"Oh, what a lovely hello! Welcome, welcome.", "Ha! Oh, that's a good one. You'll fit right in here.",
+                                   "Such good manners. That's rare these days - a pleasure.", "A person of few words. I like that."};
+    static const char *kMeh[4] = {"Hello to you too.", "Heh. ...Yes. Very good.", "Likewise, I'm sure.", "Mm. Hello."};
+    static const char *kBad[4] = {"Steady on - we've only just met.", "Is that meant to be funny? ...Hm.",
+                                  "So formal! Do you always talk like a letter from the bank?", "Not much of a talker, are you?"};
+    r.line = v >= 1 ? kGood[k] : v == 0 ? kMeh[k] : kBad[k];
+    if (v == 2) r.line += " I like you already.";
+    if (v == -2) r.line += " Well. I'd best be getting on.";
+    const char *me = c.names[size_t(i)];
+    r.toast = v == 2 ? std::string(me) + " TOOK TO YOU AT ONCE" : v == 1 ? std::string("A GOOD FIRST IMPRESSION ON ") + me
+            : v == -1 ? std::string("NOT THE BEST START WITH ") + me : v == -2 ? std::string("A BAD FIRST IMPRESSION ON ") + me + " - GIVE IT TIME" : std::string();
+    r.good = v >= 0;
+    if (v != 0) addLift(i, float(c.day) * 24.f + c.hour, v > 0 ? 12 : -10, v > 0 ? kMoodHappy : kMoodSad);
+    return r;
+  }
+  // A bad start takes a while to get over: no friendship from a talk for two days a step (impressSlow)
+  bool impressSlow(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size()) return false;
+    const NpcMemory &m = mem[size_t(i)];
+    return m.impress < 0 && m.metDay >= 0 && c.day - m.metDay < -2 * m.impress;
+  }
+  // What the book says of how you met ("" none)
+  std::string impressNote(int i) const {
+    if (size_t(i) >= mem.size() || mem[size_t(i)].metDay < 0) return "";
+    const NpcMemory &m = mem[size_t(i)];
+    static const char *kOpen[4] = {"your warm hello", "your joke", "your good manners", "your quiet nod"};
+    const int k = std::clamp((m.impressWhy & 7) - 1, 0, 3);
+    std::string s = m.impress >= 2 ? "Took to you at once" : m.impress == 1 ? "Liked you from the start" : m.impress == 0 ? "Nothing special either way" : m.impress == -1 ? "Not the best start" : "A bad start";
+    std::string because = std::string(m.impress >= 0 ? " - " : " - not keen on ") + kOpen[k];
+    if (m.impress > 0 && (m.impressWhy & 8)) because += ", and you wore their favorite color";
+    if (m.impress < 0 && (m.impressWhy & 64)) because += ", and that weapon";
+    if (m.impress < 0 && (m.impressWhy & 16)) because += ", and your unusual looks";
+    return s + because;
   }
   bool scrapePending(int day) const { return scrapeBy >= 0 && scrapeDay == day && scrapeAsked != day; }
   bool familyFolk(int i) const { return (i == sweet && sweetStage == kMarried) || (yourChildK(i) >= 0 && !movedOut(i)); }
@@ -4952,6 +5074,8 @@ struct Village {
       if (md.kind == kMoodTired) p -= act == kSocDance ? 0.3f : 0.1f;
     }
     if (act != kSocAsk) p -= 0.3f * float(m.socialTimes[act]) + 0.1f * float(std::max(0, m.socialN - 3));  // (the same again: less funny)
+    const int chem = chemOf(c, i);
+    p += (act == kSocFlirt ? 0.1f : 0.06f) * float(chem) - (impressSlow(c, i) ? 0.1f : 0.f);  // (chemistry; a bad start still in the air)
     const bool anniv = i == sweet && annivYears(c.day) && annivDone != c.day && act != hate && act != kSocTease && act != kSocPeace && !upset(i);  // (they asked for it)
     const bool laugh = laughDay == c.day && (act == kSocJoke || act == kSocTease);  // (the laughing charm: it lands)
     const bool good = socAlwaysGood || anniv || laugh || float(h & 0xffffu) / 65536.f < p;
@@ -4959,7 +5083,7 @@ struct Village {
     static const int kBad[kSocKinds] = {0, -1, -1, -3, -1, -1, 0, -4, 0, -1, -1, 0, -1, 0, 0, 0, -2, -1, -2, -1, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, -1, 0, -2, -4};
     static const int kLift[kSocKinds] = {6, 14, 12, 16, 20, 25, 4, 10, 12, 18, 18, 22, 20, 0, 0, 0, 18, 16, 10, 14, 0, 0, 0, 0, 0, 0, 0, 0, 16, 18, 18, 12, 16, 14};
     static const int kSting[kSocKinds] = {0, -4, 0, -10, -4, 0, 0, -14, -2, -3, -4, 0, -6, 0, 0, 0, -8, -3, -4, -2, 0, 0, 0, 0, 0, 0, 0, 0, -2, 0, -2, 0, -6, -10};
-    int df = good ? kGood[act] + (act == love) : kBad[act] - 2 * (act == hate && !invited);
+    int df = good ? kGood[act] + (act == love) + (chem >= 2 && kGood[act] > 0) : kBad[act] - 2 * (act == hate && !invited) - (chem <= -2 && kBad[act] < 0);
     if (act == kSocAsk && m.socialTimes[act] > 0) df = 0;  // (asking twice: no more than once)
     if (df > 0) df = std::min(df, std::max(0, kSocialFriendMax - m.socialGain));
     m.socialGain += std::max(df, 0);
@@ -5873,7 +5997,7 @@ struct Village {
     if (!canCourtYou(c, i)) return 7;
     if (heartOf(c, i) == kHeartFriends) return 11;  // (not the courting kind)
     if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
-    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0) + sparkOf(c, i);  // (a love potion today, flirting lately: they're readier)
+    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0) + sparkOf(c, i) + 4 * chemOf(c, i);  // (... and your chemistry)  // (a love potion today, flirting lately: they're readier)
     if (heartOf(c, i) == kHeartSlow && f >= kSweetAsk && f < kSweetAsk + 8) return 12;  // (slow to warm: not yet)
     return f < kSweetAsk ? 1 : 0;
   }
@@ -7697,6 +7821,7 @@ struct Village {
     if (ask == kAskJoin) return joinOpts(c);
     if (ask == kAskCrush) return crushOpts();
     if (ask == kAskScrape) return scrapeOpts();
+    if (ask == kAskIntro) return introOpts();
     if (ask == kAskQuestion) {
       int j = -1;
       const int q = questionFor(c, i, j);
@@ -7737,6 +7862,7 @@ struct Village {
     if (ask == kAskJoin) return joinAnswer(c, k);
     if (ask == kAskCrush) return crushAnswer(c, i, k);
     if (ask == kAskScrape) return scrapeAnswer(c, i, k);
+    if (ask == kAskIntro) return introAnswer(c, i, k);
     if (ask == kAskSupper || ask == kAskParty) {
       m.supperAsked = c.day;
       if (k == 0) {
@@ -9252,6 +9378,7 @@ struct Village {
   void relAdd(const VillageCtx &c, int i, int j, int d) {
     relGrow(int(c.names.size()));
     if (i < 0 || j < 0 || i >= relN || j >= relN || i == j) return;
+    if (const int pc = std::abs(d) <= 10 ? pairChem(c, i, j) : 0) d = d > 0 ? (d * (4 + pc) + 2) / 4 : -((-d * (4 - pc) + 2) / 4);  // (chemistry: everyday warming faster, or slower; big moments as they are)
     const int v = std::clamp(rel(c, i, j) + d, -100, 100) - relBase(c, i, j);
     relD[size_t(i * relN + j)] = relD[size_t(j * relN + i)] = v;
   }

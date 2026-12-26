@@ -105,6 +105,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.casts || v.powerDay >= 0) fprintf(f, "spells %d %d %d\n", v.power, v.powerDay, v.casts);
   if (v.noWolves || v.freeMagic || v.noDrama) fprintf(f, "options %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama));
   for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);
+  if (v.chemSeed) fprintf(f, "chemseed %u\n", v.chemSeed);  // your chemistry with everyone (drawn at a new game)
+  for (size_t i = 0; i < v.mem.size(); ++i)  // how you first met: how it went, why, the day; your chemistry known
+    if (v.mem[i].metDay >= 0 || v.mem[i].chemKnown) fprintf(f, "impress %zu %d %d %d %d\n", i, v.mem[i].impress, v.mem[i].impressWhy, v.mem[i].metDay, int(v.mem[i].chemKnown));
   for (size_t i = 0; i < v.mem.size(); ++i) {  // their lives: advice, suppers, best friends, godparents, birthdays
     const NpcMemory &m = v.mem[i];
     if (m.adviceDay >= 0 || m.supperAsked >= 0 || m.bestAsked >= 0 || m.stoodUp || m.godAsked || m.bdayWished >= 0 || m.bdayGift >= 0)
@@ -484,6 +487,15 @@ inline bool readSave(SaveData &d, const std::string &path) {
         sscanf(v + n, "%d %d %d %d %d %d %d %d %d", &k.skill[0], &k.skill[1], &k.skill[2], &k.skill[3], &k.firsts, &k.care, &k.crush, &k.crushState, &k.crushDay);  // (yours: taught, milestones, care, a crush; older saves: none)
         for (int &q : k.skill) q = std::clamp(q, 0, kKidSkillMax);
         d.village.children.push_back(k);
+      }
+    }
+    else if (!strcmp(key, "chemseed")) sscanf(v, "%u", &d.village.chemSeed);
+    else if (!strcmp(key, "impress")) {
+      int i = -1, im = 0, why = 0, md = -1, ck = 0;
+      if (sscanf(v, "%d %d %d %d %d", &i, &im, &why, &md, &ck) == 5 && i >= 0 && i < 256) {
+        if (size_t(i) >= d.village.mem.size()) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.impress = std::clamp(im, -2, 2); m.impressWhy = why; m.metDay = md; m.chemKnown = ck != 0;
       }
     }
     else if (!strcmp(key, "adopt")) {

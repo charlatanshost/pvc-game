@@ -294,6 +294,8 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_KIDGAME` | off | test aid: `1` tag, `2` hide and seek: the nearest children start it at once, before you |
 | `PVC_KIDLOG` | off | `1`: print the children's places during a game of tag |
 | `PVC_CRUSH` | unset | test aid: your teen falls for villager n (the next time it can happen) |
+| `PVC_CHEM` | unset | test aid: your chemistry with everyone (-2 a clash to 2 a spark) |
+| `PVC_NOINTRO` | unset | test aid: strangers say hello as before (no first-meeting choice); for views of other things that start with a stranger |
 | `PVC_SCRAPE` | unset | test aid: your first child of 5 to 15 gets into a scrape the next morning (1 lost in the woods, 2 a broken window) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
@@ -1585,6 +1587,25 @@ then your child lives in your house with you both.
     take 2 firewood if you have it, and telling your child off is fair that day), ask if they're
     sure it was them (your child is grateful, the neighbour isn't), or send your child to say
     sorry (the two get on after).
+
+**Chemistry and first impressions.**
+- First meetings: the first time you talk to a grown villager, they say hello and you choose
+  how to answer: a warm hello, a joke to break the ice, polite and proper, or just a nod. How it
+  lands depends on their nature (a grumpy one likes a nod and hates a joke; a joker is the
+  reverse; the shy and the wise like good manners), and on what they see: their favorite color
+  on you helps; wings, horns, a tail or a mask delight the curious, the dreamy and jokers but
+  worry worriers and the practical; a bow or blade in your hands puts off worriers, the shy and
+  the warm; dripping from the lake amuses jokers. A good start gives friendship at once (up to
+  10). A bad one means a talk gives no friendship for the first few days and they're harder to
+  win round until they get over it. The villager book remembers how you met.
+- Chemistry: some people just click and some clash whatever you do. You have a hidden chemistry
+  with each villager, from like oil and water, through cool, nothing either way and warm, to a
+  spark. It's drawn for each new game. With a spark, things you do together land more often and
+  count for more, a talk gives a little extra friendship, and they're readier to walk out with
+  you. A clash is the reverse. Your own children never clash with you. Once you've talked a few
+  times, the book shows your chemistry. A spark can show at once ("Have we met before?").
+- Villagers have chemistry with each other too: everyday warming between two of them goes
+  faster with a spark and slower with a clash. Big moments (a wedding, a set-up) count in full.
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

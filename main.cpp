@@ -4046,6 +4046,8 @@ int main(int argc, char **argv) {
   }
   if (getenv("PVC_CRUSH")) village.forceCrush = atoi(getenv("PVC_CRUSH"));
   if (getenv("PVC_SCRAPE")) village.forceScrape = atoi(getenv("PVC_SCRAPE"));
+  village.noIntro = getenv("PVC_NOINTRO") != nullptr;
+  if (getenv("PVC_CHEM")) village.forceChem = std::clamp(atoi(getenv("PVC_CHEM")), -2, 2);
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
     int a = -1, b = -1, d = 0;
@@ -4921,6 +4923,7 @@ int main(int argc, char **argv) {
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
         village.reset(); syncKids(true); village.resize(crowd ? crowd->count() : 0); settleAge(false);
+        village.chemSeed = talkHash(uint32_t(std::chrono::steady_clock::now().time_since_epoch().count()) * 2654435761u + 1u) | 1u;  // (a new game: new chemistry)
         if (petsOn) { pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]); petOpen = -1; naming = false; }
         uint32_t all = (1u << kOrbs) - 1;
         gameQ.memcpy(gWorld, &all, sizeof(all), offsetof(WorldState, orbAlive));
@@ -7028,7 +7031,8 @@ int main(int argc, char **argv) {
           if (giveKey < nOpt) {
             const Village::AskResult ar = village.lifeAnswer(soc, w, proposeAct, giveKey);
             talkText = ar.line; talkT = kTalkHold; proposing = false;
-            if (proposeAct == kAskQuestion) crowd->react(w, ar.good ? kExprHappy : kExprNeutral, ar.good ? kGestNod : kGestShrug, 2.f);  // (a question: interested either way)
+            if (proposeAct == kAskIntro) { const int v = village.mem[size_t(w)].impress; crowd->react(w, v >= 2 ? kExprLaugh : v >= 0 ? kExprHappy : kExprCross, v >= 2 ? kGestLaugh : v >= 0 ? kGestNod : kGestShrug, 2.f); }  // (how you met)
+            else if (proposeAct == kAskQuestion) crowd->react(w, ar.good ? kExprHappy : kExprNeutral, ar.good ? kGestNod : kGestShrug, 2.f);  // (a question: interested either way)
             else if (proposeAct == kAskJoin) {  // joining a chat: the one you sided with cheers; a joke that lands, both laugh
               const int j = village.joinJ, win = giveKey == 1 ? j : w, lose = giveKey == 1 ? w : j;
               if (giveKey <= 1) { crowd->react(win, kExprLaugh, kGestCheer, 2.5f); crowd->react(lose, kExprNeutral, kGestShrug, 2.f); }
@@ -7661,6 +7665,13 @@ int main(int argc, char **argv) {
             crowd->react(nearNpc, kExprHappy, kGestWave, 1.5f); crowd->react(j, kExprHappy, kGestNod, 1.5f);
             if (talkLog) printf("join: %s and %s (topic %d): %s\n", crowd->name(nearNpc), crowd->name(j), village.joinTopic, jl.c_str());
           }
+        }
+        if (ask == 0 && nearNpc >= 0 && (talkT <= 0.f || nearNpc != talkNpc) && !proposing && village.introCan(villageCtx(), nearNpc)) {  // meeting someone: they say hello, you choose how to answer
+          chatLog.clear(); chatWho = nearNpc;
+          talkNpc = nearNpc; talkText = village.introLine(villageCtx(), nearNpc); talkT = kTalkHold; talkLine = 1; talkReq = 0; giftMode = false; socialMode = false; askMode = false; swapK = -1;
+          proposing = true; proposeAct = kAskIntro; proposeWho = nearNpc; ask = -1;
+          crowd->react(nearNpc, kExprHappy, kGestWave, 1.5f);
+          if (talkLog) printf("intro %s: %s\n", crowd->name(nearNpc), talkText.c_str());
         }
         if (ask >= 0) {
           const int who = ask == 0 ? nearNpc : talkNpc;
@@ -9887,6 +9898,8 @@ int main(int argc, char **argv) {
                 }
                 if (m.jokeK >= 0 && m.jokeK < kJokes) tg.items.push_back({"", std::string(m.jokeN >= kJokeRunning ? "A running joke: " : "An inside joke: ") + kJokeName[m.jokeK], kBlue});
                 if (const std::string kn = village.knownOfYou(i); !kn.empty()) tg.items.push_back({"Knows", kn});
+                if (const std::string im = village.impressNote(i); !im.empty()) tg.items.push_back({"First met", im, village.mem[size_t(i)].impress < 0 ? kBad : kBlue});
+                if (m.chemKnown && vc.spiritOf(i) < 0) { const int ch = village.chemOf(vc, i); tg.items.push_back({"Chemistry", Village::chemName(ch), ch > 0 ? kPink : ch < 0 ? kBad : kDim}); }
                 if (const int ck = village.yourChildK(i); ck >= 0) {  // your child: their nature, what you've taught them
                   const Child &kc = village.children[size_t(ck)];
                   tg.items.push_back({"", std::string(kc.woman ? "Your daughter" : "Your son") + (village.mischief(vc, ck) >= 0 ? " - up to mischief today" : ""), kPink});

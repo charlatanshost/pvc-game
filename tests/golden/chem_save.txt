@@ -1,0 +1,181 @@
+# golden fixture (book_chemistry): Hugo met today with a warm hello (impress), chemistry known; PVC_CHEM=2 makes it a spark
+pos -13.446 2.552 21.291
+vel 0.031 -0.010 0.070
+orbs 0 33554431
+won 0
+timer 4.03
+hour 15.500
+weather 1
+fly 0
+thirdperson 1
+view -1.2000 -0.3000
+discovered 0
+day 0
+saved 1798248473
+work 0.00 0.0000
+work 9.00 0.0000
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 0.0000
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 0.0000
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 0.0000
+work 0.00 0.0000
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+work 0.00 0.0000
+work 0.00 0.0000
+work 0.00 -0.2292
+work 0.00 -0.9792
+work 0.00 -1.7292
+work 0.00 -2.4792
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+pile 0.00
+errand 0 -1 -1 -1 0 0 0 0 0 -1
+favors 0
+news 0 0 -1 -1 -1 0 0
+villager 0 3 -1 -1 0 0 0 -1
+villager 1 1 -1 -1 0 0 0 -1
+villager 2 3 -1 -1 0 0 0 -1
+villager 3 3 -1 -1 0 0 0 -1
+villager 4 3 -1 -1 0 0 0 -1
+villager 5 3 -1 -1 0 0 0 -1
+villager 6 3 -1 -1 0 0 0 -1
+villager 7 3 -1 -1 0 0 0 -1
+villager 8 5 -1 -1 0 0 0 -1
+villager 9 3 -1 -1 0 0 0 -1
+villager 10 3 -1 -1 0 0 0 -1
+villager 11 3 -1 -1 0 0 0 -1
+villager 12 3 -1 -1 0 0 0 -1
+villager 13 3 -1 -1 0 0 0 -1
+villager 14 3 -1 -1 0 0 0 -1
+villager 15 3 -1 -1 0 0 0 -1
+villager 39 1 -1 -1 0 0 0 -1
+villager 41 1 -1 -1 0 0 0 -1
+needday 0
+meet -1 -1 -1
+bag 2 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+friend 0 45 -1 0 -1 -1 -1 -1
+friend 1 46 0 0 -1 -1 -1 -1
+friend 2 45 -1 0 -1 -1 -1 -1
+friend 3 45 -1 0 -1 -1 -1 -1
+friend 4 45 -1 0 -1 -1 -1 -1
+friend 5 45 -1 0 -1 -1 -1 -1
+friend 6 45 -1 0 -1 -1 -1 -1
+friend 7 45 -1 0 -1 -1 -1 -1
+friend 8 90 -1 0 -1 -1 -1 -1
+friend 9 45 -1 0 -1 -1 -1 -1
+friend 10 45 -1 0 -1 -1 -1 -1
+friend 11 45 -1 0 -1 -1 -1 -1
+friend 12 45 -1 0 -1 -1 -1 -1
+friend 13 45 -1 0 -1 -1 -1 -1
+friend 14 45 -1 0 -1 -1 -1 -1
+friend 15 45 -1 0 -1 -1 -1 -1
+friend 39 55 -1 1 -1 -1 -1 -1
+friend 41 75 -1 1 -1 -1 -1 -1
+rel 23 26 30
+home 0
+chest 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+visit -1 -1 0
+show 0 0 0 0
+impress 1 1 1 0 1
+lifev -1 -1 0 5 -1 -1
+garment 0 0 0.645 0.560 0.208 -1
+garment 1 0 0.117 0.154 0.289 -1
+garment 2 0 0.458 0.315 0.215 -1
+worn 0 1 2 -1
+goal -1 2 1 0 0 0 0 0 0 0 1
+life 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+romance 1 -99 -1
+couple 23 26 0 -4 -1
+youans -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+kids 1 -1
+child Vide 0 1234 8 -2 0 5 -30 3 1 0 0 7 10 -1 0 -1
+child Rune 0 555 8 -2 0 5 -40 0 0 0 0 7 0 -1 0 -1
+expect 18 22 0 3
+base 37
+aging 1 0 30.00 0 -1 -1
+hurt 39 0 -1 0 0 59 -1 -1
+hurt 41 0 -1 0 0 59 -1 -1
+pet 0 0 - 2 1 1 -19.495 2.842 27.790 0.600 -19.495 2.842 27.790 0 -99 -99 -99 -1 60.00 0 0 0
+pet 1 0 - 5 3 0 -27.834 2.433 10.489 2.400 -27.834 2.433 10.489 0 -99 -99 -99 -1 60.00 0 0 0
+need 1 9 -1 17 0 0
+need 5 8 -1 10 0 0
+need 6 9 -1 15 0 0
+need 7 3 -1 0 0 0
+need 9 1 15 0 0 0
+need 10 4 -1 0 0 0
+need 12 9 -1 15 0 0
+need 17 1 16 6 0 0
+need 21 8 -1 8 0 0
+need 22 7 -1 0 0 0
+need 23 1 27 4 0 0
+need 24 3 -1 0 0 0
+need 26 8 -1 9 0 0
+need 27 6 -1 0 0 0
+need 28 7 -1 0 0 0
+need 30 2 35 3 0 0
+need 31 2 32 0 0 0
+need 32 6 -1 0 0 0
+need 33 1 32 2 0 0
+need 35 3 -1 0 0 0

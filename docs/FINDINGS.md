@@ -911,6 +911,16 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   frame. A neighbour with a broken window comes over only when free (not at work), so in a test
   use `PVC_APPROACH`. Saved: pending adoptions (`adopt` lines); scrapes last one day and aren't
   saved. Test aid: `PVC_SCRAPE`.
+- **Chemistry and first impressions (2026-12-25).** CPU-side only (no re-measure). Your chemistry
+  with a villager is a hash of the world seed, a per-game `chemSeed` (drawn on a new game, saved;
+  0 in older saves and fixtures, so goldens stay put) and the villager. Villager pairs reuse the
+  hash behind `relBase`, so a spark pair already started out closer. Chemistry scales only small
+  `relAdd` changes (10 or less): tests and story beats that set a relationship with one big
+  change keep working. First meetings take over the first E press with a stranger. Ten goldens
+  test other things by talking to a stranger and now set `PVC_NOINTRO`; fixtures that make
+  someone your sweetheart without a talk count shouldn't count as strangers, so a stranger also
+  needs no friendship, no talk day and no bond. Saved: `chemseed`, `impress` lines. Test aids:
+  `PVC_CHEM`, `PVC_NOINTRO`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.
