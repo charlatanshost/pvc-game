@@ -84,10 +84,10 @@ constexpr float kPickupReach = 1.6f;  // fetch: walk this close (m) to pick the 
 // latest of it, and how many times); brought up now and then later on (Village::memoryLine) and shown
 // in the villager book. a, b: what it was about (kMem below: an item, a job, another villager).
 enum { kMemPicnic = 0, kMemCatch, kMemSong, kMemDance, kMemHug, kMemJoke, kMemCheer, kMemPeace, kMemGift, kMemLend,
-       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemSpirit, kMemDate, kMemKiss, kMemGame, kMemStories, kMemCooked, kMemSupper, kMemBirthday, kMemAdvice, kMemBest, kMemLove, kMemVows, kMemKinds };
+       kMemHelp, kMemWalk, kMemWedding, kMemSweet, kMemOurWedding, kMemMatch, kMemMadeUp, kMemAnniv, kMemParty, kMemSpirit, kMemDate, kMemKiss, kMemGame, kMemStories, kMemCooked, kMemSupper, kMemBirthday, kMemAdvice, kMemBest, kMemLove, kMemVows, kMemCare, kMemKinds };
 [[maybe_unused]] static const char *kMemName[] = {"A PICNIC", "A GAME OF CATCH", "A SONG BY THE FIRE", "A DANCE", "A HUG WHEN IT MATTERED",
                                                   "YOUR JOKE", "CHEERING THEM UP", "MAKING PEACE", "A GIFT", "A HAND AT WORK",
-                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY", "A NIGHT TOGETHER", "A DATE", "YOUR FIRST KISS", "A GAME TOGETHER", "STORIES BY THE FIRE", "COOKING TOGETHER", "SUPPER AT THEIR HOME", "THEIR BIRTHDAY PARTY", "YOUR GOOD ADVICE", "BECOMING BEST FRIENDS", "SAYING I LOVE YOU", "RENEWING YOUR VOWS"};
+                                                  "YOUR HELP", "A WALK", "THEIR WEDDING", "THE DAY THEY SAID YES", "YOUR WEDDING", "MATCHMAKING", "MAKING UP", "YOUR ANNIVERSARY", "YOUR PARTY", "A NIGHT TOGETHER", "A DATE", "YOUR FIRST KISS", "A GAME TOGETHER", "STORIES BY THE FIRE", "COOKING TOGETHER", "SUPPER AT THEIR HOME", "THEIR BIRTHDAY PARTY", "YOUR GOOD ADVICE", "BECOMING BEST FRIENDS", "SAYING I LOVE YOU", "RENEWING YOUR VOWS", "NURSING THEM BACK TO HEALTH"};
 struct SharedMem { int kind = 0, day = -1, a = -1, b = -1, n = 0, told = -1; };  // told: the day they last brought it up
 // Something you typed to them that they remember (Village::noteSaid): your words, the day, how it came
 // across (dialogue.hpp chatTone), and whether they've brought it up since (toldLine)
@@ -160,6 +160,7 @@ struct NpcMemory {
   int sweetGone = 0;           // your courting ended: they've a word to say about it
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
+  int habitDay = -1, coupleDay = -1, griefDay = -1, lossYear = -1, remDay = -1;  // growing old together: your partner spoke of your ways; an old villager of how they met; came to comfort you; spoke of your loss a year on; you last reminisced
   int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
   int awayDays = 0;            // days since you'd last talked, as this day's first talk began (not saved)
   int streak = 0;              // days in a row you've talked, this day's included (not saved)
@@ -212,9 +213,10 @@ enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kS
        kSocLoveYou, kSocLoveNote, kSocVows,  // (deeper romance, your sweetheart's: Village::loveAct)
        kSocIntroduce, kSocGroupPicnic, kSocSpeech,  // (group moments: Village::groupAct)
        kSocPlay, kSocRead, kSocTeach, kSocPraise, kSocScold, kSocHold,
-       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocKinds };  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
+       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocReminisce, kSocTend, kSocKinds };  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
 static inline bool socParent(int a) { return a >= kSocPlay && a <= kSocAdopt; }
-static inline bool socSecret(int a) { return a == kSocSpill || a == kSocCallFavour; }  // (secrets and favours: Village::secretAct)
+static inline bool socSecret(int a) { return a == kSocSpill || a == kSocCallFavour; }
+static inline bool socAge(int a) { return a == kSocReminisce || a == kSocTend; }  // (growing old together: Village::ageAct)  // (secrets and favours: Village::secretAct)
 // What you teach your child (TEACH THEM, from 4): skills 0..kKidSkillMax, saved with them
 enum { kKidFish = 0, kKidCook, kKidGarden, kKidMagic, kKidSkills };
 constexpr int kKidSkillMax = 10;
@@ -227,14 +229,14 @@ constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be
 static_assert(kSocKinds <= 56, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
-enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush, kAskScrape, kAskIntro, kAskSecret, kAskFavour, kAskSide, kAskHost };  // (intro: meeting someone for the first time)  // (join: two chatting, you joined them; crush: your teen's)
-static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskHost; }
+enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush, kAskScrape, kAskIntro, kAskSecret, kAskFavour, kAskSide, kAskHost, kAskComfort };  // (intro: meeting someone for the first time)  // (join: two chatting, you joined them; crush: your teen's)
+static inline bool isLifeAsk(int a) { return a >= kAskAdvice && a <= kAskComfort; }
 // The children's games out on the green (main.cpp runs them): none, tag, hide and seek
 enum { kKidGameNone = 0, kKidGameTag, kKidGameHide };
 // Your teen's first crush (Child::crushState): none, sweet on someone, sweethearts, heartbroken, over; told
 // tomorrow: it went well, it didn't
 enum { kCrushNone = 0, kCrushOn, kCrushTogether, kCrushBroken, kCrushOver, kCrushYes, kCrushNo };
-[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN", "A CRUSH", "YOUR CHILD'S SCRAPE", "MEETING YOU", "A SECRET", "A FAVOUR", "WHOSE SIDE", "THEIR PARTY"};
+[[maybe_unused]] static const char *kAskWhat[] = {"ADVICE", "SUPPER", "BIRTHDAY PARTY", "BEST FRIEND", "GODPARENT", "A QUESTION", "JOINING IN", "A CRUSH", "YOUR CHILD'S SCRAPE", "MEETING YOU", "A SECRET", "A FAVOUR", "WHOSE SIDE", "THEIR PARTY", "COMFORT"};
 // Group moments (relationships round 2, stage 4). Joining two villagers who are chatting: what they're on about, each
 // taking a side (Village::joinStart); a few words to everyone at a gathering (kSocSpeech: Village::socTopic is the kind)
 constexpr int kJoinTopics = 8;
@@ -312,7 +314,7 @@ constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spa
                                                   "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE",
                                                   "HOLD HANDS", "KISS", "CUDDLE", "SLOW DANCE", "SPEND THE NIGHT", "ARGUE", "SHOVE",
                                                   "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK", "ASK TO BE BEST FRIENDS", "ASK TO LEARN THEIR TRADE", "ASK TO SHARE YOUR HOME", "SAY \"I LOVE YOU\"", "SLIP THEM A LOVE NOTE", "RENEW YOUR VOWS", "INTRODUCE A FRIEND", "PICNIC WITH FRIENDS", "SAY A FEW WORDS",
-                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR"};
+                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR", "REMINISCE", "LOOK AFTER THEM"};
 // Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
 // (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
 enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
@@ -2364,7 +2366,7 @@ struct Village {
   void resize(int n) { mem.resize(size_t(n)); needs.resize(size_t(n)); jobs.resize(size_t(n), kJobNone); growOld(n); }
   int job(int i) const { return size_t(i) < jobs.size() ? jobs[size_t(i)] : kJobNone; }
   // Is villager i ill (stays by the door, moves slowly)?
-  bool ailing(int i) const { return size_t(i) < needs.size() && needs[size_t(i)].kind == kNeedSick; }
+  bool ailing(int i) const { return (size_t(i) < needs.size() && needs[size_t(i)].kind == kNeedSick) || (i == sweet && i >= 0 && ailDay >= 0); }
   // You tend villager i (a stethoscope, a head mirror or a plague doctor's mask on: main.cpp's I). The sick are
   // better for it, as for herbs (a favor, their errand done); the well say so. false: nothing to tend
   bool tend(const VillageCtx &c, int i, TalkSpecial &s) {
@@ -2427,6 +2429,7 @@ struct Village {
     const int n = int(c.names.size());
     needs.resize(size_t(n)); mem.resize(size_t(n));
     relNewDay(c);
+    togetherNewDay(c);  // (before romance: poorly in bed, no surprises at your door)
     romanceNewDay(c);
     lovesNewDay(c);
     answersNewDay(c);  // (word of what you told someone gets round)
@@ -2823,6 +2826,7 @@ struct Village {
     if (jealousLine(c, i, s)) return true;    // your sweetheart saw you with someone
     if (loveLine(c, i, s)) return true;       // your sweetheart: I love you, the honeymoon
     if (lovesLine(c, i, s)) return true;      // their heartbreak; sweet on you, as is another
+    if (togetherLine(c, i, s)) return true;   // your partner: poorly, better again, your ways together
     if (sweetLine(c, i, s)) return true;      // your sweetheart
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
@@ -2830,6 +2834,8 @@ struct Village {
     if (millerLine(c, i, s)) return true;      // the miller: hello, then (FRIEND) a fourth sack a day      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
+    if (griefLine(c, i, s)) return true;      // your late partner: a year on; time to live again
+    if (oldCoupleLine(c, i, s)) return true;  // an old villager: how they met their partner, and their ways
     if (workLine(c, i, s)) return true;       // retired, or took over someone's work
     if (coupleAnnivLine(c, i, s)) return true;  // their own wedding anniversary
     if (rebuiltLine(c, i, s)) return true;       // you rebuilt your home: they've seen it
@@ -3305,6 +3311,10 @@ struct Village {
   // The player gives villager i one `item` from the bag: their reaction (false: not in the bag).
   bool give(const VillageCtx &c, int i, int item, TalkSpecial &s) {
     if (!giveOne(c, i, item, s)) return false;
+    if (i == sweet && ailDay >= 0 && careFor(c)) {  // (your poorly partner: a gift is looking after them)
+      s.written = careThanks(c, item);
+      s.task = "you are poorly and the traveller, your partner, brings you something; thank them tenderly."; s.must.clear(); s.number = -1; s.writtenOnly = true;
+    }
     if (!upset(i)) if (const int y = annivHonour(c, i)) {  // (on your anniversary)
       s.written = std::string(y <= 1 ? "A present, today of all days! " : "A present - you remembered! ") + annivThanks(y);
       if (s.written.size() > 170) s.written = annivThanks(y);
@@ -4160,6 +4170,8 @@ struct Village {
     if (upset(i)) return 6;  // (upset with you: SAY SORRY first)
     if (act == kSocSpill) return spillPick(i) < 0 ? 31 : 0;
     if (act == kSocCallFavour) return owed(i) <= 0 ? 32 : 0;
+    if (act == kSocReminisce) return reminisceCan(c, i) ? 0 : 34;
+    if (act == kSocTend) return i == sweet && ailDay >= 0 ? 0 : 35;
     if (act == kSocPicnic && c.spiritOf(i) >= 0) {  // (a spirit's own thing: once a night)
       const NpcMemory *m = size_t(i) < mem.size() ? &mem[size_t(i)] : nullptr;
       return m && m->socialDay == c.day && m->socialTimes[kSocPicnic] > 0 ? 7 : 0;
@@ -5489,6 +5501,7 @@ struct Village {
     if (socLove(act)) { const int f0 = m.friendship, res = loveAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socBond(act)) { const int f0 = m.friendship, res = bondAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socSecret(act)) { const int f0 = m.friendship, res = secretAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
+    if (socAge(act)) { const int f0 = m.friendship, res = ageAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socParent(act)) { groupPick = picked; const int f0 = m.friendship, res = parentAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socGroup(act)) { groupPick = picked; const int f0 = m.friendship, res = groupAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (const int can = invited ? 0 : socialCan(c, i, act)) {  // not now: no harm done
@@ -6513,6 +6526,7 @@ struct Village {
       return c.home ? 0 : 9;
     }
     if (sweet >= 0) return 6;
+    if (mourning(c)) return 13;  // (your partner passed on: too soon)
     if (!canCourtYou(c, i)) return 7;
     if (heartOf(c, i) == kHeartFriends) return 11;  // (not the courting kind)
     if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
@@ -6539,6 +6553,7 @@ struct Village {
              : can == 10 ? (heartOf(c, i) == kHeartSlow ? "Marry? Oh... not yet. I'm slow to these things. Give me a little longer?" : "Ha! Slow down. We've only just begun walking out together.")
              : can == 11 ? "I'm fond of you, truly - but not like that. Not with anyone. You're my friend, and I'd not trade that."
              : can == 12 ? "You're dear to me. But I'm slow to these things - give it a little more time?"
+             : can == 13 ? (std::string("Oh, my dear... it's too soon. For you, I mean. You're still grieving for ") + (sweetLostWho >= 0 && size_t(sweetLostWho) < c.names.size() ? c.names[size_t(sweetLostWho)] : "them") + ". Give it time.")
              : sweet == i ? "Not yet... ask me again a little while on. I want to be sure."
                           : "Ask me out? Oh - we hardly know each other well enough for that.";
       if (can == 1 || can == 10 || can == 12) r.npcExpr = kExprShy;
@@ -6970,6 +6985,11 @@ struct Village {
       s = {sweetWed == c.day ? "It's today! At three, on the green. Don't be late!" : "Tomorrow we'll be married! At three, on the green. Are you nervous? I am.",
            "you're marrying the traveller at three o'clock on the green; say so, excited.", {"three"}, -1};
       s.must.push_back("green");
+    } else if (const std::vector<int> hb = habitsOf(c); sweetStage == kMarried && !hb.empty() && (h >> 12) % 2u == 0u && !upset(i) && ailDay < 0) {  // (your ways together)
+      const int k = hb[(h >> 14) % hb.size()];
+      m.friendship = std::min(100, m.friendship + 1); m.habitDay = c.day;
+      addLift(i, float(c.day) * 24.f + c.hour, 8, kMoodHappy);
+      s = {habitSay(k), std::string("you and the traveller have been married a good while; mention one of your little habits together: ") + habitName(k) + ".", {}, -1};
     } else if (sweetStage == kMarried && (h >> 4) % 4u == 0) {  // (how long you've been wed)
       const int y = marriedYears(c.day);
       static const char *kNew[] = {"Still not used to calling you my partner. I like it, though.", "Married! I still have to pinch myself some mornings."};
@@ -7167,6 +7187,229 @@ struct Village {
     const int k = int((h >> 4) % 4u);
     s = {kOld[k][0], std::string(kOld[k][1]) + "; you're an elder, fond of the old days.", {}, -1};
     s.writtenOnly = true;
+    return true;
+  }
+  // ---- growing old together (relationships round 3, stage 5) ----
+  // Your partner poorly (ailDay: since when, -1 well; ailUntil: the day they're up again, sooner for being looked after,
+  // later for days nobody came; ailCare: days you looked after them, ailCaredDay the last; ailLast: when the last spell
+  // ended; ailMissed: days nobody came; ailThanks: better again, to say when you next talk: 1 you looked after them,
+  // 2 you mostly didn't). movedOnTold: the day a friend told you it was time to live again.
+  int ailDay = -1, ailUntil = -1, ailCare = 0, ailCaredDay = -1, ailLast = -1, ailMissed = 0, ailThanks = 0, movedOnTold = -1;
+  bool married() const { return sweet >= 0 && sweetStage == kMarried && !passed(sweet); }
+  int daysWed(const VillageCtx &c) const { return married() && sweetDay >= 0 ? std::max(0, c.day - sweetDay) : 0; }
+  // Your partner passed on this last season: courting waits, friends come to comfort you
+  bool mourning(const VillageCtx &c) const { return sweet < 0 && sweetLost >= 0 && c.day >= sweetLost && c.day - sweetLost < kSeasonDays; }
+  // Your ways together: one more each season you've been married (up to four), picked by the island and who they are
+  static constexpr int kHabits = 8;
+  std::vector<int> habitsOf(const VillageCtx &c) const {
+    std::vector<int> v;
+    if (!married()) return v;
+    const int n = std::min(4, daysWed(c) / kSeasonDays);
+    uint32_t h = talkHash(c.seed * 0x7F4A7C15u + uint32_t(sweet) * 2654435761u);
+    while (int(v.size()) < n) {
+      const int k = int(h % uint32_t(kHabits));
+      if (std::find(v.begin(), v.end(), k) == v.end()) v.push_back(k);
+      h = talkHash(h + 0x9E3779B9u);
+    }
+    return v;
+  }
+  static const char *habitName(int k) {
+    static const char *n[kHabits] = {"a walk together every morning", "tea on your bench of an evening", "finishing each other's sentences",
+                                     "humming the same song as you cook", "the same old joke, every day", "warming their cold feet",
+                                     "counting the stars on clear nights", "a flower left by the door"};
+    return n[std::clamp(k, 0, kHabits - 1)];
+  }
+  static const char *habitSay(int k) {
+    static const char *n[kHabits] = {"Same time tomorrow for our walk? A morning's not a morning without it.",
+                                     "I've put the kettle on. The bench, this evening? Our bench.",
+                                     "You were just about to say... ha! I knew it. We've been at this too long, you and I.",
+                                     "You were humming our song again this morning. Don't ever stop.",
+                                     "Knock knock. ...Yes, that one. You still laugh. That's why I married you.",
+                                     "My feet were frozen all night. You've spoiled me, you know - I can't sleep without you now.",
+                                     "Clear skies tonight. Shall we count the stars again? You always lose count.",
+                                     "Was that you, the flower by the door? Every time. Every single time."};
+    return n[std::clamp(k, 0, kHabits - 1)];
+  }
+  // Your partner, first thing: poorly (once a day), better again (thanks, or not), and every other day or so your ways together
+  bool togetherLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (i != sweet || size_t(i) >= mem.size() || !married()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const float now = float(c.day) * 24.f + c.hour;
+    if (ailThanks) {
+      s = {ailThanks == 1 ? "Up and about again! You looked after me every day. I don't know what I'd do without you."
+                          : "I'm on my feet again. ...It was a long few days, mostly on my own. Never mind - I'm better now.",
+           ailThanks == 1 ? "you were poorly and the traveller, your partner, looked after you every day; you're better now; thank them with all your heart."
+                          : "you were poorly and your partner, the traveller, hardly came by; you're better now; say so, a little hurt.", {}, -1};
+      s.writtenOnly = true;
+      ailThanks = 0;
+      return true;
+    }
+    if (ailDay >= 0) {
+      if (m.habitDay == c.day) return false;
+      m.habitDay = c.day;
+      const int d = c.day - ailDay;
+      s = {d == 0 ? "I've come over all poorly, love. ...Would you sit with me a while?"
+                  : ailCaredDay == c.day - 1 ? "Still poorly, but you being here yesterday helped more than any medicine."
+                                             : "Still poorly. The days are long on your own. ...Will you stay a little?",
+           "you're poorly in bed; ask the traveller, your partner, to sit with you a while.", {}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    (void)now;
+    return false;  // (your ways together: sweetLine, after the anniversary and missing you)
+  }
+  // You looked after your poorly partner today (a gift, sitting with them, remembering together): false if you already had
+  bool careFor(const VillageCtx &c) {
+    if (ailDay < 0 || sweet < 0 || ailCaredDay == c.day) return false;
+    ++ailCare; ailCaredDay = c.day;
+    if (ailCare >= 2) ailUntil = std::max(c.day + 1, ailUntil - 1);  // (looked after, they mend sooner)
+    addLift(sweet, float(c.day) * 24.f + c.hour, 15, kMoodHappy);
+    return true;
+  }
+  std::string careThanks(const VillageCtx &c, int item) const {
+    (void)c;
+    if (item == kItemHerbs || item == kItemDish + 3) return "Herb tea... just what I needed. You're too good to me, you know.";
+    if (item >= kItemDish && item < kItemDish + kDishBase) return "Something warm to eat. You angel. Sit with me while I have it?";
+    return "For me? You do spoil me. I feel better already - well, nearly.";
+  }
+  // Each morning: your partner may fall poorly (from 55, more often the older they are, not twice in two seasons; a test
+  // can make it today); poorly, a day nobody came is a day longer (and a little hurt); and in time they're up again
+  int forcePoorly = -1;  // (test aid: PVC_POORLY; the day)
+  void togetherNewDay(const VillageCtx &c) {
+    if (ailDay >= 0) {
+      if (!married()) { ailDay = -1; return; }
+      if (c.day - 1 >= ailDay && ailCaredDay != c.day - 1) {
+        ++ailMissed;
+        mem[size_t(sweet)].friendship = std::max(0, mem[size_t(sweet)].friendship - 2);
+        ailUntil = std::min(ailUntil + 1, ailDay + 8);
+      }
+      if (c.day >= ailUntil) {
+        ailThanks = ailCare >= 2 ? 1 : 2;
+        if (ailCare >= 2) { remember(sweet, kMemCare, c.day); mem[size_t(sweet)].friendship = std::min(100, mem[size_t(sweet)].friendship + 8); }
+        lifeNews.push_back(caps0(std::string(c.names[size_t(sweet)]) + " IS WELL AGAIN"));
+        ailLast = c.day; ailDay = -1;
+      }
+      return;
+    }
+    if (!married() || size_t(sweet) >= mem.size()) return;
+    const float age = ageOf(c, sweet);
+    const bool force = forcePoorly == c.day;
+    if (!force && (age < 55.f || (ailLast >= 0 && c.day - ailLast < 2 * kSeasonDays))) return;
+    const uint32_t h = talkHash(c.seed * 0x85EBCA6Bu + uint32_t(c.day) * 977u + uint32_t(sweet));
+    const float p = 0.01f + 0.002f * (age - 55.f);
+    if (!force && float(h & 0xffffu) / 65536.f >= p) return;
+    ailDay = c.day; ailUntil = c.day + 3 + int((h >> 16) % 3u); ailCare = 0; ailCaredDay = -1; ailMissed = 0;
+    lifeNews.push_back(caps0(std::string(c.names[size_t(sweet)]) + " IS POORLY TODAY - LOOK AFTER THEM"));
+  }
+  static std::string caps0(std::string t) { for (char &q : t) q = char(std::toupper((unsigned char)q)); return t; }
+  // Can you remember things together? Your partner (a memory, or the day you met), or a close friend with a couple of
+  // memories at least two days old; once a day each
+  bool reminisceCan(const VillageCtx &c, int i) const {
+    if (size_t(i) >= mem.size() || young(c, i) || passed(i)) return false;
+    const NpcMemory &m = mem[size_t(i)];
+    if (m.remDay == c.day || (i != sweet && level(i) < 3)) return false;
+    int n = i == sweet && m.metDay >= 0 && c.day - m.metDay >= 2;
+    for (const SharedMem &e : m.shared) n += c.day - e.day >= 2;
+    return n >= (i == sweet ? 1 : 2);
+  }
+  // REMINISCE and LOOK AFTER THEM (your poorly partner)
+  int ageAct(const VillageCtx &c, int i, int act, SocialResult &r) {
+    NpcMemory &m = mem[size_t(i)];
+    const float now = float(c.day) * 24.f + c.hour;
+    if (act == kSocTend) {
+      if (!(i == sweet && ailDay >= 0)) { r.res = 2; r.line = "Look after me? I'm right as rain! ...But it's sweet of you to ask."; r.npcExpr = kExprLaugh; r.npcGest = kGestShrug; return 2; }
+      if (!careFor(c)) { r.res = 2; r.line = "You've done plenty today, love. Go on - I'll rest. Come by tomorrow?"; r.npcExpr = kExprHappy; r.npcGest = kGestNod; return 2; }
+      m.friendship = std::min(100, m.friendship + 3);
+      r.line = ailCare == 1 ? "You'll stay a while? ...Just having you here helps. Tell me about your day."
+             : ailCare == 2 ? "Another day of you fussing over me. I could get used to this, you know."
+                            : "I'm on the mend, I think. You've been so good to me. Better than any doctor.";
+      r.npcExpr = kExprHappy; r.npcGest = kGestNone; r.playerGest = kGestPat; r.playerExpr = kExprHappy; r.res = 0;
+      return 0;
+    }
+    if (!reminisceCan(c, i)) {
+      r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
+      r.line = m.remDay == c.day ? "We've done enough remembering for one day. Let's go and make some new memories instead!"
+                                 : "Remember what? Ha - we've hardly any memories yet, you and I. Give it time.";
+      return 2;
+    }
+    std::vector<int> can;  // (-1: the day you met)
+    if (i == sweet && m.metDay >= 0 && c.day - m.metDay >= 2) can.push_back(-1);
+    for (size_t k = 0; k < m.shared.size(); ++k) if (c.day - m.shared[k].day >= 2 && (m.shared[k].told < 0 || c.day - m.shared[k].told >= 3)) can.push_back(int(k));
+    if (can.empty()) for (size_t k = 0; k < m.shared.size(); ++k) if (c.day - m.shared[k].day >= 2) can.push_back(int(k));
+    if (can.empty()) can.push_back(-1);
+    const uint32_t h = talkHash(c.seed * 0x4CF5AD43u + uint32_t(c.day) * 131u + uint32_t(i) * 7u + uint32_t(m.socialN));
+    const int k = can[h % can.size()];
+    const int yrs = i == sweet ? daysWed(c) / kYearDays : 0;
+    if (k < 0) {
+      const std::string when = memWhen(m.metDay, c.day);
+      std::string t = "Do you remember the day we met? It was " + when + ". I never guessed where it would lead.";
+      if (yrs >= 1) t += yrs == 1 ? " A whole year married now." : std::string(" ") + dayWord(yrs) + " years married now.";
+      r.line = t;
+    } else {
+      SharedMem &e = m.shared[size_t(k)];
+      std::string title = memoryTitle(c, i, e, false);
+      for (char &q : title) q = char(std::tolower((unsigned char)q));
+      static const char *kAfter[3] = {"I still smile about it.", "I think about it more than you'd guess.", "Those were good days. These are too."};
+      std::string when = memWhen(e.day, c.day);
+      if (!when.empty()) when[0] = char(std::toupper((unsigned char)when[0]));
+      std::string t = "Remember " + title + "? " + when + "... " + kAfter[(h >> 8) % 3u];
+      if (yrs >= 1 && t.size() < 140) t += yrs == 1 ? " A whole year married now." : std::string(" ") + dayWord(yrs) + " years married now.";
+      e.told = c.day;
+      r.line = t;
+    }
+    m.remDay = c.day;
+    m.friendship = std::min(100, m.friendship + (i == sweet ? 4 : 3));
+    addLift(i, now, 12, kMoodHappy);
+    if (i == sweet && ailDay >= 0) careFor(c);
+    r.npcExpr = kExprHappy; r.npcGest = kGestNod; r.playerExpr = kExprHappy; r.res = 0;
+    return 0;
+  }
+  // Your late partner: a year on (to the day), those close to them say so; after a season, a close friend tells you
+  // it's time to live again (once)
+  bool griefLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (sweetLostWho < 0 || sweetLost < 0 || size_t(i) >= mem.size() || i == sweetLostWho || young(c, i) || size_t(sweetLostWho) >= c.names.size()) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const char *nm = c.names[size_t(sweetLostWho)];
+    const int d = c.day - sweetLost;
+    char w[240], t[300];
+    if (d > 0 && d % kYearDays == 0 && m.lossYear != c.day && (mourns(c, i, sweetLostWho) || level(i) >= 2)) {
+      m.lossYear = c.day;
+      const int y = d / kYearDays;
+      if (y == 1) snprintf(w, sizeof w, "A year today since we lost %s. I put flowers on the stone for them this morning.", nm);
+      else snprintf(w, sizeof w, "%s years today since we lost %s. I still put flowers on the stone. I always will.", dayWord(y), nm);
+      if (y > 1) w[0] = char(std::toupper((unsigned char)w[0]));
+      snprintf(t, sizeof t, "today it's %d year(s) since the traveller's partner %s passed on; say so gently, you put flowers on their stone.", y, nm);
+      s = {w, t, {nm}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    if (movedOnTold < 0 && sweet < 0 && d >= kSeasonDays && d < 4 * kSeasonDays && (i == bestFriend || level(i) >= 3) && m.talks > 0) {
+      movedOnTold = c.day;
+      snprintf(w, sizeof w, "It's been a while since we lost %s. They'd want you to be happy, you know. Don't shut your heart away for good.", nm);
+      snprintf(t, sizeof t, "the traveller's partner %s passed on a season ago; tell them gently that %s would want them to be happy and love again.", nm, nm);
+      s = {w, t, {nm}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    return false;
+  }
+  // An old villager (60 and over) with their partner: how they met, years ago, and their ways (now and then, once a season)
+  bool oldCoupleLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || i == sweet || ageOf(c, i) < 60.f || level(i) < 1) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (m.talks < 2 || (m.coupleDay >= 0 && c.day - m.coupleDay < kSeasonDays)) return false;
+    const int p = partnerOf(c, i);
+    if (p < 0 || size_t(p) >= c.names.size() || passed(p)) return false;
+    const uint32_t h = talkHash(c.seed * 0xC2B2AE35u + uint32_t(std::min(i, p)) * 7919u + uint32_t(std::max(i, p)) * 31u);
+    if ((talkHash(h + uint32_t(c.day)) & 3u) != 0u) return false;
+    m.coupleDay = c.day;
+    static const char *kMet[6] = {"the midsummer dance", "the market, arguing over the last loaf", "the lake - I fell in and they pulled me out",
+                                  "school, when we were knee-high", "a wedding - somebody else's!", "the harvest, picking apples side by side"};
+    static const char *kWays[6] = {"brings me tea every morning", "hums when they think I'm not listening", "holds my hand on the walk home",
+                                   "laughs at my worst jokes", "saves me the last of the bread", "waits up for me with the lamp lit"};
+    const int yrs = std::max(10, int(std::min(ageOf(c, i), ageOf(c, p))) - 20);
+    char w[260], t[320];
+    snprintf(w, sizeof w, "%s and I met at %s, %d years ago now. And %s still %s.", c.names[size_t(p)], kMet[h % 6u], yrs, c.names[size_t(p)], kWays[(h >> 8) % 6u]);
+    snprintf(t, sizeof t, "you and your partner %s met at %s %d years ago; tell the traveller fondly, and that %s still %s.", c.names[size_t(p)], kMet[h % 6u], yrs, c.names[size_t(p)], kWays[(h >> 8) % 6u]);
+    s = {w, t, {c.names[size_t(p)]}, yrs}; s.writtenOnly = true;
     return true;
   }
   // ---- children ----
@@ -7747,7 +7990,7 @@ struct Village {
       lifeNews.push_back(std::string("A LETTER FROM ") + c.names[size_t(i)] + " - READ IT IN THE VILLAGER BOOK (TAB)");
     };
     if (replyDue >= 0 && c.day >= replyDue) { replyDue = -1; letter(true); gestureDay = c.day; return; }
-    if (mem[size_t(i)].friendship < 80 || upset(i) || (gestureDay >= 0 && c.day - gestureDay < 3)) return;
+    if (mem[size_t(i)].friendship < 80 || upset(i) || ailDay >= 0 || (gestureDay >= 0 && c.day - gestureDay < 3)) return;
     const uint32_t h = talkHash(c.seed * 0x0BADC0DEu + uint32_t(c.day) * 37u);
     if (h % 3u) return;
     gestureDay = c.day;
@@ -8021,6 +8264,11 @@ struct Village {
     if (const int a = crushAsk(c, i, line); a >= 0 && (forceAsk == kAskCrush || want(kAskCrush, 2))) return a;  // your teen, about a crush
     if (const std::string sl = scrapeLine(c, i); !sl.empty()) { line = sl; return kAskScrape; }  // a neighbour, about your child
     if (const std::string sl = sideLine(c, i); !sl.empty()) { line = sl; return kAskSide; }  // a falling-out: whose side are you on?
+    if (mourning(c) && i != sweetLostWho && lv >= 2 && !young(c, i) && m.griefDay < sweetLost && size_t(sweetLostWho) < c.names.size() && want(kAskComfort, 2)) {
+      snprintf(w, sizeof w, "I brought you some soup. I keep thinking about %s... How are you holding up?", c.names[size_t(sweetLostWho)]);
+      line = w;
+      return kAskComfort;  // your partner passed on: a friend comes to comfort you
+    }
     // godparent: their baby, born this last week
     for (size_t k = children.size(); k-- > 0;) {
       const Child &ch = children[k];
@@ -8371,6 +8619,7 @@ struct Village {
       return {kQOpt[q][0], kQOpt[q][1], kQOpt[q][2], kQOpt[q][3]};
     }
     if (ask == kAskSupper || ask == kAskHost) return {"I'D LOVE TO", "NOT TONIGHT"};
+    if (ask == kAskComfort) return {"IT'S HARD", "I'M MANAGING", "TELL ME ABOUT THEM"};
     if (ask == kAskParty) return {"I WOULDN'T MISS IT", "I CAN'T, SORRY"};
     return {"OF COURSE!", "I'M NOT SURE..."};
   }
@@ -8408,6 +8657,26 @@ struct Village {
     if (ask == kAskSecret) return secretAnswer(c, i, k);
     if (ask == kAskFavour) return favourAnswer(c, i, k);
     if (ask == kAskSide) return sideAnswer(c, i, k);
+    if (ask == kAskComfort) {  // a friend come to comfort you
+      m.griefDay = c.day;
+      const char *nm = sweetLostWho >= 0 && size_t(sweetLostWho) < c.names.size() ? c.names[size_t(sweetLostWho)] : "them";
+      static const char *kFeast[3] = {"at the feast, laughing till they cried", "out on the lake at dawn, singing to the fish", "dancing by the fire at midwinter, terribly"};
+      if (k == 0) {
+        r.line = "Of course it is. Come by any time - you shouldn't be on your own. Here, the soup's still warm.";
+        m.friendship = std::min(100, m.friendship + 4);
+        if (bag[size_t(kItemDish)] < bagMax()) { ++bag[size_t(kItemDish)]; r.toast = std::string(me) + " LEFT YOU A BOWL OF SOUP"; for (char &q : r.toast) q = char(std::toupper((unsigned char)q)); }
+      } else if (k == 1) {
+        r.line = "That's the spirit. But don't be brave on my account, mind - I'm here, whenever you need.";
+        m.friendship = std::min(100, m.friendship + 2);
+      } else {
+        snprintf(w, sizeof w, "I remember %s %s. They loved you so much, you know. Everyone could see it.", nm, kFeast[talkHash(c.seed + uint32_t(i) * 31u) % 3u]);
+        r.line = w;
+        m.friendship = std::min(100, m.friendship + 5);
+      }
+      addLift(i, now, 6, kMoodContent);
+      r.good = true;
+      return r;
+    }
     if (ask == kAskSupper || ask == kAskParty || ask == kAskHost) {
       m.supperAsked = c.day;
       const int dk = ask == kAskParty ? 1 : ask == kAskHost ? std::clamp(hostKind, 2, 3) : 0;

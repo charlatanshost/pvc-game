@@ -3811,6 +3811,8 @@ int main(int argc, char **argv) {
       if (k == kSocAdopt && (village.sweet != w || village.sweetStage != kMarried)) continue;  // (your partner)
       if (k == kSocSpill && village.spillPick(w) < 0) continue;     // (a secret you know that isn't theirs)
       if (k == kSocCallFavour && village.owed(w) <= 0) continue;    // (they owe you)
+      if (k == kSocReminisce && !village.reminisceCan(villageCtx(), w)) continue;  // (your partner, or a close friend with memories)
+      if (k == kSocTend && !(w == village.sweet && village.ailDay >= 0)) continue;  // (your partner, poorly)
       if (k == kSocJoinGame && (kidGame.kind == kKidGameNone || std::find(kidGame.kids.begin(), kidGame.kids.end(), w) == kidGame.kids.end())) continue;  // (only while they're playing)
       if (k == kSocHold && !(village.holdKid >= 0 ? village.parentCan(villageCtx(), w, kSocHold) == 0 : village.yourBabyWith(villageCtx(), w) >= 0)) continue;  // (your baby, in your partner's arms)
       if (socDrama(k) && (village.noDrama || (crowd && (crowd->spirit(w) || crowd->age(w) < 16.f)))) continue;  // (drama: not when it's off, not with spirits or children)
@@ -4051,6 +4053,7 @@ int main(int argc, char **argv) {
   if (getenv("PVC_SCRAPE")) village.forceScrape = atoi(getenv("PVC_SCRAPE"));
   village.noIntro = getenv("PVC_NOINTRO") != nullptr;
   if (getenv("PVC_REP")) village.forceRep = std::clamp(atoi(getenv("PVC_REP")), 0, kRepKinds - 1);
+  if (getenv("PVC_POORLY")) village.forcePoorly = day + atoi(getenv("PVC_POORLY"));  // test aid: your partner falls poorly on that morning (0: the next one)
   if (getenv("PVC_CHEM")) village.forceChem = std::clamp(atoi(getenv("PVC_CHEM")), -2, 2);
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
@@ -9843,7 +9846,14 @@ int main(int argc, char **argv) {
                 L.text(px, y2, u, (std::string("Passed on at ") + std::to_string(village.passedAge[size_t(i)]) + ", on day " + std::to_string(village.passedDay[size_t(i)] + 1) + ".").c_str(), kText);
                 y2 += lineH;
                 L.text(px, y2, u, "Remembered with a stone by the green.", kMuted);
-                y2 += lineH + 4 * u;
+                y2 += lineH;
+                if (i == village.sweetLostWho && village.sweetLost >= 0 && village.sweetDay >= 0) {  // (yours)
+                  const int d = std::max(0, village.sweetLost - village.sweetDay), y = d / kYearDays;
+                  const std::string tog = y >= 1 ? std::to_string(y) + (y == 1 ? " year" : " years") : std::to_string(d) + (d == 1 ? " day" : " days");
+                  L.text(px, y2, u, ("Your late partner. You were married " + tog + (village.mourning(vc) ? " - you're in mourning" : "") + ".").c_str(), kPink);
+                  y2 += lineH;
+                }
+                y2 += 4 * u;
               } else {
                 // the bond: their level, a bar to the next, how far to go
                 const int next = lv == 0 ? 20 : lv == 1 ? 50 : lv == 2 ? 80 : -1;
@@ -9962,6 +9972,16 @@ int main(int argc, char **argv) {
                                          : std::string("Your partner - ") + (village.marriedYears(day) ? "married " + std::to_string(village.marriedYears(day)) + (village.marriedYears(day) == 1 ? " year" : " years") : "married on day " + std::to_string(village.sweetDay + 1)) +
                                                (village.annivYears(day) ? (village.annivDone == day ? ", anniversary marked" : ", anniversary today!") : village.annivYears(day + 1) ? ", anniversary tomorrow" : ""), kPink});
                 if (village.bestFriend == i) tg.items.push_back({"", "Your best friend", kBlue});
+                if (village.sweet == i && village.ailDay >= 0)
+                  tg.items.push_back({"", village.ailCare == 0 ? std::string("Poorly - LOOK AFTER THEM") :
+                                          "Poorly - you've looked after them " + std::to_string(village.ailCare) + (village.ailCare == 1 ? " day" : " days") +
+                                          (village.ailCaredDay == day ? ", today too" : " - not yet today"), kBad});
+                if (village.sweet == i) {
+                  const std::vector<int> hb = village.habitsOf(vc);
+                  std::string ways;
+                  for (int k : hb) ways += (ways.empty() ? "" : "; ") + std::string(Village::habitName(k));
+                  if (!ways.empty()) tg.items.push_back({"Your ways", nice(ways), kPink});
+                }
                 if (village.sweet == i && village.loveSaid >= 0)
                   tg.items.push_back({"", std::string(village.loveSaidBy == 2 ? "They said I love you first" : "You've said I love you") + " - they call you \"" + Village::petName(vc, i) + "\"" +
                                           (village.honeymoon(day) ? " - on honeymoon" : ""), kPink});

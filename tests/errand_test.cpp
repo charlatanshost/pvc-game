@@ -4223,6 +4223,80 @@ int main() {
       Village h = v; h.mem[size_t(who)].friendship = Village::kSweetAsk; h.forceRep = kRepHeart;
       CHECK(who >= 0 && h.romanceCan(c, who) == 1); }  // (a famous heartbreaker: not yet)
   }
+  {  // growing old together (round 3, stage 5)
+    printf("growing old together:\n");
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {62.f, 74.f, 30.f, 71.f, 35.f, 28.f}; c.seed = 43; c.day = 60; c.hour = 11.f;
+    c.traits = {kTraitWarm, kTraitJoker, kTraitShy, kTraitCurious, kTraitWise, kTraitCheerful}; c.group = {0, 0, 0, 0, 1, 1};
+    c.villages = {"Oakhollow", "Willowmere"};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c); v.forceChem = 0;
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 75; v.mem[size_t(i)].talks = 8; }
+    v.sweet = 0; v.sweetStage = kMarried; v.sweetDay = c.day - 15; v.mem[0].friendship = 90; v.mem[0].metDay = c.day - 30;
+    {  // your ways together: one a season married, fixed for the game; your partner speaks of them now and then
+      const std::vector<int> hb = v.habitsOf(c);
+      CHECK(hb.size() == 2 && hb[0] != hb[1] && v.habitsOf(c) == hb);
+      { Village q = v; q.sweetDay = c.day - 3; CHECK(q.habitsOf(c).empty()); q.sweetDay = c.day - 50; CHECK(q.habitsOf(c).size() == 4); }
+      Village q = v; int said = 0; TalkSpecial s;
+      for (int d = 0; d < 12; ++d) {
+        VillageCtx cd = c; cd.day = c.day + d;
+        if (q.sweetLine(cd, 0, s) && q.mem[0].habitDay == cd.day) { ++said; if (said == 1) printf("  Rosa: %s\n", s.written.c_str()); }
+      }
+      CHECK(said >= 2 && said <= 9 && !q.togetherLine(c, 0, s));
+    }
+    {  // poorly: looked after every day, up sooner, thankful and a memory; left alone, longer and hurt
+      Village a = v; a.forcePoorly = c.day; a.togetherNewDay(c);
+      CHECK(a.ailDay == c.day && a.ailing(0) && a.mood(c, 0).kind == kMoodUnwell && a.socialCan(c, 0, kSocTend) == 0 && a.socialCan(c, 1, kSocTend) != 0);
+      TalkSpecial s; CHECK(a.togetherLine(c, 0, s) && s.written.find("poorly") != std::string::npos && !a.togetherLine(c, 0, s)); printf("  Rosa: %s\n", s.written.c_str());
+      Village b = a;
+      SocialResult r; CHECK(a.social(c, 0, kSocTend, r) == 0); printf("  tend: %s\n", r.line.c_str());
+      { SocialResult r2; CHECK(a.social(c, 0, kSocTend, r2) == 2); }  // (once a day)
+      int upA = -1, upB = -1;
+      for (int d = 1; d < 12 && (upA < 0 || upB < 0); ++d) {
+        VillageCtx cd = c; cd.day = c.day + d;
+        if (upA < 0) { a.togetherNewDay(cd); if (a.ailDay < 0) upA = d; else { TalkSpecial t; a.give(cd, 0, kItemHerbs, t); a.bag[size_t(kItemHerbs)] = 3; } }
+        if (upB < 0) { b.togetherNewDay(cd); if (b.ailDay < 0) upB = d; }
+      }
+      a.bag[size_t(kItemHerbs)] = 3;
+      CHECK(upA > 0 && upB > upA && a.memoryOf(0, kMemCare) && !b.memoryOf(0, kMemCare) && a.mem[0].friendship > b.mem[0].friendship);
+      printf("  up again after %d days looked after, %d alone\n", upA, upB);
+      VillageCtx cu = c; cu.day = c.day + upA; TalkSpecial t;
+      CHECK(a.togetherLine(cu, 0, t) && t.written.find("looked after me") != std::string::npos); printf("  Rosa: %s\n", t.written.c_str());
+      VillageCtx cb = c; cb.day = c.day + upB; CHECK(b.togetherLine(cb, 0, t) && t.written.find("on my own") != std::string::npos);
+      { Village q = a; VillageCtx cn = c; cn.day = c.day + upA + 2; q.togetherNewDay(cn); CHECK(q.ailDay < 0); }  // (not again so soon)
+    }
+    {  // reminiscing: your partner (the day you met, or a memory), a close friend; once a day
+      Village q = v;
+      CHECK(q.reminisceCan(c, 0) && !q.reminisceCan(c, 2));
+      SocialResult r; CHECK(q.social(c, 0, kSocReminisce, r) == 0 && (r.line.find("Remember") == 0 || r.line.find("the day we met") != std::string::npos)); printf("  Rosa: %s\n", r.line.c_str());
+      CHECK(!q.reminisceCan(c, 0));
+      q.mem[2].friendship = 95; q.remember(2, kMemDance, c.day - 10); q.remember(2, kMemPicnic, c.day - 5);
+      SocialResult r2; CHECK(q.reminisceCan(c, 2) && q.social(c, 2, kSocReminisce, r2) == 0 && r2.line.find("Remember") == 0); printf("  Ada: %s\n", r2.line.c_str());
+    }
+    {  // your partner passes on: courting waits, friends come to comfort you; a season on, a friend's word; a year on, flowers
+      Village q = v; q.passOn(c, 0, 88);
+      CHECK(q.sweet < 0 && q.sweetLostWho == 0 && q.mourning(c) && q.romanceCan(c, 4) == 13);
+      q.forceAsk = kAskComfort; std::string line;
+      CHECK(q.lifeInvite(c, 2, line) == kAskComfort && line.find("Rosa") != std::string::npos && q.lifeAskOpts(kAskComfort, c, 2).size() == 3); printf("  Ada: %s\n", line.c_str());
+      Village::AskResult ar = q.lifeAnswer(c, 2, kAskComfort, 0);
+      CHECK(ar.good && q.bag[size_t(kItemDish)] == 1 && q.lifeInvite(c, 2, line) != kAskComfort);
+      ar = q.lifeAnswer(c, 3, kAskComfort, 2); CHECK(ar.line.find("Rosa") != std::string::npos); printf("  Bo: %s\n", ar.line.c_str());
+      q.forceAsk = -1;
+      VillageCtx c8 = c; c8.day = c.day + kSeasonDays; CHECK(!q.mourning(c8) && q.romanceCan(c8, 4) != 13);
+      q.mem[3].friendship = 95; TalkSpecial s;
+      CHECK(q.griefLine(c8, 3, s) && s.written.find("want you to be happy") != std::string::npos && !q.griefLine(c8, 4, s)); printf("  Bo: %s\n", s.written.c_str());
+      VillageCtx cy = c; cy.day = c.day + kYearDays;
+      CHECK(q.griefLine(cy, 2, s) && s.written.find("A year today") == 0 && !q.griefLine(cy, 2, s)); printf("  Ada: %s\n", s.written.c_str());
+    }
+    {  // an old couple: how they met, and their ways
+      Village q = v; q.couples.push_back(Village::Couple{1, 3, kMarried, 0});
+      CHECK(q.partnerOf(c, 1) == 3);
+      TalkSpecial s; int said = -1;
+      for (int d = 0; d < 20 && said < 0; ++d) { VillageCtx cd = c; cd.day = c.day + d; if (q.oldCoupleLine(cd, 1, s)) said = d; }
+      CHECK(said >= 0 && s.written.find("Bo and I met") == 0); printf("  Tomas: %s\n", s.written.c_str());
+      VillageCtx cn = c; cn.day = c.day + said + 1; CHECK(!q.oldCoupleLine(cn, 1, s));  // (once a season)
+      CHECK(!q.oldCoupleLine(c, 2, s));  // (young, no partner)
+    }
+  }
   {  // secrets, favours and taking sides
     VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {40.f, 44.f, 30.f, 50.f, 35.f, 28.f}; c.seed = 41; c.day = 60; c.hour = 11.f;
     c.traits = {kTraitWarm, kTraitJoker, kTraitShy, kTraitCurious, kTraitWise, kTraitCheerful}; c.group = {0, 0, 0, 0, 1, 1};

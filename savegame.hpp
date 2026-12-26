@@ -208,6 +208,13 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   // growing old: the options (elders pass on; you grow old, from what age and day), who has passed on (in order: day, age)
   fprintf(f, "base %d\n", v.base);  // grown villagers on the island (the children's indices come after them)
   fprintf(f, "aging %d %d %.2f %d %d %d\n", int(v.passingOn), int(v.youGrow), v.youAge0, v.youFrom, v.sweetLost, v.sweetLostWho);
+  if (v.ailDay >= 0 || v.ailLast >= 0 || v.ailThanks || v.movedOnTold >= 0)  // growing old together: your partner poorly, the last spell, a friend's word
+    fprintf(f, "together %d %d %d %d %d %d %d %d\n", v.ailDay, v.ailUntil, v.ailCare, v.ailCaredDay, v.ailLast, v.ailMissed, v.ailThanks, v.movedOnTold);
+  for (size_t i = 0; i < v.mem.size(); ++i) {
+    const NpcMemory &m = v.mem[i];
+    if (m.habitDay >= 0 || m.coupleDay >= 0 || m.griefDay >= 0 || m.lossYear >= 0 || m.remDay >= 0)
+      fprintf(f, "togetherm %zu %d %d %d %d %d\n", i, m.habitDay, m.coupleDay, m.griefDay, m.lossYear, m.remDay);
+  }
   for (int i : v.passings)
     if (size_t(i) < v.passedDay.size()) fprintf(f, "passed %d %d %d\n", i, v.passedDay[size_t(i)], v.passedAge[size_t(i)]);
   for (size_t i = 0; i < v.mem.size(); ++i)
@@ -453,6 +460,20 @@ inline bool readSave(SaveData &d, const std::string &path) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
         std::vector<SharedMem> &sv = d.village.mem[size_t(i)].shared;
         if (std::none_of(sv.begin(), sv.end(), [&](const SharedMem &o) { return o.kind == e.kind; })) sv.push_back(e);
+      }
+    }
+    else if (!strcmp(key, "together")) {
+      Village &vg = d.village;
+      sscanf(v, "%d %d %d %d %d %d %d %d", &vg.ailDay, &vg.ailUntil, &vg.ailCare, &vg.ailCaredDay, &vg.ailLast, &vg.ailMissed, &vg.ailThanks, &vg.movedOnTold);
+      vg.ailCare = std::max(0, vg.ailCare); vg.ailMissed = std::max(0, vg.ailMissed); vg.ailThanks = std::clamp(vg.ailThanks, 0, 2);
+      if (vg.ailDay < 0) vg.ailUntil = -1;
+    }
+    else if (!strcmp(key, "togetherm")) {
+      int i = -1, a = -1, b = -1, cc = -1, e = -1, g = -1;
+      if (sscanf(v, "%d %d %d %d %d %d", &i, &a, &b, &cc, &e, &g) == 6 && i >= 0 && i < 256) {
+        if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
+        NpcMemory &m = d.village.mem[size_t(i)];
+        m.habitDay = a; m.coupleDay = b; m.griefDay = cc; m.lossYear = e; m.remDay = g;
       }
     }
     else if (!strcmp(key, "party")) {

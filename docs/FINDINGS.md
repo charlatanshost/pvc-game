@@ -946,6 +946,16 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   chemistry-scaled range (|d| <= 10). `lifeInvite` is const, so the kind a host offers is a `mutable` field.
   The `party` save line gained two numbers (kind, last kind); old 2-number lines still load.
   Test aids: `PVC_PARTYKIND`, `PVC_LIFEASK=13`.
+- **Growing old together (2026-12-26).** CPU-side only. The social menu is now full: REMINISCE
+  and LOOK AFTER THEM bring `kSocKinds` to 56, the size of `NpcMemory::socialTimes`. Another act
+  means growing that array (and its save line). Your partner being poorly goes through the
+  existing `ailing()`, so it gets the UNWELL mood, "keeping close to home" and gentler greetings for
+  free. Two ordering traps: habit lines first went ahead of `sweetLine`, which hid the "you forgot
+  our anniversary" and "two days I've not seen you" lines (now they're inside `sweetLine`, after
+  those); and `togetherNewDay` ran after `romanceNewDay`, so a partner falling poorly that morning
+  still left flowers at the door. `NpcMemory` already had a `comfortDay` (heartbreak), so the
+  mourning visit uses `griefDay`. Saved: `together`, `togetherm` lines. Test aids: `PVC_POORLY`,
+  `PVC_LIFEASK=14`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

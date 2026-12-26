@@ -287,6 +287,8 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/195_party.png"><img src="screenshots/thumbs/195_party.jpg" alt="Choosing what kind of party to throw"></a><br>Parties</td>
+<td><a href="screenshots/life_sim/196_looking_after.png"><img src="screenshots/thumbs/196_looking_after.jpg" alt="Looking after a poorly partner"></a><br>Looking after them</td>
+<td><a href="screenshots/life_sim/197_comfort.png"><img src="screenshots/thumbs/197_comfort.jpg" alt="A friend comes to comfort you"></a><br>Comfort</td>
 </tr>
 </table>
 

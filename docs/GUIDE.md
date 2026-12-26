@@ -195,9 +195,9 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_AUTOGIVE` | off | `n` with `PVC_AUTOTALK`: give bag slot n (1-9) after the first line (test aid) |
 | `PVC_AUTOASK` | off | `n` with `PVC_AUTOTALK`: choose n (1-7) after the first line (test aid) |
 | `PVC_AUTOSWAP` | off | `n` with `PVC_AUTOASK=6` or `7` at a stall: then swap bag slot n (test aid) |
-| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-34: the social act + 1, every page of the menu in order; test aid) |
+| `PVC_AUTOSOCIAL` | off | `n` with `PVC_AUTOTALK`: after the first line, do something together (1-56: the social act + 1, every page of the menu in order; test aid) |
 | `PVC_SOCMENU` | unset | test aid: with `PVC_AUTOTALK`, open the social menu at page n (1: the first) |
-| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question, ... 10 a secret, 11 a favour, 13 their party) when they can |
+| `PVC_LIFEASK` | unset | test aid: with `PVC_APPROACH`, they come with this (0 advice, 1 supper, 2 a birthday party, 3 best friend, 4 godparent, 5 a question, ... 10 a secret, 11 a favour, 13 their party, 14 comfort when you're mourning) when they can |
 | `PVC_QUESTION` | unset | test aid: with `PVC_LIFEASK=5`, the question (0 where you came from, 1 your season, 2 your hopes, 3 cats or dogs, 4 the spirits, 5 what you make of someone) |
 | `PVC_SOCTOPIC` | off | `n` with `PVC_AUTOSOCIAL` on a compliment or a tease: the topic (1 looks, 2 cooking, 3 work, 4 magic; test aid) |
 | `PVC_EMOTEPAGE` | off | `1` with `PVC_AUTOTALK`: the emote menu open at its second page on frame 60 (test view) |
@@ -297,6 +297,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CHEM` | unset | test aid: your chemistry with everyone (-2 a clash to 2 a spark) |
 | `PVC_NOINTRO` | unset | test aid: strangers say hello as before (no first-meeting choice); for views of other things that start with a stranger |
 | `PVC_REP` | unset | test aid: famous for reputation k everywhere (0 kind, 1 charmer, 2 heartbreaker, 3 troublemaker, 4 hard worker, 5 magic, 6 brave, 7 gossip, 8 trustworthy) |
+| `PVC_POORLY` | unset | test aid: `n`: your partner (married) falls poorly n mornings from now (0: the morning the game starts) |
 | `PVC_SCRAPE` | unset | test aid: your first child of 5 to 15 gets into a scrape the next morning (1 lost in the woods, 2 a broken window) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
@@ -1682,6 +1683,27 @@ and that evening their village gathers at the fire to remember them (19:00 to 21
 remembrance stone with flowers stands at the edge of their green after that. Their family and
 friends speak of them when you next talk, and later as a relative they miss. A widowed villager
 may court again in time. If your partner passes on, the village comforts you.
+
+**Growing old together.** Love through the years:
+- Your ways: each season you're married, you and your partner pick up a little habit of your own
+  (a morning walk, tea on your bench of an evening, finishing each other's sentences, a flower left
+  by the door...), up to four. They're listed in the book under YOU TWO, and now and then your
+  partner speaks of one when you meet.
+- REMINISCE (DO SOMETHING...): with your partner, or a close friend you've shared a couple of
+  things with, remember the day you met or something you did together, once a day each. Old
+  villagers tell you, now and then, how they met their own partner years ago and what they still
+  do for each other.
+- Poorly: from 55, your partner sometimes falls ill for a few days (UNWELL; "Poorly - LOOK AFTER
+  THEM" in the book). Sit with them (LOOK AFTER THEM), bring something warm or herb tea, or
+  reminisce, once a day. Looked after, they're up sooner, thank you and remember it ("NURSING THEM
+  BACK TO HEALTH"); days nobody comes make it last longer and hurt a little. Not twice in two
+  seasons.
+- If your partner passes on, you're in mourning for a season. Friends come with soup to see how
+  you're holding up (it's hard, you're managing, or ask them to tell you about your partner).
+  Nobody will walk out with you while it's so raw ("It's too soon - for you, I mean").
+  After a season a close friend tells you, once, that your partner would want you to be happy.
+  A year on to the day, those who knew them put flowers on the stone and say so. The book
+  keeps them as your late partner, with how long you were married.
 
 Two options for this are in the customizer's BODY tab (TAB), under AGE. YOU AGE: NO (the
 default) keeps you the age you are. YES makes you a year older each season, from the age you set

@@ -1,0 +1,51 @@
+# test fixture (golden life_comfort; shot 197_comfort): tests/golden/kids_save.txt, Anton (your children's father) passed
+# on this morning (aging, passed); Hugo comes to comfort you
+pos -13.6 3.0 21.0
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 15.5
+weather 1
+fly 0
+thirdperson 1
+view -1.2 -0.3
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+villager 8 5 -1 -1 0 0 0 -1
+friend 1 92 -1 0 -1 -1 -1 -1
+villager 1 9 0 0 0 0 0 -1
+home 0
+friend 0 45 -1 0 -1 -1 -1 -1
+villager 0 3 -1 -1 0 0 0 -1
+friend 2 45 -1 0 -1 -1 -1 -1
+villager 2 3 -1 -1 0 0 0 -1
+friend 3 45 -1 0 -1 -1 -1 -1
+villager 3 3 -1 -1 0 0 0 -1
+friend 4 45 -1 0 -1 -1 -1 -1
+villager 4 3 -1 -1 0 0 0 -1
+friend 5 45 -1 0 -1 -1 -1 -1
+villager 5 3 -1 -1 0 0 0 -1
+friend 6 45 -1 0 -1 -1 -1 -1
+villager 6 3 -1 -1 0 0 0 -1
+friend 7 45 -1 0 -1 -1 -1 -1
+villager 7 3 -1 -1 0 0 0 -1
+friend 9 45 -1 0 -1 -1 -1 -1
+villager 9 3 -1 -1 0 0 0 -1
+friend 10 45 -1 0 -1 -1 -1 -1
+villager 10 3 -1 -1 0 0 0 -1
+friend 11 45 -1 0 -1 -1 -1 -1
+villager 11 3 -1 -1 0 0 0 -1
+friend 12 45 -1 0 -1 -1 -1 -1
+villager 12 3 -1 -1 0 0 0 -1
+friend 13 45 -1 0 -1 -1 -1 -1
+villager 13 3 -1 -1 0 0 0 -1
+friend 14 45 -1 0 -1 -1 -1 -1
+villager 14 3 -1 -1 0 0 0 -1
+friend 15 45 -1 0 -1 -1 -1 -1
+villager 15 3 -1 -1 0 0 0 -1
+bag 2 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+child Vide 0 1234 8 -2 0 -1 -30 3 1 0 0 7 10
+child Rune 0 555 8 -2 0 -1 -40 0 0 0 0 7 0 -1 0 -1
+aging 1 0 30.00 0 0 8
+passed 8 0 88
