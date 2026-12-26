@@ -1025,6 +1025,24 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     last key, so in-place clips keep their sway.
   - Hand props (the Knight's swords and shields) hang from `handslot` bones and must be hidden by the
     side file; nothing the SDF figure holds is drawn on a glTF body yet (its hands are elsewhere).
+- **glTF villagers and held things (stage 2, 2026-12-26).** Villagers drawn as the glTF models go
+  through the batched `HumanPoser` with the MakeHuman ones (empty expression weights: no face pass).
+  The market at 1920x1080 with every villager a model: render kernel 11.83 / 11.78 ms against 12.16 /
+  12.05 ms as MakeHuman people, bone posing on the host 0.19 ms against 0.22 ms (14 drawn): the
+  models have fewer triangles (4.7k and 3.2k against MakeHuman's dressed bodies). Their upload needs no
+  worker: one model's BVH (a ms or two) and copies, one villager a frame.
+  - **One model, many sizes.** A body `h` tall is the model fitted at `fitH` scaled by `h / fitH` (feet
+    at 0 and centred, so the offset scales too). The size lives in each body's `GltfPlay` (with its
+    clips' times), the model is shared and read-only while posing, so the villagers' bones are made on
+    all cores; the view's bounds are the mesh's scaled by the same factor.
+  - **Held things** are the SDF figure's prop primitives moved by the difference between the figure's
+    hand and the model's (each piece with its nearest hand; a round cone's both ends). The villagers'
+    use the model's hands from their last pose (a frame behind, set from the posing threads before the
+    next bake). Not turned with the hand: a tool keeps the figure's angle.
+  - A skinned mesh's own node isn't where it's drawn (the robot's `Hand.R` mesh node sits at the
+    origin, scale 100): the hand search skips mesh nodes and found `Palm2`.
+  - Clip names as words: `run` as a prefix needs care (`Running` yes, `runtime` would too), so only
+    one- and two-letter words (`no`, `t`) must match whole.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

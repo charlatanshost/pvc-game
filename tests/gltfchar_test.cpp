@@ -22,12 +22,16 @@ static void boundsOf(const GltfChar &g, const std::vector<HBoneM> &M, V3 &lo, V3
 }
 
 struct Expect { const char *file; const char *clip[kGActs]; size_t minTris; };
+static GltfMove moving(float v) { GltfMove m; m.vel = v; return m; }
 
 int main(int argc, char **argv) {
   const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
   const Expect kModels[] = {
-      {"assets/characters/Knight.glb", {"Idle", "Walking_A", "Running_A", "Sit_Chair_Idle", "Jump_Idle"}, 1000},
-      {"assets/characters/RobotExpressive.glb", {"Idle", "Walking", "Running", "Sitting", "Jump"}, 1000},
+      // idle, walk, run, sit, jump, sitground, wave, cheer, dance, yes, no, talk, chop, interact, punch
+      {"assets/characters/Knight.glb", {"Idle", "Walking_A", "Running_A", "Sit_Chair_Idle", "Jump_Idle", "Sit_Floor_Idle", "(none)", "Cheer", "(none)", "(none)",
+                                        "(none)", "(none)", "1H_Melee_Attack_Chop", "Interact", "Unarmed_Melee_Attack_Punch_A"}, 1000},
+      {"assets/characters/RobotExpressive.glb", {"Idle", "Walking", "Running", "Sitting", "Jump", "(none)", "Wave", "ThumbsUp", "Dance", "Yes", "No", "(none)",
+                                                 "(none)", "(none)", "Punch"}, 1000},
   };
   for (const Expect &e : kModels) {
     MaterialSet ms; GltfChar g;
@@ -82,17 +86,47 @@ int main(int argc, char **argv) {
       if (verbose) printf("  walk %.2f s; feet move up to %.2f m\n", L, spread);
       CHECK(spread > 0.1f, "%s: walking, the feet move only %.2f m", e.file, spread);
     }
-    // animate: picks the walk when moving, cross-fades, stays finite
+    // animate: picks the walk when moving, cross-fades, stays finite; a gesture standing, not walking
     {
-      g.animate(0.f, 0.f, 0.f, 0.f);
-      CHECK(g.cur == g.clipOf[kGIdle], "%s: standing still isn't the idle", e.file);
+      g.animate(0.f, moving(0.f));
+      CHECK(g.play.cur == g.clipOf[kGIdle], "%s: standing still isn't the idle", e.file);
       std::vector<HBoneM> M;
-      for (int k = 0; k < 30; ++k) M = g.animate(1.f / 60.f, 1.4f, 0.f, 0.f);
-      CHECK(g.cur == g.clipOf[kGWalk], "%s: moving at 1.4 m/s isn't the walk", e.file);
+      for (int k = 0; k < 30; ++k) M = g.animate(1.f / 60.f, moving(1.4f));
+      CHECK(g.play.cur == g.clipOf[kGWalk], "%s: moving at 1.4 m/s isn't the walk", e.file);
       boundsOf(g, M, lo, hi, fin);
       CHECK(fin && hi.y - lo.y > 1.2f, "%s: blended walk broken (%.2f m tall)", e.file, hi.y - lo.y);
-      for (int k = 0; k < 10; ++k) g.animate(1.f / 60.f, 6.f, 0.f, 0.f);
-      CHECK(g.cur == g.clipOf[kGRun], "%s: moving at 6 m/s isn't the run", e.file);
+      for (int k = 0; k < 10; ++k) g.animate(1.f / 60.f, moving(6.f));
+      CHECK(g.play.cur == g.clipOf[kGRun], "%s: moving at 6 m/s isn't the run", e.file);
+      GltfMove p = moving(0.f); p.act = kGPunch;
+      g.animate(1.f / 60.f, p);
+      CHECK(g.play.cur == g.clipOf[kGPunch], "%s: sparring standing isn't the punch", e.file);
+      p.vel = 3.f; g.animate(1.f / 60.f, p);
+      CHECK(g.play.cur == g.clipOf[kGWalk], "%s: walking while sparring isn't the walk", e.file);
+      GltfMove w = moving(0.f); w.act = kGTalk;  // (neither has a talk: the idle)
+      g.animate(1.f / 60.f, w);
+      CHECK(g.play.cur == g.clipOf[kGIdle], "%s: a missing clip isn't the idle", e.file);
+      GltfMove sg = moving(0.f); sg.sit = 1.f; sg.seatH = 0.02f;
+      g.animate(1.f / 60.f, sg);
+      CHECK(g.play.cur == (g.clipOf[kGSitGround] >= 0 ? g.clipOf[kGSitGround] : g.clipOf[kGSit]), "%s: sitting on the ground", e.file);
+    }
+    // the hands: found, either side, about arm height, and they move in the wave or the walk
+    {
+      V3 h[2];
+      const std::vector<HBoneM> M0 = g.clipMats(g.clipOf[kGIdle], 0.f);
+      CHECK(g.hands(M0, h), "%s: no hands found", e.file);
+      if (g.hands(M0, h)) {
+        if (verbose) printf("  hands %s, %s at %.2f %.2f %.2f and %.2f %.2f %.2f\n", g.nodes[size_t(g.hand[0])].name.c_str(), g.nodes[size_t(g.hand[1])].name.c_str(),
+                            h[0].x, h[0].y, h[0].z, h[1].x, h[1].y, h[1].z);
+        CHECK(h[0].x < 0.f && h[1].x > 0.f, "%s: the hands aren't either side", e.file);
+        for (int k = 0; k < 2; ++k) CHECK(h[k].y > 0.3f && h[k].y < 1.4f, "%s: a hand at %.2f m", e.file, h[k].y);
+      }
+    }
+    // a smaller body (a villager 1.2 m tall) from the same model: 1.2 m, feet at 0
+    {
+      GltfPlay p = g.sized(1.2f); GltfMove st;
+      boundsOf(g, g.animate(p, 0.f, st), lo, hi, fin);
+      CHECK(std::fabs(hi.y - lo.y - 1.2f) < 0.01f && std::fabs(lo.y) < 0.01f, "%s: sized to 1.2 m it's %.3f m, feet at %.3f", e.file, hi.y - lo.y, lo.y);
+      CHECK(std::fabs(g.sizeOf(p) - 1.2f / 1.75f) < 1e-4f, "%s: its bounds' scale", e.file);
     }
   }
   {  // a side file: the Knight (a link to it, beside a file of our own) at 1.2 m, its helmet hidden, its walk the B one

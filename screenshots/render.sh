@@ -271,6 +271,14 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/202_gltf_characters.png" && echo "wrote $OUT/202_gltf_characters.png"
 fi
 
+# 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
+if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
+  env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \
+      PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_NPC_CHARS=3 timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 \
+    && python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], optimize=True)" "$TMP/v.ppm" "$OUT/203_gltf_villagers.png" \
+    && echo "wrote $OUT/203_gltf_villagers.png" || { echo "FAIL 203_gltf_villagers (log below)"; tail -5 "$TMP/log"; }
+fi
+
 # 96_outfits: five people dressed from screenshots/outfits/ (a jacket over a shirt, a button-up shirt,
 # a dress with a straw hat, a hoodie and shorts, a tee and trousers) in the customizer, side by side
 if [ -z "$FILTER" ] || [[ 96_outfits == *"$FILTER"* ]]; then

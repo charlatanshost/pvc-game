@@ -24,7 +24,7 @@
 // 10, 20 minutes of play).
 struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; int sens = 3, fov = 2; bool invertY = false; KeyMap keys;
                       int textSize = 1, msgTime = 1, autosave = 1; bool hints = true, minimalHud = false, talkModel = true;
-                      std::string character; };  // character: a rigged glTF model as your body (gltfchar.hpp), its path; empty: MakeHuman
+                      std::string character; int villagerChars = 0; };  // villagerChars: villagers drawn as glTF characters (0 none, 1 a few, 2 half, 3 all)  // character: a rigged glTF model as your body (gltfchar.hpp), its path; empty: MakeHuman
 inline GameSettings loadSettings(const std::string &path) {
   GameSettings g;
   if (path.empty()) return g;
@@ -46,6 +46,7 @@ inline GameSettings loadSettings(const std::string &path) {
     }
     else if (!strcmp(key, "talkmodel") && sscanf(line, "%*s %d", &w) == 1) g.talkModel = w != 0;
     else if (!strcmp(key, "autosave") && sscanf(line, "%*s %d", &w) == 1) g.autosave = std::clamp(w, 0, 4);
+    else if (!strcmp(key, "villagerbodies") && sscanf(line, "%*s %d", &w) == 1) g.villagerChars = std::clamp(w, 0, 3);
     else if (!strcmp(key, "character")) {  // (the rest of the line: a path may hold spaces)
       std::string v = line + strlen("character");
       while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
@@ -72,6 +73,7 @@ inline bool saveSettings(const std::string &path, const GameSettings &g) {
   if (!g.talkModel) fprintf(f, "talkmodel 0\n");
   if (g.autosave != 1) fprintf(f, "autosave %d\n", g.autosave);
   if (!g.character.empty()) fprintf(f, "character %s\n", g.character.c_str());
+  if (g.villagerChars) fprintf(f, "villagerbodies %d\n", g.villagerChars);
   fclose(f);
   return true;
 }

@@ -31,3 +31,6 @@
 
 # your own glTF characters (docs/GUIDE.md: Your own character): models you may not be free to share
 /characters/
+
+# your own model files (not shared)
+/my models/

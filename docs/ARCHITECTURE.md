@@ -62,7 +62,7 @@ Three in-order SYCL queues on the PVC:
 | `uitext.hpp` | UI text helpers needing no GPU: `uiSentence` (a line in capitals in sentence case, names kept) |
 | `customizer.hpp` | Character customizer panel layout and palettes |
 | `human.hpp` | MakeHuman bodies (prototype): the pack, shape blends, skeleton and skinning, fitted clothes and hair, upload |
-| `gltfchar.hpp` | rigged glTF characters as the player's body: skins, bone-parented meshes, clips (sampled, cross-faded by how you move), the side file; drawn through human.hpp's `HumanGPU` |
+| `gltfchar.hpp` | rigged glTF characters as the player's and villagers' bodies: skins, bone-parented meshes, clips (sampled, cross-faded by what the body does), the hands, the side file; drawn through human.hpp's `HumanGPU` |
 | `wardrobe.hpp` | The wardrobe catalogue: every MakeHuman item by slot (catalog.txt), read on first use |
 | `character.hpp` | Parametric SDF character: parameters, skeleton animation (walking, work poses with a tool, expressions and gestures), per-frame GPU bake |
 | `expr.hpp` | Expressions (`kExpr`, the face values each sets: `exprFace`) and gestures (`kGest`): shared by character.hpp and errand.hpp's moods; no SYCL |

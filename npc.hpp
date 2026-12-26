@@ -226,6 +226,22 @@ struct GuestSeat { V3 doorOut, doorIn, near, seat; float yaw, seatH; V3 via[4] =
 // A house villagers can live in: the middle of its doorway (on the ground) and the outward direction.
 struct NpcHome { V3 door, out; bool mine = false, vacant = false; };  // mine: the player's (nobody lives in it); vacant: empty at the start
 
+// What the figure holds (its props: tools, the lantern), moved from its hands to a glTF model's (to: the
+// model's hands, x < 0 and x > 0); each piece goes with the hand it's nearest
+inline void propsToHands(CharPose &cp, const V3 to[2]) {
+  V3 d[2];
+  for (int k = 0; k < 2; ++k) d[k] = to[cp.hand[k].x < cp.hand[1 - k].x ? 0 : 1] - cp.hand[k];
+  auto near = [&](V3 p) { return len(p - cp.hand[0]) <= len(p - cp.hand[1]) ? 0 : 1; };
+  for (int i = 0; i < cp.count; ++i) {
+    CharPrim &c = cp.prims[i];
+    const V3 m = d[near(c.a)];
+    if (c.type == kPrimRoundCone) c.b = c.b + m;
+    c.a = c.a + m;
+  }
+  cp.lantern = cp.lantern + d[near(cp.lantern)];
+  for (int k = 0; k < 2; ++k) cp.hand[k] = cp.hand[k] + d[k];
+}
+
 class NpcCrowd {
  public:
   NpcCrowd(sycl::queue &q, sycl::queue &gq, const std::vector<NpcGroup> &groups, const std::function<float(float, float)> &ground,
@@ -522,6 +538,8 @@ class NpcCrowd {
           if (pt >= kPartWood && pt <= kPartLeaf && !(npc.pose.prims[pi].part >> 16)) bp.prims[bp.count++] = npc.pose.prims[pi];
         }
         props = bp.count;
+        bp.hand[0] = npc.pose.hand[0]; bp.hand[1] = npc.pose.hand[1]; bp.lantern = npc.pose.lantern;
+        if (props && size_t(i) < handOn_.size() && handOn_[size_t(i)]) propsToHands(bp, &handTo_[2 * size_t(i)]);  // (a glTF body: to its hands)
         if (!props) {  // (nothing in hand: a speck under the feet, its grid never marched)
           CharPrim &c = bp.prims[bp.count++];
           c = CharPrim{}; c.type = kPrimSphere; c.part = kPartWood; c.a = V3{0, -0.5f, 0}; c.ra = 0.005f; c.split = 1e9f;
@@ -556,9 +574,10 @@ class NpcCrowd {
     const auto tb2 = std::chrono::steady_clock::now();
     lanterns_.clear();  // the lit lanterns in hand, nearest first: their flames in the world
     for (int k = 0; k < m; ++k) {
-      const CharPose &cp = npcs_[size_t(order[k].second)].pose; const CharacterSDF &c = wp.chars[k];
+      const int i = order[k].second;
+      const CharPose &cp = npcs_[size_t(i)].pose; const CharacterSDF &c = wp.chars[k];
       if (!cp.lanternLit) continue;
-      const V3 lq = cp.lantern;
+      const V3 lq = human(i) ? propPose_[size_t(k)].lantern : cp.lantern;  // (a body's: moved to its hands, if a glTF one)
       lanterns_.push_back(c.pos + V3{c.cosY * lq.x + c.sinY * lq.z, lq.y, -c.sinY * lq.x + c.cosY * lq.z});
     }
     long total = 0;
@@ -669,8 +688,16 @@ class NpcCrowd {
   int drawn() const { return drawn_; }
   // MakeHuman bodies (main.cpp) for the nearest n drawn: their figures keep only what's in hand
   // which villagers are drawn as MakeHuman bodies (set before bake: their figures keep only what's in hand)
-  void setHuman(int i, bool on) { if (humanOf_.size() < npcs_.size()) humanOf_.resize(npcs_.size(), 0); humanOf_[size_t(i)] = on; propPose_.resize(size_t(kMaxNpcs)); }
+  void setHuman(int i, bool on) {
+    if (humanOf_.size() < npcs_.size()) { humanOf_.resize(npcs_.size(), 0); handOn_.resize(npcs_.size(), 0); handTo_.resize(2 * npcs_.size()); }
+    humanOf_[size_t(i)] = on; propPose_.resize(size_t(kMaxNpcs));
+  }
   void clearHuman() { std::fill(humanOf_.begin(), humanOf_.end(), char(0)); }
+  // a glTF body's hands (character space, x < 0 and x > 0), from its last pose: what's in the figure's hands goes there
+  // (call after setHuman; safe from several threads for different villagers)
+  void setHands(int i, const V3 h[2]) { if (size_t(i) < handOn_.size()) { handTo_[2 * size_t(i)] = h[0]; handTo_[2 * size_t(i) + 1] = h[1]; handOn_[size_t(i)] = 1; } }
+  void clearHands(int i) { if (size_t(i) < handOn_.size()) handOn_[size_t(i)] = 0; }
+  const CharacterAnim &anim(int i) const { return npcs_[size_t(i)].anim; }
   bool human(int i) const { return size_t(i) < humanOf_.size() && humanOf_[size_t(i)]; }
   bool posedNow(int i) const { return size_t(i) < posedNow_.size() && posedNow_[size_t(i)]; }  // posed this bake (far ones: not every frame)
   void setLod(bool on) { lod_ = on; }
@@ -2130,7 +2157,7 @@ class NpcCrowd {
   uint32_t slot_ = 0;
   long lastVoxels_ = 0;
   int drawn_ = 0;
-  std::vector<char> humanOf_; std::vector<int> drawnIdx_; std::vector<CharPose> propPose_;
+  std::vector<char> humanOf_, handOn_; std::vector<V3> handTo_; std::vector<int> drawnIdx_; std::vector<CharPose> propPose_;
   std::vector<V3> avoid_;  // (x, z, r)
   bool gatherOn_ = false; std::vector<V3> gatherC_; float gatherUntil_ = 0.f;  // gatherC_[village] (y -1e9: none there)
   bool dating(const NpcBrain &b) const { return b.dateUntil >= 0.f && !b.trip && !b.ailing; }

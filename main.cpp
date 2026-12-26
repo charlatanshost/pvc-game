@@ -211,7 +211,19 @@ struct HumanSys {
   struct Npc {
     std::unique_ptr<HumanGPU> gpu; HumanBody body; CharRig rig0{}; CharacterParams params{};
     HumanView view{}; long used = 0; bool ready = false, skinned = false;  // (skinned: posed on the GPU at least once since built)
+    GltfChar *g = nullptr; GltfPlay play; std::string gPath;  // a glTF character's body instead (gltfchar.hpp), and its clips playing
   };
+  // glTF characters (gltfchar.hpp), each loaded once (its materials in the shared set): the player's, the villagers'
+  std::map<std::string, std::unique_ptr<GltfChar>> models;
+  GltfChar *model(const std::string &path, float h) {  // (nullptr: it won't load; said once)
+    auto &m = models[path];
+    if (!m) {
+      m = std::make_unique<GltfChar>();
+      if (!loadGltfChar(path, assets->mats.set, h, *m)) fprintf(stderr, "Character %s: %s (a MakeHuman body instead)\n", path.c_str(), m->error.c_str());
+    }
+    return m->error.empty() ? m.get() : nullptr;
+  }
+  std::function<std::string(int)> gltfOf;  // the glTF character villager i is drawn as ("": theirs, MakeHuman)
   std::unique_ptr<HumanAssets> assets; std::unique_ptr<HumanShared> shared; std::unique_ptr<HumanPoser> poser;
   std::unique_ptr<HumanGPU> player; HumanBody playerBody; CharRig playerRig0{}; HumanView playerView{};
   std::unordered_map<int, Npc> npcs;
@@ -273,6 +285,7 @@ struct HumanSys {
         if (getenv("PVC_PROFILE")) printf("  MakeHuman villager %d: %zu triangles, bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, uploaded in %.1f ms\n", jobNpc, b.prep.tp.size(),
                                           e.view.lo.x, e.view.lo.y, e.view.lo.z, e.view.hi.x, e.view.hi.y, e.view.hi.z, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         e.body = std::move(b.body); e.params = jobParams; e.rig0 = standingRig(jobParams); e.ready = true; e.skinned = false; e.used = frame;
+        e.g = nullptr; e.gPath.clear();
         refreshMaterials();
         jobNpc = -1; ++built;
       }
@@ -286,6 +299,21 @@ struct HumanSys {
               (old == npcs.end() || o->second.used < old->second.used)) old = o;
         if (old == npcs.end()) break;
         q.wait(); npcs.erase(old);
+      }
+      if (gltfOf) {  // a glTF character: its model (loaded once) uploaded now, its BVH built (a ms or two), no worker
+        const std::string gp = gltfOf(next);
+        GltfChar *gm = gp.empty() ? nullptr : model(gp, 1.75f);
+        if (gm && gm->bones() <= size_t(HumanPoser::kBones)) {
+          Npc &e = npcs[next];
+          if (e.gpu) q.wait(); else e.gpu = std::make_unique<HumanGPU>(q);
+          e.view = e.gpu->upload(gm->mesh, assets->mats.set, *shared);
+          const CharacterParams pr = paramsOf(next);
+          e.g = gm; e.gPath = gp; e.play = gm->sized(pr.height);
+          const float k = gm->sizeOf(e.play); e.view.lo = e.view.lo * k; e.view.hi = e.view.hi * k;
+          e.params = pr; e.ready = true; e.skinned = false; e.used = frame;
+          refreshMaterials(); ++built;
+          continue;
+        }
       }
       if (sync) q.wait();  // (both buffers free)
       int bl = -1;
@@ -353,6 +381,28 @@ static std::string characterName(const std::string &path) {
   return path.substr(a, b == std::string::npos || b < a ? std::string::npos : b - a);
 }
 
+// What a body's doing, for a glTF model's clips (gltfchar.hpp): moving, sitting, and the gesture, work or
+// talk it shows
+static GltfMove gltfMoveOf(const CharacterAnim &a) {
+  GltfMove m; m.vel = a.vel; m.air = a.air; m.sit = a.sitAmt; m.seatH = a.seatH;
+  if (a.gestAmt > 0.5f) switch (a.gestKind) {
+    case kGestWave: case kGestBeckon: case kGestHighFive: m.act = kGWave; break;
+    case kGestCheer: case kGestClap: case kGestLaugh: m.act = kGCheer; break;
+    case kGestDance: case kGestSlow: case kGestSing: m.act = kGDance; break;
+    case kGestNod: m.act = kGYes; break;
+    case kGestShrug: case kGestArgue: m.act = kGNo; break;
+    case kGestThink: case kGestTell: m.act = kGTalk; break;
+    case kGestSpar: case kGestShove: m.act = kGPunch; break;
+    default: break;
+  }
+  if (m.act < 0 && a.workAmt > 0.5f) switch (a.workKind) {
+    case kWorkChop: case kWorkSplit: case kWorkPick: case kWorkHammer: case kWorkHoe: case kWorkShovel: m.act = kGChop; break;
+    case kWorkSweep: case kWorkSow: case kWorkHarvest: m.act = kGInteract; break;
+    default: break;
+  }
+  if (m.act < 0 && a.talkT > 0.f) m.act = kGTalk;
+  return m;
+}
 // Keycaps in the player's own keys (settings, Controls), not in the game menu (its keys don't change)
 static const KeyMap *gUiKeys = nullptr;
 static bool gUiInMenu = false;
@@ -4488,6 +4538,17 @@ int main(int argc, char **argv) {
         if (getenv("PVC_CHAR")) co.what = "Set by PVC_CHAR for this run (the setting applies next time).";
         o.push_back(co);
       }
+      {
+        static const char *vv[4] = {"None", "A few", "Half", "All"};
+        static const char *vp[4] = {"Everyone in their own MakeHuman look, as the village made them.", "One in four villagers is one of the folder's characters.",
+                                    "Half the villagers are the folder's characters.", "Every villager is one of the folder's characters."};
+        static const char *vc[4] = {"(Characters in the folder are only for you.)", "Their looks don't follow their family (a knight's child may be a robot).",
+                                    "Their looks don't follow their family; the faces you know go.", "No one has their own face; the character screen's looks are only yours."};
+        SetOpt vo{"Villagers' bodies", "Villagers drawn as the characters in the characters folders (assets/characters, characters/).", settings.villagerChars, 4, vv, vp, vc,
+                  [&](int k) { settings.villagerChars = k; }};
+        if (getenv("PVC_NPC_CHARS")) vo.what = "Set by PVC_NPC_CHARS for this run (the setting applies next time).";
+        o.push_back(vo);
+      }
     } else if (tab == kSetPace) {
       static const char *dv[4] = {"10 minutes", "20 minutes", "40 minutes", "An hour"};
       static const char *dp[4] = {"Days fly by: seasons, birthdays and growing up come round quickly.", "The usual pace: a day in twenty minutes of play.",
@@ -5550,11 +5611,28 @@ int main(int argc, char **argv) {
       }
       buildCharacter(wearing, charAnim, poseRing[slot]);
       static bool humanDrawn = false;  // (the MakeHuman body, last frame: the figure keeps only what's in hand)
+      // a rigged glTF model as your body (gltfchar.hpp; loaded below): this frame's bones, posed now so what's in
+      // the figure's hands can be moved to the model's
+      static GltfChar *gch = nullptr; static std::string gchPath; static float gchH = 0.f;
+      static std::vector<HBoneM> gchM; bool gchMNow = false;
+      if (gch) {
+        static const char *hold = getenv("PVC_CHARCLIP");  // test: a clip held (name:seconds)
+        if (hold) {
+          const std::string h = hold; const size_t c = h.find(':');
+          const int ci = gch->findClip(h.substr(0, c));
+          GltfPlay p = gch->play; p.cur = ci >= 0 ? ci : gch->clipOf[kGIdle]; p.prev = -1; p.fade = 1.f;
+          std::vector<GTrs> L = gch->restLocal(); gch->sample(p.cur, c == std::string::npos ? 0.f : float(atof(h.c_str() + c + 1)), L);
+          gchM = gch->mats(L, p.scale, p.off);
+        } else gchM = gch->animate(animPaused ? 0.f : dt, customizing ? GltfMove{} : gltfMoveOf(charAnim));
+        gchMNow = true;
+      }
       int humanProps = 0;
       if (humanDrawn) {
         CharPose &cp = poseRing[slot]; int k = 0;
         for (int i = 0; i < cp.count; ++i) { const int pt = cp.prims[i].part & 0xff; if (pt >= kPartWood && pt <= kPartLeaf && !(cp.prims[i].part >> 16)) cp.prims[k++] = cp.prims[i]; }
         cp.count = k; humanProps = k > 0;
+        V3 hd[2];
+        if (gchMNow && gch->hands(gchM, hd)) propsToHands(cp, hd);
       }
       V3 drawAt = g.pos; float drawYaw = charAnim.yaw;
       if (charAnim.sitAmt > 0.f && !customizing) {  // sitting: slid onto the seat and turned to face out of the chair
@@ -5622,7 +5700,6 @@ int main(int argc, char **argv) {
         const CharacterParams &hLook = swapNpc >= 0 && !customizing ? swapTheirs : charParams;  // (the body swap spell: theirs)
         // a rigged glTF model as your body (gltfchar.hpp): PVC_CHAR, else the setting; each loaded once (kept, its
         // materials in the shared set), sized to your height
-        static std::map<std::string, std::unique_ptr<GltfChar>> gchs; static GltfChar *gch = nullptr; static std::string gchPath; static float gchH = 0.f;
         {
           const std::string want = hsys.on() && !(swapNpc >= 0 && !customizing) ? (getenv("PVC_CHAR") ? getenv("PVC_CHAR") : settings.character) : std::string();
           if (want != gchPath || (gch && std::fabs(charParams.height - gchH) > 1e-4f)) {
@@ -5630,16 +5707,12 @@ int main(int argc, char **argv) {
             if (!want.empty()) {
               hsys.finishJob();  // (a villager's build shares the materials)
               const auto t0 = std::chrono::steady_clock::now();
-              auto &slotG = gchs[want];
-              if (!slotG) {
-                slotG = std::make_unique<GltfChar>();
-                if (!loadGltfChar(want, hsys.assets->mats.set, charParams.height, *slotG)) {
-                  fprintf(stderr, "Character %s: %s (your MakeHuman body instead)\n", want.c_str(), slotG->error.c_str());
-                  say("Couldn't load " + characterName(want) + ": " + slotG->error + ".");
-                }
-              } else if (slotG->error.empty()) slotG->fit(charParams.height);
-              if (slotG->error.empty()) {
-                gch = slotG.get();
+              const bool had = hsys.models.count(want) > 0;
+              GltfChar *gm = hsys.model(want, charParams.height);
+              if (!gm) say("Couldn't load " + characterName(want) + ": " + hsys.models[want]->error + ".");
+              else if (had) gm->fit(charParams.height);  // (loaded before: sized to you again)
+              if (gm) {
+                gch = gm;
                 q.wait();
                 hsys.playerView = hsys.player->upload(gch->mesh, hsys.assets->mats.set, *hsys.shared);
                 hsys.refreshMaterials();
@@ -5654,16 +5727,10 @@ int main(int argc, char **argv) {
         }
         if (gch) {  // posed from its own clips by how you move (skinned on the GPU, the BVH refitted)
           humanDrawn = true;
-          hsys.playerView.props = 0; hsys.playerView.who = 0;  // (nothing in its hands yet: the figure's tools would float off them)
-          static const char *hold = getenv("PVC_CHARCLIP");  // test: a clip held (name:seconds)
-          std::vector<HBoneM> M;
-          if (hold) {
-            const std::string h = hold; const size_t c = h.find(':');
-            const int ci = gch->findClip(h.substr(0, c));
-            M = gch->clipMats(ci >= 0 ? ci : gch->clipOf[kGIdle], c == std::string::npos ? 0.f : float(atof(h.c_str() + c + 1)));
-          } else M = gch->animate(animPaused ? 0.f : dt, customizing ? 0.f : charAnim.vel, charAnim.air, charAnim.sitAmt);
+          hsys.playerView.props = humanProps; hsys.playerView.who = 0;
+          if (!gchMNow) gchM = gch->animate(0.f, GltfMove{});  // (just loaded: standing)
           hsys.player->keepPrev();
-          hsys.player->pose(M, {});
+          hsys.player->pose(gchM, {});
         } else if (hsys.on() && (!hHave || memcmp(&hLast, &hLook, sizeof hLook))) {
           memcpy(&hLast, &hLook, sizeof hLook); hHave = true;
           hsys.finishJob();  // (a villager's build shares the materials)
@@ -9124,11 +9191,22 @@ int main(int argc, char **argv) {
       }
       static std::vector<int> humanWanted;  // the nearest villagers last bake (MakeHuman bodies: theirs, once built)
       hsys.init(q, wf != nullptr);
+      if (hsys.on() && !hsys.gltfOf)  // villagers as glTF characters (Settings, Interface, Villagers' bodies): a few, half or all, each one of the folders' models
+        hsys.gltfOf = [&](int i) -> std::string {
+          static std::vector<std::string> files; static int share = -1;
+          const int sh = getenv("PVC_NPC_CHARS") ? std::clamp(atoi(getenv("PVC_NPC_CHARS")), 0, 3) : settings.villagerChars;
+          if (sh != share) { share = sh; files = characterFiles(); }  // (the folders read again when the setting changes)
+          if (!sh || files.empty()) return std::string();
+          uint32_t h = uint32_t(i) * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+          if (int(h % 4u) >= (sh == 1 ? 1 : sh == 2 ? 2 : 4)) return std::string();
+          return files[(h >> 8) % files.size()];
+        };
       if (hsys.on()) crowd->clearHuman();  // (then the ones with a body, among the nearest)
       if (hsys.on())
         for (auto &[i, e] : hsys.npcs) {
           if (i >= crowd->count()) { e.ready = false; continue; }  // (a new village: fewer people)
           if (e.ready && memcmp(&e.params, &crowd->params(i), sizeof(CharacterParams))) e.ready = false;  // (a new look: rebuilt)
+          if (e.ready && hsys.gltfOf && e.gPath != hsys.gltfOf(i)) e.ready = false;  // (Settings, Villagers' bodies changed: rebuilt)
           crowd->setHuman(i, e.ready && std::find(humanWanted.begin(), humanWanted.end(), i) != humanWanted.end());
         }
       { static const bool lod = !getenv("PVC_NPC_LOD") || atoi(getenv("PVC_NPC_LOD")); crowd->setLod(lod); }  // (PVC_NPC_LOD=0: every one posed every frame)
@@ -9175,8 +9253,17 @@ int main(int argc, char **argv) {
           for (int s = 0; s < hsys.n; ++s) if (crowd->posedNow(posedI[s]) || !posed[s]->skinned) sk[ns++] = s;
           auto bones = [&](int j) {
             const int s = sk[j];
+            HumanSys::Npc &e = *posed[s];
+            if (e.g) {  // a glTF character: its clips by what they're doing; what they hold to its hands (next bake)
+              const float gdt = e.play.lastT < 0.0 ? 0.f : float(std::fmax(double(tAnim) - e.play.lastT, 0.0)); e.play.lastT = tAnim;
+              M[j] = e.g->animate(e.play, std::fmin(gdt, 0.5f), gltfMoveOf(crowd->anim(posedI[s]))); W[j].clear();
+              V3 hd[2];
+              if (e.g->hands(M[j], hd)) crowd->setHands(posedI[s], hd); else crowd->clearHands(posedI[s]);
+              return;
+            }
+            crowd->clearHands(posedI[s]);
             const CharRig &rig = crowd->pose(posedI[s]).rig;
-            M[j] = hsys.assets->poseMats(posed[s]->body, rig, posed[s]->rig0); W[j] = humanUnitWeights(rig);
+            M[j] = hsys.assets->poseMats(e.body, rig, e.rig0); W[j] = humanUnitWeights(rig);
           };
           tbb::parallel_for(0, ns, bones);
           HumanGPU *g[kHumanSlots];

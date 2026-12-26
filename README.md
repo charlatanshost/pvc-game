@@ -298,6 +298,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/201_settings_interface.png"><img src="screenshots/thumbs/201_settings_interface.jpg" alt="The Interface page of the settings"></a><br>Interface and saving</td>
 <td><a href="screenshots/life_sim/202_gltf_characters.png"><img src="screenshots/thumbs/202_gltf_characters.jpg" alt="A knight and a robot, rigged glTF models, as the player"></a><br>Your own characters (glTF)</td>
+<td><a href="screenshots/life_sim/203_gltf_villagers.png"><img src="screenshots/thumbs/203_gltf_villagers.jpg" alt="Villagers at the market as knights and robots"></a><br>Villagers as glTF characters</td>
 </tr>
 </table>
 
