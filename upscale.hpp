@@ -104,7 +104,7 @@ class Upscaler {
         V3 d = P - (closest >= 0 ? pc.pos : c.pos);
         float cf = dot(d, f);
         if (cf > 1e-3f) {
-          float u = dot(d, rr) / cf * 1.5f, v = dot(d, up) / cf * 1.5f;
+          float u = dot(d, rr) / cf * camFocal(pc), v = dot(d, up) / cf * camFocal(pc);
           float px = (u * h + w) * 0.5f - 0.5f, py = (h - v * h) * 0.5f - 0.5f;
           if (px > -0.5f && py > -0.5f && px < w - 0.5f && py < h - 0.5f) {
             // Catmull-Rom 4x4 (sharper than bilinear, so detail survives many reprojections)

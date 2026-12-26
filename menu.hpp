@@ -12,12 +12,14 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <string>
+#include "controls.hpp"
 #include <sys/stat.h>
 #include <vector>
 
 // The settings screen's choices (saves/settings.txt, one "key values" line each). resW < 0: fit the screen;
 // 0: not chosen (the command line's size, else 1280x720). renderScale < 0: not chosen.
-struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; };
+// Controls (controls.hpp): mouse sensitivity and field of view (indices into kSensChoice, kFovChoice), invert Y, the keys.
+struct GameSettings { float renderScale = -1.f; int resW = 0, resH = 0; bool fullscreen = false; int sens = 3, fov = 2; bool invertY = false; KeyMap keys; };
 inline GameSettings loadSettings(const std::string &path) {
   GameSettings g;
   if (path.empty()) return g;
@@ -31,7 +33,11 @@ inline GameSettings loadSettings(const std::string &path) {
     else if (!strcmp(key, "resolution") && sscanf(line, "%*s %d %d", &w, &h) == 2 && w >= 320 && h >= 200 && w <= 7680 && h <= 4320) { g.resW = w; g.resH = h; }
     else if (!strcmp(key, "resolution") && sscanf(line, "%*s %63s", a) == 1 && !strcmp(a, "screen")) g.resW = g.resH = -1;
     else if (!strcmp(key, "fullscreen") && sscanf(line, "%*s %d", &fs) == 1) g.fullscreen = fs != 0;
+    else if (!strcmp(key, "mouse") && sscanf(line, "%*s %d %d", &w, &h) == 2) { g.sens = w >= 0 && w < 7 ? w : 3; g.invertY = h != 0; }
+    else if (!strcmp(key, "fov") && sscanf(line, "%*s %d", &w) == 1) g.fov = w >= 0 && w < 6 ? w : 2;
+    else if (!strcmp(key, "key")) g.keys.read(line);
   }
+  g.keys.build();
   fclose(f);
   return g;
 }
@@ -43,6 +49,9 @@ inline bool saveSettings(const std::string &path, const GameSettings &g) {
   if (g.resW < 0) fprintf(f, "resolution screen\n");
   else if (g.resW > 0) fprintf(f, "resolution %d %d\n", g.resW, g.resH);
   fprintf(f, "fullscreen %d\n", g.fullscreen ? 1 : 0);
+  if (g.sens != 3 || g.invertY) fprintf(f, "mouse %d %d\n", g.sens, int(g.invertY));
+  if (g.fov != 2) fprintf(f, "fov %d\n", g.fov);
+  g.keys.write(f);
   fclose(f);
   return true;
 }

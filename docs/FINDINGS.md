@@ -977,6 +977,25 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   load; one copied from a full fixture kept them. Not looked into.) The orb hunt switch hides the count, the
   compass ticks and orb errands but leaves the GPU's orb state alone, so the orbs still glow and
   turning it back on loses nothing.
+- **Controls: rebinding and the field of view (2026-12-26).** Rebinding is one translation of the
+  keysym where key presses arrive (after the menu, typing and pet-naming branches), built as a
+  permutation: the key you chose gives the action's default key, and whatever key gave that default
+  before takes your key's old meaning. So none of the hundreds of `ks == XK_e` tests changed, no key
+  is lost, and one binding never breaks another (a unit test checks the map stays one-to-one).
+  Keycaps go the other way, in `UiList::keycap` (a label hook main.cpp sets, off in menus), so the
+  hints in `say()` lines and the HUD follow without editing their strings. Checked with scripted X
+  key events (`tests/xinput.cpp`): with the arrows bound, Up walked the player 37 m and W (now
+  the old Up) didn't walk.
+  The field of view is `Camera::focalAdj` (the focal length less 1.5), so `{pos, yaw, pitch}`
+  initializers and value-initialized cameras keep the old view exactly. That touched four
+  kernels (primary rays, the denoiser's and upscaler's reprojection, ReSTIR's previous-frame
+  lookup) and the waypoint markers. A/B against the previous commit in a worktree, game view at
+  1080p, two runs each: render kernel 11.44 / 11.44 ms before, 11.44 / 11.43 after. At 55 degrees
+  11.41 ms, at 95 degrees 11.13 ms (more sky).
+  - **A camera declared without an initializer broke a golden.** `PortraitStudio::framing`
+    declared `Camera c;` and set three fields, so the new `focalAdj` was garbage and the talk
+    portrait came out wrong (`human_talk` 0.08% to 0.76% of pixels). Now `Camera c{}`. When adding
+    a field to a struct copied into kernels, grep for declarations without `{}`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

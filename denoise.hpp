@@ -106,7 +106,7 @@ class Denoiser {
         V3 d = P - pc.pos;
         float cf = dot(d, f);
         if (cf > 1e-3f) {
-          float u = dot(d, r) / cf * 1.5f, v = dot(d, up) / cf * 1.5f;
+          float u = dot(d, r) / cf * camFocal(pc), v = dot(d, up) / cf * camFocal(pc);
           float px = (u * h + w) * 0.5f - 0.5f, py = (h - v * h) * 0.5f - 0.5f;
           int x0 = int(sycl::floor(px)), y0 = int(sycl::floor(py));
           float fx = px - x0, fy = py - y0;

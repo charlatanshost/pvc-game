@@ -327,11 +327,17 @@ static const char *compassWord(float dx, float dz) {
   return kDir[(int(std::lround(a / 0.785398f)) % 8 + 8) % 8];
 }
 
+// Keycaps in the player's own keys (settings, Controls), not in the game menu (its keys don't change)
+static const KeyMap *gUiKeys = nullptr;
+static bool gUiInMenu = false;
+static std::string uiKeyLabel(const char *k) { return gUiKeys && !gUiInMenu ? gUiKeys->shown(k) : std::string(k); }
+
 int main(int argc, char **argv) {
   // the game's resolution: the command line's, else the settings screen's (saves/settings.txt), else 1280x720
   // Test runs (PVC_DUMP) read no settings file unless PVC_SETTINGS names one, so images don't depend on it.
   const std::string settingsPath = getenv("PVC_SETTINGS") ? getenv("PVC_SETTINGS") : getenv("PVC_DUMP") ? std::string() : std::string("saves/settings.txt");
   GameSettings settings = loadSettings(settingsPath);
+  gUiKeys = &settings.keys; UiList::keyLabel = uiKeyLabel;
   const bool sizeGiven = argc > 2;
   int W = sizeGiven ? atoi(argv[1]) : settings.resW > 0 ? settings.resW : 1280;
   int H = sizeGiven ? atoi(argv[2]) : settings.resH > 0 ? settings.resH : 720;
@@ -1631,8 +1637,10 @@ int main(int argc, char **argv) {
   enum { kMenuNone = 0, kMenuTitle, kMenuLoad, kMenuName, kMenuPause, kMenuControls, kMenuDelete, kMenuSettings };
   // the settings screen's pages: Display (render resolution, game resolution, display: kept in settings.txt), and this
   // game's own options (kept with its save): Pace, Life, Play style
-  enum { kSetDisplay = 0, kSetPace, kSetLife, kSetPlay, kSetChallenge, kSetTabs };
-  static const char *kSetTabName[kSetTabs] = {"Display", "Pace", "Life", "Play style", "Challenge"};
+  enum { kSetDisplay = 0, kSetControls, kSetPace, kSetLife, kSetPlay, kSetChallenge, kSetTabs };
+  static const char *kSetTabName[kSetTabs] = {"Display", "Controls", "Pace", "Life", "Play style", "Challenge"};
+  int bindWait = -1;        // the Controls page: the action waiting for its new key (-1: none)
+  std::string bindMsg;      // ... and what the last key press did (shown under the rows)
   int setTab = 0;
   int menu = kMenuNone, menuSel = 0, menuBack = kMenuNone, autoSaveDay = -1;
   bool menuScenic = false;       // the title's own view (no game going behind it)
@@ -4364,11 +4372,40 @@ int main(int argc, char **argv) {
   };
   // This game's options, a page at a time: each row its name, what it's about, its choices with the good side and the cost of
   // each, which is chosen now, and how to set it (saved with the game at once)
-  struct SetOpt { const char *name, *what; int cur, n; const char *const *vals, *const *pro, *const *con; std::function<void(int)> set; };
+  struct SetOpt { const char *name, *what; int cur, n; const char *const *vals, *const *pro, *const *con; std::function<void(int)> set; std::string val = {}; };  // (val: shown instead of vals[cur])
   auto setOpts = [&](int tab) {
     std::vector<SetOpt> o;
     Village &v = village;
-    if (tab == kSetPace) {
+    if (tab == kSetControls) {  // for every game (settings.txt): mouse, field of view, the keys
+      static const char *sp[7] = {"Small turns for big mouse moves: precise.", "Slower turning than usual.", "A touch slower than usual.", "The usual turning speed.",
+                                  "A touch faster than usual.", "Quick turns.", "The quickest turns for the least mouse movement."};
+      static const char *sc[7] = {"You'll drag a long way to turn round.", "More dragging to turn round.", "A little more dragging.", "Try the others if it feels off.",
+                                  "A little less precise.", "Harder to aim small.", "Hard to aim small: the view jumps."};
+      o.push_back({"Mouse sensitivity", "How far the view turns as you drag the mouse.", settings.sens, 7, kSensName, sp, sc, [&](int k) { settings.sens = k; }});
+      static const char *iv[2] = {"Off", "On"};
+      static const char *ip[2] = {"Drag up to look up.", "Drag up to look down, like a flight stick."};
+      static const char *ic[2] = {"(The usual way.)", "The other way round from most games."};
+      o.push_back({"Invert Y", "Which way dragging up and down tilts the view.", int(settings.invertY), 2, iv, ip, ic, [&](int k) { settings.invertY = k != 0; }});
+      static const char *fv[6] = {"55 degrees", "60 degrees", "67 degrees", "75 degrees", "85 degrees", "95 degrees"};
+      static const char *fp[6] = {"Close and cinematic: things look bigger.", "A little closer than usual.", "The usual view.", "A little wider: more at the edges.",
+                                  "Wide: more of the world around you.", "Very wide: the most around you."};
+      static const char *fc[6] = {"You see less around you.", "A little less around you.", "(Measured top to bottom.)", "Things look a little smaller.",
+                                  "The edges stretch.", "The edges stretch a lot; things look far."};
+      o.push_back({"Field of view", "How much the camera takes in, top to bottom.", settings.fov, 6, fv, fp, fc, [&](int k) { settings.fov = k; }});
+      static const char *kp[1] = {"Enter, then the key you want (Esc: keep it; Backspace: the usual one)."};
+      static const char *kc[1] = {"A key used by another action swaps with it; fixed shortcuts can't be used."};
+      static const char *kv[1] = {""};
+      for (int a = 0; a < kActions; ++a) {
+        SetOpt k{kActName[a], "", 0, 1, kv, kp, kc, [&, a](int) { bindWait = a; bindMsg.clear(); }};
+        k.val = bindWait == a ? std::string("press a key...") : keyName(settings.keys.bind[a]) + (settings.keys.bind[a] == kActDefault[a] ? "" : "  (usually " + keyName(kActDefault[a]) + ")");
+        o.push_back(k);
+      }
+      static const char *rp[1] = {"Every key back to how the game came."};
+      static const char *rc[1] = {"Your own keys are forgotten."};
+      SetOpt r{"Reset all keys", "", 0, 1, kv, rp, rc, [&](int) { settings.keys.resetAll(); bindMsg = "All keys are back to the usual ones."; }};
+      r.val = settings.keys.isDefault() ? std::string("(all usual)") : std::string("press Enter");
+      o.push_back(r);
+    } else if (tab == kSetPace) {
       static const char *dv[4] = {"10 minutes", "20 minutes", "40 minutes", "An hour"};
       static const char *dp[4] = {"Days fly by: seasons, birthdays and growing up come round quickly.", "The usual pace: a day in twenty minutes of play.",
                                   "Unhurried days: more time for talks, errands and work each day.", "Long, full days: time for everything you mean to do."};
@@ -4448,7 +4485,13 @@ int main(int argc, char **argv) {
   };
   auto setRows = [&]() { return setTab == kSetDisplay ? 3 : int(setOpts(setTab).size()); };
   auto settingChange = [&](int rowI, int d) {
-    if (setTab != kSetDisplay) {  // this save's options: kept with the game (saved now)
+    if (setTab == kSetControls) {  // for every game: settings.txt
+      std::vector<SetOpt> o = setOpts(setTab);
+      if (rowI < 0 || size_t(rowI) >= o.size()) return;
+      o[size_t(rowI)].set((o[size_t(rowI)].cur + d + o[size_t(rowI)].n) % o[size_t(rowI)].n);
+      saveSettings(settingsPath, settings);
+    }
+    else if (setTab != kSetDisplay) {  // this save's options: kept with the game (saved now)
       if (menuScenic) { say("START OR LOAD A GAME TO CHANGE ITS OWN OPTIONS", 2.5f); return; }
       std::vector<SetOpt> o = setOpts(setTab);
       if (rowI < 0 || size_t(rowI) >= o.size()) return;
@@ -4487,11 +4530,25 @@ int main(int argc, char **argv) {
       return;
     }
     if (menu == kMenuControls) { if (ks == XK_Escape || ok) menu = menuBack; return; }
+    if (menu == kMenuSettings && bindWait >= 0) {  // the Controls page: the next key is the action's new one
+      const int a = bindWait; bindWait = -1;
+      if (ks == XK_Escape) { bindMsg = "Kept " + keyName(settings.keys.bind[a]) + " for " + kActName[a] + "."; return; }
+      if (ks == XK_BackSpace) { settings.keys.reset(a); bindMsg = std::string(kActName[a]) + " is back on " + keyName(kActDefault[a]) + "."; saveSettings(settingsPath, settings); return; }
+      KeyCode32 k = KeyCode32(ks);
+      if (k == XK_ISO_Left_Tab) k = XK_Tab;
+      if (k >= 'A' && k <= 'Z') k = k - 'A' + 'a';
+      if (const char *why = reservedKey(k)) { bindMsg = keyName(k) + " is for " + why + ": try another key."; bindWait = a; return; }
+      int other = -1;
+      const int res = settings.keys.set(a, k, &other);
+      bindMsg = std::string(kActName[a]) + " is now " + keyName(k) + (res == 2 && other >= 0 ? std::string("; ") + kActName[other] + " moves to " + keyName(settings.keys.bind[other]) : std::string()) + ".";
+      saveSettings(settingsPath, settings);
+      return;
+    }
     if (menu == kMenuSettings) {
       const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
       const int nr = setRows();
       if (ks == XK_Escape) menu = menuBack;
-      else if (ks == XK_Tab || ks == XK_ISO_Left_Tab || ks == XK_q || ks == XK_r) { setTab = (setTab + (ks == XK_ISO_Left_Tab || ks == XK_q ? kSetTabs - 1 : 1)) % kSetTabs; menuSel = 0; }  // (the next page)
+      else if (ks == XK_Tab || ks == XK_ISO_Left_Tab || ks == XK_q || ks == XK_r) { setTab = (setTab + (ks == XK_ISO_Left_Tab || ks == XK_q ? kSetTabs - 1 : 1)) % kSetTabs; menuSel = 0; bindMsg.clear(); }  // (the next page)
       else if (up) menuSel = (menuSel + nr - 1) % nr;
       else if (dn) menuSel = (menuSel + 1) % nr;
       else if (lf || rt || ok) settingChange(menuSel, lf ? -1 : 1);
@@ -4624,7 +4681,9 @@ int main(int argc, char **argv) {
       L.shadow(x, y0 + 2 * u, pw, ph, 4 * u, 10 * u, 140);
       L.panel(x, y0, pw, ph, 235);
       L.bold(x + 8 * u, y0 + 7 * u, u, "Controls", uicol::kGold);
+      gUiInMenu = false;  // (this list: in your own keys)
       for (int k = 0; k < n; ++k) L.hint(x + 8 * u + (k / half) * colW, y0 + 22 * u + (k % half) * 13 * u, kKeys[k].first, kKeys[k].second, uicol::kText);
+      gUiInMenu = true;
       if (mouse.pressed) menuClick = 0;
       footer(x, y0 + ph + 8 * u, {{"ESC", "Back"}});
     } else if (menu == kMenuSettings) {
@@ -4676,8 +4735,10 @@ int main(int argc, char **argv) {
           L.bold(tx + 5 * u, ty + 3 * u, u, kSetTabName[t], t == setTab ? 0xffffff : uicol::kMuted);
           tx += w + 4 * u;
         }
-        L.text(x + pw - 8 * u - UiList::textWidth(setTab == kSetDisplay ? "For every game" : "Kept with this save", u), ty + 3 * u, u,
-               setTab == kSetDisplay ? "For every game" : "Kept with this save", uicol::kMuted);
+        const bool every = setTab == kSetDisplay || setTab == kSetControls;
+        const char *scope = every ? "For every game" : "Kept with this save";
+        if (tx + 4 * u + UiList::textWidth(scope, u) <= x + pw - 8 * u)  // (a narrow window: the pages come first)
+          L.text(x + pw - 8 * u - UiList::textWidth(scope, u), ty + 3 * u, u, scope, uicol::kMuted);
       }
       const int ry = y0 + 38 * u;
       int y = ry + 5 * 18 * u + 6 * u;
@@ -4704,13 +4765,20 @@ int main(int argc, char **argv) {
           pro = kWinPro[fullscreen]; con = kWinCon[fullscreen];
         }
       } else {
-        for (int i = 0; i < nRows; ++i) {
+        const int first = std::clamp(menuSel - 2, 0, std::max(0, nRows - 5));  // (more than five rows: the five about the one chosen)
+        for (int i = first; i < std::min(nRows, first + 5); ++i) {
           const SetOpt &o = opts[size_t(i)];
-          const std::string v = menuScenic ? std::string("-") : std::string("< ") + o.vals[o.cur] + " >";
-          row(i, x + 4 * u, ry + i * 18 * u, pw - 8 * u, 16 * u, o.name, nullptr, v.c_str());
+          const bool scenic = menuScenic && setTab != kSetControls;
+          const std::string v = scenic ? std::string("-") : !o.val.empty() ? (o.n == 1 ? o.val : "< " + o.val + " >") : std::string("< ") + o.vals[o.cur] + " >";
+          row(i, x + 4 * u, ry + (i - first) * 18 * u, pw - 8 * u, 16 * u, o.name, nullptr, v.c_str());
+        }
+        if (nRows > 5) {  // (where you are in a long page)
+          char at[48]; snprintf(at, sizeof at, "%d-%d of %d", first + 1, std::min(nRows, first + 5), nRows);
+          L.text(x + pw - 9 * u - UiList::textWidth(at, u), ry + 5 * 18 * u - u, u, at, uicol::kMuted);
         }
         const SetOpt &o = opts[size_t(menuSel)];
-        snprintf(res, sizeof res, "%s", menuScenic ? "Start or load a game to set its own options." : o.what);
+        snprintf(res, sizeof res, "%s", menuScenic && setTab != kSetControls ? "Start or load a game to set its own options." : !bindMsg.empty() ? bindMsg.c_str() : o.what[0] ? o.what
+                                        : setTab == kSetControls && menuSel >= 3 && menuSel < 3 + kActions ? (bindWait >= 0 ? "Press the key you want (Esc: never mind)." : "The key you press for this.") : "");
         pro = o.pro[o.cur]; con = o.con[o.cur];
       }
       L.text(x + 10 * u, y, u, res, uicol::kText); y += 13 * u;
@@ -4737,6 +4805,7 @@ int main(int argc, char **argv) {
     bool resetAccum = false, resetHistory = false;
     dayLength = 60.f * (envDayMinutes > 0.f ? envDayMinutes : float(village.dayMinutes)); NpcCrowd::secPerHour = dayLength / 24.f;  // (this game's Day length)
     village.paceTick();  // (this game's Friendship pace: what was gained since the last frame)
+    gUiInMenu = menu != kMenuNone;  // (keycaps: the menu's own keys there, your keys in play)
     if (applyYard()) resetAccum = true;  // (your yard changed: its fences, posts and lamps)
     // test runs (PVC_DUMP) ignore keyboard and mouse, so images and timings are repeatable
     static const bool ignoreInput = getenv("PVC_DUMP") != nullptr && !getenv("PVC_DUMP_INPUT");  // (PVC_DUMP_INPUT=1: scripted input, tests/xinput)
@@ -4749,10 +4818,11 @@ int main(int argc, char **argv) {
         if (menu != kMenuNone) {  // the game menu has the keys
           if (down) { char cb[8] = {}; const int n = XLookupString(&e.xkey, cb, sizeof cb - 1, nullptr, nullptr); menuKey(ks, n == 1 ? cb[0] : 0); }
           if (ks < 256) keys[ks] = false;
+          if (const KeyCode32 g = settings.keys.pressed(ks); g < 256) keys[g] = false;  // (a rebound key held: let it go too)
           continue;
         }
         if (typing) {  // typing to a villager: printable keys, Backspace, Enter says it, Escape goes back
-          if (!down) { if (ks < 256) keys[ks] = false; continue; }
+          if (!down) { if (ks < 256) keys[ks] = false; if (const KeyCode32 g = settings.keys.pressed(ks); g < 256) keys[g] = false; continue; }
           char cb[8] = {};
           const int n = XLookupString(&e.xkey, cb, sizeof cb - 1, nullptr, nullptr);
           if (ks == XK_Return || ks == XK_KP_Enter) { if (!chatSaid(typeBuf).empty()) chatSend = true; typing = false; }
@@ -4767,6 +4837,7 @@ int main(int argc, char **argv) {
           else if (ks == XK_Return || ks == XK_KP_Enter || ks == XK_Escape) finishName();
           continue;
         }
+        ks = KeySym(settings.keys.pressed(ks));  // (your keys, settings Controls: from here on the game sees its usual ones)
         if (designOpen && down) {  // the home designer: W/S choose, A/D change, Q/E turn the view, Enter builds, Esc puts it back
           const bool lf = ks == XK_a || ks == XK_Left, rt = ks == XK_d || ks == XK_Right;
           if (ks == XK_w || ks == XK_Up) do designSel = (designSel + kDesignRows - 1) % kDesignRows; while (!designRowOk(designSel));
@@ -4866,8 +4937,9 @@ int main(int argc, char **argv) {
         if (dragging) {
           if (customizing) previewSpin += (mouse.x - lastX) * 0.01f;  // turn the character
           else {
-            cam.yaw = std::remainder(cam.yaw + (mouse.x - lastX) * 0.005f, 6.2831853f);  // kept in -pi..pi
-            cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (mouse.y - lastY) * 0.005f));
+            const float sens = 0.005f * kSensChoice[settings.sens];  // (settings, Controls: sensitivity, invert Y)
+            cam.yaw = std::remainder(cam.yaw + (mouse.x - lastX) * sens, 6.2831853f);  // kept in -pi..pi
+            cam.pitch = std::fmax(-1.5f, std::fmin(1.5f, cam.pitch - (mouse.y - lastY) * sens * (settings.invertY ? -1.f : 1.f)));
           }
           lastX = mouse.x; lastY = mouse.y;
         }
@@ -5361,7 +5433,7 @@ int main(int argc, char **argv) {
         V3 f{std::sin(custCamYaw) * std::cos(pitch), std::sin(pitch), std::cos(custCamYaw) * std::cos(pitch)};
         V3 rgt{std::cos(custCamYaw), 0, -std::sin(custCamYaw)};
         float panelRight = float(12 + 200 * uiUnit), freeX = 0.5f * (panelRight + W);
-        float side = (2.f * freeX - W) / H / 1.5f * dist;  // screen offset -> lateral camera offset
+        float side = (2.f * freeX - W) / H / camFocal(cam) * dist;  // screen offset -> lateral camera offset
         cam.pos = target - f * dist - rgt * side;
         cam.yaw = custCamYaw; cam.pitch = pitch;
       }
@@ -9182,6 +9254,7 @@ int main(int argc, char **argv) {
       exposure = st.exposure; night = st.night;
     }
 
+    cam.focalAdj = fovFocal(kFovChoice[settings.fov]) - 1.5f;  // (the field of view: settings, Controls)
     if (!(cam == lastCam)) resetAccum = true;
     lastCam = cam;
     applyPathLamps(village.lampsUp());
@@ -9667,7 +9740,7 @@ int main(int argc, char **argv) {
             const V3 d = wp.p - cam.pos;
             const float zf = dot(d, f), dist = std::hypot(wp.p.x - g.pos.x, wp.p.z - g.pos.z);
             if (zf < 0.5f || dist < 4.f) continue;  // behind you, or there already
-            const int sx = int((1.5f * dot(d, rr) / zf * float(H) + float(W)) * 0.5f), sy = int((float(H) - 1.5f * dot(d, up) / zf * float(H)) * 0.5f);
+            const int sx = int((camFocal(cam) * dot(d, rr) / zf * float(H) + float(W)) * 0.5f), sy = int((float(H) - camFocal(cam) * dot(d, up) / zf * float(H)) * 0.5f);
             if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
             for (int k = 0; k < 3; ++k) L.rect(sx - (3 - k) * u / 2 - u / 2, sy - 3 * u + k * u, (3 - k) * u + u, u, wp.col);  // a little arrow, pointing down
             std::string t = std::to_string(int(dist + 0.5f)) + " M";

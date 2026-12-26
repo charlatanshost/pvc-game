@@ -801,7 +801,7 @@ class WavefrontPT {
               const V3 rr = norm(cross(V3{0, 1, 0}, f)), up = cross(f, rr), dd = P - pc.pos;
               const float cf = dot(dd, f);
               if (cf > 1e-3f) {
-                const float px = (dot(dd, rr) / cf * 1.5f * rh + rw) * 0.5f, py = (rh - dot(dd, up) / cf * 1.5f * rh) * 0.5f;
+                const float px = (dot(dd, rr) / cf * camFocal(pc) * rh + rw) * 0.5f, py = (rh - dot(dd, up) / cf * camFocal(pc) * rh) * 0.5f;
                 const int xx = int(sycl::floor(px)), yy = int(sycl::floor(py));
                 if (xx >= 0 && yy >= 0 && xx < rw && yy < rh) {
                   prevR = resPrev[size_t(yy) * rw + xx];

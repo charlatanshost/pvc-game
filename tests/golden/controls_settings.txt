@@ -1,0 +1,9 @@
+fullscreen 0
+mouse 4 1
+fov 3
+key 0 ff52
+key 1 ff54
+key 2 ff51
+key 3 ff53
+key 5 65
+key 7 20

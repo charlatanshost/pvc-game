@@ -5,6 +5,7 @@
 #include "../errand.hpp"
 #include "../pet.hpp"
 #include "../uitext.hpp"
+#include "../controls.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -4267,6 +4268,35 @@ int main() {
       CHECK(sick == 0);
       r.sweet = 0; r.sweetStage = kMarried; r.sweetDay = c.day - 10; r.forcePoorly = c.day + 41; VillageCtx cp = c; cp.day = c.day + 41; r.togetherNewDay(cp); CHECK(r.ailDay < 0);
     }
+  }
+  {  // your keys (settings, stage 3): rebinding swaps, the game sees its usual keys, keycaps show yours
+    printf("your keys:\n");
+    KeyMap m; m.build();
+    CHECK(m.remap.empty() && m.pressed('w') == 'w' && m.shown("WASD") == "WASD" && m.isDefault());
+    // arrows for moving: each arrow gives its letter, each letter the arrow it replaced
+    CHECK(m.set(kActForward, 0xff52) == 0 && m.set(kActBack, 0xff54) == 0 && m.set(kActLeft, 0xff51) == 0 && m.set(kActRight, 0xff53) == 0);
+    CHECK(m.pressed(0xff52) == 'w' && m.pressed(0xff54) == 's' && m.pressed(0xff51) == 'a' && m.pressed(0xff53) == 'd');
+    CHECK(m.pressed('w') == 0xff52 && m.pressed('d') == 0xff53 && m.pressed('e') == 'e');
+    printf("  arrows: WASD shows as \"%s\", E as \"%s\"\n", m.shown("WASD").c_str(), m.shown("E").c_str());
+    CHECK(m.shown("WASD") == "ARROWS" && m.shown("E") == "E" && m.shown("W S") == "UP DOWN");
+    // a key another action has: the two swap
+    int other = -1;
+    CHECK(m.set(kActJump, 'e', &other) == 2 && other == kActTalk && m.bind[kActTalk] == ' ' && m.bind[kActJump] == 'e');
+    CHECK(m.pressed('e') == ' ' && m.pressed(' ') == 'e' && m.shown("SPACE") == "E" && m.shown("E") == "SPACE");
+    // the remap is a permutation: no two keys give the same
+    { std::vector<KeyCode32> seen; for (auto &p : m.remap) { for (KeyCode32 v : seen) CHECK(v != p.second); seen.push_back(p.second); } }
+    // fixed shortcuts can't be bound; a capital letter is its key
+    CHECK(m.set(kActFly, 'g') == 1 && m.bind[kActFly] == 'f' && reservedKey('g') && m.set(kActFly, 'Y') == 0 && m.bind[kActFly] == 'y' && m.pressed('y') == 'f' && m.pressed('f') == 'y');
+    // settings.txt: only the changed keys, read back the same
+    char buf[512] = {}; FILE *f = fmemopen(buf, sizeof buf, "w"); m.write(f); fclose(f);
+    KeyMap r; int lines = 0;
+    for (char *l = strtok(buf, "\n"); l; l = strtok(nullptr, "\n")) { CHECK(r.read(l)); ++lines; }
+    r.build();
+    bool same = true; for (int a = 0; a < kActions; ++a) same = same && r.bind[a] == m.bind[a];
+    CHECK(same && lines == 7 && r.remap.size() == m.remap.size());
+    m.reset(kActJump); CHECK(m.bind[kActJump] == ' ' && m.bind[kActTalk] == 'e');  // (back to space: Talk gets E back)
+    m.resetAll(); CHECK(m.isDefault() && m.remap.empty());
+    CHECK(std::fabs(fovFocal(67) - 1.5f) < 1e-6f && fovFocal(55) > 1.5f && fovFocal(95) < 1.5f);
   }
   {  // how you play (settings, stage 2): creative; the challenge options
     printf("how you play:\n");

@@ -116,7 +116,7 @@ class PortraitStudio {
   // The camera a third of a metre in front of a face at `head` turned toward yaw (camera convention)
   static Camera framing(V3 head, float yaw, float dist = 0.36f, float up = 0.02f, float pitch = -0.04f) {
     const V3 f{std::sin(yaw), 0.f, std::cos(yaw)};
-    Camera c;
+    Camera c{};
     c.pos = head + f * dist + V3{0.f, up, 0.f};
     c.yaw = std::atan2(-f.x, -f.z);
     c.pitch = pitch;

@@ -207,6 +207,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 191_lost_found.png | Family life, stage 3: Rune wandered into the woods; you find them and they hug you tight |
 | 192_first_meet.png | Chemistry and first impressions: meeting Hugo for the first time - choose how to say hello |
 | 198_settings_life.png | Settings: this game's options on pages (Pace, Life, Play style); here romance, growth, illness and ageing |
+| 200_settings_controls.png | Settings, the Controls page (for every game): mouse sensitivity, invert Y, field of view, and keys you can rebind (here the arrows to move) |
 | 199_settings_challenge.png | Settings, the Challenge page: things wear out, food spoils, friends drift, winter wolves (creative mode and the orb hunt are on Play style) |
 | 197_comfort.png | Growing old together: a friend comes with soup after your partner has passed on |
 | 196_looking_after.png | Growing old together: looking after your poorly partner |

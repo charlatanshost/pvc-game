@@ -194,8 +194,12 @@ struct UiList {
   }
   int bold(int x, int y, int scale, const char *s, uint32_t rgb = 0xffffff) { return text(x, y, scale, s, rgb, 1); }
   static int textWidth(const char *s, int scale, int style = 0) { return uiFont().layout(s, std::clamp(scale, 1, UiFont::kScales), style, nullptr, INT_MAX); }
+  // keycaps in the keys the player presses (main.cpp sets it: the rebound keys, settings Controls; not in menus)
+  static inline std::string (*keyLabel)(const char *) = nullptr;
+  static std::string keyShown(const char *k) { return keyLabel ? keyLabel(k) : std::string(k); }
   // a key on the keyboard: a little light cap with its name; returns its width
-  int keycap(int x, int y, const char *key) {
+  int keycap(int x, int y, const char *key0) {
+    const std::string ks = keyShown(key0); const char *key = ks.c_str();
     const int tw = textWidth(key, u, 1), w = std::max(tw + 3 * u, 8 * u), h = 9 * u;
     round(x, y - u, w, h, std::max(2, u), 0xf0f3f8, 0xb4bcc8, 235, std::max(1, u / 2), 0x2a3040, 200);
     rect(x + u, y - u + h - std::max(1, u / 2) - 1, w - 2 * u, std::max(1, u / 2), 0x8a92a0, 200);
@@ -207,7 +211,8 @@ struct UiList {
     const int kw = keycap(x, y, key);
     return kw + 2 * u + text(x + kw + 2 * u, y, u, what, rgb);
   }
-  static int hintWidth(int u, const char *key, const char *what) {
+  static int hintWidth(int u, const char *key0, const char *what) {
+    const std::string ks = keyShown(key0); const char *key = ks.c_str();
     return std::max(textWidth(key, u, 1) + 3 * u, 8 * u) + 2 * u + textWidth(what, u);
   }
 };

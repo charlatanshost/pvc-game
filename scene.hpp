@@ -193,10 +193,12 @@ static inline float propsDistance(V3 p, float dBest, int &idx, int kind = kPropR
 
 struct Camera {
   V3 pos; float yaw, pitch;
+  float focalAdj;  // the field of view (settings, Controls): the focal length less 1.5 (0, as {pos, yaw, pitch} leaves it: the usual 67 degrees)
   bool operator==(const Camera &o) const {
-    return pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z && yaw == o.yaw && pitch == o.pitch;
+    return pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z && yaw == o.yaw && pitch == o.pitch && focalAdj == o.focalAdj;
   }
 };
+static inline float camFocal(const Camera &c) { return 1.5f + c.focalAdj; }
 
 // ---- RNG (PCG hash) --------------------------------------------------------
 static inline uint32_t pcg(uint32_t v) {
@@ -3985,6 +3987,6 @@ static inline V3 primaryDir(const Camera &c, float px, float py, int w, int h) {
   float cp = sycl::cos(c.pitch);
   V3 f{sycl::sin(c.yaw) * cp, sycl::sin(c.pitch), sycl::cos(c.yaw) * cp};
   V3 r = norm(cross(V3{0, 1, 0}, f)), up = cross(f, r);
-  return norm(f * 1.5f + r * u + up * v);
+  return norm(f * camFocal(c) + r * u + up * v);
 }
 
