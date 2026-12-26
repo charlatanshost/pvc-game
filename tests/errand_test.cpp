@@ -4081,6 +4081,51 @@ int main() {
       Village q = v; q.mem[4].friendship = 50; q.mem[4].talks = 5; q.mem[4].lastTalkDay = c.day - 1; q.forceChem = 2; TalkSpecial s;
       q.greeting(c, 4, s); CHECK(q.mem[4].friendship > 50 + kFriendTalk - 1 && q.mem[4].chemKnown); }
   }
+  {  // reputation: what's said of you in each village, deeds talked about, what it changes
+    VillageCtx c; c.names = {"Rosa", "Tomas", "Ada", "Bo", "Cy", "Dee"}; c.ages = {40.f, 44.f, 30.f, 50.f, 35.f, 28.f}; c.seed = 31; c.day = 50; c.hour = 11.f;
+    c.traits = {kTraitWorrier, kTraitJoker, kTraitWarm, kTraitPractical, kTraitShy, kTraitCheerful}; c.group = {0, 0, 0, 1, 1, 1};
+    c.villages = {"Oakhollow", "Willowmere"};
+    Village v; v.resize(6); v.bag.assign(size_t(kItemKinds), 0); v.newDay(c); v.forceChem = 0;
+    for (auto &n : v.needs) n = NpcNeed{};
+    for (int i = 0; i < 6; ++i) { v.mem[size_t(i)].friendship = 50; v.mem[size_t(i)].talks = 5; }
+    {  // levels, fading, spreading
+      Village w = v;
+      for (int k = 0; k < 12; ++k) w.repAdd(kRepKind, 5.f, 0);
+      CHECK(w.repLevel(0, kRepKind) == 2 && w.repLevel(1, kRepKind) == 0);
+      for (int d = 1; d <= 6; ++d) { VillageCtx cd = c; cd.day = c.day + d; w.repNewDay(cd); }
+      CHECK(w.repLevel(1, kRepKind) >= 1 && w.rep[1][kRepKind] < w.rep[0][kRepKind]);  // (word reached the other village, less of it)
+      printf("kind: Oakhollow %.1f, Willowmere %.1f after 6 days\n", w.rep[0][kRepKind], w.rep[1][kRepKind]);
+      Village t = v; t.repAdd(kRepTrouble, 40.f, 0); const float t0 = t.rep[0][kRepTrouble];
+      for (int d = 1; d <= 20; ++d) { VillageCtx cd = c; cd.day = c.day + d; t.repNewDay(cd); }
+      CHECK(t.rep[0][kRepTrouble] < t0 * 0.6f); }  // (trouble's forgotten soonest)
+    {  // what you do: a prank, making peace, breaking a heart
+      Village w = v; SocialResult r;
+      w.social(c, 1, kSocPrank, r);
+      CHECK(w.rep[0][kRepTrouble] > 0.f && !w.deeds.empty() && w.deeds.back().kind == kDeedPrank && w.deeds.back().who == 1);
+      Village h = v; h.sweet = 2; h.sweetStage = kCourting; h.sweetDay = 30;
+      CHECK(h.social(c, 2, kSocPart, r) != 2 && h.sweet < 0 && h.rep[0][kRepHeart] > 10.f && h.deeds.back().kind == kDeedHeart); }
+    {  // deeds: news in their village at once, elsewhere the next day; not to those it was about; old news fades
+      Village w = v; w.deed(c, kDeedWolves, -1, -1, 0); w.deed(c, kDeedPeace, 0, 1, 0);
+      CHECK(w.deedKnown(c, 2) == 1 && w.deedKnown(c, 0) == 0 && w.deedKnown(c, 3) < 0);
+      VillageCtx c1 = c; c1.day = c.day + 1; CHECK(w.deedKnown(c1, 3) == 1);
+      VillageCtx c20 = c; c20.day = c.day + 20; CHECK(w.deedKnown(c20, 3) < 0);
+      // a stranger meets you with it; someone you know mentions it once
+      Village m = w; m.mem[3] = NpcMemory{};
+      CHECK(m.introLine(c1, 3).find("talking again") != std::string::npos); printf("stranger: %s\n", m.introLine(c1, 3).c_str());
+      TalkSpecial s;
+      CHECK(m.repLine(c1, 4, s) && s.written.find("speaking again") != std::string::npos); printf("known: %s\n", s.written.c_str());
+      CHECK(!m.repLine(c1, 4, s)); }
+    {  // your name: told once a level; sways first impressions and courting
+      Village w = v; for (int k = 0; k < 12; ++k) w.repAdd(kRepKind, 6.f, 0);
+      TalkSpecial s;
+      CHECK(w.repLine(c, 2, s) && s.written.find("kindness") != std::string::npos && !w.repLine(c, 2, s)); printf("told: %s\n", s.written.c_str());
+      Village z = w; z.mem[0] = NpcMemory{};
+      CHECK(z.repIntro(c, 0) == 1 && z.introLine(c, 0).find("heard about you") != std::string::npos);  // (a worrier: glad to meet someone kind)
+      int who = -1;
+      for (int i = 0; i < 6 && who < 0; ++i) { Village q = v; q.mem[size_t(i)].friendship = Village::kSweetAsk; if (q.romanceCan(c, i) == 0) who = i; }
+      Village h = v; h.mem[size_t(who)].friendship = Village::kSweetAsk; h.forceRep = kRepHeart;
+      CHECK(who >= 0 && h.romanceCan(c, who) == 1); }  // (a famous heartbreaker: not yet)
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

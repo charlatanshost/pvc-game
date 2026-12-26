@@ -281,6 +281,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/191_lost_found.png"><img src="screenshots/thumbs/191_lost_found.jpg" alt="Finding your child lost in the woods"></a><br>Lost in the woods</td>
 <td><a href="screenshots/life_sim/192_first_meet.png"><img src="screenshots/thumbs/192_first_meet.jpg" alt="Meeting a villager for the first time"></a><br>First impressions</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/193_reputation.png"><img src="screenshots/thumbs/193_reputation.jpg" alt="The reputation page of the villager book"></a><br>Reputation</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

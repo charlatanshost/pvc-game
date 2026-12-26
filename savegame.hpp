@@ -106,6 +106,17 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   if (v.noWolves || v.freeMagic || v.noDrama) fprintf(f, "options %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama));
   for (size_t i = 0; i < v.mem.size(); ++i) if (v.mem[i].rival) fprintf(f, "rival %zu %d %d\n", i, v.mem[i].rival, v.mem[i].rivalDay);
   if (v.chemSeed) fprintf(f, "chemseed %u\n", v.chemSeed);  // your chemistry with everyone (drawn at a new game)
+  for (size_t g = 0; g < v.rep.size(); ++g) {  // what's said of you in village g (kRep)
+    bool any = false;
+    for (float x : v.rep[g]) any = any || x > 0.05f;
+    if (!any) continue;
+    fprintf(f, "rep %zu", g);
+    for (float x : v.rep[g]) fprintf(f, " %.2f", x);
+    fprintf(f, "\n");
+  }
+  for (const Deed &dd : v.deeds) fprintf(f, "deed %d %d %d %d %d\n", dd.kind, dd.day, dd.group, dd.who, dd.who2);  // notable deeds (kDeed, day, village, whom)
+  for (size_t i = 0; i < v.mem.size(); ++i)  // what they've told you of your name, the last deed they spoke of
+    if (v.mem[i].repHeard || v.mem[i].deedHeard >= 0) fprintf(f, "repheard %zu %d %d\n", i, v.mem[i].repHeard, v.mem[i].deedHeard);
   for (size_t i = 0; i < v.mem.size(); ++i)  // how you first met: how it went, why, the day; your chemistry known
     if (v.mem[i].metDay >= 0 || v.mem[i].chemKnown) fprintf(f, "impress %zu %d %d %d %d\n", i, v.mem[i].impress, v.mem[i].impressWhy, v.mem[i].metDay, int(v.mem[i].chemKnown));
   for (size_t i = 0; i < v.mem.size(); ++i) {  // their lives: advice, suppers, best friends, godparents, birthdays
@@ -490,6 +501,26 @@ inline bool readSave(SaveData &d, const std::string &path) {
       }
     }
     else if (!strcmp(key, "chemseed")) sscanf(v, "%u", &d.village.chemSeed);
+    else if (!strcmp(key, "rep")) {
+      int g = -1, n = 0; std::array<float, kRepKinds> r{};
+      if (sscanf(v, "%d%n", &g, &n) == 1 && g >= 0 && g < 16) {
+        const char *q = v + n;
+        for (int k = 0; k < kRepKinds; ++k) { int m = 0; if (sscanf(q, "%f%n", &r[size_t(k)], &m) != 1) break; r[size_t(k)] = std::clamp(r[size_t(k)], 0.f, 100.f); q += m; }
+        if (d.village.rep.size() <= size_t(g)) d.village.rep.resize(size_t(g) + 1, std::array<float, kRepKinds>{});
+        d.village.rep[size_t(g)] = r;
+      }
+    }
+    else if (!strcmp(key, "deed")) {
+      Deed dd;
+      if (sscanf(v, "%d %d %d %d %d", &dd.kind, &dd.day, &dd.group, &dd.who, &dd.who2) == 5 && dd.kind >= 0 && dd.kind < kDeedKinds) d.village.deeds.push_back(dd);
+    }
+    else if (!strcmp(key, "repheard")) {
+      int i = -1, b = 0, dh = -1;
+      if (sscanf(v, "%d %d %d", &i, &b, &dh) == 3 && i >= 0 && i < 256) {
+        if (size_t(i) >= d.village.mem.size()) d.village.mem.resize(size_t(i) + 1);
+        d.village.mem[size_t(i)].repHeard = b; d.village.mem[size_t(i)].deedHeard = dh;
+      }
+    }
     else if (!strcmp(key, "impress")) {
       int i = -1, im = 0, why = 0, md = -1, ck = 0;
       if (sscanf(v, "%d %d %d %d %d", &i, &im, &why, &md, &ck) == 5 && i >= 0 && i < 256) {

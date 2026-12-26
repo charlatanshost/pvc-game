@@ -921,6 +921,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   someone your sweetheart without a talk count shouldn't count as strangers, so a stranger also
   needs no friendship, no talk day and no bond. Saved: `chemseed`, `impress` lines. Test aids:
   `PVC_CHEM`, `PVC_NOINTRO`.
+- **Reputation (2026-12-25).** CPU-side only (no re-measure). `Village::social` is now a thin
+  wrapper round the old body (`socialRun`), so reputation from every social act (whichever of
+  the many sub-acts handles it) is added in one place after the result is known; breaking up
+  returns 1, not 0, so check "was your sweetheart and isn't now" rather than the result.
+  Reputation per village is 7 floats, saved only when non-zero, so fixtures and goldens without
+  it are unchanged. Word spreads each morning toward 60% of the best village's figure. Deeds
+  older than 14 days aren't news. Saved: `rep`, `deed`, `repheard` lines. Test aid: `PVC_REP`.
 
 `PVC_DUMP` runs ignore keyboard and mouse. Before that, the user moving the camera in the
 live window made "identical" comparison runs show different views.

@@ -162,7 +162,10 @@ More character detail comes later.
        favours and peacemaking, hosting parties, growing old together. In stages. Stage 1 done (2026-12-25):
        chemistry (hidden, per game: a clash to a spark, with you and between villagers) and first meetings (you
        choose how to say hello; their nature and what they see of you decide how it lands; a bad start takes days
-       to get over). Next: reputation (what the village thinks of you, and word of it between villages).
+       to get over). Stage 2 done (2026-12-25): reputation, per village (kind, charmer, heartbreaker, troublemaker,
+       hard worker, witch or wizard, brave), fading and spreading between villages, notable deeds talked about,
+       strangers meeting you with it, swaying first impressions, social acts and courting; the book's Reputation
+       tab. Next: secrets, favours and peacemaking.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

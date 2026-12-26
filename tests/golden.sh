@@ -209,6 +209,8 @@ VIEWS=(
   "book_adopted|GOLDEN_SAVE=tests/golden/adopt_save.txt GOLDEN_SIZE=960x540 PVC_SWEET=8,2 PVC_DAY=1 PVC_BOOK=1 PVC_BOOKSEL=3"
   "first_meet|GOLDEN_SAVE=tests/golden/meet_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
   "book_chemistry|GOLDEN_SAVE=tests/golden/chem_save.txt GOLDEN_SIZE=960x540 PVC_CHEM=2 PVC_BOOK=1 PVC_BOOKSEL=3"
+  "book_reputation|GOLDEN_SAVE=tests/golden/rep_save.txt GOLDEN_SIZE=960x540 PVC_DAY=3 PVC_BOOK=1 PVC_BOOKPAGE=2"
+  "meet_famous|GOLDEN_SAVE=tests/golden/rep_save.txt PVC_DAY=3 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_DUMP_FRAMES=70"
   "book_teen|GOLDEN_SAVE=tests/golden/teen_save.txt GOLDEN_SIZE=960x540 PVC_BOOK=1 PVC_BOOKSEL=2"
   "life_crush|GOLDEN_SAVE=tests/golden/teen_save.txt NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=0 PVC_APPROACH=37 PVC_LIFEASK=7 PVC_DUMP_FRAMES=200"
   "social_speech|GOLDEN_SAVE=tests/golden/group_save.txt PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=43 PVC_GATHER=1 PVC_DUMP_FRAMES=90"

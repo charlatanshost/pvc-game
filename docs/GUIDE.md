@@ -250,7 +250,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_PATHCHECK` | off | `1`: print each footpath leg's lowest point above the water and steepest slope (marked WET or STEEP), for laying out `path` lines |
 | `PVC_WALKDUMP` | off | `x,z,r`: print the villagers' walk grid within r m of (x, z) at startup, and again with your yard in it (`.` reachable from the green, `o` cut off, `#` blocked) |
 | `PVC_HOUSELIT` | off | `1`: the lantern inside every villager's house lit, at any hour (test views) |
-| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKSORT=n` lists the villagers in order n (0 by friendship, 1 who needs you, 2 not seen lately, 3 by name); `PVC_BOOKPAGE=1` opens it at the life goals, `PVC_GOALSEL=n` chooses goal n there (test views) |
+| `PVC_BOOK` | off | `1`: the villager book open at the start; `PVC_BOOKSEL=n` chooses row n; `PVC_BOOKSORT=n` lists the villagers in order n (0 by friendship, 1 who needs you, 2 not seen lately, 3 by name); `PVC_BOOKPAGE=1` opens it at the life goals (2: reputation), `PVC_GOALSEL=n` chooses goal n there (test views) |
 | `PVC_PORTRAITS` | on | `0`: no villager portraits in the book (their initials instead) |
 | `PVC_PORTRAIT_ALL` | off | `1`: take a portrait of every villager not indoors, one after another as they stand (test view) |
 | `PVC_PORTRAIT_LOOP` | off | `1`: retake the portrait of the villager you're talking to nonstop (for timing with `PVC_PROFILE`) |
@@ -296,6 +296,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_CRUSH` | unset | test aid: your teen falls for villager n (the next time it can happen) |
 | `PVC_CHEM` | unset | test aid: your chemistry with everyone (-2 a clash to 2 a spark) |
 | `PVC_NOINTRO` | unset | test aid: strangers say hello as before (no first-meeting choice); for views of other things that start with a stranger |
+| `PVC_REP` | unset | test aid: famous for reputation k everywhere (0 kind, 1 charmer, 2 heartbreaker, 3 troublemaker, 4 hard worker, 5 magic, 6 brave) |
 | `PVC_SCRAPE` | unset | test aid: your first child of 5 to 15 gets into a scrape the next morning (1 lost in the woods, 2 a broken window) |
 | `PVC_TALKTO` | unset | test aid: E talks to this villager wherever they are (`-1`: the newest child) |
 | `PVC_SITES` | off | `1`: print flat, dry, open spots for a new village green (40 m across, 220 m or more from the villages there are; water at the edge is fine), best first, and how the villages there are compare |
@@ -1606,6 +1607,27 @@ then your child lives in your house with you both.
   times, the book shows your chemistry. A spark can show at once ("Have we met before?").
 - Villagers have chemistry with each other too: everyday warming between two of them goes
   faster with a spark and slower with a clash. Big moments (a wedding, a set-up) count in full.
+
+**Reputation.** What you do gets talked about, village by village. The book's third tab
+(Reputation; D from Life goals) shows what each village says of you and what you did lately.
+- Seven names to make: kind (gifts, favours, hugs, compliments, picnics, cooking and gardening
+  together, making peace), a charmer (flirting with people who aren't your sweetheart), a
+  heartbreaker (ending a romance, being seen with someone else), a troublemaker (pranks, rows,
+  shoves, teasing that goes wrong, rude words), a hard worker (lending a hand, helping at the
+  bridge), the local witch or wizard (casting spells) and brave (hunting, driving off wolves).
+  Each grows from "a bit" through "known for it" to "famous for it".
+- Talk fades in time (trouble and heartbreak soonest) and reaches the other villages over a few
+  days, a little weaker than at home.
+- Deeds: finding a lost child, driving off wolves, making peace between two villagers, breaking
+  a heart, a prank and your wedding are news for two weeks. They're news in that village the
+  same day and elsewhere from the next.
+- What it does: strangers meet you with it ("Wait - you're the one who drove off the wolves!",
+  or "I've heard about you - they say you're a hard worker"). People you know tell you once
+  what's said of you, and mention a deed they heard of. Your name sways first impressions:
+  kindness wins over worriers, the shy, the warm and the wise; a troublemaker amuses jokers but
+  not worriers; magic charms some and worries others. Kindness makes things you do together go
+  a little better, trouble a little worse (jokers aside), and a heartbreaker finds people slower
+  to walk out with them.
 
 **Growing old.** Everyone ages a year a season, villagers grown and young alike. Hair greys,
 they stoop a little, walk slower and go to bed earlier. At 66 a worker retires and hands their

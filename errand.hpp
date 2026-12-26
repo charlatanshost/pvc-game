@@ -40,6 +40,7 @@
 #include "expr.hpp"
 #include "wardrobe.hpp"  // (ItemUse: what villagers make of what you carry)
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -128,6 +129,7 @@ struct NpcMemory {
   // the first time you met (saved: impress): how it went (-2..2), why (bits: your opener + 1 in the low 3, 8 their color, 16 your
   // unusual looks, 32 soaked, 64 armed, 128 they took to you at once), the day; your chemistry known (after a few talks, or felt at once)
   int impress = 0, impressWhy = 0, metDay = -1; bool chemKnown = false;
+  int repHeard = 0, deedHeard = -1;  // what they've told you of your reputation (bits: kind * 2 + level - 2), the last deed they spoke of (saved: repheard)
   int heartDay = -1, heartBy = -1, heartSaid = 0;  // their heart broken (the day, for whom; -1 a parting), spoken of (saved: broke)
   int youSaid = 0;             // sweet on you, as is another: they've let it show (saved: broke)
   // talking and reactions (saved: talkq): your answers they know (bits, kQ; asked or heard), the ones they've spoken of,
@@ -1349,6 +1351,19 @@ static inline std::string storyText(const char *t, const char *g, const char *o,
   return s;
 }
 
+// Reputation (relationships round 3, stage 2): what each village says of you, from what you do
+enum { kRepKind, kRepCharm, kRepHeart, kRepTrouble, kRepWork, kRepMagic, kRepBrave, kRepKinds };
+[[maybe_unused]] static const char *kRepWord[kRepKinds][3] = {  // a bit, known for it, famous for it
+    {"kind", "known for your kindness", "the kindest soul around"},
+    {"a bit of a flirt", "a charmer", "a terrible flirt"},
+    {"fickle in love", "a heartbreaker", "a famous heartbreaker"},
+    {"a little cheeky", "a troublemaker", "a menace"},
+    {"handy", "a hard worker", "the hardest worker around"},
+    {"dabbling in magic", "the local witch", "a great witch"},
+    {"handy with a bow", "brave", "a hero"}};
+// Notable deeds, talked about: whom (and a second), in which village, the day
+enum { kDeedChild, kDeedWolves, kDeedPeace, kDeedHeart, kDeedPrank, kDeedWed, kDeedKinds };
+struct Deed { int kind = 0, day = 0, group = 0, who = -1, who2 = -1; };
 struct VillageCtx {
   std::vector<const char *> names;   // villager names
   std::vector<float> ages;           // and ages (empty: all 40)
@@ -2207,7 +2222,7 @@ struct Village {
   void refill(int day) { if (powerDay != day) { powerDay = day; power = powerMax(); } }
   // 0 can cast, 1 not known, 2 not enough power (refills first).
   int canCast(int k, int day) { refill(day); return !spellKnown(k) ? 1 : power < spellCost(k) && !freeMagic ? 2 : 0; }
-  void spend(int k) { if (!freeMagic) power = std::max(0, power - spellCost(k)); ++casts; }
+  void spend(int k) { if (!freeMagic) power = std::max(0, power - spellCost(k)); ++casts; repAdd(kRepMagic, 1.2f, hereG); }
   // Glowing now: from the evening you used it until dawn the next day (hour: 0-24).
   bool glowing(int day, float hour) const { return glowDay >= 0 && (day == glowDay || (day == glowDay + 1 && hour < 6.f)); }
   bool anglerOn(int day) const { return anglerDay == day; }
@@ -2396,6 +2411,7 @@ struct Village {
     dramaNewDay(c);
     lifeNewDay(c);
     bondNewDay(c);
+    repNewDay(c);
     loveNewDay(c);
     kidsNewDay(c);
     hurtNewDay(c);
@@ -2786,6 +2802,7 @@ struct Village {
     if (rebuiltLine(c, i, s)) return true;       // you rebuilt your home: they've seen it
     if (lifeLine(c, i, s)) return true;       // their life: your advice, a supper you missed, birthdays
     if (bondLine(c, i, s)) return true;       // your best friend's present
+    if (repLine(c, i, s)) return true;        // what's said of you, or a deed of yours they heard of
     // an errand that ends with them, or goes on from them
     if (errand.kind == kErrBorrow && errand.target == i && !errand.reached) {  // the neighbor hands it over
       const char *word = kErrandItems[errand.item][1], *for_ = c.names[errand.giver];
@@ -4384,6 +4401,163 @@ struct Village {
     }
     return v;
   }
+  // ---- reputation ----
+  std::vector<std::array<float, kRepKinds>> rep;  // per village (0-100 each): what's said of you there
+  std::vector<Deed> deeds;                         // notable deeds, oldest first (the last 12)
+  int hereG = 0;                                   // the village you were last about (the people you dealt with)
+  int forceRep = -1;                               // (tests: PVC_REP=k, famous for kRep k everywhere)
+  static int repLevelOf(float v) { return v >= 70.f ? 3 : v >= 35.f ? 2 : v >= 12.f ? 1 : 0; }
+  int repLevel(int g, int k) const {
+    if (forceRep >= 0) return forceRep == k ? 3 : 0;
+    return g >= 0 && size_t(g) < rep.size() ? repLevelOf(rep[size_t(g)][size_t(k)]) : 0;
+  }
+  void repAdd(int k, float amt, int g) {
+    if (g < 0 || k < 0 || k >= kRepKinds) return;
+    if (size_t(g) >= rep.size()) rep.resize(size_t(g) + 1, std::array<float, kRepKinds>{});
+    float &v = rep[size_t(g)][size_t(k)];
+    v = std::clamp(v + amt * (1.f - v / 120.f), 0.f, 100.f);  // (harder to add to a name already made)
+  }
+  int hereGroup(const VillageCtx &c) const { return !c.nearYou.empty() ? c.groupOf(c.nearYou[0]) : c.homeGroup; }
+  void deed(const VillageCtx &c, int kind, int who, int who2, int g) {
+    (void)c;
+    deeds.push_back({kind, c.day, g, who, who2});
+    if (deeds.size() > 12) deeds.erase(deeds.begin());
+  }
+  // The most recent deed villager i would have heard of (their village: from the day; elsewhere: the next day), within 14 days
+  int deedKnown(const VillageCtx &c, int i) const {
+    for (int k = int(deeds.size()) - 1; k >= 0; --k) {
+      const Deed &d = deeds[size_t(k)];
+      if (c.day - d.day > 14) break;
+      if (d.who == i || d.who2 == i) continue;  // (not news to them: they were there)
+      if (d.group == c.groupOf(i) || c.day > d.day) return k;
+    }
+    return -1;
+  }
+  std::string deedSay(const VillageCtx &c, int k, bool stranger, int i) const {
+    const Deed &d = deeds[size_t(k)];
+    const char *a = d.who >= 0 && size_t(d.who) < c.names.size() ? c.names[size_t(d.who)] : "someone", *b = d.who2 >= 0 && size_t(d.who2) < c.names.size() ? c.names[size_t(d.who2)] : "someone";
+    const int tr = c.traitOf(i) % 10;
+    char w[220];
+    switch (d.kind) {
+      case kDeedChild: snprintf(w, sizeof w, stranger ? "Wait - you're the one who found little %s in the woods! Everyone's talking about it." : "I heard you found %s in the woods. What a fright - well done you.", a); break;
+      case kDeedWolves: snprintf(w, sizeof w, stranger ? "You're the one who drove off the wolves! I'll sleep easier for it." : "Word is you drove the wolves off. Brave thing to do."); break;
+      case kDeedPeace: snprintf(w, sizeof w, stranger ? "Aren't you the one who got %s and %s talking again? Good on you." : "%s and %s are speaking again, and they say it's your doing. Nicely done.", a, b); break;
+      case kDeedHeart: snprintf(w, sizeof w, stranger ? (tr == kTraitJoker || tr == kTraitCurious ? "So you're the one who broke %s's heart! Everyone's talking." : "So you're the one who broke %s's heart... Hm.") : "I heard about you and %s. Poor thing's in pieces.", a); break;
+      case kDeedPrank: snprintf(w, sizeof w, stranger ? (tr == kTraitJoker ? "You're the prankster who got %s! Ha! Legendary." : "Aren't you the one who played that trick on %s? I'll be keeping an eye on you.") : (tr == kTraitJoker ? "That trick you played on %s - I haven't laughed so hard in years!" : "That trick on %s wasn't very kind, you know."), a); break;
+      case kDeedWed: snprintf(w, sizeof w, stranger ? "Oh - you married %s! Congratulations to you both." : "Married to %s now! How's married life treating you?", a); break;
+      default: w[0] = 0;
+    }
+    return w;
+  }
+  std::string deedTitle(const VillageCtx &c, int k) const {
+    const Deed &d = deeds[size_t(k)];
+    const std::string a = d.who >= 0 && size_t(d.who) < c.names.size() ? c.names[size_t(d.who)] : "someone", b = d.who2 >= 0 && size_t(d.who2) < c.names.size() ? c.names[size_t(d.who2)] : "someone";
+    switch (d.kind) {
+      case kDeedChild: return "Found " + a + " lost in the woods";
+      case kDeedWolves: return "Drove off the wolves";
+      case kDeedPeace: return "Got " + a + " and " + b + " talking again";
+      case kDeedHeart: return "Broke " + a + "'s heart";
+      case kDeedPrank: return "Played a trick on " + a;
+      case kDeedWed: return "Married " + a;
+      default: return "";
+    }
+  }
+  // The strongest thing said of you in village g (kRep, its level >= lvMin), -1 none
+  int repTop(int g, int lvMin = 2) const {
+    int best = -1; float bv = 0.f;
+    for (int k = 0; k < kRepKinds; ++k)
+      if (repLevel(g, k) >= lvMin) { const float v = forceRep == k ? 100.f : rep[size_t(g)][size_t(k)]; if (v > bv) { bv = v; best = k; } }
+    return best;
+  }
+  std::string repWord(int k, int lv, bool woman) const {
+    std::string w = kRepWord[std::clamp(k, 0, kRepKinds - 1)][std::clamp(lv, 1, 3) - 1];
+    if (k == kRepMagic && !woman) { const size_t p = w.find("witch"); if (p != std::string::npos) w.replace(p, 5, "wizard"); }
+    return w;
+  }
+  // What it does to a first meeting: their nature takes your name one way or the other (-1..1)
+  int repIntro(const VillageCtx &c, int i) const {
+    const int g = c.groupOf(i), tr = c.traitOf(i) % 10;
+    int s = 0;
+    if (repLevel(g, kRepKind) >= 2 && (tr == kTraitWarm || tr == kTraitWorrier || tr == kTraitShy || tr == kTraitWise)) ++s;
+    if (repLevel(g, kRepTrouble) >= 2) s += tr == kTraitJoker ? 1 : tr == kTraitWorrier || tr == kTraitWise || tr == kTraitPractical ? -1 : 0;
+    if (repLevel(g, kRepMagic) >= 2) s += magicTaste(tr) > 0 ? 1 : magicTaste(tr) < 0 ? -1 : 0;
+    if (repLevel(g, kRepBrave) >= 2 && (tr == kTraitWorrier || tr == kTraitShy)) ++s;
+    if (repLevel(g, kRepWork) >= 2 && tr == kTraitPractical) ++s;
+    if (repLevel(g, kRepHeart) >= 2 && heartOf(c, i) == kHeartSlow) --s;
+    return std::clamp(s, -1, 1);
+  }
+  // How it sits with them in talk and love: social acts (-0.1..0.1) and readiness to walk out with you (friendship points)
+  float repSocialP(const VillageCtx &c, int i) const {
+    const int g = c.groupOf(i), tr = c.traitOf(i) % 10;
+    float p = 0.f;
+    if (repLevel(g, kRepKind) >= 2) p += 0.05f;
+    if (repLevel(g, kRepTrouble) >= 2) p += tr == kTraitJoker ? 0.05f : -0.05f;
+    return p;
+  }
+  int repRomance(const VillageCtx &c, int i) const {
+    const int g = c.groupOf(i), hk = heartOf(c, i);
+    int f = -6 * std::max(0, repLevel(g, kRepHeart) - 1);  // (a heartbreaker: wary)
+    if (repLevel(g, kRepCharm) >= 2) f += hk == kHeartBold ? 4 : hk == kHeartSlow ? -4 : 0;
+    return f;
+  }
+  // What you did with someone, in their village's talk (social, after)
+  void repSocial(const VillageCtx &c, int i, int act, int res, bool wasSweet, const SocialResult &r) {
+    if (res == 2 || c.spiritOf(i) >= 0) return;
+    const int g = c.groupOf(i);
+    switch (act) {
+      case kSocHug: case kSocCompliment: case kSocCheer: case kSocPicnic: case kSocCook: case kSocGarden: case kSocStories:
+        if (res == 0) repAdd(kRepKind, 1.5f, g);
+        break;
+      case kSocPeace:
+        if (res == 0) { repAdd(kRepKind, 4.f, g); if (r.other >= 0) deed(c, kDeedPeace, i, r.other, g); }
+        break;
+      case kSocFlirt: if (res == 0 && !wasSweet) repAdd(kRepCharm, 3.f, g); break;
+      case kSocPrank: repAdd(kRepTrouble, 3.f, g); deed(c, kDeedPrank, i, -1, g); break;
+      case kSocTease: if (res == 1) repAdd(kRepTrouble, 1.f, g); break;
+      case kSocArgue: repAdd(kRepTrouble, 3.f, g); break;
+      case kSocShove: repAdd(kRepTrouble, 5.f, g); break;
+      case kSocPart: if (wasSweet && sweet != i) { repAdd(kRepHeart, 14.f, g); deed(c, kDeedHeart, i, -1, g); } break;
+      default: break;
+    }
+  }
+  // Each morning: talk fades (trouble and heartbreak soonest), and word spreads between the villages
+  void repNewDay(const VillageCtx &c) {
+    int ng = 1;
+    for (int g : c.group) ng = std::max(ng, g + 1);
+    if (rep.size() < size_t(ng)) rep.resize(size_t(ng), std::array<float, kRepKinds>{});
+    for (auto &r : rep)
+      for (int k = 0; k < kRepKinds; ++k) r[size_t(k)] *= k == kRepTrouble || k == kRepHeart ? 0.97f : 0.99f;
+    for (int k = 0; k < kRepKinds; ++k) {
+      float top = 0.f;
+      for (const auto &r : rep) top = std::max(top, r[size_t(k)]);
+      for (auto &r : rep) { const float to = 0.6f * top; if (r[size_t(k)] < to) r[size_t(k)] += 0.25f * (to - r[size_t(k)]); }
+    }
+  }
+  // A villager you know tells you what's said of you (once per kind and level), or of a deed they heard of (once each)
+  bool repLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || c.spiritOf(i) >= 0 || young(c, i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    if (!m.talks || m.metDay == c.day) return false;
+    char t[300];
+    if (const int dk = deedKnown(c, i); dk >= 0 && deeds[size_t(dk)].day > m.deedHeard) {
+      m.deedHeard = deeds[size_t(dk)].day;
+      const std::string w = deedSay(c, dk, false, i);
+      snprintf(t, sizeof t, "you heard what the traveller did lately and mention it, in your own way: %s", w.c_str());
+      s = {w, t, {}, -1}; s.writtenOnly = true;
+      return true;
+    }
+    const int g = c.groupOf(i), k = repTop(g);
+    if (k < 0) return false;
+    const int lv = repLevel(g, k), bit = 1 << (k * 2 + (lv - 2));
+    if (m.repHeard & bit) return false;
+    m.repHeard |= bit;
+    const std::string vn = size_t(g) < c.villages.size() && !c.villages[size_t(g)].empty() ? c.villages[size_t(g)] : std::string("the village");
+    const std::string w = "You know what they say about you in " + vn + "? That you're " + repWord(k, lv, c.youWoman) + ". " +
+                          (k == kRepTrouble || k == kRepHeart ? (c.traitOf(i) % 10 == kTraitJoker ? "Ha! I like it." : "Just so you know.") : "And they're not wrong.");
+    snprintf(t, sizeof t, "tell the traveller what people in %s say about them: that they're %s.", vn.c_str(), repWord(k, lv, c.youWoman).c_str());
+    s = {w, t, {}, -1}; s.writtenOnly = true;
+    return true;
+  }
   // Chemistry: some people just click and some clash, whatever you do. Yours with villager i (-2 like oil and water, -1 cool,
   // 0 nothing either way, 1 warm, 2 a spark), drawn per game; your own children never clash with you. It nudges how things you
   // do together land, the friendship from a talk, and how ready they are to walk out with you. Between villagers (pairChem),
@@ -4431,6 +4605,8 @@ struct Village {
     else if (c.youWet) s += " You're dripping wet! Been in the lake?";
     else if (wearsFav(c, i)) s += std::string(" Ooh, that ") + kDyes[favDye(c, i)].name + " - my favorite color!";
     else if (ch >= 2) s += " ...Have we met before? I feel like I know you already.";
+    else if (const int dk = deedKnown(c, i); dk >= 0) s += " " + deedSay(c, dk, true, i);
+    else if (const int rk = repTop(c.groupOf(i)); rk >= 0) s += " I've heard about you - they say you're " + repWord(rk, repLevel(c.groupOf(i), rk), c.youWoman) + ".";
     return s;
   }
   static std::vector<std::string> introOpts() { return {"A WARM HELLO", "A JOKE TO BREAK THE ICE", "POLITE AND PROPER", "JUST A NOD"}; }
@@ -4447,6 +4623,7 @@ struct Village {
     if (c.youWet) { const int d = tr == kTraitJoker || tr == kTraitCheerful ? 1 : tr == kTraitPractical || tr == kTraitWise ? -1 : 0; s += d; if (d) w |= 32; }
     if (armed && (tr == kTraitWorrier || tr == kTraitShy || tr == kTraitWarm)) { --s; w |= 64; }
     if (ch >= 2) { ++s; w |= 128; } else if (ch <= -2) --s;
+    if (const int ri = repIntro(c, i)) { s += ri; w |= ri > 0 ? 256 : 512; }  // (what they've heard of you)
     const uint32_t h = talkHash(c.seed * 0x1B873593u + uint32_t(i) * 2654435761u + uint32_t(k) * 97u) % 6u;
     s += h == 0u ? 1 : h == 1u ? -1 : 0;
     if (why) *why = w;
@@ -4940,6 +5117,13 @@ struct Village {
     }
   }
   int social(const VillageCtx &c, int i, int act, SocialResult &r, bool invited = false) {
+    hereG = c.groupOf(i);
+    const bool wasSweet = sweet == i;
+    const int res = socialRun(c, i, act, r, invited);
+    repSocial(c, i, std::clamp(act, 0, kSocKinds - 1), res, wasSweet, r);
+    return res;
+  }
+  int socialRun(const VillageCtx &c, int i, int act, SocialResult &r, bool invited) {
     r = SocialResult{};
     if (act == kSocSing || act == kSocDance || act == kSocCatch) doneInterest(act == kSocSing ? kIntMusic : act == kSocDance ? kIntDancing : kIntGames);
     if (size_t(i) >= mem.size()) mem.resize(size_t(i) + 1);
@@ -5075,7 +5259,7 @@ struct Village {
     }
     if (act != kSocAsk) p -= 0.3f * float(m.socialTimes[act]) + 0.1f * float(std::max(0, m.socialN - 3));  // (the same again: less funny)
     const int chem = chemOf(c, i);
-    p += (act == kSocFlirt ? 0.1f : 0.06f) * float(chem) - (impressSlow(c, i) ? 0.1f : 0.f);  // (chemistry; a bad start still in the air)
+    p += (act == kSocFlirt ? 0.1f : 0.06f) * float(chem) - (impressSlow(c, i) ? 0.1f : 0.f) + repSocialP(c, i);  // (chemistry; a bad start still in the air; your name)
     const bool anniv = i == sweet && annivYears(c.day) && annivDone != c.day && act != hate && act != kSocTease && act != kSocPeace && !upset(i);  // (they asked for it)
     const bool laugh = laughDay == c.day && (act == kSocJoke || act == kSocTease);  // (the laughing charm: it lands)
     const bool good = socAlwaysGood || anniv || laugh || float(h & 0xffffu) / 65536.f < p;
@@ -5997,7 +6181,7 @@ struct Village {
     if (!canCourtYou(c, i)) return 7;
     if (heartOf(c, i) == kHeartFriends) return 11;  // (not the courting kind)
     if (m.askNoDay >= 0 && c.day - m.askNoDay < 3) return 8;
-    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0) + sparkOf(c, i) + 4 * chemOf(c, i);  // (... and your chemistry)  // (a love potion today, flirting lately: they're readier)
+    const int f = m.friendship + (smitten(c, i) ? kLoveLift : 0) + sparkOf(c, i) + 4 * chemOf(c, i) + repRomance(c, i);  // (... your chemistry, your name)  // (a love potion today, flirting lately: they're readier)
     if (heartOf(c, i) == kHeartSlow && f >= kSweetAsk && f < kSweetAsk + 8) return 12;  // (slow to warm: not yet)
     return f < kSweetAsk ? 1 : 0;
   }
@@ -6221,6 +6405,7 @@ struct Village {
   // yourself (no question, three words or more). The latest kToldKeep; the same words again just move the day.
   static constexpr int kToldKeep = 3;
   void noteSaid(const VillageCtx &c, int i, int tone, const std::string &said) {
+    if (tone == kToneRude) repAdd(kRepTrouble, 1.5f, c.groupOf(i));  // (rude words get about)
     if (size_t(i) >= mem.size() || said.empty()) return;
     int words = 0;
     for (size_t k = 0; k < said.size(); ++k) if (said[k] != ' ' && (k == 0 || said[k - 1] == ' ')) ++words;
@@ -6280,6 +6465,7 @@ struct Village {
   void jealous(const VillageCtx &c, int other, int act, int by = -1) {
     if (sweet < 0 || sweet == other || size_t(sweet) >= mem.size()) return;
     if (act != kSocCompliment && act != kSocHug && act != kSocDance && act != kSocFlirt) return;
+    repAdd(kRepHeart, 4.f, c.groupOf(sweet));  // (seen with someone else: talked about)
     NpcMemory &m = mem[size_t(sweet)];
     m.jealousOf = other; m.jealousBy = by;
     const int pct = jealousyOf(c, sweet);
@@ -6369,6 +6555,7 @@ struct Village {
   void sweetMarry(const VillageCtx &c) {
     if (sweet < 0 || sweetStage != kEngaged) return;
     sweetStage = kMarried; sweetDay = c.day; ++life.weddings;
+    deed(c, kDeedWed, sweet, -1, c.groupOf(sweet));
     remember(sweet, kMemOurWedding, c.day);
     if (size_t(sweet) < mem.size()) mem[size_t(sweet)].friendship = std::min(100, mem[size_t(sweet)].friendship + 10);
     for (NpcMemory &o : mem) o.sweetSeen = 0;

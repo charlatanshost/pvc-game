@@ -4047,6 +4047,7 @@ int main(int argc, char **argv) {
   if (getenv("PVC_CRUSH")) village.forceCrush = atoi(getenv("PVC_CRUSH"));
   if (getenv("PVC_SCRAPE")) village.forceScrape = atoi(getenv("PVC_SCRAPE"));
   village.noIntro = getenv("PVC_NOINTRO") != nullptr;
+  if (getenv("PVC_REP")) village.forceRep = std::clamp(atoi(getenv("PVC_REP")), 0, kRepKinds - 1);
   if (getenv("PVC_CHEM")) village.forceChem = std::clamp(atoi(getenv("PVC_CHEM")), -2, 2);
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
@@ -5015,6 +5016,7 @@ int main(int argc, char **argv) {
         }
         if (crowd && (village.tinker != shop.who || (shop.who >= 0 && crowd->house(shop.who) != shop.house))) { placeShop(); applySeason(seasonOf(day), false); }
         VillageCtx vc = villageCtx();
+        village.hereG = village.hereGroup(vc);  // (the village you're about: where word of what you do starts)
         village.newDay(vc);  // needs fade and come up once a day
         if (crowd) {  // the miller (once the mill's done; someone else if they've taken up other work)
           const int mw = village.millerOf(vc);
@@ -5620,7 +5622,7 @@ int main(int argc, char **argv) {
         if (autoTalk && autoSwap > 0 && talkFrames == 100) giveKey = autoSwap - 1;
         static const int bookAt = getenv("PVC_BOOK_AT") ? atoi(getenv("PVC_BOOK_AT")) : 0;  // test: open the book on this frame (talk ended)
         if (autoTalk && bookAt > 0 && talkFrames == bookAt) { bookOpen = true; talkNpc = -1; talkT = 0.f; }
-        bookPage = std::min(std::max(bookPage + bookTurn, 0), 1); bookTurn = 0;
+        bookPage = std::min(std::max(bookPage + bookTurn, 0), 2); bookTurn = 0;
         if (bookOpen && bookPage == 1) {  // the goals page: W/S choose a goal, E pursues it
           goalSel = std::min(std::max(goalSel + bookMove, 0), kGoalKinds - 1);
           if (talkPressed) {
@@ -5630,6 +5632,8 @@ int main(int argc, char **argv) {
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 3.f);
           }
+          talkPressed = false; giveKey = -1;
+        } else if (bookOpen && bookPage == 2) {  // the reputation page: nothing to choose
           talkPressed = false; giveKey = -1;
         } else if (bookOpen) {  // the book takes E (follow), W/S (choose) and the number keys while it's open
           const std::vector<BookRow> rows = bookRows();
@@ -6026,6 +6030,7 @@ int main(int argc, char **argv) {
                 const int st = village.projStage;
                 const bool done = village.projWorkOn(0.f, true, day);
                 say(done ? projDoneSaid(st) : "YOU LENT A HAND AT THE BRIDGE", 3.5f);
+                village.repAdd(kRepWork, 3.f, 0);
                 if (talkLog) printf("bridge: lent a hand, stage %d work %.2f, helped %d\n", village.projStage, village.projWork, village.life.projHelp);
               }
             } else if ((chopT += dt * (village.isEnchanted(isMined(forage.spots[size_t(chopSpot)].kind) ? kEnchPick : kEnchAxe) ? 2.f : 1.f)
@@ -7179,6 +7184,7 @@ int main(int argc, char **argv) {
                 for (const Creature &c : creatures.all) if (c.kind == kWolf && c.out && std::hypot(c.x - me.x, c.z - me.z) < 10.f) { fled = creatures.scare(me.x, me.z, 10.f); break; }
               if (fled > 0) {
                 ++village.wolvesOff;
+                { const VillageCtx wc = villageCtx(); const int g = village.hereGroup(wc); village.repAdd(kRepBrave, 6.f * float(fled), g); village.deed(wc, kDeedWolves, -1, -1, g); }
                 say(fled == 1 ? "YOU DRIVE THE WOLF OFF - IT RUNS FOR THE TREES" : "YOU DRIVE THE WOLVES OFF - THEY RUN FOR THE TREES", 3.f);
                 if (talkLog) printf("use: drove %d wolves off\n", fled);
                 break;
@@ -7189,6 +7195,7 @@ int main(int argc, char **argv) {
               const int meat = std::min(deer ? 2 : 1, std::max(0, village.bagMax() - village.bag[kItemMeat]));
               const int hide = deer && village.bag[kItemHide] < village.bagMax() ? 1 : 0;
               village.bag[kItemMeat] += meat; village.bag[kItemHide] += hide; ++village.hunted;
+              village.repAdd(kRepBrave, deer ? 2.f : 1.f, village.hereG);
               say(std::string(deer ? "A DEER" : "A RABBIT") + (meat + hide == 0 ? " - BUT YOUR BAG HAS NO ROOM" : meat == 0 ? " - A HIDE" : hide ? " - MEAT AND A HIDE" : " - MEAT FOR THE POT"), 3.f);
               if (talkLog) printf("use: hunted a %s, meat %d hide %d\n", deer ? "deer" : "rabbit", meat, hide);
               break;
@@ -7434,6 +7441,7 @@ int main(int argc, char **argv) {
               NpcMemory &lm = village.mem[size_t(ln)];
               lm.friendship = std::clamp(lm.friendship + (found ? 8 : -3), 0, 100);
               const std::string nm = village.children[size_t(lk)].name;
+              if (found) { village.repAdd(kRepKind, 10.f, crowd->groupOf(ln)); village.deed(villageCtx(), kDeedChild, ln, -1, crowd->groupOf(ln)); }
               if (found) { crowd->react(ln, kExprHappy, kGestHug, 3.f); playerGest = kGestHug; playerExpr = kExprHappy; playerReactT = 3.f; say(caps("YOU FOUND " + nm + " - SAFE AND SOUND. THEY HUG YOU TIGHT"), 4.f); }
               else say(caps("A NEIGHBOUR FOUND " + nm + " AND BROUGHT THEM HOME"), 4.f);
               if (trackNpc == ln) trackNpc = -1;
@@ -7872,6 +7880,7 @@ int main(int argc, char **argv) {
           TalkSpecial gs;
           const int favorsBefore = village.favors;
           if (who >= 0 && item >= 0 && village.give(villageCtx(), who, item, gs)) {
+            village.repAdd(kRepKind, village.favors > favorsBefore ? 3.f : 1.f, crowd->groupOf(who));
             if (talkNpc != who) talkLine = 0;
             talkNpc = who; talkText = gs.written; talkT = kTalkHold; giftMode = false;
             std::string m = std::string(village.favors > favorsBefore ? "FAVOR DONE: " : "") + "GAVE " + crowd->name(who) + " THE " + kErrandItems[item][0];
@@ -7893,6 +7902,7 @@ int main(int argc, char **argv) {
           if (lendT >= kLendTime || (!on && !moved && lendT >= 0.6f * kLendTime)) {  // done (or near enough when they call it a day)
             std::string r;
             const int it = village.lendDone(villageCtx(), lendWho, r);
+            village.repAdd(kRepWork, 4.f, crowd->groupOf(lendWho));
             std::string m = std::string("YOU HELPED ") + crowd->name(lendWho) + (it >= 0 ? std::string(" - GOT A ") + kErrandItems[it][0] : std::string());
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
             say(m, 4.f);
@@ -9537,8 +9547,8 @@ int main(int argc, char **argv) {
           {
             int x = wx + 7 * u;
             x += L.bold(x, wy + 4 * u, u + 1, "Villager book", kGold) + 10 * u;
-            const char *tabs[2] = {"Villagers", "Life goals"};
-            for (int t = 0; t < 2; ++t) {
+            const char *tabs[3] = {"Villagers", "Life goals", "Reputation"};
+            for (int t = 0; t < 3; ++t) {
               const int tw2 = UiList::textWidth(tabs[t], u, 1) + 8 * u;
               if (t == bookPage) L.round(x, wy + 3 * u, tw2, 10 * u, 5 * u, 0x4f8ff0, 0x2f63c0, 235, std::max(1, u / 2), 0x9fc4ff, 200);
               else L.round(x, wy + 3 * u, tw2, 10 * u, 5 * u, 0x2a3242, 0x222836, 200);
@@ -9550,7 +9560,8 @@ int main(int argc, char **argv) {
           {  // the keys
             using Hint = std::pair<const char *, std::string>;
             static const char *kSortName[] = {"By friendship", "Who needs you", "Not seen lately", "By name"};
-            const std::vector<Hint> hs = bookPage == 1 ? std::vector<Hint>{{"W S", "Choose"}, {"E", "Pursue"}, {"A", "Villagers"}, {"J", "Close"}}
+            const std::vector<Hint> hs = bookPage == 2 ? std::vector<Hint>{{"A", "Life goals"}, {"J", "Close"}}
+                                       : bookPage == 1 ? std::vector<Hint>{{"W S", "Choose"}, {"E", "Pursue"}, {"A", "Villagers"}, {"D", "Reputation"}, {"J", "Close"}}
                                                         : std::vector<Hint>{{"W S", "Choose"}, {"E", "Follow"}, {"Q", std::string("Sort: ") + kSortName[bookSort & 3]}, {"D", "Life goals"}, {"J", "Close"}};
             const int fy = wy + wh - footH + 3 * u;
             L.rule(wx + 4 * u, wy + wh - footH, ww - 8 * u);
@@ -9609,7 +9620,42 @@ int main(int argc, char **argv) {
             }
           };
 
-          if (bookPage == 1) {  // ---- life goals
+          if (bookPage == 2) {  // ---- reputation: what each village says of you, and what you did lately
+            int y = bodyY;
+            L.bold(listX, y, u, "WHAT THEY SAY OF YOU", kCyan); y += 11 * u;
+            for (int g = 0; g < crowd->groups() && y + 3 * lineH < bodyY + bodyH; ++g) {
+              const std::string gn = titleCase(crowd->group(g).name);
+              if (gn.empty()) continue;
+              L.bold(listX, y, u, gn.c_str(), kGold); y += lineH + u;
+              std::vector<std::pair<float, int>> ks;
+              for (int k = 0; k < kRepKinds; ++k) if (village.repLevel(g, k) >= 1) ks.push_back({village.forceRep == k ? 100.f : village.rep[size_t(g)][size_t(k)], k});
+              std::sort(ks.begin(), ks.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+              if (ks.empty()) { L.text(listX + 4 * u, y, u, "Hardly anyone knows you here yet", kDim); y += lineH; }
+              for (const auto &kv : ks) {
+                const int lv = village.repLevel(g, kv.second);
+                const bool bad = kv.second == kRepTrouble || kv.second == kRepHeart;
+                std::string t = nice(village.repWord(kv.second, lv, vc.youWoman));
+                if (lv == 3) t += " - famous for it";
+                for (const std::string &l : wrapPx(t, listW - 4 * u, u)) { L.text(listX + 4 * u, y, u, l.c_str(), bad ? kBad : lv >= 2 ? kGood : kText); y += lineH; }
+              }
+              y += 3 * u;
+            }
+            int py = bodyY;
+            L.bold(paneX, py, u, "LATELY", kCyan); py += 11 * u;
+            if (village.deeds.empty()) { L.text(paneX, py, u, "Nothing much talked about yet", kDim); py += lineH; }
+            for (int k = int(village.deeds.size()) - 1; k >= 0 && py + lineH < bodyY + bodyH - 10 * lineH; --k) {
+              const Deed &dd = village.deeds[size_t(k)];
+              const std::string where = dd.group >= 0 && dd.group < crowd->groups() ? titleCase(crowd->group(dd.group).name) : std::string();
+              const std::string t = "Day " + std::to_string(dd.day + 1) + " - " + village.deedTitle(vc, k) + (where.empty() ? "" : " (" + where + ")");
+              const bool bad = dd.kind == kDeedHeart || dd.kind == kDeedPrank;
+              for (const std::string &l : wrapPx(t, paneW, u)) { L.text(paneX, py, u, l.c_str(), bad ? kBad : kText); py += lineH; }
+            }
+            py += 6 * u;
+            for (const std::string &l : wrapPx("What you do gets talked about: helping, gifts and lending a hand make you kind or a hard worker; flirting, "
+                                               "breaking hearts, pranks and rows make a name of another sort; spells, hunting and driving off wolves too. "
+                                               "Word reaches the other villages in a few days, and fades in time. Strangers meet you with it, and it sways "
+                                               "first impressions and who'll walk out with you.", paneW, u)) { L.text(paneX, py, u, l.c_str(), kMuted); py += lineH; }
+          } else if (bookPage == 1) {  // ---- life goals
             const int n = kGoalKinds;
             const int first = std::clamp(goalSel - bodyH / rh / 2, 0, std::max(0, n - bodyH / rh));
             for (int gl = first, y = bodyY; gl < n && y + rh <= bodyY + bodyH; ++gl, y += rh) {
