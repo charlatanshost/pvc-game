@@ -1058,6 +1058,24 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **VRM avatars (2026-12-26).** Host-side; no render cost (the market with VRoid, Knight and robot villagers:
+  12.10 ms against 12.18 with MakeHuman ones).
+  - **Bones: 625 to 113.** VRoid's three skins list the same 155 joints, and every node got a bone of its own
+    (160): 625, over the poser's 256 a body. Joints with the same node and inverse bind are now kept once, only
+    the bones the mesh uses go to the GPU (a node's own only for rigid parts), and the hands get theirs after.
+  - **Retargeting by role, in the world.** Matching by bone name fails across rigs (KayKit's `upperarm.l`,
+    VRoid's `J_Bip_L_UpperArm`), and a bone's local turn means nothing on another rig, whose bone axes differ
+    (VRoid's are all identity, KayKit's aren't). Each bone's world turn from its rest is carried over instead,
+    the clips sampled at 30 a second; the Knight's clips put onto itself this way come back exact (0.0000).
+    Only the hips' movement is carried over: KayKit also moves its leg bones a little (2-4 cm), which on
+    another body would bend its proportions.
+  - **The Knight holds its arms out** (its body is wide), so a slim avatar borrowing its clips did too: the upper
+    arms are turned down 35 degrees towards hanging (never past).
+  - **Sparse shape keys.** Seed-san's (VRM 1.0) morph targets are sparse accessors, which
+    `cgltf_accessor_read_float` doesn't read: it left the stack's last values, so every expression moved the face
+    by the same unit vector (its head flew off with any expression). `cgltf_accessor_unpack_floats` applies them.
+  - A build that seemed not to take the fix showed the old flying head once more; re-rendered after a clean
+    build it was gone. Check the binary's time against the sources' when a fix seems not to work.
 - **glTF stage 3: faces, the Body row, paints (2026-12-26).** Host-side; no render cost.
   - Shape keys reuse the MakeHuman face path: each key named for an expression is stored as one of the
     18 face units' vertex moves (`faceVerts`/`faceD`), so the GPU blends them with the weights the

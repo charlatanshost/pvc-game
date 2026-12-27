@@ -483,7 +483,8 @@ or with an AI model driving Blender), or a free one from the web. Put the `.glb`
 folder (it isn't in git, so models you may not share stay yours) and pick it in Settings, Interface,
 **Your body**. (It draws with the MakeHuman bodies, so it needs their data, `tools/get_makehuman.sh`, and the
 path tracer `play.sh` runs.) Two CC0 test characters come with the game in `assets/characters/`: the KayKit Knight
-(Kay Lousberg) and the Quaternius robot (`RobotExpressive`).
+(Kay Lousberg) and the Quaternius robot (`RobotExpressive`). `.vrm` avatars work too (see "VRM avatars" below);
+`tools/get_vrm_samples.sh` fetches two CC0 VRoid ones (Vita and Sendagaya Shino) into `assets/characters/vroid/`.
 
 What the model needs:
 - **A skeleton and skin** (JOINTS_0 and WEIGHTS_0, up to 4 bones a vertex), or meshes parented to
@@ -546,6 +547,24 @@ the ARKit names (`mouthSmileLeft`, `eyeBlinkLeft`, `jawOpen`, `browDownLeft`, ..
 most face rigs export them), or the common short ones (`Smile`, `Happy`, `Frown`, `Sad`, `Angry`, `Surprised`,
 `Blink`, `A`/`Aa` for the open mouth; VRoid's `Fcl_` and VRChat's `vrc.v_` prefixes are skipped). The terminal
 and Settings list the ones found (the robot: Angry, Surprised, Sad).
+
+**VRM avatars** (`.vrm`: VRoid Studio's, VRoid Hub's, Booth's, VRM 0.x and 1.0) load like any glTF, plus what VRM adds:
+- **Its humanoid bones** (hips, spine, upper arm, ... as the file names them), so the game knows its arms and legs.
+- **No clips of its own needed.** A humanoid with none (VRM avatars come without) moves with the Knight's 76 clips,
+  carried over by role: each bone turns in the world as the Knight's turns from its rest pose, and the hips move as
+  the Knight's do, scaled to its height. So it walks, runs, sits, jumps, cheers, chops and punches at once. The
+  Knight holds its arms out (a stocky body), so they're brought down 35 degrees (`armsdown DEGREES` in its side file
+  to change). Its own clips, or `anims` files, are used instead when it has them.
+- **Its expressions as the face:** joy/happy smiles, sorrow/sad frowns, angry, surprised, the A mouth (talking) and
+  the blinks (one eye each when it has them), with their weights. Fun, relaxed and the other vowels aren't used yet.
+- **It faces the right way** (VRM 0.x faces -Z, 1.0 +Z), its hands are its humanoid's (not a prop's), and its
+  title and licence are shown in the terminal and Settings.
+- Not yet: spring bones (hair and skirts swaying), the MToon toon shading (it's drawn with its base colors and
+  textures, path traced), look-at.
+
+**Retargeting by role** works for other humanoids too: `anims` files whose bone names don't match the model (a
+Mixamo download on a VRoid avatar, the Knight's clips on a Rigify rig) are matched by role instead, the roles guessed
+from the names (`mixamorig:LeftUpLeg`, `upperleg.l`, `J_Bip_L_UpperLeg`, `DEF-thigh.L` are all the left upper leg).
 
 **While playing:** the game loads a model again when its `.glb` or side file changes (save from Blender, see
 it a second later), and says if one won't load. Settings, Interface, Your body shows how many of the 15

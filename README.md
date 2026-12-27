@@ -302,6 +302,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/204_gltf_paints.png"><img src="screenshots/thumbs/204_gltf_paints.jpg" alt="The robot recoloured yellow, blue and white on the character screen"></a><br>Recolouring a glTF character</td>
+<td><a href="screenshots/life_sim/205_vrm_avatars.png"><img src="screenshots/thumbs/205_vrm_avatars.jpg" alt="Two VRoid avatars smiling, walking, cheering and running"></a><br>VRM avatars</td>
 </tr>
 </table>
 

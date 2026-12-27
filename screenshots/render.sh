@@ -272,6 +272,26 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/202_gltf_characters.png" && echo "wrote $OUT/202_gltf_characters.png"
 fi
 
+# 205_vrm_avatars: CC0 VRoid avatars (tools/get_vrm_samples.sh) as your body: Vita smiling, Shino walking and
+# laughing, Vita cheering, Shino running (the Knight's clips, carried over by role), side by side
+if [ -z "$FILTER" ] || [[ 205_vrm_avatars == *"$FILTER"* ]]; then
+  i=0
+  for c in "Vita.vrm Idle:0 1 0.3" "Sendagaya_Shino.vrm Walking_A:0.4 2 0.6" "Vita.vrm Cheer:0.9 1 -0.3" "Sendagaya_Shino.vrm Running_A:0.25 1 -0.5"; do
+    read -r m clip ex sp <<<"$c"; rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/v$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_CHAR_SEED=5 PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/vroid/$m PVC_CHARCLIP=$clip \
+        PVC_EXPR=$ex,0,0 PVC_SPIN=$sp timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 205_vrm_avatars (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 800))
+for i in range(4):
+    W.paste(Image.open(sys.argv[1] + '/v%d.ppm' % i).crop((1000, 90, 1540, 990)).resize((480, 800), Image.LANCZOS), (i * 480, 0))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/205_vrm_avatars.png" && echo "wrote $OUT/205_vrm_avatars.png"
+fi
+
 # 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
 if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
   env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \

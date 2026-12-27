@@ -5,6 +5,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #include <cstdio>
+#include <cstring>
 #include <unistd.h>
 #include <climits>
 
@@ -165,7 +166,7 @@ int main(int argc, char **argv) {
         MaterialSet ms; GltfChar k, r;
         loadGltfChar(d + "/K.glb", ms, 1.75f, k); loadGltfChar(d + "/R.glb", ms, 1.75f, r);
         CHECK(k.clips.size() == 152, "the Knight with its own clips again: %zu clips", k.clips.size());
-        CHECK(r.clips.size() == 14, "the robot given the Knight's clips (only Hips and Head alike): %zu clips", r.clips.size());
+        CHECK(r.clips.size() == 14 + 76, "the robot given the Knight's clips (another humanoid: by role): %zu clips", r.clips.size());
         if (k.clips.size() == 152) {
           float worst = 0.f;
           for (const char *name : {"Walking_A", "Idle", "Cheer", "Sit_Chair_Idle"}) {
@@ -258,6 +259,101 @@ int main(int argc, char **argv) {
     CHECK(c.tris[0].mat == r.mesh.tris[0].mat, "as made: unchanged");
     if (verbose) printf("the robot's paints: %s\n", pn.c_str());
   }
+  {  // by role: the Knight's clips put onto itself through the humanoid path (world turns), its bones where they were
+    MaterialSet ms; GltfChar k;
+    loadGltfChar("assets/characters/Knight.glb", ms, 1.75f, k);
+    CHECK(gltfIsHumanoid(k.roles) && k.roles.size() >= 16, "the Knight's roles: %zu", k.roles.size());
+    const std::vector<GltfChar::Node> an = k.nodes; std::vector<GltfChar::Clip> cl;
+    for (const char *n : {"Walking_A", "Sit_Chair_Idle"}) cl.push_back(k.clips[size_t(k.findClip(n))]);
+    const size_t c0 = k.clips.size();
+    CHECK(gltfAddHumanoidClips(k, an, cl, k.roles, 0.f, "x", false) == 2, "two clips by role");
+    float worst = 0.f;
+    for (int c = 0; c < 2; ++c)
+      for (float t : {0.f, 0.37f, 0.8f}) {
+        std::vector<GTrs> A = k.restLocal(), B = k.restLocal();
+        k.sample(k.findClip(cl[size_t(c)].name), t, A); k.sample(int(c0) + c, t, B);
+        const std::vector<GAff> WA = k.worlds(A), WB = k.worlds(B);
+        for (auto &[role, n] : k.roles) {  // (turns, and the hips' place: other bones' movement isn't carried over, as proportions differ)
+          const GAff &a = WA[size_t(n)], &b = WB[size_t(n)];
+          float d = std::fmax(len(a.r0 - b.r0), std::fmax(len(a.r1 - b.r1), len(a.r2 - b.r2))) / std::fmax(len(a.r0), 1e-6f);
+          if (role == "hips") d = std::fmax(d, len(a.t - b.t));
+          if (verbose && d > 0.005f) printf("  %s %d %.2f: %.4f\n", role.c_str(), c, t, d);
+          worst = std::fmax(worst, d);
+        }
+      }
+    CHECK(worst < 0.01f, "by role onto itself: turns %.4f off", worst);
+    if (verbose) printf("by role onto itself: %.4f off\n", worst);
+  }
+  {  // VRM: the extension read (0.x and 1.0): its version, facing, title, bones by role, expressions as face units by weight
+    static const float buf[18] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};  // (a triangle; its shape key moves it +x)
+    static const char *b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const unsigned char *u = (const unsigned char *)buf; std::string enc;
+    for (size_t i = 0; i < sizeof buf; i += 3) {
+      const uint32_t v = uint32_t(u[i]) << 16 | uint32_t(i + 1 < sizeof buf ? u[i + 1] : 0) << 8 | uint32_t(i + 2 < sizeof buf ? u[i + 2] : 0);
+      enc += b64[v >> 18]; enc += b64[(v >> 12) & 63]; enc += i + 1 < sizeof buf ? b64[(v >> 6) & 63] : '='; enc += i + 2 < sizeof buf ? b64[v & 63] : '=';
+    }
+    auto vrmFile = [&](const char *ext, GltfChar &g, MaterialSet &ms) {
+      char path[] = "/tmp/gltfchar_vrmXXXXXX.gltf"; const int fd = mkstemps(path, 5);
+      if (fd < 0) return false;
+      FILE *f = fdopen(fd, "w");
+      fprintf(f, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"Root\",\"mesh\":0}],"
+                 "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{\"POSITION\":1}]}]}],"
+                 "\"buffers\":[{\"byteLength\":72,\"uri\":\"data:application/octet-stream;base64,%s\"}],"
+                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36}],"
+                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]},"
+                 "{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[1,0,0],\"max\":[1,0,0]}],"
+                 "\"extensionsUsed\":[\"%s\"],\"extensions\":{%s}}", enc.c_str(), strstr(ext, "VRMC") ? "VRMC_vrm" : "VRM", ext);
+      fclose(f);
+      const bool ok = loadGltfChar(path, ms, 1.f, g);
+      unlink(path);
+      return ok;
+    };
+    auto unitMove = [](const GltfChar &g, int unit) {
+      float m = 0.f; const size_t n = g.mesh.faceVerts.size();
+      for (size_t v = 0; v < n && size_t(unit + 1) * n <= g.mesh.faceD.size(); ++v) m = std::fmax(m, len(g.mesh.faceD[size_t(unit) * n + v]));
+      return m;
+    };
+    {
+      MaterialSet ms; GltfChar g;
+      const bool ok = vrmFile("\"VRM\":{\"specVersion\":\"0.0\",\"meta\":{\"title\":\"Tri \\\"T\\\"\",\"licenseName\":\"CC0\"},"
+                              "\"humanoid\":{\"humanBones\":[{\"bone\":\"hips\",\"node\":0}]},"
+                              "\"blendShapeMaster\":{\"blendShapeGroups\":[{\"presetName\":\"joy\",\"binds\":[{\"mesh\":0,\"index\":0,\"weight\":50}]},"
+                              "{\"presetName\":\"blink\",\"binds\":[{\"mesh\":0,\"index\":0,\"weight\":100}]},{\"presetName\":\"fun\",\"binds\":[]}]}}", g, ms);
+      CHECK(ok && g.vrm == 0 && std::fabs(g.turn - 3.14159265f) < 1e-5f && g.vrmTitle == "Tri \"T\"" && g.vrmLicense == "CC0", "VRM 0.x: %d %d turn %.2f title %s",
+            ok, g.vrm, g.turn, g.vrmTitle.c_str());
+      CHECK(g.roles.size() == 1 && g.roles.count("hips") && g.roles["hips"] == 0, "VRM 0.x bones: %zu", g.roles.size());
+      const float joy = unitMove(g, 0), blink = unitMove(g, 16);
+      CHECK(g.mesh.faceVerts.size() == 3 && joy > 0.f && std::fabs(blink - 2.f * joy) < 1e-4f * blink, "VRM 0.x faces: %zu vertices, joy %.4f blink %.4f",
+            g.mesh.faceVerts.size(), joy, blink);
+    }
+    {
+      MaterialSet ms; GltfChar g;
+      const bool ok = vrmFile("\"VRMC_vrm\":{\"specVersion\":\"1.0\",\"meta\":{\"name\":\"One\"},\"humanoid\":{\"humanBones\":{\"hips\":{\"node\":0}}},"
+                              "\"expressions\":{\"preset\":{\"happy\":{\"morphTargetBinds\":[{\"node\":0,\"index\":0,\"weight\":1.0}]},"
+                              "\"blinkLeft\":{\"morphTargetBinds\":[{\"node\":0,\"index\":0,\"weight\":1.0}]},\"blink\":{\"morphTargetBinds\":[{\"node\":0,\"index\":0,\"weight\":1.0}]}}}}", g, ms);
+      CHECK(ok && g.vrm == 1 && g.turn == 0.f && g.vrmTitle == "One" && g.roles.count("hips"), "VRM 1.0: %d %d turn %.2f title %s", ok, g.vrm, g.turn, g.vrmTitle.c_str());
+      CHECK(unitMove(g, 0) > 0.f && unitMove(g, 16) > 0.f && unitMove(g, 17) == 0.f, "VRM 1.0 faces: happy %.4f, blink (one-eyed only) %.4f %.4f", unitMove(g, 0), unitMove(g, 16), unitMove(g, 17));
+    }
+    {  // the JSON reader: nesting, escapes, numbers
+      const GJson j = GJson::parse("{\"a\":[1,2.5,-3e2],\"b\":{\"c\":\"x\\\\y\\\"z\"},\"t\":true,\"n\":null}");
+      CHECK(j["a"].size() == 3 && j["a"][1].f() == 2.5f && j["a"][2].f() == -300.f && j["b"]["c"].str == "x\\y\"z" && j["t"].type == GJson::kBool && !j["n"].has() && !j["zz"].has(),
+            "the JSON reader");
+    }
+  }
+  if (FILE *t = fopen("assets/characters/vroid/Vita.vrm", "rb")) {  // a real VRM (tools/get_vrm_samples.sh; skipped without it)
+    fclose(t);
+    MaterialSet ms; GltfChar g;
+    const bool ok = loadGltfChar("assets/characters/vroid/Vita.vrm", ms, 1.6f, g);
+    CHECK(ok && g.vrm == 0 && g.vrmLicense == "CC0" && gltfIsHumanoid(g.roles), "Vita: %s, VRM %d, licence %s", g.error.c_str(), g.vrm, g.vrmLicense.c_str());
+    CHECK(g.borrowed == 76 && g.clipOf[kGIdle] >= 0 && g.clipOf[kGWalk] >= 0 && g.clipOf[kGSit] >= 0, "Vita's clips: %d borrowed", g.borrowed);
+    CHECK(g.bones() <= 256, "Vita's bones: %zu (three skins, the same joints: once each)", g.bones());
+    CHECK(g.morphs.size() == 7 && g.mesh.faceVerts.size() > 1000, "Vita's face: %zu expressions, %zu vertices", g.morphs.size(), g.mesh.faceVerts.size());
+    CHECK(g.hand[0] >= 0 && g.nodes[size_t(g.hand[0])].name == "J_Bip_R_Hand" && g.hand[1] >= 0 && g.nodes[size_t(g.hand[1])].name == "J_Bip_L_Hand",
+          "Vita's hands: %s %s", g.hand[0] >= 0 ? g.nodes[size_t(g.hand[0])].name.c_str() : "-", g.hand[1] >= 0 ? g.nodes[size_t(g.hand[1])].name.c_str() : "-");
+    CHECK(std::fabs(g.mesh.hi.y - g.mesh.lo.y) > 1.5f && std::fabs(g.rhi.y - g.rlo.y) * g.scale > 1.59f && std::fabs(g.rhi.y - g.rlo.y) * g.scale < 1.61f, "Vita's height %.3f",
+          (g.rhi.y - g.rlo.y) * g.scale);
+    if (verbose) printf("Vita: %zu triangles, %zu bones; %s\n", g.mesh.tris.size(), g.bones(), g.report().c_str());
+  } else printf("(no VRM samples: tools/get_vrm_samples.sh fetches them)\n");
   {  // a file that isn't there
     MaterialSet ms; GltfChar g;
     CHECK(!loadGltfChar("assets/characters/none.glb", ms, 1.75f, g) && !g.error.empty(), "a missing file loaded");

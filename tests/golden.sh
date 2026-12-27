@@ -240,6 +240,8 @@ VIEWS=(
   # (stage 3) the character screen: the body row, the robot's paints recoloured; its face surprised on the HEAD tab (no close-up for a model)
   "gltf_paints|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_SETTINGS=tests/golden/robot_settings.txt PVC_CHARSET=tint2:0.75:0.12:0.10,tint3:0.15:0.35:0.75"
   "gltf_face|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=1 PVC_CHAR=assets/characters/RobotExpressive.glb PVC_EXPR=5,0,0"
+  # VRM: a CC0 VRoid avatar (tools/get_vrm_samples.sh) as your body, walking with the Knight's clips by role, smiling (its expressions)
+  "gltf_vrm|PVC_HUMAN=1 PVC_CUSTOMIZE=1 PVC_CUSTOMIZE_TAB=0 PVC_CHAR=assets/characters/vroid/Vita.vrm PVC_CHARCLIP=Walking_A:0.4 PVC_SPIN=0.5 PVC_EXPR=1,0,0"
   "gltf_villagers|PVC_HUMAN=1 PVC_GAME=0 PVC_MARKET=1 PVC_DAY=12 PVC_TIME=10.5 PVC_CAM=-24,5.8,21,35,-10 PVC_DUMP_FRAMES=200 PVC_NPC_CHARS=3"
   "menu_life|GOLDEN_SAVE=tests/golden/options_life_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_INGAME=1 PVC_SETTAB=4 PVC_SETROW=0"
   "menu_resolution|GOLDEN_SAVE=tests/golden/magic_pieces_save.txt PVC_SAVES=tests/golden/menu_saves PVC_NOW=1766520000 PVC_MENU=settings PVC_SETROW=1"

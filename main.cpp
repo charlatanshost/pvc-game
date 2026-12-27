@@ -207,14 +207,14 @@ static int gearOf(const CharacterParams &c) {
 // your own (characters/, not in git), by path, sorted
 static std::vector<std::string> characterFiles() {
   std::vector<std::string> out;
-  for (const char *dir : {"assets/characters", "characters"}) {
+  for (const char *dir : {"assets/characters", "assets/characters/vroid", "characters"}) {
     std::vector<std::string> here;
     if (DIR *d = opendir(dir)) {
       while (dirent *e = readdir(d)) {
         const std::string n = e->d_name; const size_t dot = n.find_last_of('.');
         if (n[0] == '.' || dot == std::string::npos) continue;
         std::string ext = n.substr(dot); for (char &c : ext) c = char(std::tolower((unsigned char)c));
-        if (ext == ".glb" || ext == ".gltf") here.push_back(std::string(dir) + "/" + n);
+        if (ext == ".glb" || ext == ".gltf" || ext == ".vrm") here.push_back(std::string(dir) + "/" + n);
       }
       closedir(d);
     }

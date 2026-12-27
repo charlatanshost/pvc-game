@@ -34,3 +34,6 @@
 
 # your own model files (not shared)
 /my models/
+
+# CC0 VRM sample avatars: fetched locally (tools/get_vrm_samples.sh)
+/assets/characters/vroid/
