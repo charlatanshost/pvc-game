@@ -417,6 +417,26 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/211_lab_help.png" && echo "wrote $OUT/211_lab_help.png"
 fi
 
+# 212_shape_baby: cloning, stage 7: the lab's baby care with SHAPE THE BABY...; its page, chosen: takes after you, violet eyes,
+# rose pink hair, a leaning to curious (two panels, side by side)
+if [ -z "$FILTER" ] || [[ 212_shape_baby == *"$FILTER"* ]]; then
+  i=0
+  for c in "tests/golden/carry_save.txt PVC_AUTOTALK=1,PVC_AUTOSOCIAL=64,PVC_LABKEYS=3 130" "tests/golden/carry_save.txt PVC_AUTOTALK=1,PVC_AUTOSOCIAL=64,PVC_LABKEYS=7122222223333333333444 130"; do
+    read -r sv extra fr <<<"$c"; cp "$sv" "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_DUMP_FRAMES=$fr PVC_DUMP="$TMP/s$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NOINTRO=1 \
+        PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_AUTOTALK_N=1 PVC_ATWORK=1 PVC_CHAR_SEED=1 ${extra//,/ } \
+        timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 212_shape_baby (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 540))
+for i in range(2):
+    W.paste(Image.open(sys.argv[1] + '/s%d.ppm' % i).resize((960, 540), Image.LANCZOS), (i * 960, 0))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/212_shape_baby.png" && echo "wrote $OUT/212_shape_baby.png"
+fi
+
 # 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
 if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
   env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \

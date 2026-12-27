@@ -221,7 +221,7 @@ More character detail comes later.
        for a baby of yours: how many (twins to four), boys or girls, pace (3, 6 or 9 days), comfort (eased: no
        sickness, cravings or slow steps), how much the belly shows; twins named one after another. Stage 2 done
        (2026-12-27): help having a baby (a same-sex couple, a woman alone, you with anyone; who carries: you, your partner or a
-       surrogate or the lab's tank, its shape in the middle tank; moving a carried baby to another carrier). Stage 3: shaping the baby (which parent they take
+       surrogate or the lab's tank, its shape in the middle tank; moving a carried baby to another carrier). Stage 3 done (2026-12-27): shaping the baby (which parent they take
        after, eye and hair colour, a leaning in their nature; some villagers uneasy about it).
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic

@@ -4760,7 +4760,7 @@ int main() {
       printf("  %s\n", v.labCareSet(cc, 3, 2).c_str());
       CHECK(v.expecting.size() == 1 && v.expecting[0].a == 1 && v.expecting[0].b == kYou && v.expecting[0].bearer == 2 && v.carrierOf(cc, v.expecting[0]) == 2 && v.bag[kItemHerbs] == 8);
       CHECK(!v.labToast.empty() && v.labToast.find("IDA IS CARRYING") != npos && v.labToast.find("FRIEND") == npos);
-      CHECK(v.expectOf(cc, 2) == 0 && v.labCareRows(cc) == 6 && v.labCareRow(cc, 5).find("IDA") != npos);
+      CHECK(v.expectOf(cc, 2) == 0 && v.labCareRows(cc) == 7 && v.labCareRow(cc, 5).find("IDA") != npos);
       { TalkSpecial t; CHECK(v.pregLine(cc, 2, t) && t.written.find("Bram") != npos); printf("  Ida: %s\n", t.written.c_str()); }
       printf("  %s\n", v.labCareSet(cc, 3, 5).c_str()); CHECK(v.expecting[0].bearer == -1 && v.expectOf(cc, 2) == -1);  // (moved to the tank)
       CHECK(v.carryShow(cc, 2) == 0.f);
@@ -4791,6 +4791,34 @@ int main() {
       CHECK(v.carrierOf(cc, v.expecting[0]) == 2);
       v.passOn(cc, 2, 80); CHECK(v.expecting.size() == 1 && v.expecting[0].bearer == -1);
     }
+  }
+  {  // shaping the baby: the second page of the care choices; born as chosen; folk's views; not for a clone; saved
+    const auto npos = std::string::npos;
+    VillageCtx cc = c; cc.day = 10; cc.hour = 12.f; cc.traits = {int(kTraitGrumpy), int(kTraitCurious), int(kTraitCheerful), int(kTraitCheerful)};
+    cc.group.assign(4, 0); cc.ages.assign(4, 30.f); cc.women = {1, 0, 1, 0};
+    Village v; v.resize(4); for (auto &m : v.mem) { m.talks = 3; m.friendship = 50; } v.labJoin = 0; v.labNpc[0] = 3; v.sweet = 2; v.sweetStage = kMarried;
+    Expecting e; e.a = 2; e.b = kYou; e.told = 10; e.due = 16; v.expecting.push_back(e);
+    CHECK(v.labCareRows(cc) == 7 && v.labCareRow(cc, 6) == "SHAPE THE BABY...");
+    printf("  %s\n", v.labCareSet(cc, 3, 6).c_str()); CHECK(v.labPage == 1 && v.labCareRows(cc) == 4 && v.labCareRow(cc, 0) == "TAKES AFTER: BOTH OF YOU");
+    v.labCareSet(cc, 3, 0); CHECK(v.labCareRow(cc, 0) == "TAKES AFTER: YOU");
+    v.labCareSet(cc, 3, 0); CHECK(v.labCareRow(cc, 0) == "TAKES AFTER: IDA");
+    for (int q = 0; q < 7; ++q) v.labCareSet(cc, 3, 1);
+    CHECK(v.expecting[0].eyes == 6 && v.labCareRow(cc, 1) == "EYES: VIOLET");
+    v.labCareSet(cc, 3, 1); CHECK(v.expecting[0].eyes == -1);  // (round again to as nature)
+    printf("  %s\n", v.labCareSet(cc, 3, 2).c_str()); CHECK(v.expecting[0].hair == 0);
+    v.labCareSet(cc, 3, 3); v.labCareSet(cc, 3, 3); CHECK(v.expecting[0].lean == 1 && v.labCareRow(cc, 3).find("WARM") != npos);
+    v.labPage = 0; CHECK(v.labCareRow(cc, 6).find("CHOSEN") != npos);
+    {  // folk's views: the grumpy uneasy (and cooler), the curious keen
+      TalkSpecial t; const int f0 = v.mem[0].friendship;
+      CHECK(v.kidGossip(cc, 0, t) && v.mem[0].friendship < f0); printf("  Rosa (grumpy): %s\n", t.written.c_str());
+      CHECK(v.kidGossip(cc, 1, t) && t.written.find("How does it work") != npos); printf("  Bram (curious): %s\n", t.written.c_str());
+    }
+    VillageCtx dc = cc; dc.day = 16; v.kidsNewDay(dc);
+    CHECK(v.children.size() == 1 && v.children[0].after == 2 && v.children[0].hair == 0 && v.children[0].eyes == -1 && v.children[0].lean == kTraitWarm);
+    CHECK(childNature(v.children[0], kTraitGrumpy, kTraitGrumpy) == kTraitWarm);
+    // a clone: no shaping
+    Village w; w.resize(4); w.labJoin = 0; w.labNpc[0] = 3; Expecting ce; ce.a = 2; ce.b = kYou; ce.told = 10; ce.due = 16; ce.cloneOf = 1; w.expecting.push_back(ce);
+    CHECK(w.labCareRows(cc) == 6);
   }
   {  // open play: unlimited supplies (the bag topped up, room for plenty) and everything known
     Village o; o.resize(4);

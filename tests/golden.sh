@@ -207,6 +207,7 @@ VIEWS=(
   "lab_begin|GOLDEN_SAVE=tests/golden/clone_save.txt PVC_NOINTRO=1 NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_ATWORK=1 PVC_AUTOSOCIAL=64 PVC_LABKEYS=3 PVC_DUMP_FRAMES=130"
   "lab_tank|GOLDEN_SAVE=tests/golden/labtank_save.txt PVC_NOINTRO=1"
   "lab_tankborn|GOLDEN_SAVE=tests/golden/labtank_save.txt PVC_NOINTRO=1 PVC_DAY=2 PVC_DUMP_FRAMES=40"
+  "lab_shape|GOLDEN_SAVE=tests/golden/carry_save.txt PVC_NOINTRO=1 NOPAUSE=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_ATWORK=1 PVC_AUTOSOCIAL=64 PVC_LABKEYS=7122222223333333333444 PVC_DUMP_FRAMES=130"
   "spell_swap|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_DUMP_FRAMES=60"
   "spell_call|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=11 PVC_DUMP_FRAMES=60"
   "spell_aim|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_AUTOAIM=0 PVC_DUMP_FRAMES=60"

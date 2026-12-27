@@ -1066,6 +1066,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **Shaping the baby, stage 3 (2026-12-27).** Host-side; colours and the nature only change the
+  child's grown look and trait, set once at birth. Lessons:
+  - A child's age counts one season (7 days) as a year (`childAgeAt`), so a fixture child born 170
+    days back was 24 and had left home. Born 42 days back is six.
+  - `PVC_LIST_KIDS` now prints each child's grown hair and eye colours, so a choice can be checked
+    without finding the child on screen (children wander; `PVC_TALKTO=-1` talks to them wherever they are).
+  - The nine-key panel had no room for four more rows, so shaping is a second page (`labPage`), with E
+    going back a page before closing.
 - **The lab's help having a baby, stage 2 (2026-12-27).** Host-side; the baby in the tank reuses the clone's
   shape (`cloneTank`), so no kernel change. Lessons:
   - Who carries had been worked out from the parents' sexes every time. A surrogate or the tank needed it

@@ -213,9 +213,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   // name, girl, looks seed, parents (-2 you), village, house, the day born. Babies on the way.
   fprintf(f, "kids %d %d\n", v.kidsBegun, v.familyNo);
   for (const Child &k : v.children)
-    if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born,
-                           k.skill[0], k.skill[1], k.skill[2], k.skill[3], k.firsts, k.care, k.crush, k.crushState, k.crushDay);
-  for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", e.a, e.b, e.told, e.due, e.care, e.crave, e.craveDay, e.restDay, e.checkup, e.woman, e.cloneOf, e.cloneSecret, e.n, e.sexPick, e.pace, e.eased, e.show, e.bearer);  // (carried: care, today's craving, rest, a check-up, the sex once told, a clone; the lab's choices)
+    if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born,
+                           k.skill[0], k.skill[1], k.skill[2], k.skill[3], k.firsts, k.care, k.crush, k.crushState, k.crushDay, k.after, k.eyes, k.hair, k.lean);
+  for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", e.a, e.b, e.told, e.due, e.care, e.crave, e.craveDay, e.restDay, e.checkup, e.woman, e.cloneOf, e.cloneSecret, e.n, e.sexPick, e.pace, e.eased, e.show, e.bearer, e.after, e.eyes, e.hair, e.lean);  // (carried: care, today's craving, rest, a check-up, the sex once told, a clone; the lab's choices)
   for (const Adopting &a : v.adopting) fprintf(f, "adopt %d %d %d\n", a.a, a.due, a.age);
   // newcomers (name, surname, woman, looks seed, age on arrival, village, house, the day, partner: index among them) and
   // grown children who moved into a house of their own (villager, house, day); what each villager has said of them
@@ -542,7 +542,8 @@ inline bool readSave(SaveData &d, const std::string &path) {
       int n = 0;
       if (sscanf(v, "%31s %d %u %d %d %d %d %d%n", nm, &k.woman, &k.seed, &k.pa, &k.pb, &k.group, &k.house, &k.born, &n) == 8 && nm[0]) {
         k.name = nm;
-        sscanf(v + n, "%d %d %d %d %d %d %d %d %d", &k.skill[0], &k.skill[1], &k.skill[2], &k.skill[3], &k.firsts, &k.care, &k.crush, &k.crushState, &k.crushDay);  // (yours: taught, milestones, care, a crush; older saves: none)
+        sscanf(v + n, "%d %d %d %d %d %d %d %d %d %d %d %d %d", &k.skill[0], &k.skill[1], &k.skill[2], &k.skill[3], &k.firsts, &k.care, &k.crush, &k.crushState, &k.crushDay, &k.after, &k.eyes, &k.hair, &k.lean);
+        k.after = std::clamp(k.after, 0, 2); k.eyes = std::clamp(k.eyes, -1, kShapeEyeN - 1); k.hair = std::clamp(k.hair, -1, kShapeHairN - 1); k.lean = std::clamp(k.lean, -1, 9);  // (yours: taught, milestones, care, a crush; older saves: none)
         for (int &q : k.skill) q = std::clamp(q, 0, kKidSkillMax);
         d.village.children.push_back(k);
       }
@@ -615,7 +616,8 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "expect")) {
       Expecting e;
-      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &e.a, &e.b, &e.told, &e.due, &e.care, &e.crave, &e.craveDay, &e.restDay, &e.checkup, &e.woman, &e.cloneOf, &e.cloneSecret, &e.n, &e.sexPick, &e.pace, &e.eased, &e.show, &e.bearer) >= 4) {
+      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &e.a, &e.b, &e.told, &e.due, &e.care, &e.crave, &e.craveDay, &e.restDay, &e.checkup, &e.woman, &e.cloneOf, &e.cloneSecret, &e.n, &e.sexPick, &e.pace, &e.eased, &e.show, &e.bearer, &e.after, &e.eyes, &e.hair, &e.lean) >= 4) {
+        e.after = std::clamp(e.after, 0, 2); e.eyes = std::clamp(e.eyes, -1, kShapeEyeN - 1); e.hair = std::clamp(e.hair, -1, kShapeHairN - 1); e.lean = std::clamp(e.lean, -1, kShapeLeanN - 1);
         if (e.bearer < -3) e.bearer = -3;
         if (e.crave < -1 || e.crave >= kItemKinds) e.crave = -1;
         e.n = std::clamp(e.n, 1, kCloneMax); e.sexPick = std::clamp(e.sexPick, 0, 3); e.pace = std::clamp(e.pace, 0, 2); e.eased = e.eased ? 1 : 0; e.show = std::clamp(e.show, 0, 2);

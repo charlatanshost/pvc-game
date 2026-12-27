@@ -1489,6 +1489,7 @@ struct Child {
   int npc = -1;              // their villager index once they walk (main.cpp; not saved)
   // yours (saved): what you've taught them (kKidSkill), milestones told (kFirst bits), care given as a baby (held)
   int skill[kKidSkills] = {}; int firsts = 0; int care = 0;
+  int after = 0, eyes = -1, hair = -1, lean = -1;  // shaped at the lab before birth (saved): who they take after, eye and hair colour, nature (kShape*)
   int crush = -1, crushState = 0, crushDay = -1;  // yours, a teen: their first crush (villager), how it's going (kCrush), since (saved)
   int taughtDay = -1, toldDay = -1, praiseDay = -1, praiseN = 0, holdDay = -1, playDay = -1, crushAsked = -1;  // (today's: not saved)
 };
@@ -1497,6 +1498,7 @@ struct Adopting { int a = -1, due = 0, age = 6; };  // a child coming to you and
 // A child's nature (kTrait): often a parent's (a villager's: traitA, traitB; -1 for you, who have none to give),
 // else their own. Born on the island (Child::island) keep the hashed one they always had.
 static inline int childNature(const Child &k, int traitA, int traitB) {
+  if (k.lean >= 0 && k.lean < 10) return k.lean;  // (the lab's leaning)
   const uint32_t h = talkHash(k.seed * 0x2C1B3C6Du + 77u);
   const int r = int(h % 10u);
   if (r < 4 && traitA >= 0) return traitA;
@@ -1542,7 +1544,18 @@ static const char *kLabRole[kLabStaff] = {"the lab's director", "the lab's genet
 // it comes, 1 a little, 2 not at all)
 struct Expecting { int a = -1, b = -1, told = 0, due = 0; int care = 0, crave = -1, craveDay = -1, restDay = -1, checkup = 0, woman = -1, saidDay = -1, cloneOf = -1, cloneSecret = 0;
                    int n = 1, sexPick = 0, pace = 0, eased = 0, show = 0;
-                   int bearer = -3; };  // (who carries, as the lab arranged: kYou, a villager, -1 the lab's tank; -3 as nature: Village::carrierOf)
+                   int bearer = -3;
+                   int after = 0, eyes = -1, hair = -1, lean = -1; };  // (shaped: 0 like both, 1 like you, 2 like the other parent or the donor; colours kShapeEyes/kShapeHair; a nature, kTrait)
+// The lab's shaping (stage 3): colours to choose (r, g, b) and natures to lean towards
+constexpr int kShapeEyeN = 7, kShapeHairN = 10, kShapeLeanN = 8;
+static const char *kShapeEyeName[kShapeEyeN] = {"BROWN", "HAZEL", "GREEN", "BLUE", "GREY", "AMBER", "VIOLET"};
+static const float kShapeEye[kShapeEyeN][3] = {{0.25f, 0.13f, 0.05f}, {0.40f, 0.30f, 0.12f}, {0.15f, 0.42f, 0.20f}, {0.12f, 0.32f, 0.65f},
+                                               {0.45f, 0.50f, 0.55f}, {0.70f, 0.45f, 0.08f}, {0.45f, 0.20f, 0.65f}};
+static const char *kShapeHairName[kShapeHairN] = {"BLACK", "DARK BROWN", "CHESTNUT", "AUBURN", "RED", "GOLDEN", "PLATINUM", "SILVER", "MIDNIGHT BLUE", "ROSE PINK"};
+static const float kShapeHair[kShapeHairN][3] = {{0.03f, 0.03f, 0.03f}, {0.12f, 0.07f, 0.04f}, {0.30f, 0.16f, 0.07f}, {0.45f, 0.15f, 0.06f}, {0.65f, 0.18f, 0.06f},
+                                                 {0.75f, 0.55f, 0.25f}, {0.88f, 0.85f, 0.78f}, {0.70f, 0.72f, 0.76f}, {0.08f, 0.12f, 0.35f}, {0.85f, 0.45f, 0.60f}};
+static const int kShapeLean[kShapeLeanN] = {kTraitCheerful, kTraitWarm, kTraitCurious, kTraitPractical, kTraitDreamy, kTraitJoker, kTraitWise, kTraitShy};
+static const char *kShapeLeanName[kShapeLeanN] = {"CHEERFUL", "WARM AND CARING", "CURIOUS", "PRACTICAL", "A DREAMER", "A JOKER", "WISE", "GENTLE AND SHY"};  // (who carries, as the lab arranged: kYou, a villager, -1 the lab's tank; -3 as nature: Village::carrierOf)
 enum { kSexChance = 0, kSexGirls, kSexBoys, kSexMixed };
 constexpr int kCarryDays = 6;  // (carried: a day longer than a baby that just arrives)
 static const int kCravings[6] = {kItemBerries, kItemFish, kItemMushrooms, kItemTomatoes, kItemCarrots, kItemFlour};
@@ -1626,7 +1639,7 @@ struct Village {
   int lifeGift = -1, lifeGiftFrom = -1, forceAsk = -1;
   int youAns[kQGlobal] = {-1, -1, -1, -1, -1}, youAnsBy[kQGlobal] = {-1, -1, -1, -1, -1};  // your answers to their questions (kQOpt), and who asked (saved: youans)
   std::string labToast;  // (a baby begun with the lab's help: main.cpp says it, once)
-  int labWith = 0, labBearer = -3;  // the lab's help having a baby, being chosen: 0 with your sweetheart, 1 on your own; who'd carry (not saved)
+  int labWith = 0, labBearer = -3, labPage = 0;  // (labPage: the care choices' page, 1 shaping the baby; not saved)  // the lab's help having a baby, being chosen: 0 with your sweetheart, 1 on your own; who'd carry (not saved)
   int socCount = 1;  // a clone: how many at once (main.cpp asks; 1..kCloneMax, back to 1 after)
   int socTopic = -1;  // a compliment or tease on this (kTopic; main.cpp sets it for the next social; -1: none)
   int forceQ = -1;    // (tests: PVC_QUESTION, the question asked next)
@@ -7808,6 +7821,7 @@ struct Village {
         Child k; k.pa = x.a; k.pb = x.b; k.born = x.due; k.seed = h * 2654435761u + 0x77u; k.woman = babySex(x, q, h);
         k.group = alone ? c.homeGroup : c.groupOf(x.a); k.name = babyName(c, h, k.woman);
         if (alone) k.firsts = kFirstLab;
+        k.after = x.after; k.eyes = x.eyes; k.hair = x.hair; k.lean = x.lean >= 0 && x.lean < kShapeLeanN ? kShapeLean[x.lean] : -1;  // (the lab's shaping; lean: the nature itself)
         children.push_back(k);
         births.push_back(int(children.size()) - 1);
       }
@@ -7868,6 +7882,26 @@ struct Village {
     for (const Expecting &e : expecting) {
       if (e.cloneOf >= 0 || e.a == i || e.b == i || m.kidHeard >= e.due + 1) continue;
       m.kidHeard = e.due + 1;
+      if (shaped(e) && (e.a == kYou || e.b == kYou)) {  // (the lab's shaping it: folk have views)
+        const int tr = c.traitOf(i) % 10;
+        if (tr == kTraitGrumpy || tr == kTraitWorrier || tr == kTraitWise || tr == kTraitShy) {
+          static const char *kUneasy[4] = {"Choosing a baby's eyes like ribbons at the market. Hmph. In my day you got what you got, and loved them for it.",
+                                           "I heard the lab's choosing things for your baby - their eyes, their nature... What if something goes wrong? It frightens me a little.",
+                                           "A child should be a gift, not an order. I don't say it to wound you - only, think on it.",
+                                           "I heard about the lab and your baby... I don't know. It doesn't sit quite right with me. I'm sorry."};
+          snprintf(w, sizeof w, "%s", kUneasy[tr == kTraitGrumpy ? 0 : tr == kTraitWorrier ? 1 : tr == kTraitWise ? 2 : 3]);
+          snprintf(t, sizeof t, "the traveller is having the lab choose things about their baby (its looks, its nature); say you're uneasy about it, by your nature.");
+          m.friendship = std::max(0, m.friendship - 2);
+        } else {
+          snprintf(w, sizeof w, "%s", tr == kTraitCurious ? "The lab's choosing your baby's eyes? How does it work? Can they do it for puppies? Tell me everything!"
+                                    : tr == kTraitJoker ? "Heard you ordered your baby from the lab with extra cheerful on top. Ha! I'll have what they're having."
+                                                        : "A baby on the way - and the lab helping it along, I hear. Whatever they look like, they'll be loved.");
+          snprintf(t, sizeof t, "the traveller is having the lab choose things about their baby; say what you think, warmly, by your nature.");
+        }
+        s = {w, t, {"baby"}, -1};
+        s.never = {"we're having", "we're expecting", "our baby", "i'm expecting"};
+        return true;
+      }
       if (e.a == kYou) {  // (yours alone, with the lab's help)
         snprintf(w, sizeof w, "A baby of your very own, I hear - with the lab's help! Good for you. Every child needs someone who wants them that much.");
         snprintf(t, sizeof t, "the traveller is having a baby on their own, with the lab's help; congratulate them warmly.");
@@ -10351,7 +10385,13 @@ struct Village {
     for (char &ch : n) ch = char(std::toupper((unsigned char)ch));
     return who == a || who == b ? n : n + ", A FRIEND WHO OFFERS";
   }
-  int labCareRows(const VillageCtx &c) const { return labCareOf(c) >= 0 ? 6 : 3; }
+  int labCareRows(const VillageCtx &c) const {
+    const int k = labCareOf(c);
+    if (k < 0) return 3;
+    if (expecting[size_t(k)].cloneOf >= 0) return 6;  // (a clone isn't shaped)
+    return labPage == 1 ? 4 : 7;
+  }
+  static bool shaped(const Expecting &e) { return e.after != 0 || e.eyes >= 0 || e.hair >= 0 || e.lean >= 0; }
   int labCareAct(const VillageCtx &c, int i, SocialResult &r) {  // (main.cpp opens the choices when it can: here, only why not)
     const int why = labCareCan(c, i);
     r.res = why ? 2 : 0; r.npcExpr = why ? kExprNeutral : kExprHappy; r.npcGest = why ? kGestShrug : kGestNod;
@@ -10367,6 +10407,16 @@ struct Village {
   // The choices, as main.cpp lists them (opt 0 how many, 1 boys or girls, 2 pace, 3 comfort, 4 the belly)
   std::string labCareRow(const VillageCtx &c, int opt) {
     const int k = labCareOf(c);
+    if (k >= 0 && labPage == 1 && expecting[size_t(k)].cloneOf < 0) {  // (shaping the baby)
+      const Expecting &e = expecting[size_t(k)];
+      std::string other = e.a == kYou ? std::string("THE DONOR") : bearerName(c, e.a, e.a, e.b);
+      switch (opt) {
+      case 0: return "TAKES AFTER: " + (e.after == 1 ? std::string("YOU") : e.after == 2 ? other : e.a == kYou ? std::string("YOU AND THE DONOR") : "BOTH OF YOU");
+      case 1: return std::string("EYES: ") + (e.eyes >= 0 ? kShapeEyeName[e.eyes] : "AS NATURE");
+      case 2: return std::string("HAIR: ") + (e.hair >= 0 ? kShapeHairName[e.hair] : "AS NATURE");
+      default: return std::string("A LEANING IN THEIR NATURE: ") + (e.lean >= 0 ? kShapeLeanName[e.lean] : "AS NATURE");
+      }
+    }
     if (k < 0) {  // (nothing on the way: help having one)
       const int pt = labPartner(c);
       if (labWith == 0 && pt < 0) labWith = 1;
@@ -10388,7 +10438,8 @@ struct Village {
     }
     case 3: snprintf(w, sizeof w, "COMFORT: %s", e.eased ? "EASED - NO SICKNESS, CRAVINGS OR WEARINESS" : "AS NATURE"); break;
     case 4: snprintf(w, sizeof w, "THE BELLY SHOWS: %s", kShow[e.show]); break;
-    default: return "WHO CARRIES: " + bearerName(c, carrierOf(c, e), e.a, e.b) + " (PRESS TO MOVE)";
+    case 5: return "WHO CARRIES: " + bearerName(c, carrierOf(c, e), e.a, e.b) + " (PRESS TO MOVE)";
+    default: return shaped(e) ? "SHAPE THE BABY... (CHOSEN)" : "SHAPE THE BABY...";
     }
     return w;
   }
@@ -10397,6 +10448,12 @@ struct Village {
     const int k = labCareOf(c);
     if (k < 0) return labStart(c, i, opt);
     Expecting &e = expecting[size_t(k)];
+    if (labPage == 1 && e.cloneOf < 0) return shapeSet(c, e, opt);
+    if (opt == 6 && e.cloneOf < 0) {
+      labPage = 1;
+      return "Lucien can read the pattern and nudge it, a little: whose look they take, their eyes, their hair, a leaning in their nature. Only a leaning - "
+             "they'll still be their own. Not everyone on this island thinks we should.";
+    }
     const int st = std::max(labAt(i), 0);
     switch (opt) {
     case 0:
@@ -10492,6 +10549,45 @@ struct Village {
                            : bearerName(c, who, a, -1) + " IS CARRYING YOUR BABY - DUE IN " + std::to_string(days) + " DAYS";
     if (const size_t at = labToast.find(", A FRIEND WHO OFFERS"); at != std::string::npos) labToast.erase(at, 21);
     return w;
+  }
+  // Shaping the baby (page 1 of the care choices): opt 0 who they take after, 1 eyes, 2 hair, 3 a leaning in their nature; each in turn,
+  // back to as nature
+  std::string shapeSet(const VillageCtx &c, Expecting &e, int opt) {
+    char w[240];
+    const char *other = e.a == kYou ? "the donor" : e.a >= 0 && size_t(e.a) < c.names.size() ? c.names[size_t(e.a)] : "them";
+    switch (opt) {
+    case 0:
+      e.after = (e.after + 1) % 3;
+      if (e.after == 0) return "A little of each, then, as nature mixes it. The best surprise there is.";
+      if (e.after == 1) return "Your look, then - your face, your build, the way you stand. A little you, all over again.";
+      snprintf(w, sizeof w, "%s's look, then. %s face, %s way of standing.", other, e.a == kYou ? "The donor's" : "Their", e.a == kYou ? "the donor's" : "their");
+      if (w[0] >= 'a' && w[0] <= 'z') w[0] = char(w[0] - 'a' + 'A');
+      return w;
+    case 1:
+      e.eyes = e.eyes + 1 >= kShapeEyeN ? -1 : e.eyes + 1;
+      if (e.eyes < 0) return "Their eyes as nature chooses, then.";
+      snprintf(w, sizeof w, "%s eyes. %s", kShapeEyeName[e.eyes], e.eyes == 6 ? "Violet! A touch of the old magic in that one." : "A small thing - the smallest nudge.");
+      for (char *q = w + 1; *q && *q != ' '; ++q) *q = char(std::tolower((unsigned char)*q));
+      return w;
+    case 2:
+      e.hair = e.hair + 1 >= kShapeHairN ? -1 : e.hair + 1;
+      if (e.hair < 0) return "Their hair as nature chooses, then.";
+      {
+        std::string n = kShapeHairName[e.hair];
+        for (size_t q = 1; q < n.size(); ++q) n[q] = char(std::tolower((unsigned char)n[q]));
+        snprintf(w, sizeof w, "%s hair. %s", n.c_str(), e.hair >= 8 ? "Not a colour nature usually picks - but this is the Lumen Lab." : "Done.");
+      }
+      return w;
+    default:
+      e.lean = e.lean + 1 >= kShapeLeanN ? -1 : e.lean + 1;
+      if (e.lean < 0) return "Their nature all their own, then. Perhaps that's best.";
+      {
+        std::string n = kShapeLeanName[e.lean];
+        for (char &q : n) q = char(std::tolower((unsigned char)q));
+        snprintf(w, sizeof w, "A leaning towards being %s, then. A leaning only - who they become is still theirs.", n.c_str());
+      }
+      return w;
+    }
   }
   // How round who looks (0..1: main.cpp's CharacterParams::bump): how far along, more with more than one, less as the lab chose
   float carryShow(const VillageCtx &c, int who) const {

@@ -3573,8 +3573,13 @@ int main(int argc, char **argv) {
       const int ck = village.cloneOf(c.seed);
       if (ck >= 0) { CharacterParams p = kidParentLook(village.clones[size_t(ck)].of); p.age = 25.f; return p; }
     }
-    if (c.firsts & kFirstLab) return childLook(kidParentLook(kYou), randomCharacter(c.seed * 7u + 3u), c.seed, c.woman);  // (yours alone: you and a donor)
-    return childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
+    const CharacterParams pa = c.firsts & kFirstLab ? kidParentLook(kYou) : kidParentLook(c.pa);  // (yours alone: you and a donor)
+    const CharacterParams pb = c.firsts & kFirstLab ? randomCharacter(c.seed * 7u + 3u) : kidParentLook(c.pb);
+    const CharacterParams &you = c.pa == kYou ? pa : pb, &other = c.pa == kYou ? pb : pa;  // (shaped at the lab: whose look they take)
+    CharacterParams g = c.after == 1 ? childLook(you, you, c.seed, c.woman) : c.after == 2 ? childLook(other, other, c.seed, c.woman) : childLook(pa, pb, c.seed, c.woman);
+    if (c.eyes >= 0 && c.eyes < kShapeEyeN) g.colors[kPartEyes] = V3{kShapeEye[c.eyes][0], kShapeEye[c.eyes][1], kShapeEye[c.eyes][2]};
+    if (c.hair >= 0 && c.hair < kShapeHairN) g.colors[kPartHair] = V3{kShapeHair[c.hair][0], kShapeHair[c.hair][1], kShapeHair[c.hair][2]};
+    return g;
   };
   auto kidDay = [](float age, float &wake, float &bed, float &speed) {
     if (age < 4.f) { wake = 7.5f; bed = 19.f; speed = 0.7f; } else if (age < 10.f) { wake = 7.f; bed = 20.f; speed = 1.05f; }
@@ -4273,9 +4278,11 @@ int main(int argc, char **argv) {
   }
   if (crowd && getenv("PVC_LIST_KIDS"))  // test aid: the children
     for (const Child &k : village.children)
-      printf("child: %-6s %s born %d age %.1f parents %s %s house %d npc %d at %.1f %.1f\n", k.name.c_str(), k.woman ? "F" : "M", k.born, childAgeAt(k, day, hour),
+      printf("child: %-6s %s born %d age %.1f parents %s %s house %d npc %d at %.1f %.1f hair %.2f %.2f %.2f eyes %.2f %.2f %.2f\n", k.name.c_str(), k.woman ? "F" : "M", k.born, childAgeAt(k, day, hour),
              k.pa >= 0 ? crowd->name(k.pa) : "-", k.pb >= 0 ? crowd->name(k.pb) : k.pb == kYou ? "you" : "-", k.house, k.npc,
-             k.npc >= 0 ? crowd->body(k.npc).pos.x : 0.f, k.npc >= 0 ? crowd->body(k.npc).pos.z : 0.f);
+             k.npc >= 0 ? crowd->body(k.npc).pos.x : 0.f, k.npc >= 0 ? crowd->body(k.npc).pos.z : 0.f,
+             kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartHair].x : 0.f, kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartHair].y : 0.f, kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartHair].z : 0.f,
+             kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartEyes].x : 0.f, kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartEyes].y : 0.f, kidGrown.size() > size_t(&k - village.children.data()) ? kidGrown[size_t(&k - village.children.data())].colors[kPartEyes].z : 0.f);
   if (openWorld) seedWardrobe();
   if (crowd && (getenv("PVC_WEDDING") || getenv("PVC_DATE") || getenv("PVC_SWEET"))) {  // test aids: a wedding today (PVC_WEDDING=1, or =a,b); a date tonight (PVC_DATE=a,b)
     const VillageCtx vc = villageCtx();
@@ -7663,7 +7670,7 @@ int main(int argc, char **argv) {
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
           giveKey = -1;
           if (act == kSocDate && !village.socialCan(soc, w, act)) { dateMenu = true; socialMode = false; talkT = std::max(talkT, kTalkHold); }
-          else if (act == kSocLabCare && !village.socialCan(soc, w, act)) { labMenu = true; socialMode = false; talkText = "Of course. Tell me what you'd like, and we'll see to it."; talkT = kTalkHold; labKeysPending = true; }
+          else if (act == kSocLabCare && !village.socialCan(soc, w, act)) { labMenu = true; village.labPage = 0; socialMode = false; talkText = "Of course. Tell me what you'd like, and we'll see to it."; talkT = kTalkHold; labKeysPending = true; }
           else if (((act == kSocCompliment || act == kSocTease || socClone(act)) && !village.socialCan(soc, w, act)) || ((act == kSocSpeech || act == kSocTeach) && !village.socialCan(soc, w, act))) { topicAct = act; socialMode = false; talkT = std::max(talkT, kTalkHold); }
           else if (act >= 0) { doSocial(w, act, false); socialMode = false; }
         }
@@ -7700,9 +7707,10 @@ int main(int argc, char **argv) {
         if (talkNpc < 0 || (labMenu && village.labCareCan(villageCtx(), talkNpc))) labMenu = false;
         if (labMenu && labKeysPending) {
           labKeysPending = false;
-          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '6') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
+          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '7') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
         }
-        if (labMenu && talkPressed) { labMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); socialMode = true; }
+        if (labMenu && talkPressed && village.labPage == 1) { village.labPage = 0; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // (shaping: E back to the choices)
+        else if (labMenu && talkPressed) { labMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); socialMode = true; }
         if (labMenu && giveKey >= 0 && giveKey < village.labCareRows(villageCtx()) && !talkReq) {
           talkText = village.labCareSet(villageCtx(), talkNpc, giveKey); talkT = kTalkHold;
           if (talkLog) printf("lab care %d: %s\n", giveKey + 1, talkText.c_str());
@@ -11244,7 +11252,7 @@ int main(int argc, char **argv) {
               cols[nameAt] = 0xffd040;
               const VillageCtx sc = villageCtx();
               const int rows = village.labCareRows(sc);
-              lines.push_back(rows == 3 ? "THE LAB'S HELP HAVING A BABY - PRESS TO CHOOSE  E: BACK" : "THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
+              lines.push_back(rows == 3 ? "THE LAB'S HELP HAVING A BABY - PRESS TO CHOOSE  E: BACK" : rows == 4 ? "SHAPING THE BABY - PRESS TO CHANGE  E: BACK" : "THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
               for (int k = 0; k < rows; ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, k)); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);

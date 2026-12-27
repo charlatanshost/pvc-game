@@ -1522,7 +1522,7 @@ with any of the lab's staff offers to help you have one, whatever nature says:
 Villager couples already have babies of their own; this help is for you.
 
 **The lab's baby care.** While a baby of yours is on the way (yours and your partner's, yours alone, or a
-clone carried for you), the same choice opens the lab's choices for it. Press 1-6 to change one; the staff
+clone carried for you), the same choice opens the lab's choices for it. Press 1-7 to change one; the staff
 tell you what it means; E when you're done. They're saved with the game.
 - **1 How many:** one, twins, triplets or four. All are born the same morning, each with their own name and
   nature (yours: you name them one after another). More than one shows sooner.
@@ -1536,6 +1536,16 @@ tell you what it means; E when you're done. They're saved with the game.
 - **6 Who carries:** move the little one to another carrier (by Aurelia's art; nothing is lost): you, the
   mother-to-be, a friend who offers, or the lab's tank, in turn. If a friend carrying for you passes on or
   leaves, the tank takes over.
+- **7 Shape the baby...** (not for a clone) opens a second page; E goes back. Each press steps to the next
+  choice and round again to as nature:
+  - **1 Takes after:** both of you (as nature mixes it), you, or the other parent (on your own: the donor).
+  - **2 Eyes:** brown, hazel, green, blue, grey, amber or violet.
+  - **3 Hair:** black, dark brown, chestnut, auburn, red, golden, platinum, silver, midnight blue or rose pink.
+  - **4 A leaning in their nature:** cheerful, warm and caring, curious, practical, a dreamer, a joker, wise,
+    or gentle and shy. They're born with it, saved with them, and it shows at three like any child's nature.
+
+  Not everyone likes it: once the baby's on the way, the grumpy, the worriers, the wise and the shy tell you
+  they're uneasy (and like you a little less); others are curious, amused or warm about it.
 
 `PVC_EXPECT=a,b,d,ago` puts a baby on the way to a and b (-2: you), due in d days, told ago days back (test aid).
 
