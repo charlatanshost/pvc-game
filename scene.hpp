@@ -2282,7 +2282,27 @@ static inline V3 itemGlow(V3 p, int which) {
     if (m.y > 3.f && m.y < 3.3f) return V3{1.f, 0.98f, 0.95f} * 9.f;  // the ceiling's light panels
     if (m.z < -1.f) {
       const float b = 0.5f + 0.5f * sycl::sin(m.y * 9.f - t * 1.6f + sycl::sin(m.x * 13.f + m.z * 11.f) * 2.f);
-      return V3{0.15f, 0.95f, 0.8f} * (0.55f + 0.45f * b * b);
+      float shade = 1.f;
+      if (it.amt > 0.f && sycl::fabs(m.x) < 0.45f) {  // a clone growing in the middle tank (amt: a baby 0..1, grown 1..2): its shape against the glow
+        const bool grown = it.amt > 1.f;
+        const float hgt = grown ? 0.75f + 0.9f * sycl::fmin(it.amt - 1.f, 1.f) : 0.16f + 0.4f * sycl::fmin(it.amt, 1.f);
+        const float sc = hgt / 1.7f, x = sycl::fabs(m.x) / sc, y = (m.y - 1.34f) / sc + 0.85f;  // a 1.7 m figure's frame, its feet at 0, the tank's middle at its hips
+        auto circ = [](float px, float py, float r) { return sycl::sqrt(px * px + py * py) - r; };
+        auto box = [](float px, float py, float hx, float hy) { return sycl::fmax(sycl::fabs(px) - hx, sycl::fabs(py) - hy); };
+        float f;
+        if (grown) {  // standing, arms at its sides
+          f = circ(x, y - 1.6f, 0.11f);                                                   // the head
+          f = sycl::fmin(f, box(x, y - 1.2f, 0.13f - 0.06f * (1.4f - y), 0.2f) - 0.05f);  // chest and shoulders (narrowing to the waist)
+          f = sycl::fmin(f, box(x, y - 0.9f, 0.12f, 0.1f) - 0.03f);                       // the hips
+          f = sycl::fmin(f, box(x - 0.215f - 0.04f * (1.35f - y), y - 1.06f, 0.025f, 0.29f) - 0.015f);  // an arm, a little out from the side
+          f = sycl::fmin(f, box(x - 0.08f + 0.02f * (0.8f - y), y - 0.42f, 0.045f, 0.42f) - 0.015f);    // a leg, tapering
+          f = sycl::fmin(f, box(x, y - 1.45f, 0.04f, 0.06f));                             // the neck
+        } else {  // curled up, as a baby grows
+          f = sycl::fmin(circ(x, y - 0.72f, 0.42f), circ(x, y - 1.3f, 0.3f));
+        }
+        shade = 0.25f + 0.75f * sycl::clamp(f * sc * 60.f + 0.5f, 0.f, 1.f);
+      }
+      return V3{0.15f, 0.95f, 0.8f} * (0.55f + 0.45f * b * b) * shade;
     }
     if (m.x > 2.f) return V3{0.3f, 0.6f, 1.f} * (0.7f + 0.3f * sycl::step(0.5f, m.y * 14.f - sycl::floor(m.y * 14.f)));
     return V3{0.9f, 0.97f, 1.f} * 1.5f;

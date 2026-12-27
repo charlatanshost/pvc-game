@@ -132,6 +132,8 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "secret %d %d %d %d %d %d %d %d\n", sc.who, sc.kind, sc.about, sc.day, sc.state, sc.told, sc.toldDay, int(sc.news));
   for (const Cover &cv : v.covers) fprintf(f, "cover %d %d %d %d %d\n", cv.who, cv.from, cv.day, cv.state, int(cv.news));
   for (const Sample &sm : v.samples) fprintf(f, "sample %d %d %d %d %d\n", sm.who, sm.day, sm.secret, sm.found, sm.shown);  // hairs for the lab: whose, the day, taken without asking, found out, shown to the staff
+  for (const Cloning &cl : v.cloning) fprintf(f, "cloning %d %d %d %d %d\n", cl.who, cl.adult, cl.start, cl.due, cl.secret);  // a clone in the lab's tank
+  for (const CloneMade &cm : v.clones) fprintf(f, "clone %d %u %d %d %d %d\n", cm.of, cm.seed, cm.adult, cm.secret, cm.met, cm.day);  // clones made: of whom, their looks seed
   for (const Scandal &sd : v.scandals) fprintf(f, "scandal %d %d\n", sd.who, sd.day);  // a hair taken without asking that came out  // you covered for who with from
   for (size_t i = 0; i < v.mem.size(); ++i)  // favours of theirs you've called in; the last day they confided in you, asked a favour
     if (v.mem[i].calledIn || v.mem[i].secretDay >= 0 || v.mem[i].favourDay >= 0) fprintf(f, "favour %zu %d %d %d\n", i, v.mem[i].calledIn, v.mem[i].secretDay, v.mem[i].favourDay);
@@ -561,6 +563,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "sample")) {
       Sample sm;
       if (sscanf(v, "%d %d %d %d %d", &sm.who, &sm.day, &sm.secret, &sm.found, &sm.shown) == 5 && sm.who >= 0) d.village.samples.push_back(sm);
+    }
+    else if (!strcmp(key, "cloning")) {
+      Cloning cl;
+      if (sscanf(v, "%d %d %d %d %d", &cl.who, &cl.adult, &cl.start, &cl.due, &cl.secret) == 5 && cl.who >= 0 && d.village.cloning.empty()) d.village.cloning.push_back(cl);
+    }
+    else if (!strcmp(key, "clone")) {
+      CloneMade cm;
+      if (sscanf(v, "%d %u %d %d %d %d", &cm.of, &cm.seed, &cm.adult, &cm.secret, &cm.met, &cm.day) == 6 && cm.of >= 0 && cm.seed) d.village.clones.push_back(cm);
     }
     else if (!strcmp(key, "scandal")) {
       Scandal sd;

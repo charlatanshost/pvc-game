@@ -1,0 +1,18 @@
+# test fixture for tests/golden.sh (clone_meet): at the lab's door the morning Felix's grown clone, Edvin, woke
+pos 4.61 3.25 31.17
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 0
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+labjoin 0
+labtold 7
+view 4.04 -0.05
+day 1
+clone 0 3534850441 1 0 0 1
+newcomer Edvin Marsh 0 3534850441 49.6 0 5 1 -1

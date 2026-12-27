@@ -1058,6 +1058,20 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **Clones, cloning stage 3 (2026-12-27).** The only kernel change is the figure in the middle tank: `itemGlow` for shape 71
+  darkens the liquid's glow inside a 2D silhouette (a few circles and boxes in the tank's x, y), driven by the item's `amt`.
+  It costs nothing measurable: 1080p, paused, in the lab facing the tanks, a clone in the tank 11.90 and 11.91 ms against
+  11.90 and 11.91 without (item pass 2.28 both). A silhouette on the glow rather than a solid figure in the liquid: the
+  liquid is an opaque SDF solid, so anything inside it would never be hit; the glow only needs the shape from the front.
+  Lessons from wiring it up:
+  - A clone needs no new save fields on children or newcomers: it's found by its looks seed (`CloneMade::seed`), which
+    both already save. Child indices aren't stable (a new game puts the island's own young first; a save keeps only yours),
+    so an index would have broken on a load.
+  - `kidsNewDay` clears the day's `births` first, so the clone step that adds a birth must run after it.
+  - A baby clone has both parents `kYou` (you alone); `syncKids`'s check that a child's first parent is a villager had to
+    allow that for clones, or the child was dropped on a load.
+  - Newcomers get "came over on the boat" greetings, village news and a welcome errand; a grown clone skips all three.
+  - `PVC_CAM` is ignored once a save loads (the save's `pos` and `view` win): set those in the fixture instead.
 - **Hair samples, cloning stage 2 (2026-12-27).** Host-side; no render cost. Two lessons from staging it:
   - `settleAge` (on a load and each new season) clears the work of everyone without a trade, so a job set once when a
     villager joins is lost. The lab's staff kept theirs in a new game only by the order things happened to run; on a

@@ -1444,7 +1444,7 @@ tend the tanks. They work there from 9 to 5 and otherwise live as villagers of t
 friends, sweethearts, everything anyone else can be. The first time you talk with each, they say who
 they are and what the lab does; after that, now and then (a day in three or so), a word on its work.
 They join a new game on its first day, and an older save on the day it first loads with the lab.
-Cloning comes next (ROADMAP.md). `PVC_LABAT=x,z` puts the lab there (test aid).
+They grow clones (below). `PVC_LABAT=x,z` puts the lab there (test aid).
 
 **A hair for the lab.** Once the lab is there, the last page of DO SOMETHING... with a grown villager
 (not a child, a spirit or the lab's own staff) offers two more things, until you have a hair of theirs:
@@ -1462,6 +1462,26 @@ Cloning comes next (ROADMAP.md). `PVC_LABAT=x,z` puts the lab there (test aid).
 
 The lab's staff notice each sample you hold the next time you talk with one of them: glad of one
 freely given, wary of one taken without asking (they can tell). Your samples are saved with the game.
+
+**Clones.** With a hair in hand, DO SOMETHING... with any of the lab's staff (its last page) offers two
+ways to grow a clone in the middle tank. Pick one, then whose hair (1-8; a hair taken without asking is
+marked). One clone grows at a time; the hair is used up.
+- **GROW A CLONE: A BABY.** 2 lumps of iron ore and 2 bundles of herbs. Three days in the tank, a shape
+  curled up in the glow, growing. The morning it's ready the baby is yours alone, to name like a baby of
+  your own: the original's face, hair, skin and build as they grow up, but a name and a nature of their own.
+  They live with you and grow up like any child.
+- **GROW A CLONE: GROWN.** 3 lumps of iron ore and a pearl from the lake bed, and magic: your own must have
+  woken, and it takes all your power at once (it comes back overnight). Overnight a figure fills the tank;
+  at dawn an adult twin of the original walks out of the lab's door, the same age as them, with no memories
+  and a nature like theirs. They come to live in your house, and the first time you talk they ask you to
+  help them find out who they are.
+
+Creative mode makes both free, and Unlimited magic covers the power. The first time you talk with the
+original after their clone is made, they react: moved if they gave the hair; if you took it without
+asking and they never found out, they know now, with the same scandal as being caught. Others in your
+village or theirs say what they make of it once each, within two seasons: some find it wonderful, the
+grumpy and the worried find it uncanny (and like you a little less), and the original's kin feel the clone
+is family. Clones and a clone in the tank are saved with the game.
 
 **Lamp posts along the paths.** Once the workshop's up and the tinker has taught you the weathervane,
 they want to light the village's footpaths after dark: 4 lumps of iron ore and 4 bundles of firewood.

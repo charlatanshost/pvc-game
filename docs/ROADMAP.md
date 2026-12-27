@@ -205,7 +205,11 @@ More character detail comes later.
        three staff as villagers working there by day, who introduce themselves and the lab. Stage 2 done
        (2026-12-27): samples: ask for a hair (by closeness and nature; some refuse on principle) or take one
        secretly (safer after a hug); caught or found out later (within ten days), a scandal: upset, a
-       troublemaker's name, gossip; the staff react to each sample. Next: cloning, then pregnancy.
+       troublemaker's name, gossip; the staff react to each sample. Stage 3 done (2026-12-27): cloning at the
+       lab, chosen with its staff: a baby (three days, iron ore and herbs: yours, the original's looks, their own
+       nature) or force-grown (overnight, iron ore, a pearl and all your power: an adult twin with no memories
+       who lives with you); the shape grows in the middle tank; the original reacts (a taken hair comes out),
+       folk give opinions. Next: pregnancy (a woman may carry a clone instead of the tank).
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

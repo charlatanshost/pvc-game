@@ -213,9 +213,10 @@ enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kS
        kSocLoveYou, kSocLoveNote, kSocVows,  // (deeper romance, your sweetheart's: Village::loveAct)
        kSocIntroduce, kSocGroupPicnic, kSocSpeech,  // (group moments: Village::groupAct)
        kSocPlay, kSocRead, kSocTeach, kSocPraise, kSocScold, kSocHold,
-       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocReminisce, kSocTend, kSocAskHair, kSocTakeHair, kSocKinds };  // (a hair for the lab: Village::sampleAct)  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
+       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocReminisce, kSocTend, kSocAskHair, kSocTakeHair, kSocCloneBaby, kSocCloneAdult, kSocKinds };  // (a clone: Village::cloneAct, with the lab's staff)  // (a hair for the lab: Village::sampleAct)  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
 static inline bool socParent(int a) { return a >= kSocPlay && a <= kSocAdopt; }
 static inline bool socSample(int a) { return a == kSocAskHair || a == kSocTakeHair; }
+static inline bool socClone(int a) { return a == kSocCloneBaby || a == kSocCloneAdult; }
 static inline bool socSecret(int a) { return a == kSocSpill || a == kSocCallFavour; }
 static inline bool socAge(int a) { return a == kSocReminisce || a == kSocTend; }  // (growing old together: Village::ageAct)  // (secrets and favours: Village::secretAct)
 // What you teach your child (TEACH THEM, from 4): skills 0..kKidSkillMax, saved with them
@@ -315,7 +316,7 @@ constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spa
                                                   "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE",
                                                   "HOLD HANDS", "KISS", "CUDDLE", "SLOW DANCE", "SPEND THE NIGHT", "ARGUE", "SHOVE",
                                                   "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK", "ASK TO BE BEST FRIENDS", "ASK TO LEARN THEIR TRADE", "ASK TO SHARE YOUR HOME", "SAY \"I LOVE YOU\"", "SLIP THEM A LOVE NOTE", "RENEW YOUR VOWS", "INTRODUCE A FRIEND", "PICNIC WITH FRIENDS", "SAY A FEW WORDS",
-                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR", "REMINISCE", "LOOK AFTER THEM", "ASK FOR A HAIR", "TAKE A HAIR, SECRETLY"};
+                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR", "REMINISCE", "LOOK AFTER THEM", "ASK FOR A HAIR", "TAKE A HAIR, SECRETLY", "GROW A CLONE: A BABY", "GROW A CLONE: GROWN"};
 // Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
 // (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
 enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
@@ -1448,6 +1449,8 @@ struct VillageCtx {
   bool rain = false;                 // raining or snowing
   bool market = false;               // market day this morning (anywhere)
   std::vector<int> traits;           // villager i's nature (kTrait; empty: all cheerful)
+  std::vector<char> women;           // villager i is a woman (the clone of them is too; empty: none)
+  bool womanOf(int i) const { return i >= 0 && size_t(i) < women.size() && women[size_t(i)]; }
   int traitOf(int i) const { return size_t(i) < traits.size() ? traits[size_t(i)] : 0; }
   int groupOf(int i) const { return size_t(i) < group.size() ? group[size_t(i)] : 0; }
   std::vector<signed char> spirits;  // villager i is spirit k (kSpirits), else -1 (empty: none)
@@ -1488,7 +1491,7 @@ struct Child {
   int crush = -1, crushState = 0, crushDay = -1;  // yours, a teen: their first crush (villager), how it's going (kCrush), since (saved)
   int taughtDay = -1, toldDay = -1, praiseDay = -1, praiseN = 0, holdDay = -1, playDay = -1, crushAsked = -1;  // (today's: not saved)
 };
-enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4, kFirstCalling = 8, kFirstAdopted = 16 };  // (adopted: came over the water, already walking)
+enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4, kFirstCalling = 8, kFirstAdopted = 16, kFirstClone = 32 };  // (a clone: grown in the lab from a hair, yours alone: Village::clones)  // (adopted: came over the water, already walking)
 struct Adopting { int a = -1, due = 0, age = 6; };  // a child coming to you and your partner a, on day due, age years old
 // A child's nature (kTrait): often a parent's (a villager's: traitA, traitB; -1 for you, who have none to give),
 // else their own. Born on the island (Child::island) keep the hashed one they always had.
@@ -1514,6 +1517,15 @@ constexpr int kLabStaff = 3;
 // A hair for the lab (Village::samples): whose, the day, taken without asking, found out since, shown to the lab's staff
 struct Sample { int who = -1, day = 0, secret = 0, found = 0, shown = 0; };
 struct Scandal { int who = -1, day = 0; };  // a hair taken without asking came out (Village::scandals)
+// A clone growing in the lab's middle tank (Village::cloning): whose hair, grown (1) or a baby (0), begun, ready on the morning of
+// due; the hair was taken without asking (secret: 1 not found out yet, 2 found out already). At most one at once.
+struct Cloning { int who = -1, adult = 0, start = 0, due = 0, secret = 0; };
+// A clone made (Village::clones): of whom, their looks seed (the child's or the newcomer's: how they're found), grown or a baby,
+// secret as above, met (bits: 1 the original has reacted, 2 the grown one's first words), the day
+struct CloneMade { int of = -1; uint32_t seed = 0; int adult = 0, secret = 0, met = 0, day = 0; };
+constexpr int kCloneBabyDays = 3, kCloneAdultDays = 1;
+// what it takes (creative: nothing): a baby, 2 iron ore and 2 herbs; grown, 3 ore and a pearl, and all your power at once
+static const int kCloneCost[2][2][2] = {{{kItemOre, 2}, {kItemHerbs, 2}}, {{kItemOre, 3}, {kItemPearl, 1}}};
 static const char *kLabFirst[kLabStaff] = {"Seraphine", "Lucien", "Aurelia"};
 static const char *kLabSurname[kLabStaff] = {"Vale", "Ardent", "Lumen"};
 static const int kLabWoman[kLabStaff] = {1, 0, 1};
@@ -1719,6 +1731,10 @@ struct Village {
   int labTold = 0;                       // which of them have introduced themselves (bit k; saved)
   std::vector<Sample> samples;           // hairs you hold for the lab (saved: sample)
   std::vector<Scandal> scandals;         // hairs taken without asking that came out (saved: scandal)
+  std::vector<Cloning> cloning;          // a clone growing in the lab (saved: cloning)
+  std::vector<CloneMade> clones;         // clones made (saved: clone)
+  std::vector<CloneMade> adultReady;     // grown clones ready this morning (main.cpp takes them: a newcomer each; not saved)
+  std::vector<std::vector<char>> cloneHeard;  // villager i has said their piece about clone k (not saved: they may again after a load)
   std::vector<int> scandalHeard;         // (who's said their piece on which: not saved)
   int labSaidDay[kLabStaff] = {-1, -1, -1};  // (the day each last spoke of the lab: not saved)
   // Which of the lab's staff villager i is (-1: not one)
@@ -2570,6 +2586,7 @@ struct Village {
     samplesNewDay(c);
     loveNewDay(c);
     kidsNewDay(c);
+    clonesNewDay(c);  // (after kidsNewDay: it starts the day's births afresh)
     hurtNewDay(c);
     wearNewDay();
     spoilNewDay();
@@ -2657,6 +2674,8 @@ struct Village {
     for (NpcNeed &n : needs) f(n.other);
     for (Sample &sm : samples) f(sm.who);
     for (Scandal &sd : scandals) f(sd.who);
+    for (Cloning &cl : cloning) f(cl.who);
+    for (CloneMade &cm : clones) f(cm.of);
     for (int &ln : labNpc) if (ln >= 0) f(ln);
     for (auto &pp : partyPairs) { f(pp.first); f(pp.second); }
     for (std::vector<char> *v : {&partyCame, &partyFed, &partyRow}) if (v->size() > size_t(b)) v->insert(v->begin() + b, size_t(d), char(0));
@@ -2702,6 +2721,9 @@ struct Village {
     covers.erase(std::remove_if(covers.begin(), covers.end(), [&](const Cover &e) { return !who(e.who) || !who(e.from); }), covers.end());
     samples.erase(std::remove_if(samples.begin(), samples.end(), [&](const Sample &e) { return !who(e.who); }), samples.end());
     scandals.erase(std::remove_if(scandals.begin(), scandals.end(), [&](const Scandal &e) { return !who(e.who); }), scandals.end());
+    cloning.erase(std::remove_if(cloning.begin(), cloning.end(), [&](const Cloning &e) { return !who(e.who); }), cloning.end());
+    clones.erase(std::remove_if(clones.begin(), clones.end(), [&](const CloneMade &e) { return !who(e.of); }), clones.end());
+    if (cloning.size() > 1) cloning.resize(1);
     deeds.erase(std::remove_if(deeds.begin(), deeds.end(), [&](const Deed &e) { return e.who >= nNpc || e.who2 >= nNpc; }), deeds.end());
     if (!who(loveRival) || loveRival == sweet) loveRival = -1;
     sweetLowDays = std::clamp(sweetLowDays, 0, 30);
@@ -2968,6 +2990,7 @@ struct Village {
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
     if (tinkerLine(c, i, s)) return true;
+    if (cloneLine(c, i, s)) return true;       // a clone: the original's first word of it, the grown one's first words, what folk make of it
     if (labLine(c, i, s)) return true;         // the lab's staff: who they are, what the lab does, the samples you bring
     if (scandalLine(c, i, s)) return true;     // word that you took someone's hair for the lab
     if (millerLine(c, i, s)) return true;      // the miller: hello, then (FRIEND) a fourth sack a day      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
@@ -4308,6 +4331,7 @@ struct Village {
     if (act == kSocPart) return sweet == i ? 0 : 1;
     if (upset(i)) return 6;  // (upset with you: SAY SORRY first)
     if (socSample(act)) return sampleCan(c, i);
+    if (socClone(act)) return cloneCan(c, i);
     if (act == kSocSpill) return spillPick(i) < 0 ? 31 : 0;
     if (act == kSocCallFavour) return owed(i) <= 0 ? 32 : 0;
     if (act == kSocReminisce) return reminisceCan(c, i) ? 0 : 34;
@@ -5643,6 +5667,7 @@ struct Village {
     if (socLove(act)) { const int f0 = m.friendship, res = loveAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socBond(act)) { const int f0 = m.friendship, res = bondAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socSample(act)) { const int f0 = m.friendship, res = sampleAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
+    if (socClone(act)) return cloneAct(c, i, act, picked, r);
     if (socSecret(act)) { const int f0 = m.friendship, res = secretAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socAge(act)) { const int f0 = m.friendship, res = ageAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socParent(act)) { groupPick = picked; const int f0 = m.friendship, res = parentAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
@@ -7569,7 +7594,7 @@ struct Village {
     std::vector<HomeNews> v;
     for (const HomeMove &m : moves) v.push_back({0, m.i, m.day, -1});
     for (size_t k = 0; k < newcomers.size(); ++k)
-      if (newcomers[k].npc >= 0 && (newcomers[k].partner < 0 || newcomers[k].partner > int(k))) v.push_back({1, newcomers[k].npc, newcomers[k].day, int(k)});
+      if (newcomers[k].npc >= 0 && cloneOf(newcomers[k].seed) < 0 && (newcomers[k].partner < 0 || newcomers[k].partner > int(k))) v.push_back({1, newcomers[k].npc, newcomers[k].day, int(k)});
     std::stable_sort(v.begin(), v.end(), [](const HomeNews &a, const HomeNews &b) { return a.day < b.day; });
     return v;
   }
@@ -7585,7 +7610,7 @@ struct Village {
     if (size_t(i) >= mem.size()) return false;
     NpcMemory &m = mem[size_t(i)];
     char w[240], t[320];
-    if (const int k = newcomerOf(i); k >= 0 && m.talks == 0) {  // a newcomer, met for the first time
+    if (const int k = newcomerOf(i); k >= 0 && m.talks == 0 && cloneOf(newcomers[size_t(k)].seed) < 0) {  // a newcomer, met for the first time
       const Newcomer &a = newcomers[size_t(k)];
       const std::string when = memWhen(a.day, c.day);
       const bool two = a.partner >= 0 && size_t(a.partner) < newcomers.size() && newcomers[size_t(a.partner)].npc >= 0;
@@ -7659,7 +7684,7 @@ struct Village {
   }
   bool welcoming(const VillageCtx &c, int target) const {  // (a gift to newcomers who came this season or last)
     const int k = newcomerOf(target);
-    return k >= 0 && c.day - newcomers[size_t(k)].day <= 2 * kSeasonDays;
+    return k >= 0 && cloneOf(newcomers[size_t(k)].seed) < 0 && c.day - newcomers[size_t(k)].day <= 2 * kSeasonDays;
   }
   std::vector<int> births;          // children born at the last newDay (indices; main.cpp takes them: takeBirths)
   int kidsBegun = 0;                // a new game: the first couple has told their news
@@ -9794,6 +9819,200 @@ struct Village {
       else snprintf(w, sizeof w, "So it's true about you and %s's hair. Stealing bits of people for the lab. People are talking, and not kindly.", o);
       snprintf(t, sizeof t, "the village is gossiping that the traveller took a hair from %s for the lab without asking; tell them what you think of it.", o);
       s = {w, t, {o, "hair"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    return false;
+  }
+  // ---- clones (cloning, stage 3) ----
+  // At the lab, with one of its staff: grow a clone from a hair you hold, in the middle tank. A baby (kCloneBabyDays: a child of
+  // yours alone, with the original's face, hair, skin and build but a name and nature of their own) or force-grown (overnight:
+  // an adult twin with no memories and a nature like the original's, who lives with you: main.cpp makes them a newcomer).
+  // Costs: kCloneCost (creative: nothing); grown takes magic too (your magic awake, all your power at once). One at a time.
+  int cloneOf(uint32_t seed) const { for (size_t k = 0; k < clones.size(); ++k) if (clones[k].seed == seed && seed) return int(k); return -1; }
+  int cloneOfNpc(int npc) const {  // clone k whose villager this is (-1: not a clone)
+    if (npc < 0) return -1;
+    if (const int ck = childOf(npc); ck >= 0 && (children[size_t(ck)].firsts & kFirstClone)) return cloneOf(children[size_t(ck)].seed);
+    if (const int nk = newcomerOf(npc); nk >= 0) return cloneOf(newcomers[size_t(nk)].seed);
+    return -1;
+  }
+  int cloneNpc(int k) const {  // clone k's villager (-1: not walking yet)
+    const CloneMade &cm = clones[size_t(k)];
+    for (const Child &ch : children) if ((ch.firsts & kFirstClone) && ch.seed == cm.seed) return ch.npc;
+    for (const Newcomer &nc : newcomers) if (nc.seed == cm.seed) return nc.npc;
+    return -1;
+  }
+  // 0: you can ask villager i (one of the staff) to grow one; else why not: 50 not the staff, 51 no hair to grow from, 52 the tank's in use
+  int cloneCan(const VillageCtx &, int i) const {
+    if (labAt(i) < 0) return 50;
+    if (samples.empty()) return 51;
+    return cloning.empty() ? 0 : 52;
+  }
+  // Progress of the clone in the tank now (0 none; a baby 0..1, grown 1..2: scene.hpp's lab draws its shape in the middle tank)
+  float cloneTank(int day, float hour) const {
+    if (cloning.empty()) return 0.f;
+    const Cloning &cl = cloning[0];
+    const float p = std::clamp((float(day - cl.start) + hour / 24.f) / float(std::max(1, cl.due - cl.start)), 0.02f, 1.f);
+    return cl.adult ? 1.f + p : p;
+  }
+  // pick: which sample (index into samples; main.cpp's list). 0 begun, 1 not now (what it takes), 2 can't
+  int cloneAct(const VillageCtx &c, int i, int act, int pick, SocialResult &r) {
+    const bool adult = act == kSocCloneAdult;
+    const int k = labAt(i);
+    char w[320];
+    r.npcExpr = kExprNeutral; r.npcGest = kGestNone;
+    if (const int why = cloneCan(c, i)) {
+      r.res = 2;
+      r.line = why == 50 ? "Grow a what? You'll want the lab for that - and the people who run it."
+             : why == 51 ? "We can't begin from nothing. Bring us a sample - a single hair will do - and ask its owner first, if you're wise."
+                         : "The tank's still in use. One life at a time - come back when this one's ready.";
+      return 2;
+    }
+    if (pick < 0 || size_t(pick) >= samples.size()) { r.res = 2; r.line = "Whose? Show me which sample, and we'll begin."; return 2; }
+    const Sample sm = samples[size_t(pick)];
+    if (sm.who < 0 || size_t(sm.who) >= c.names.size()) { r.res = 2; r.line = "This sample's spoiled. I'm sorry."; samples.erase(samples.begin() + pick); return 2; }
+    const char *o = c.names[size_t(sm.who)];
+    if (!creative) {
+      for (int q = 0; q < 2; ++q)
+        if (have(kCloneCost[adult][q][0]) < kCloneCost[adult][q][1]) {
+          r.res = 1; r.npcGest = kGestShrug;
+          r.line = adult ? "To force-grow a grown body overnight takes a great deal: three lumps of iron ore for the frame, and a pearl from the lake to "
+                           "hold the spark. Bring them, and we'll begin."
+                         : "For a baby we need two lumps of iron ore for the tank's workings, and two bundles of herbs for the growing broth. Bring "
+                           "them, and we'll begin.";
+          return 1;
+        }
+    }
+    if (adult && !creative && !freeMagic && (!magicAwake() || power < kPowerMax)) {
+      r.res = 1; r.npcGest = kGestShrug;
+      r.line = !magicAwake() ? "Force-growing takes magic as well as machines - and some of it must be yours. Come back when your own magic has woken."
+                             : "It takes all your power at once, poured in with mine. Come back when it's full - it comes back overnight.";
+      return 1;
+    }
+    if (!creative) for (int q = 0; q < 2; ++q) bag[size_t(kCloneCost[adult][q][0])] -= kCloneCost[adult][q][1];
+    if (adult && !creative && !freeMagic) power = 0;
+    samples.erase(samples.begin() + pick);
+    cloning.push_back({sm.who, adult ? 1 : 0, c.day, c.day + (adult ? kCloneAdultDays : kCloneBabyDays), sm.secret ? (sm.found ? 2 : 1) : 0});
+    if (adult) {
+      static const char *kGo[kLabStaff] = {
+          "Then we begin. Lucien grows the body tonight, faster than nature ever would, and Aurelia wakes it. Give her your hands - she'll need your power. Come at dawn.",
+          "Accelerated growth, then. Twenty years in a night - the tank will run hot. Aurelia does the waking; lend her your power. Come back in the morning.",
+          "Hands on the glass. Now - give me everything you have. ...There. I feel it. By dawn, %s's twin will open their eyes."};
+      snprintf(w, sizeof w, kGo[std::max(k, 0)], o);
+    } else {
+      static const char *kGo[kLabStaff] = {
+          "%s's hair, a little of the machine, a little of the old magic. Three days in the warm, and you'll have a baby to take home.",
+          "Reading the pattern now... a fine one. It goes in the middle tank. Three days, and a baby with %s's face will be ready for you.",
+          "I'll sing to it, you know - the tanks like a song. Three days, and %s's little double will be ready to meet you."};
+      snprintf(w, sizeof w, kGo[std::max(k, 0)], o);
+    }
+    r.line = w; r.res = 0; r.npcExpr = kExprHappy; r.npcGest = kGestNod;
+    snprintf(w, sizeof w, adult ? "A GROWN CLONE OF %s IS GROWING IN THE LAB - READY AT DAWN" : "A CLONE OF %s IS GROWING IN THE LAB - READY IN %d DAYS", o, kCloneBabyDays);
+    r.toast = w;
+    for (char &ch : r.toast) ch = char(std::toupper((unsigned char)ch));
+    return 0;
+  }
+  // Each morning: a clone that's ready. A baby is born to you (births: main.cpp names them); a grown one waits for main.cpp (adultReady)
+  void clonesNewDay(const VillageCtx &c) {
+    for (size_t e = cloning.size(); e-- > 0;) {
+      const Cloning cl = cloning[e];
+      if (cl.due > c.day) continue;
+      cloning.erase(cloning.begin() + long(e));
+      if (cl.who < 0 || size_t(cl.who) >= c.names.size()) continue;
+      const uint32_t h = talkHash(c.seed * 0x6A09E667u + uint32_t(cl.start) * 7919u + uint32_t(cl.who) * 31u + 5u);
+      CloneMade cm; cm.of = cl.who; cm.adult = cl.adult; cm.secret = cl.secret; cm.day = c.day;
+      cm.seed = (h * 2654435761u + 0xC1u) | 1u;
+      while (cloneOf(cm.seed) >= 0) cm.seed += 2u;
+      clones.push_back(cm);
+      if (cl.adult) { adultReady.push_back(cm); continue; }
+      Child k; k.pa = kYou; k.pb = kYou; k.born = c.day; k.seed = cm.seed; k.woman = c.womanOf(cl.who) ? 1 : 0;
+      k.group = c.homeGroup; k.name = babyName(c, h, k.woman); k.firsts = kFirstClone;
+      children.push_back(k);
+      births.push_back(int(children.size()) - 1);
+    }
+  }
+  std::vector<CloneMade> takeAdultClones() { std::vector<CloneMade> v; v.swap(adultReady); return v; }
+  // What a clone stirs up: the original's first word of it (warm if the hair was given; if it was taken, the secret's out), the grown
+  // one's first words, and folk's opinions (once each, within two seasons; some find it wonderful, some uncanny, kin feel it's family)
+  bool cloneLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (clones.empty() || size_t(i) >= mem.size() || upset(i) || c.spiritOf(i) >= 0 || young(c, i)) return false;
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10;
+    char w[320], t[320];
+    if (const int me = cloneOfNpc(i); me >= 0 && clones[size_t(me)].adult && !(clones[size_t(me)].met & 2)) {  // the grown clone: their first words
+      CloneMade &cm = clones[size_t(me)];
+      cm.met |= 2;
+      const char *o = size_t(cm.of) < c.names.size() ? c.names[size_t(cm.of)] : "someone";
+      snprintf(w, sizeof w, "You're the one who grew me. I opened my eyes in the glass %s, and I knew how to speak and walk and nothing else. They say I have "
+               "%s's face. Will you help me find out who I am?", memWhen(cm.day, c.day).c_str(), o);
+      snprintf(t, sizeof t, "you are a clone of %s, grown overnight in the lab %s by the traveller; you have no memories, only %s's face. Greet the traveller, "
+               "wondering and a little lost.", o, memWhen(cm.day, c.day).c_str(), o);
+      m.talks = std::max(m.talks, 1); m.friendship = std::max(m.friendship, 45);
+      s = {w, t, {o, "clone"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    for (size_t k = 0; k < clones.size(); ++k) {  // the original: their first word of it, once
+      CloneMade &cm = clones[k];
+      if (cm.of != i || (cm.met & 1)) continue;
+      cm.met |= 1;
+      const char *what = cm.adult ? "a grown stranger walking about with my face" : "a baby at your house with my face";
+      if (cm.secret == 1) {  // taken without asking, and they never knew: now they do
+        cm.secret = 2;
+        for (Sample &sm : samples) if (sm.who == i) sm.found = 1;
+        caughtTaking(c, i);
+        snprintf(w, sizeof w, "There's %s. My face! I never gave you a hair - you took it, didn't you? You grew a copy of me behind my back. How could you?", what);
+        snprintf(t, sizeof t, "the traveller secretly took your hair and grew a clone of you in the lab (%s); you've just found out. Confront them, hurt and furious.",
+                 cm.adult ? "a grown one" : "a baby");
+      } else if (cm.secret == 2) {
+        m.friendship = std::max(0, m.friendship - 4);
+        snprintf(w, sizeof w, "So you went ahead and did it. %s - from the hair you stole off me. I hope you can look it in the eye.", cm.adult ? "A grown me" : "A little me");
+        snprintf(t, sizeof t, "the traveller grew a clone of you from a hair they stole from you; you knew about the hair already. Be cold and bitter about it.");
+      } else {
+        m.friendship = std::min(100, m.friendship + 4);
+        static const char *kGlad[10] = {"I've seen %s! It's the strangest thing - like looking into a pond that looks back. I think I like them.",
+                                        "Hmph. I've seen %s. Poor thing's got my nose. Well - be good to them. I'll keep an eye out.",
+                                        "I... saw %s. It was like meeting myself. I didn't know what to say. Is that silly?",
+                                        "I met %s! Do they like the same things as me? Dream the same dreams? I have to know everything!",
+                                        "%s... it's like a dream I had once, of another me somewhere. Look after them for me.",
+                                        "I've seen %s. My face, their own soul, Seraphine says. I believe her. Treat them as their own person.",
+                                        "There's %s, and it's all thanks to my hair! I feel like a proud aunt. Or a mother. Or a twin?",
+                                        "I've seen %s - one of me was trouble enough, they'll say! Ha! Bring them by.",
+                                        "Oh, I worried about this. But I've seen %s now, and... I couldn't help it, I smiled.",
+                                        "%s! I gave that hair, so I suppose I'm family to them now. That's... rather lovely."};
+        char nm[96];
+        snprintf(nm, sizeof nm, cm.adult ? "my grown twin" : "the little one with my face");
+        snprintf(w, sizeof w, kGlad[tr], nm);
+        if (w[0] >= 'a' && w[0] <= 'z') w[0] = char(w[0] - 'a' + 'A');
+        snprintf(t, sizeof t, "you gave the traveller a hair and they grew a clone of you in the lab (%s). You've just seen them: react, moved and a little unsettled.",
+                 cm.adult ? "a grown one" : "a baby");
+      }
+      s = {w, t, {"clone"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (m.talks == 0 || labAt(i) >= 0) return false;
+    if (cloneHeard.size() < mem.size()) cloneHeard.resize(mem.size());
+    std::vector<char> &heard = cloneHeard[size_t(i)];
+    if (heard.size() < clones.size()) heard.resize(clones.size(), 0);
+    for (size_t k = 0; k < clones.size(); ++k) {  // folk's opinions, once each
+      const CloneMade &cm = clones[k];
+      if (heard[k] || cm.of == i || c.day - cm.day > 2 * kSeasonDays || cm.of < 0 || size_t(cm.of) >= c.names.size()) continue;
+      if (cloneOfNpc(i) == int(k) || (c.groupOf(i) != c.homeGroup && c.groupOf(i) != c.groupOf(cm.of))) continue;
+      heard[k] = 1;
+      const char *o = c.names[size_t(cm.of)];
+      const bool kin = c.fam && i < c.fam->n && cm.of < c.fam->n && c.fam->kin(i, cm.of) != kKinNone;
+      if (kin) snprintf(w, sizeof w, "%s with %s's face. I don't know what to call them - but they're family, I suppose. Bring them to supper.", cm.adult ? "A grown stranger" : "A baby", o);
+      else if (tr == kTraitGrumpy) snprintf(w, sizeof w, "You grew another %s in a jar. It isn't natural. Mark my words, no good comes of playing at being the spirits.", o);
+      else if (tr == kTraitWorrier) snprintf(w, sizeof w, "Another %s? From the lab? Oh, it gives me the shivers. What if they're not... right? Are they right?", o);
+      else if (tr == kTraitWise) snprintf(w, sizeof w, "A clone of %s. The same face, a different life. We'll see what the island makes of it - and what it makes of the island.", o);
+      else if (tr == kTraitCurious) snprintf(w, sizeof w, "You really grew a clone of %s? How long did it take? Does it remember anything? I have a hundred questions!", o);
+      else if (tr == kTraitJoker) snprintf(w, sizeof w, "Two of %s now? The island's not big enough! Ha - no, it's wonderful. Mostly.", o);
+      else if (tr == kTraitShy) snprintf(w, sizeof w, "I, um, heard about %s's clone. It's a bit strange... but they looked lovely.", o);
+      else snprintf(w, sizeof w, "The whole village is talking about %s's clone! Science and magic - whatever next?", o);
+      snprintf(t, sizeof t, "the traveller grew a clone of %s in the lab. Tell them what you make of it, by your nature.", o);
+      if (tr == kTraitGrumpy || tr == kTraitWorrier) m.friendship = std::max(0, m.friendship - 1);
+      s = {w, t, {o, "clone"}, -1};
       s.writtenOnly = true;
       return true;
     }

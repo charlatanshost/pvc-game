@@ -4581,6 +4581,53 @@ int main() {
       printf("  %s\n", t.written.c_str());
     }
   }
+  {  // clones: the lab's staff grow one from a hair you hold (a baby, or grown with magic), what it costs, the tank, and what folk make of it
+    const auto npos = std::string::npos;
+    VillageCtx cc = c; cc.day = 10; cc.hour = 12.f; cc.traits.assign(4, int(kTraitCheerful)); cc.group.assign(4, 0); cc.ages.assign(4, 35.f); cc.women.assign(4, 0); cc.women[1] = 1;
+    Village v; v.resize(4); for (auto &m : v.mem) { m.talks = 3; m.friendship = 40; } v.labJoin = 0; v.labNpc[0] = 3;
+    SocialResult r; TalkSpecial t;
+    CHECK(v.cloneCan(cc, 0) == 50 && v.cloneCan(cc, 3) == 51);
+    CHECK(v.social(cc, 3, kSocCloneBaby, r) == 2 && r.line.find("sample") != npos);
+    v.samples.push_back({1, 4, 0, 0, 1}); v.samples.push_back({2, 4, 1, 0, 1});  // (Bram's given, Ida's taken unseen)
+    CHECK(v.cloneCan(cc, 3) == 0);
+    v.socTopic = 0; CHECK(v.social(cc, 3, kSocCloneBaby, r) == 1 && v.samples.size() == 2 && r.line.find("iron ore") != npos);  // (nothing to pay with)
+    v.bag[kItemOre] = 5; v.bag[kItemHerbs] = 2;
+    v.socTopic = 0; CHECK(v.social(cc, 3, kSocCloneBaby, r) == 0 && v.samples.size() == 1 && v.samples[0].who == 2 && v.cloning.size() == 1 && v.bag[kItemOre] == 3 && v.bag[kItemHerbs] == 0);
+    printf("  %s | %s\n", r.line.c_str(), r.toast.c_str());
+    CHECK(v.cloneCan(cc, 3) == 52);
+    const float tk = v.cloneTank(10, 12.f), tk2 = v.cloneTank(12, 12.f);
+    CHECK(tk > 0.1f && tk < 0.25f && tk2 > 0.8f && tk2 <= 1.f);
+    cc.day = 12; v.clonesNewDay(cc); CHECK(v.cloning.size() == 1 && v.children.empty());
+    cc.day = 13; v.clonesNewDay(cc);
+    CHECK(v.cloning.empty() && v.cloneTank(13, 8.f) == 0.f && v.clones.size() == 1 && v.children.size() == 1 && v.births.size() == 1);
+    CHECK((v.children[0].firsts & kFirstClone) && v.children[0].woman == 1 && v.yours(v.children[0]) && v.cloneOf(v.children[0].seed) == 0 && v.clones[0].of == 1);
+    const int f1 = v.mem[1].friendship;
+    CHECK(v.cloneLine(cc, 1, t) && v.mem[1].friendship > f1 && !v.upset(1)); printf("  Bram: %s\n", t.written.c_str());
+    CHECK(!v.cloneLine(cc, 1, t));  // (once)
+    CHECK(v.cloneLine(cc, 0, t) && t.written.find("Bram") != npos && !v.cloneLine(cc, 0, t)); printf("  Rosa: %s\n", t.written.c_str());
+    CHECK(!v.cloneLine(cc, 3, t));  // (the staff have no opinion to give)
+    // grown, from Ida's hair (taken without asking): it takes magic and all your power
+    v.bag[kItemOre] = 3; v.bag[kItemPearl] = 1; v.socTopic = 0;
+    CHECK(v.social(cc, 3, kSocCloneAdult, r) == 1 && r.line.find("magic") != npos && v.cloning.empty());
+    v.brewed = 99; v.power = 1; v.socTopic = 0;
+    CHECK(v.social(cc, 3, kSocCloneAdult, r) == 1 && r.line.find("power") != npos);
+    v.power = kPowerMax; v.socTopic = 0;
+    CHECK(v.social(cc, 3, kSocCloneAdult, r) == 0 && v.power == 0 && v.cloning.size() == 1 && v.cloning[0].adult && v.cloning[0].secret == 1 && v.samples.empty());
+    CHECK(v.cloneTank(13, 12.f) > 1.f);
+    cc.day = 14; v.clonesNewDay(cc);
+    CHECK(v.adultReady.size() == 1 && v.clones.size() == 2 && v.children.size() == 1);
+    const std::vector<CloneMade> ready = v.takeAdultClones();
+    CHECK(ready.size() == 1 && v.adultReady.empty() && ready[0].seed != v.clones[0].seed);
+    v.resize(5); Newcomer nc; nc.seed = ready[0].seed; nc.npc = 4; nc.name = "Ylva"; nc.day = 14; v.newcomers.push_back(nc);  // (as main.cpp does)
+    VillageCtx c5 = cc; c5.names.push_back("Ylva"); c5.traits.push_back(kTraitCheerful); c5.group.push_back(0); c5.ages.push_back(35.f); c5.women.push_back(1);
+    CHECK(v.cloneOfNpc(4) == 1 && v.cloneOfNpc(2) == -1 && v.homeNews().empty() && !v.welcoming(c5, 4));
+    CHECK(v.cloneLine(c5, 4, t) && t.written.find("grew me") != npos && v.mem[4].talks > 0); printf("  the clone: %s\n", t.written.c_str());
+    CHECK(v.cloneLine(c5, 2, t) && v.upset(2) && v.scandals.size() == 1 && v.clones[1].secret == 2); printf("  Ida: %s\n", t.written.c_str());
+    {  // creative: it costs nothing, magic or not
+      Village w = Village{}; w.resize(4); w.labJoin = 0; w.labNpc[0] = 3; w.creative = true; w.samples.push_back({1, 4, 0, 0, 1}); w.socTopic = 0;
+      CHECK(w.social(cc, 3, kSocCloneAdult, r) == 0 && w.cloning.size() == 1);
+    }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

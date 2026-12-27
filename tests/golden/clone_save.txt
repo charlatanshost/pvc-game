@@ -1,0 +1,17 @@
+# test fixture for tests/golden.sh (clone views): in the lab by its director, a hair of Felix's given freely, and what a clone takes
+pos 5.78 3.25 32.10
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 0
+view -0.015 -0.08
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+labjoin 0
+bag 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0
+labtold 7
+sample 0 0 0 0 1
