@@ -1066,6 +1066,17 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **The lab's choices, stage 1 (2026-12-27).** Host-side; no kernel change. Twins and the belly's
+  "a little" setting change only the number `CharacterParams::bump` is set to (`Village::carryShow`).
+  Lessons:
+  - Babies born together each need their own hash, and the first must keep the old one: the check-up
+    tells the sex from it, and old saves and goldens would change otherwise. The others are hashed from
+    the day of the news, not the due day, so a later change of pace doesn't change who's born.
+  - Two births in one morning exposed a latent bug: each birth started the naming prompt and the last
+    one won, so a twin kept the default name. Names now go through a queue (`nameQueue`).
+  - Only one social act slot was left (`kSocKinds` must stay at or under 64, `NpcMemory::socialTimes`),
+    so all of the lab's baby care is one act that opens its own choices; stages 2 and 3 add to that
+    panel instead of adding acts.
 - **Carrying a baby, cloning stage 4 (2026-12-27).** No kernel change: the belly is a body shape (`CharacterParams::bump`),
   so it costs a body rebuild when it changes, not render time. It's set in sixteenths of the way along (about every 9 game
   hours over 6 days), not each frame: a MakeHuman body rebuild is far too slow to redo continuously. Lessons:

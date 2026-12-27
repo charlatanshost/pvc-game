@@ -1250,6 +1250,8 @@ int main(int argc, char **argv) {
   // a date or outing (errand.hpp kDate*): the place menu, then going (1: they walk with you to dateSpot),
   // a moment's choice (2), their reaction to it (3); dateScore sums the moments
   int dateWho = -1, datePlace = 0, dateStage = 0, dateK = 0, dateScore = 0; bool dateMenu = false; V3 dateSpot{}; float dateT = 0.f;
+  int countAct = -1, countPick = -1;  // a clone: its sample chosen, now how many (1-4; -1 not asking)
+  bool labMenu = false, labKeysPending = false;  // the lab's baby care: its choices (1-5 change one; E done)
   int topicAct = -1;  // a compliment or a tease chosen: on what? (1-4, kTopic; -1 not asking)
   std::vector<int> walkedDay;  // per villager: the day of your last walk together
   // your home's layout from its walls: the furniture that came with it, the wreath, the porch, its frame (again when
@@ -1534,6 +1536,7 @@ int main(int argc, char **argv) {
   std::unique_ptr<DialogueLLM> llm;
   TalkInfo talkInfo{};
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
+  float youCarry = 0.f; bool youEased = false;  // carrying: how far along (your slower step near the end), and the lab's eased it
   int bagPage = 0;                     // the bag's page of 9 kinds shown (giving: 0 the next page)
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
@@ -1793,7 +1796,8 @@ int main(int argc, char **argv) {
   };
   float petStrayAt[6] = {};                             // the strays' haunts (a new game puts them back)
   int nearPet = -1, petOpen = -1, petDay = -1;          // the pet in reach; the one whose menu is open
-  bool petLooks = false, naming = false; int namingPet = -1, namingKid = -1; std::string nameBuf;  // its looks page; typing a name (a pet's, or your baby's)
+  bool petLooks = false, naming = false; int namingPet = -1, namingKid = -1; std::string nameBuf;
+  std::vector<int> nameQueue;  // babies of yours waiting to be named (twins and more: one after another)  // its looks page; typing a name (a pet's, or your baby's)
   // the village's view of the world, for errands and memories
   // The brew menu's list: the brews you know; a spirit's own once you've met it (???); the next
   // you'll work out as you brew (???). The charm menu's: the brews you know or have. 8 to a page.
@@ -4022,6 +4026,7 @@ int main(int argc, char **argv) {
       if (k == kSocSpill && village.spillPick(w) < 0) continue;     // (a secret you know that isn't theirs)
       if (socSample(k) && village.sampleCan(villageCtx(), w) != 0) continue;  // (a hair for the lab: once there is one, not a child's, a spirit's or the staff's, not twice)
       if (socClone(k) && village.labAt(w) < 0) continue;  // (a clone: the lab's staff grow it)
+      if (k == kSocLabCare && village.labCareCan(villageCtx(), w)) continue;  // (the lab's baby care: the staff, with a baby of yours on the way)
       if (socCarry(k) && (village.carryCan(villageCtx(), w, k) == 60 || village.carryCan(villageCtx(), w, k) == 62)) continue;  // (with child: rest; a check-up, yours)
       if (k == kSocCallFavour && village.owed(w) <= 0) continue;    // (they owe you)
       if (k == kSocReminisce && !village.reminisceCan(villageCtx(), w)) continue;  // (your partner, or a close friend with memories)
@@ -4356,6 +4361,11 @@ int main(int argc, char **argv) {
       p.yaw = front ? cam.yaw + 3.14159f : cam.yaw; p.spotX = p.x; p.spotY = p.y; p.spotZ = p.z; p.cur = -1.0; p.free = true;
     }
   }
+  auto nameKid = [&](int k) {  // your baby k: type their name (another being named: after that one)
+    if (naming && namingKid >= 0) { nameQueue.push_back(k); return; }
+    naming = true; namingPet = -1; namingKid = k; nameBuf.clear();
+    for (char ch : village.children[size_t(k)].name) nameBuf += char(std::toupper((unsigned char)ch));
+  };
   auto finishName = [&]() {  // the name typed (none: it keeps the one it had, or its kind's)
     naming = false;
     if (namingKid >= 0 && size_t(namingKid) < village.children.size()) {  // your baby's
@@ -4363,6 +4373,11 @@ int main(int argc, char **argv) {
       if (!petName(nameBuf).empty()) c.name = titleCase(petName(nameBuf));
       say("YOUR BABY IS CALLED " + petName(c.name), 3.5f);
       namingKid = -1;
+      while (!nameQueue.empty()) {  // (twins and more: the next)
+        const int k = nameQueue.front();
+        nameQueue.erase(nameQueue.begin());
+        if (size_t(k) < village.children.size()) { nameKid(k); break; }
+      }
       return;
     }
     namingKid = -1;
@@ -5403,7 +5418,7 @@ int main(int argc, char **argv) {
     if (!fly && windT > 0.f) moveSpeed *= kTailwind;           // the tailwind spell
     if (!fly && village.windFriend()) moveSpeed *= 1.15f;      // the wind spirit's friend
     if (!fly && swimming) moveSpeed = std::fmin(moveSpeed, 2.6f);  // swimming: slower
-    if (!fly && charParams.bump > 0.55f) moveSpeed *= 1.f - 0.35f * (charParams.bump - 0.5f);  // with child, near the end: slower
+    if (!fly && !youEased && youCarry > 0.55f) moveSpeed *= 1.f - 0.35f * (youCarry - 0.5f);  // with child, near the end: slower (not when the lab's eased it)
     float sp = moveSpeed * dt;
     // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
     auto submitTick = [&](bool early) {
@@ -5609,15 +5624,13 @@ int main(int argc, char **argv) {
           if (c.firsts & kFirstClone) {  // grown in the lab: yours to name
             const int ck = village.cloneOf(c.seed);
             say(caps(std::string("YOUR CLONE IS BORN - THE IMAGE OF ") + (ck >= 0 && village.clones[size_t(ck)].of < crowd->count() ? crowd->name(village.clones[size_t(ck)].of) : "THEM")), 5.f);
-            naming = true; namingPet = -1; namingKid = k; nameBuf.clear();
-            for (char ch : c.name) nameBuf += char(std::toupper((unsigned char)ch));
+            nameKid(k);
           } else if (c.firsts & kFirstAdopted) {  // come over the water to you: already named, and walking
             say(caps(std::string(c.woman ? "MEET YOUR NEW DAUGHTER, " : "MEET YOUR NEW SON, ") + c.name + " - " + std::to_string(int(childAgeAt(c, day, hour) + 0.01f)) + " - HOME AT LAST"), 5.f);
             syncKids(false);
           } else if (c.pb == kYou) {  // yours: name them
             say("YOUR BABY IS HERE!", 4.f);
-            naming = true; namingPet = -1; namingKid = k; nameBuf.clear();
-            for (char ch : c.name) nameBuf += char(std::toupper((unsigned char)ch));
+            nameKid(k);
           } else if (c.pa >= 0 && c.pb >= 0 && (village.mem[size_t(c.pa)].talks || village.mem[size_t(c.pb)].talks)) {
             std::string m = std::string(crowd->name(c.pa)) + " AND " + crowd->name(c.pb) + " HAVE A BABY: " + c.name;
             for (char &ch : m) ch = char(std::toupper((unsigned char)ch));
@@ -7648,6 +7661,7 @@ int main(int argc, char **argv) {
           const int act = giveKey < int(sh.size()) ? sh[size_t(giveKey)] : -1, w = talkNpc;
           giveKey = -1;
           if (act == kSocDate && !village.socialCan(soc, w, act)) { dateMenu = true; socialMode = false; talkT = std::max(talkT, kTalkHold); }
+          else if (act == kSocLabCare && !village.socialCan(soc, w, act)) { labMenu = true; socialMode = false; talkText = "Of course. Tell me what you'd like, and we'll see to it."; talkT = kTalkHold; labKeysPending = true; }
           else if (((act == kSocCompliment || act == kSocTease || socClone(act)) && !village.socialCan(soc, w, act)) || ((act == kSocSpeech || act == kSocTeach) && !village.socialCan(soc, w, act))) { topicAct = act; socialMode = false; talkT = std::max(talkT, kTalkHold); }
           else if (act >= 0) { doSocial(w, act, false); socialMode = false; }
         }
@@ -7658,11 +7672,41 @@ int main(int argc, char **argv) {
         if (topicAct >= 0 && autoTopic > 0 && giveKey < 0 && !talkReq) giveKey = autoTopic - 1;
         if (topicAct >= 0 && giveKey >= 0 && giveKey < (socClone(topicAct) ? std::min(8, int(village.samples.size())) : kTopics) && !talkReq) {
           const int a = topicAct;
-          topicAct = -1; village.socTopic = giveKey; giveKey = -1;
-          if (talkLog) printf("social topic: %s\n", socClone(a) ? "a sample" : a == kSocSpeech ? kSpeechName[village.socTopic] : a == kSocTeach ? kKidSkillName[village.socTopic] : kTopicName[village.socTopic]);
-          doSocial(talkNpc, a, false);
+          topicAct = -1;
+          if (socClone(a)) { countAct = a; countPick = giveKey; giveKey = -1; talkT = std::max(talkT, kTalkHold); }  // (a clone: then how many)
+          else {
+            village.socTopic = giveKey; giveKey = -1;
+            if (talkLog) printf("social topic: %s\n", a == kSocSpeech ? kSpeechName[village.socTopic] : a == kSocTeach ? kKidSkillName[village.socTopic] : kTopicName[village.socTopic]);
+            doSocial(talkNpc, a, false);
+          }
         }
         if (topicAct >= 0) giveKey = -1;
+        // a clone: how many at once (1-4; the makings for each); E back
+        static const int autoCount = getenv("PVC_SOCCOUNT") ? atoi(getenv("PVC_SOCCOUNT")) : 1;  // test: how many clones when PVC_AUTOSOCIAL grows them
+        if (talkNpc < 0) countAct = -1;
+        if (countAct >= 0 && talkPressed) { countAct = -1; socialMode = true; talkPressed = false; talkT = std::max(talkT, kTalkHold); }
+        if (countAct >= 0 && autoTopic > 0 && autoCount > 0 && giveKey < 0 && !talkReq) giveKey = std::min(autoCount, kCloneMax) - 1;  // (0: leave the question open)
+        if (countAct >= 0 && giveKey >= 0 && giveKey < kCloneMax && !talkReq) {
+          const int a = countAct;
+          countAct = -1; village.socTopic = countPick; village.socCount = giveKey + 1; giveKey = -1;
+          if (talkLog) printf("social topic: a sample, %d at once\n", village.socCount);
+          doSocial(talkNpc, a, false);
+        }
+        if (countAct >= 0) giveKey = -1;
+        // the lab's baby care: 1-5 change a choice (the staff say what it means); E done
+        static const char *autoLabKeys = getenv("PVC_LABKEYS");  // test: the choices to press (e.g. 1122) when it opens
+        if (talkNpc < 0 || (labMenu && village.labCareCan(villageCtx(), talkNpc))) labMenu = false;
+        if (labMenu && labKeysPending) {
+          labKeysPending = false;
+          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '5') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
+        }
+        if (labMenu && talkPressed) { labMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); socialMode = true; }
+        if (labMenu && giveKey >= 0 && giveKey < 5 && !talkReq) {
+          talkText = village.labCareSet(villageCtx(), talkNpc, giveKey); talkT = kTalkHold;
+          if (talkLog) printf("lab care %d: %s\n", giveKey + 1, talkText.c_str());
+          giveKey = -1;
+        }
+        if (labMenu) giveKey = -1;
         // their suggestion (they came over to you): 1 yes, 2 no thanks; E talks instead
         if (proposing && (talkNpc != proposeWho || talkT <= 0.f)) proposing = false;
         static const int autoPropose = getenv("PVC_AUTOPROPOSE") ? atoi(getenv("PVC_AUTOPROPOSE")) : 0;  // test: answer their suggestion (1 yes, 2 no) a moment after
@@ -8673,17 +8717,19 @@ int main(int argc, char **argv) {
         village.stockUp();  // (settings, unlimited supplies: the bag topped up)
         {  // with child: the belly shows as she goes along (CharacterParams::bump, in sixteenths: a body rebuilt now and then)
           static bool anyBump = false;
+          if (village.expecting.empty()) { youCarry = 0.f; youEased = false; }
           if (!village.expecting.empty() || anyBump) {
             VillageCtx bc; bc.day = day; bc.hour = hour; bc.youWoman = charParams.sex > 0.5f;
             for (int i = 0; i < crowd->count(); ++i) bc.women.push_back(crowd->look(i).sex > 0.5f ? 1 : 0);
             auto q = [](float p) { return std::floor(p * 16.f) / 16.f; };
             anyBump = false;
             for (int i = 0; i < crowd->count(); ++i) {
-              const float bp = village.passed(i) ? 0.f : q(village.carryProgress(bc, i));
+              const float bp = village.passed(i) ? 0.f : q(village.carryShow(bc, i));
               anyBump = anyBump || bp > 0.f;
               if (crowd->look(i).bump != bp) { CharacterParams lk = crowd->look(i); lk.bump = bp; crowd->setLook(i, lk); }
             }
-            const float yb = q(village.carryProgress(bc, kYou));
+            const float yb = q(village.carryShow(bc, kYou));
+            youCarry = village.carryProgress(bc, kYou); youEased = village.carryEased(bc, kYou);
             anyBump = anyBump || yb > 0.f;
             if (charParams.bump != yb) charParams.bump = yb;
           }
@@ -10827,7 +10873,7 @@ int main(int argc, char **argv) {
           std::string talkTag;
           uint32_t col = 0xffffff;
           if (naming && (namingPet >= 0 || namingKid >= 0)) {  // typing a pet's name (or your baby's)
-            lines.push_back("NAME YOUR " + std::string(namingKid >= 0 ? "BABY" : pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf)); cols.push_back(0xffd040);
+            lines.push_back("NAME YOUR " + std::string(namingKid >= 0 ? (nameQueue.empty() ? "BABY" : village.children[size_t(namingKid)].woman ? "BABY GIRL" : "BABY BOY") : pets.pets[namingPet].word()) + ":  " + (nameBuf.empty() ? std::string("...") : nameBuf) + (namingKid >= 0 && !nameQueue.empty() ? "  (" + std::to_string(nameQueue.size()) + " MORE TO NAME)" : std::string())); cols.push_back(0xffd040);
             lines.push_back("TYPE IT, THEN ENTER    BACKSPACE  RUB OUT"); cols.push_back(0xc8ffe0);
           } else if (petOpen >= 0 && talkNpc < 0) {  // what you can do with a pet (the stray, or yours)
             const Pet &p = pets.pets[petOpen];
@@ -11175,6 +11221,27 @@ int main(int argc, char **argv) {
               cols[nameAt] = 0xffd040;
               lines.push_back(std::string(kDateName[datePlace]) + "  " + std::to_string(dateK + 1) + "/3  E: LEAVE"); cols.push_back(0xffd040);
               for (int k = 0; k < 3; ++k) { lines.push_back(std::to_string(k + 1) + "  " + caps(kDateMoments[datePlace][dateK].opt[k])); cols.push_back(0xc8ffe0); }
+            } else if (!talkReq && countAct >= 0) {  // a clone: how many
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
+              const int who = countPick >= 0 && size_t(countPick) < village.samples.size() ? village.samples[size_t(countPick)].who : -1;
+              lines.push_back("HOW MANY CLONES OF " + caps(who >= 0 && who < crowd->count() ? crowd->name(who) : "THEM") + "?  E: BACK"); cols.push_back(0xffd040);
+              static const char *kHow[kCloneMax] = {"ONE", "TWO (TWINS)", "THREE", "FOUR"};
+              for (int k = 0; k < kCloneMax; ++k) {
+                const int n = k + 1;
+                char cost[120];
+                if (countAct == kSocCloneAdult) snprintf(cost, sizeof cost, "%d IRON ORE, %d %s, ALL YOUR POWER", 3 * n, n, n > 1 ? "PEARLS" : "PEARL");
+                else if (countAct == kSocCloneCarry) snprintf(cost, sizeof cost, "%d HERBS, CARRIED TOGETHER", 2 * n);
+                else snprintf(cost, sizeof cost, "%d IRON ORE, %d HERBS", 2 * n, 2 * n);
+                lines.push_back(std::to_string(n) + "  " + kHow[k] + " - " + (village.creative ? std::string("FREE (CREATIVE)") : std::string(cost)));
+                cols.push_back(0xc8ffe0);
+              }
+            } else if (!talkReq && labMenu) {  // the lab's baby care: the choices
+              lines.push_back(""); cols.resize(lines.size(), 0xffffff);
+              cols[nameAt] = 0xffd040;
+              lines.push_back("THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
+              const VillageCtx sc = villageCtx();
+              for (int k = 0; k < 5; ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, k)); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;

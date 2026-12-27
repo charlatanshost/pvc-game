@@ -133,7 +133,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "secret %d %d %d %d %d %d %d %d\n", sc.who, sc.kind, sc.about, sc.day, sc.state, sc.told, sc.toldDay, int(sc.news));
   for (const Cover &cv : v.covers) fprintf(f, "cover %d %d %d %d %d\n", cv.who, cv.from, cv.day, cv.state, int(cv.news));
   for (const Sample &sm : v.samples) fprintf(f, "sample %d %d %d %d %d\n", sm.who, sm.day, sm.secret, sm.found, sm.shown);  // hairs for the lab: whose, the day, taken without asking, found out, shown to the staff
-  for (const Cloning &cl : v.cloning) fprintf(f, "cloning %d %d %d %d %d\n", cl.who, cl.adult, cl.start, cl.due, cl.secret);  // a clone in the lab's tank
+  for (const Cloning &cl : v.cloning) fprintf(f, "cloning %d %d %d %d %d %d\n", cl.who, cl.adult, cl.start, cl.due, cl.secret, cl.n);  // a clone in the lab's tank
   for (const CloneMade &cm : v.clones) fprintf(f, "clone %d %u %d %d %d %d\n", cm.of, cm.seed, cm.adult, cm.secret, cm.met, cm.day);  // clones made: of whom, their looks seed
   for (const Scandal &sd : v.scandals) fprintf(f, "scandal %d %d\n", sd.who, sd.day);  // a hair taken without asking that came out  // you covered for who with from
   for (size_t i = 0; i < v.mem.size(); ++i)  // favours of theirs you've called in; the last day they confided in you, asked a favour
@@ -215,7 +215,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (const Child &k : v.children)
     if (!k.island) fprintf(f, "child %s %d %u %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", k.name.c_str(), k.woman, k.seed, k.pa, k.pb, k.group, k.house, k.born,
                            k.skill[0], k.skill[1], k.skill[2], k.skill[3], k.firsts, k.care, k.crush, k.crushState, k.crushDay);
-  for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d %d %d %d %d %d %d %d %d\n", e.a, e.b, e.told, e.due, e.care, e.crave, e.craveDay, e.restDay, e.checkup, e.woman, e.cloneOf, e.cloneSecret);  // (carried: care, today's craving, rest, a check-up, the sex once told, a clone)
+  for (const Expecting &e : v.expecting) fprintf(f, "expect %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", e.a, e.b, e.told, e.due, e.care, e.crave, e.craveDay, e.restDay, e.checkup, e.woman, e.cloneOf, e.cloneSecret, e.n, e.sexPick, e.pace, e.eased, e.show);  // (carried: care, today's craving, rest, a check-up, the sex once told, a clone; the lab's choices)
   for (const Adopting &a : v.adopting) fprintf(f, "adopt %d %d %d\n", a.a, a.due, a.age);
   // newcomers (name, surname, woman, looks seed, age on arrival, village, house, the day, partner: index among them) and
   // grown children who moved into a house of their own (villager, house, day); what each villager has said of them
@@ -567,7 +567,7 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "cloning")) {
       Cloning cl;
-      if (sscanf(v, "%d %d %d %d %d", &cl.who, &cl.adult, &cl.start, &cl.due, &cl.secret) == 5 && cl.who >= 0 && d.village.cloning.empty()) d.village.cloning.push_back(cl);
+      if (sscanf(v, "%d %d %d %d %d %d", &cl.who, &cl.adult, &cl.start, &cl.due, &cl.secret, &cl.n) >= 5 && cl.who >= 0 && d.village.cloning.empty()) { cl.n = std::clamp(cl.n, 1, kCloneMax); d.village.cloning.push_back(cl); }
     }
     else if (!strcmp(key, "clone")) {
       CloneMade cm;
@@ -615,8 +615,9 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "expect")) {
       Expecting e;
-      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d", &e.a, &e.b, &e.told, &e.due, &e.care, &e.crave, &e.craveDay, &e.restDay, &e.checkup, &e.woman, &e.cloneOf, &e.cloneSecret) >= 4) {
+      if (sscanf(v, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &e.a, &e.b, &e.told, &e.due, &e.care, &e.crave, &e.craveDay, &e.restDay, &e.checkup, &e.woman, &e.cloneOf, &e.cloneSecret, &e.n, &e.sexPick, &e.pace, &e.eased, &e.show) >= 4) {
         if (e.crave < -1 || e.crave >= kItemKinds) e.crave = -1;
+        e.n = std::clamp(e.n, 1, kCloneMax); e.sexPick = std::clamp(e.sexPick, 0, 3); e.pace = std::clamp(e.pace, 0, 2); e.eased = e.eased ? 1 : 0; e.show = std::clamp(e.show, 0, 2);
         d.village.expecting.push_back(e);
       }
     }

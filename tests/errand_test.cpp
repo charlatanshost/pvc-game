@@ -4690,6 +4690,62 @@ int main() {
     yc.day = 22; y.famNews.clear(); y.carryNewDay(yc); CHECK(y.expecting[0].care > yc0 && y.famNews[0].find("CRAVING") != std::string::npos);
     for (const std::string &n : y.famNews) printf("  %s\n", n.c_str());
   }
+  {  // the lab's choices: clones several at once (the makings for each), and a baby of yours on the way: how many, boys or girls,
+     // the pace, comfort and how it shows
+    const auto npos = std::string::npos;
+    VillageCtx cc = c; cc.day = 10; cc.hour = 12.f; cc.traits.assign(4, int(kTraitCheerful)); cc.group.assign(4, 0); cc.ages.assign(4, 30.f); cc.women = {1, 0, 1, 0};
+    Village v; v.resize(4); for (auto &m : v.mem) { m.talks = 3; m.friendship = 50; } v.labJoin = 0; v.labNpc[0] = 3;
+    SocialResult r;
+    v.samples.push_back({1, 4, 0, 0, 1}); v.bag[kItemOre] = 5; v.bag[kItemHerbs] = 8;
+    v.socTopic = 0; v.socCount = 3; CHECK(v.social(cc, 3, kSocCloneBaby, r) == 1 && r.line.find("6 lumps") != npos && v.socCount == 1);  // (3 need 6 ore)
+    v.bag[kItemOre] = 6; v.socTopic = 0; v.socCount = 3;
+    CHECK(v.social(cc, 3, kSocCloneBaby, r) == 0 && v.cloning[0].n == 3 && v.bag[kItemOre] == 0 && v.bag[kItemHerbs] == 2 && r.toast.find("3 CLONES") != npos);
+    printf("  %s | %s\n", r.line.c_str(), r.toast.c_str());
+    cc.day = 13; v.clonesNewDay(cc);
+    CHECK(v.children.size() == 3 && v.clones.size() == 3 && v.births.size() == 3 && v.children[0].seed != v.children[1].seed && v.children[1].seed != v.children[2].seed);
+    for (const Child &k : v.children) CHECK((k.firsts & kFirstClone) && k.woman == 0 && v.cloneOf(k.seed) >= 0);
+    v.samples.push_back({1, 4, 0, 0, 1}); v.bag[kItemOre] = 6; v.bag[kItemPearl] = 2; v.creative = true; v.socTopic = 0; v.socCount = 2;
+    CHECK(v.social(cc, 3, kSocCloneAdult, r) == 0 && v.cloning[0].n == 2); cc.day = 14; v.clonesNewDay(cc);
+    CHECK(v.takeAdultClones().size() == 2 && v.clones.size() == 5);
+    v.creative = false;
+    // carried twins: twice the herbs, two born
+    v.sweet = 2; v.sweetStage = kMarried; v.samples.push_back({1, 4, 0, 0, 1}); v.bag[kItemHerbs] = 4; v.socTopic = 0; v.socCount = 2;
+    CHECK(v.social(cc, 3, kSocCloneCarry, r) == 0 && v.expecting.size() == 1 && v.expecting[0].n == 2 && v.bag[kItemHerbs] == 0 && r.toast.find("TWIN") != npos);
+    printf("  %s | %s\n", r.line.c_str(), r.toast.c_str());
+    CHECK(v.labCareCan(cc, 3) == 0 && v.labCareCan(cc, 1) == 70 && v.labCareRow(cc, 1).find("AS THE ORIGINAL") != npos);
+    CHECK(v.labCareSet(cc, 3, 1).find("original") != npos);  // (a clone's sex isn't the lab's to change)
+    { VillageCtx dc = cc; dc.day = v.expecting[0].due; const size_t k0 = v.children.size(); v.famNews.clear(); v.kidsNewDay(dc);
+      CHECK(v.children.size() == k0 + 2 && v.expecting.empty() && !v.famNews.empty() && v.famNews.back().find("TWINS") != npos && v.famNews.back().find("BABIES") != npos);
+      printf("  %s\n", v.famNews.back().c_str()); }
+    CHECK(v.labCareCan(cc, 3) == 71);  // (nothing on the way)
+    // your wife's own baby: the choices
+    VillageCtx yc = cc; yc.day = 11;
+    Village y; y.resize(4); for (auto &m : y.mem) { m.talks = 3; m.friendship = 50; } y.labJoin = 0; y.labNpc[0] = 3; y.sweet = 2; y.sweetStage = kMarried;
+    Expecting e; e.a = 2; e.b = kYou; e.told = 10; e.due = 16; y.expecting.push_back(e);
+    CHECK(y.labCareOf(cc) == 0 && y.labCareRow(yc, 0) == "HOW MANY: ONE");
+    y.labCareSet(yc, 3, 0); CHECK(y.expecting[0].n == 2 && y.labCareRow(yc, 0) == "HOW MANY: TWINS");
+    y.labCareSet(yc, 3, 1); y.labCareSet(yc, 3, 1); y.labCareSet(yc, 3, 1); CHECK(y.expecting[0].sexPick == kSexMixed && y.labCareRow(yc, 1).find("ONE OF EACH") != npos);
+    printf("  %s\n", y.labCareSet(yc, 3, 2).c_str()); CHECK(y.expecting[0].pace == 1 && y.expecting[0].due == 13);  // (quicker: 3 days)
+    y.labCareSet(yc, 3, 2); CHECK(y.expecting[0].pace == 2 && y.expecting[0].due == 19);  // (slower: 9)
+    y.labCareSet(yc, 3, 2); CHECK(y.expecting[0].pace == 0 && y.expecting[0].due == 16);
+    const float full = y.carryShow(yc, 2); y.labCareSet(yc, 3, 4); const float little = y.carryShow(yc, 2); y.labCareSet(yc, 3, 4);
+    CHECK(full > 0.f && little > 0.f && little < full && y.carryShow(yc, 2) == 0.f);
+    y.labCareSet(yc, 3, 3); CHECK(y.expecting[0].eased && y.carryEased(yc, 2));
+    { TalkSpecial t; bool crave = false; for (int d = 11; d < 16; ++d) { VillageCtx dc = yc; dc.day = d; CHECK(y.pregLine(dc, 2, t)); crave = crave || y.expecting[0].craveDay == d; }
+      CHECK(!crave); printf("  eased: %s\n", t.written.c_str()); }
+    { SocialResult cr; const int rr = y.social(yc, 2, kSocCheckup, cr); CHECK(rr == 0 && cr.line.find("one girl and one boy") != npos); printf("  %s\n", cr.line.c_str()); }
+    { VillageCtx dc = yc; dc.day = 16; y.kidsNewDay(dc);
+      CHECK(y.children.size() == 2 && y.children[0].woman == 1 && y.children[1].woman == 0 && y.children[0].pb == kYou && y.children[0].name != y.children[1].name); }
+    // all girls, four of them: born as chosen
+    Village g; g.resize(4); g.labJoin = 0; g.labNpc[0] = 3; Expecting ge; ge.a = 2; ge.b = kYou; ge.told = 10; ge.due = 16; g.expecting.push_back(ge);
+    for (int q = 0; q < 3; ++q) g.labCareSet(yc, 3, 0);
+    g.labCareSet(yc, 3, 1); CHECK(g.expecting[0].n == 4 && g.expecting[0].sexPick == kSexGirls);
+    { VillageCtx dc = yc; dc.day = 16; g.kidsNewDay(dc); CHECK(g.children.size() == 4); for (const Child &k : g.children) CHECK(k.woman == 1); }
+    // you, carrying, eased: no craving in the morning
+    Village u; u.resize(4); u.labJoin = 0; u.labNpc[0] = 3; VillageCtx uc = cc; uc.youWoman = true; Expecting ue; ue.a = 0; ue.b = kYou; ue.told = 10; ue.due = 16; ue.eased = 1; u.expecting.push_back(ue);
+    CHECK(u.labCareOf(uc) == 0 && u.carryEased(uc, kYou));
+    uc.day = 11; u.carryNewDay(uc); CHECK(u.famNews.size() == 1 && u.famNews[0].find("TONIC") != npos && u.expecting[0].craveDay != 11);
+  }
   {  // open play: unlimited supplies (the bag topped up, room for plenty) and everything known
     Village o; o.resize(4);
     CHECK(!o.magicAwake() && !o.spellKnown(0) && !o.enchantKnown() && !o.brewKnown(kPotLove));

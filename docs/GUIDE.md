@@ -1465,7 +1465,8 @@ freely given, wary of one taken without asking (they can tell). Your samples are
 
 **Clones.** With a hair in hand, DO SOMETHING... with any of the lab's staff (its last page) offers two
 ways to grow a clone in the middle tank. Pick one, then whose hair (1-8; a hair taken without asking is
-marked). One clone grows at a time; the hair is used up.
+marked), then how many: 1 to 4 at once, each one taking another share of the makings (the list shows
+what each number costs). One batch grows at a time; the hair is used up.
 - **GROW A CLONE: A BABY.** 2 lumps of iron ore and 2 bundles of herbs. Three days in the tank, a shape
   curled up in the glow, growing. The morning it's ready the baby is yours alone, to name like a baby of
   your own: the original's face, hair, skin and build as they grow up, but a name and a nature of their own.
@@ -1504,6 +1505,19 @@ A carried baby takes 6 days instead of 5 (a game day is as long as your Pace of 
 - **A clone carried instead of grown:** at the lab, GROW A CLONE: CARRIED (2 bundles of herbs, born in 6
   days). You carry it if your character is a woman; else your wife; else the closest friend who'd offer
   (a woman of 18 to 44, friendship 75 or more). It's born like a baby clone from the tank, yours alone.
+
+**The lab's baby care.** While a baby of yours is on the way (yours and your partner's, or a clone carried
+for you), DO SOMETHING... THE LAB'S BABY CARE with any of the lab's staff opens their choices. Press 1-5 to
+change one; the staff tell you what it means; E when you're done. They're saved with the game.
+- **1 How many:** one, twins, triplets or four. All are born the same morning, each with their own name and
+  nature (yours: you name them one after another). More than one shows sooner.
+- **2 Boys or girls:** as chance has it, all girls, all boys, or one of each (girls and boys in turn). A
+  check-up then tells you every baby. A clone is always as the original was.
+- **3 Pace:** as nature (6 days carried), quicker (3) or slower (9), counted from the news; never sooner
+  than tomorrow.
+- **4 Comfort:** as nature, or eased: a tonic each morning, so no sickness, cravings, weariness or slow
+  steps, and an easy birth.
+- **5 The belly shows:** as it comes, a little, or not at all.
 
 `PVC_EXPECT=a,b,d,ago` puts a baby on the way to a and b (-2: you), due in d days, told ago days back (test aid).
 

@@ -217,6 +217,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 207_hair_samples.png | A hair for the lab (cloning, stage 2): Anton gives one when asked; Anton catches you taking one; Seraphine sees a sample was taken without asking; the village gossips about it |
 | 208_clones.png | Clones (cloning, stage 3): Seraphine starts a baby clone from Felix's hair; a grown clone part-grown in the middle tank; the morning the baby is ready, yours to name; Edvin, Felix's grown clone, at the lab's door |
 | 209_pregnancy.png | Carrying a baby (cloning, stage 4): Seraphine, your wife, four days along, craving mushrooms; side on, her belly showing; a check-up at the lab says it's a boy; the morning he's born at home, yours to name |
+| 210_lab_choices.png | The lab's choices (cloning, stage 5): how many clones of Felix, with the makings for each; the lab's baby care for Seraphine's baby (twins, born quicker); side on, rounder with twins; the twins born, a girl to name and one more |
 | 199_settings_challenge.png | Settings, the Challenge page: things wear out, food spoils, friends drift, winter wolves (creative mode and the orb hunt are on Play style) |
 | 197_comfort.png | Growing old together: a friend comes with soup after your partner has passed on |
 | 196_looking_after.png | Growing old together: looking after your poorly partner |

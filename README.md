@@ -310,6 +310,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/208_clones.png"><img src="screenshots/thumbs/208_clones.jpg" alt="The lab director starts a clone, a figure grows in a glowing tank, a baby clone is born, a grown clone greets you"></a><br>Clones</td>
 <td><a href="screenshots/life_sim/209_pregnancy.png"><img src="screenshots/thumbs/209_pregnancy.jpg" alt="A wife expecting craves mushrooms, side on her belly shows, a check-up says it's a boy, the morning he's born"></a><br>Carrying a baby</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/210_lab_choices.png"><img src="screenshots/thumbs/210_lab_choices.jpg" alt="Choosing how many clones, the lab's baby care choices, a wife rounder with twins, the twins born"></a><br>The lab's choices</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).
