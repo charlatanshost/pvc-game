@@ -3573,6 +3573,7 @@ int main(int argc, char **argv) {
       const int ck = village.cloneOf(c.seed);
       if (ck >= 0) { CharacterParams p = kidParentLook(village.clones[size_t(ck)].of); p.age = 25.f; return p; }
     }
+    if (c.firsts & kFirstLab) return childLook(kidParentLook(kYou), randomCharacter(c.seed * 7u + 3u), c.seed, c.woman);  // (yours alone: you and a donor)
     return childLook(kidParentLook(c.pa), kidParentLook(c.pb), c.seed, c.woman);
   };
   auto kidDay = [](float age, float &wake, float &bed, float &speed) {
@@ -3682,8 +3683,9 @@ int main(int argc, char **argv) {
         return nc.house < 0 || nc.house >= int(world.houses.size()) || nc.group < 0 || nc.group >= crowd->groups() || nc.name.empty(); }), village.newcomers.end());
       for (Newcomer &nc : village.newcomers) if (nc.partner >= int(village.newcomers.size())) nc.partner = -1;
       auto parentOk = [&](int p, bool you) { return (p >= 0 && p < kMaxVillagers) || (you && p == kYou); };  // (a newcomer's: checked as they join)
-      all.erase(std::remove_if(all.begin(), all.end(), [&](const Child &k) { return !k.island && (!parentOk(k.pa, (k.firsts & kFirstClone) != 0) || !parentOk(k.pb, true) || k.name.empty()); }), all.end());
-      village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, e.cloneOf >= 0) || !parentOk(e.b, true) || (e.cloneOf >= 0 && !parentOk(e.cloneOf, false)); }), village.expecting.end());
+      all.erase(std::remove_if(all.begin(), all.end(), [&](const Child &k) { return !k.island && (!parentOk(k.pa, (k.firsts & (kFirstClone | kFirstLab)) != 0) || !parentOk(k.pb, true) || k.name.empty()); }), all.end());
+      village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, e.cloneOf >= 0 || e.b == kYou) || !parentOk(e.b, true) || (e.cloneOf >= 0 && !parentOk(e.cloneOf, false)); }), village.expecting.end());
+      for (Expecting &e : village.expecting) if (e.bearer != -3 && e.bearer != -1 && !parentOk(e.bearer, true)) e.bearer = -1;  // (a carrier who's not here: the lab's tank)
       village.children = all;
     }
     kidGrown.resize(village.children.size());
@@ -7698,14 +7700,15 @@ int main(int argc, char **argv) {
         if (talkNpc < 0 || (labMenu && village.labCareCan(villageCtx(), talkNpc))) labMenu = false;
         if (labMenu && labKeysPending) {
           labKeysPending = false;
-          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '5') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
+          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '6') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
         }
         if (labMenu && talkPressed) { labMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); socialMode = true; }
-        if (labMenu && giveKey >= 0 && giveKey < 5 && !talkReq) {
+        if (labMenu && giveKey >= 0 && giveKey < village.labCareRows(villageCtx()) && !talkReq) {
           talkText = village.labCareSet(villageCtx(), talkNpc, giveKey); talkT = kTalkHold;
           if (talkLog) printf("lab care %d: %s\n", giveKey + 1, talkText.c_str());
           giveKey = -1;
         }
+        if (!village.labToast.empty()) { say(village.labToast, 4.5f); if (talkLog) printf("lab: %s\n", village.labToast.c_str()); village.labToast.clear(); }  // (a baby begun)
         if (labMenu) giveKey = -1;
         // their suggestion (they came over to you): 1 yes, 2 no thanks; E talks instead
         if (proposing && (talkNpc != proposeWho || talkT <= 0.f)) proposing = false;
@@ -11239,9 +11242,10 @@ int main(int argc, char **argv) {
             } else if (!talkReq && labMenu) {  // the lab's baby care: the choices
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
-              lines.push_back("THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
               const VillageCtx sc = villageCtx();
-              for (int k = 0; k < 5; ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, k)); cols.push_back(0xc8ffe0); }
+              const int rows = village.labCareRows(sc);
+              lines.push_back(rows == 3 ? "THE LAB'S HELP HAVING A BABY - PRESS TO CHOOSE  E: BACK" : "THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
+              for (int k = 0; k < rows; ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, k)); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;

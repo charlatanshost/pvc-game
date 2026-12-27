@@ -312,6 +312,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 </tr>
 <tr>
 <td><a href="screenshots/life_sim/210_lab_choices.png"><img src="screenshots/thumbs/210_lab_choices.jpg" alt="Choosing how many clones, the lab's baby care choices, a wife rounder with twins, the twins born"></a><br>The lab's choices</td>
+<td><a href="screenshots/life_sim/211_lab_help.png"><img src="screenshots/thumbs/211_lab_help.jpg" alt="The lab director offers help having a baby on your own, the choices once begun, a baby's shape in a glowing tank, the morning it's ready"></a><br>The lab's help having a baby</td>
 </tr>
 </table>
 

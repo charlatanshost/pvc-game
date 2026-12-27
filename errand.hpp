@@ -1492,7 +1492,7 @@ struct Child {
   int crush = -1, crushState = 0, crushDay = -1;  // yours, a teen: their first crush (villager), how it's going (kCrush), since (saved)
   int taughtDay = -1, toldDay = -1, praiseDay = -1, praiseN = 0, holdDay = -1, playDay = -1, crushAsked = -1;  // (today's: not saved)
 };
-enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4, kFirstCalling = 8, kFirstAdopted = 16, kFirstClone = 32 };  // (a clone: grown in the lab from a hair, yours alone: Village::clones)  // (adopted: came over the water, already walking)
+enum { kFirstWord = 1, kFirstSteps = 2, kFirstNature = 4, kFirstCalling = 8, kFirstAdopted = 16, kFirstClone = 32, kFirstLab = 64 };  // (lab: yours alone, made with the lab's help and a donor's pattern)  // (a clone: grown in the lab from a hair, yours alone: Village::clones)  // (adopted: came over the water, already walking)
 struct Adopting { int a = -1, due = 0, age = 6; };  // a child coming to you and your partner a, on day due, age years old
 // A child's nature (kTrait): often a parent's (a villager's: traitA, traitB; -1 for you, who have none to give),
 // else their own. Born on the island (Child::island) keep the hashed one they always had.
@@ -1541,7 +1541,8 @@ static const char *kLabRole[kLabStaff] = {"the lab's director", "the lab's genet
 // one of each), pace (0 as nature, 1 quicker, 2 slower), eased (no sickness, cravings or slow tired steps), show (the belly: 0 as
 // it comes, 1 a little, 2 not at all)
 struct Expecting { int a = -1, b = -1, told = 0, due = 0; int care = 0, crave = -1, craveDay = -1, restDay = -1, checkup = 0, woman = -1, saidDay = -1, cloneOf = -1, cloneSecret = 0;
-                   int n = 1, sexPick = 0, pace = 0, eased = 0, show = 0; };
+                   int n = 1, sexPick = 0, pace = 0, eased = 0, show = 0;
+                   int bearer = -3; };  // (who carries, as the lab arranged: kYou, a villager, -1 the lab's tank; -3 as nature: Village::carrierOf)
 enum { kSexChance = 0, kSexGirls, kSexBoys, kSexMixed };
 constexpr int kCarryDays = 6;  // (carried: a day longer than a baby that just arrives)
 static const int kCravings[6] = {kItemBerries, kItemFish, kItemMushrooms, kItemTomatoes, kItemCarrots, kItemFlour};
@@ -1624,6 +1625,8 @@ struct Village {
   std::vector<std::string> lifeNews;
   int lifeGift = -1, lifeGiftFrom = -1, forceAsk = -1;
   int youAns[kQGlobal] = {-1, -1, -1, -1, -1}, youAnsBy[kQGlobal] = {-1, -1, -1, -1, -1};  // your answers to their questions (kQOpt), and who asked (saved: youans)
+  std::string labToast;  // (a baby begun with the lab's help: main.cpp says it, once)
+  int labWith = 0, labBearer = -3;  // the lab's help having a baby, being chosen: 0 with your sweetheart, 1 on your own; who'd carry (not saved)
   int socCount = 1;  // a clone: how many at once (main.cpp asks; 1..kCloneMax, back to 1 after)
   int socTopic = -1;  // a compliment or tease on this (kTopic; main.cpp sets it for the next social; -1: none)
   int forceQ = -1;    // (tests: PVC_QUESTION, the question asked next)
@@ -2721,7 +2724,7 @@ struct Village {
     for (NpcMemory &m : mem) if (m.opinionOf >= 0) f(m.opinionOf);
     for (int &y : youAnsBy) if (y >= 0) f(y);
     for (Quarrel &q : quarrels) { f(q.a); f(q.b); }
-    for (Expecting &e : expecting) { f(e.a); f(e.b); if (e.cloneOf >= 0) f(e.cloneOf); }
+    for (Expecting &e : expecting) { f(e.a); f(e.b); if (e.cloneOf >= 0) f(e.cloneOf); if (e.bearer >= 0) f(e.bearer); }
     for (Child &k : children) { f(k.pa); f(k.pb); f(k.crush); }
     for (HomeMove &m : moves) f(m.i);
     for (Fallout &o : fallouts) f(o.i);
@@ -7309,6 +7312,7 @@ struct Village {
     if (news.giver == i || news.target == i) news.kind = kErrNone;
     for (size_t j = 0; j < needs.size(); ++j) if (int(j) == i || needs[j].other == i) needs[j] = NpcNeed{};
     quarrels.erase(std::remove_if(quarrels.begin(), quarrels.end(), [&](const Quarrel &q) { return q.a == i || q.b == i; }), quarrels.end());
+    for (Expecting &e : expecting) if (e.bearer == i) e.bearer = -1;  // (a surrogate gone: the lab's tank takes over)
     expecting.erase(std::remove_if(expecting.begin(), expecting.end(), [&](const Expecting &e) { return e.a == i || e.b == i; }), expecting.end());
     if (visitor == i) visitor = -1;
     if (meetA == i || meetB == i) meetA = meetB = -1;
@@ -7797,17 +7801,19 @@ struct Village {
         birthNote(c, x, carrier);
         continue;
       }
-      if (x.a < 0 || size_t(x.a) >= c.names.size()) continue;
+      const bool alone = x.a == kYou && x.b == kYou;  // (yours alone, with the lab's help)
+      if (!alone && (x.a < 0 || size_t(x.a) >= c.names.size())) continue;
       for (int q = 0; q < std::clamp(x.n, 1, kCloneMax); ++q) {  // (twins and more, the lab's: each their own)
         const uint32_t h = babyHash(c, x, q);
         Child k; k.pa = x.a; k.pb = x.b; k.born = x.due; k.seed = h * 2654435761u + 0x77u; k.woman = babySex(x, q, h);
-        k.group = c.groupOf(x.a); k.name = babyName(c, h, k.woman);
+        k.group = alone ? c.homeGroup : c.groupOf(x.a); k.name = babyName(c, h, k.woman);
+        if (alone) k.firsts = kFirstLab;
         children.push_back(k);
         births.push_back(int(children.size()) - 1);
       }
       const float now = float(c.day) * 24.f + c.hour;
       for (int p : {x.a, x.b}) if (p >= 0 && size_t(p) < mem.size()) addLift(p, now, 40, kMoodElated);
-      if (carrier >= 0 || carrier == kYou) birthNote(c, x, carrier);
+      if (carrier >= 0 || carrier == kYou || x.bearer == -1) birthNote(c, x, carrier);
     }
     const int n = int(c.names.size());
     int bestA = -1, bestB = -1;
@@ -7862,6 +7868,13 @@ struct Village {
     for (const Expecting &e : expecting) {
       if (e.cloneOf >= 0 || e.a == i || e.b == i || m.kidHeard >= e.due + 1) continue;
       m.kidHeard = e.due + 1;
+      if (e.a == kYou) {  // (yours alone, with the lab's help)
+        snprintf(w, sizeof w, "A baby of your very own, I hear - with the lab's help! Good for you. Every child needs someone who wants them that much.");
+        snprintf(t, sizeof t, "the traveller is having a baby on their own, with the lab's help; congratulate them warmly.");
+        s = {w, t, {"baby"}, -1};
+        s.never = {"we're having", "we're expecting", "our baby", "i'm expecting"};
+        return true;
+      }
       if (e.b == kYou) { snprintf(w, sizeof w, "A baby on the way, I hear! You and %s will make wonderful parents.", c.names[size_t(e.a)]);
                          snprintf(t, sizeof t, "the traveller and %s are expecting a baby; congratulate them warmly.", c.names[size_t(e.a)]); }
       else { snprintf(w, sizeof w, "Did you hear? %s and %s are expecting a baby! The whole village is knitting.", c.names[size_t(e.a)], c.names[size_t(e.b)]);
@@ -9910,7 +9923,11 @@ struct Village {
   }
   // Progress of the clone in the tank now (0 none; a baby 0..1, grown 1..2: scene.hpp's lab draws its shape in the middle tank)
   float cloneTank(int day, float hour) const {
-    if (cloning.empty()) return 0.f;
+    if (cloning.empty()) {  // (a baby of yours the lab's growing in the tank instead of being carried: the same shape)
+      for (const Expecting &e : expecting)
+        if (e.bearer == -1) return std::clamp((float(day - e.told) + hour / 24.f) / float(std::max(1, e.due - e.told)), 0.02f, 1.f);
+      return 0.f;
+    }
     const Cloning &cl = cloning[0];
     const float p = std::clamp((float(day - cl.start) + hour / 24.f) / float(std::max(1, cl.due - cl.start)), 0.02f, 1.f);
     return cl.adult ? 1.f + p : p;
@@ -10094,6 +10111,7 @@ struct Village {
   // Who carries the baby on the way (Expecting): the woman of the two (you, if your character is one), a clone's whoever offered
   // (e.a: a villager or kYou); -1 nobody (two men: it simply arrives, as before)
   int carrierOf(const VillageCtx &c, const Expecting &e) const {
+    if (e.bearer != -3) return e.bearer;  // (as the lab arranged)
     if (e.cloneOf >= 0) return e.a;
     if (e.b == kYou) return c.youWoman ? kYou : c.womanOf(e.a) ? e.a : -1;
     return c.womanOf(e.a) ? e.a : c.womanOf(e.b) ? e.b : -1;
@@ -10125,13 +10143,20 @@ struct Village {
   // Word of a carried birth (famNews): at home, who was there (Aurelia, once the lab's here), and how it went (care: easier)
   void birthNote(const VillageCtx &c, const Expecting &e, int carrier) {
     const bool yours = e.b == kYou || carrier == kYou;
+    if (carrier == -1) {  // (grown in the lab's tank)
+      if (yours) famNews.push_back(e.n > 1 ? "YOUR BABIES ARE READY AT THE LAB - SERAPHINE BRINGS THEM HOME, WRAPPED IN WHITE" : "YOUR BABY IS READY AT THE LAB - SERAPHINE BRINGS THEM HOME, WRAPPED IN WHITE");
+      return;
+    }
+    if (carrier != kYou && (carrier < 0 || size_t(carrier) >= c.names.size())) return;
+    const bool surro = carrier != kYou && carrier != e.a && carrier != e.b && e.cloneOf < 0;  // (carried for you)
     if (!yours && (carrier < 0 || size_t(carrier) >= mem.size() || mem[size_t(carrier)].talks == 0)) return;
     const std::string mother = carrier == kYou ? "YOU" : c.names[size_t(carrier)];
     const char *aid = labJoin < 0 ? "THE MIDWIFE" : carrier >= 0 && labAt(carrier) == 2 ? "SERAPHINE" : "AURELIA";
-    std::string m = mother + (carrier == kYou ? " GAVE BIRTH AT HOME, " : " GAVE BIRTH AT HOME, ") + aid + " AT " + (carrier == kYou ? "YOUR" : "HER") + " SIDE - " +
+    std::string m = mother + (surro ? " GAVE BIRTH TO YOUR BABY AT HOME, " : " GAVE BIRTH AT HOME, ") + aid + " AT " + (carrier == kYou ? "YOUR" : "HER") + " SIDE - " +
                     (e.care >= 6 || e.eased ? "AN EASY BIRTH, AND A HAPPY ONE" : e.care >= 3 ? "MOTHER AND BABY ARE WELL" : "A LONG NIGHT, BUT MOTHER AND BABY ARE WELL");
     if (e.n > 1) {
       if (const size_t at = m.find("AND BABY ARE"); at != std::string::npos) m.replace(at, 12, "AND BABIES ARE");
+      if (const size_t at = m.find("YOUR BABY AT"); at != std::string::npos) m.replace(at, 12, "YOUR BABIES AT");
       m += e.n == 2 ? " - TWINS!" : e.n == 3 ? " - TRIPLETS!" : " - FOUR OF THEM!";
     }
     for (char &q : m) q = char(std::toupper((unsigned char)q));
@@ -10287,8 +10312,46 @@ struct Village {
     }
     return -1;
   }
-  // 0: villager i (the lab's staff) can look after it; 70 not the staff, 71 no baby of yours on the way
-  int labCareCan(const VillageCtx &c, int i) const { return labAt(i) < 0 ? 70 : labCareOf(c) < 0 ? 71 : 0; }
+  // 0: villager i (the lab's staff) can help (a baby of yours on the way: its choices; none: help having one); 70 not the staff
+  int labCareCan(const VillageCtx &, int i) const { return labAt(i) < 0 ? 70 : 0; }
+  // Who could carry (the lab's help, stage 2): you (a woman), the mother-to-be among the parents a and b (a woman), a friend who'd
+  // carry for you (a woman of 18 to 44, friendship 75 and up, not already carrying; the closest first), and -1 the lab's tank.
+  // skip: the baby on the way being moved (its own carrier doesn't count as busy)
+  std::vector<int> bearers(const VillageCtx &c, int a, int b, int skip = -1) const {
+    std::vector<int> v;
+    auto busy = [&](int j) {
+      for (size_t k = 0; k < expecting.size(); ++k) if (int(k) != skip && (carrierOf(c, expecting[k]) == j || (j >= 0 && (expecting[k].a == j || expecting[k].b == j)))) return true;
+      return false;
+    };
+    if (c.youWoman && !busy(kYou)) v.push_back(kYou);
+    for (int p : {a, b})
+      if (p >= 0 && size_t(p) < c.names.size() && size_t(p) < mem.size() && c.womanOf(p) && !passed(p) && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p);
+    std::vector<std::pair<int, int>> fr;
+    for (int j = 0; j < int(c.names.size()) && size_t(j) < mem.size(); ++j) {
+      if (j == a || j == b || !c.womanOf(j) || passed(j) || upset(j) || c.spiritOf(j) >= 0 || labAt(j) >= 0 || mem[size_t(j)].friendship < 75 || busy(j)) continue;
+      const float age = ageOf(c, j);
+      if (age >= 18.f && age <= 44.f) fr.push_back({-mem[size_t(j)].friendship, j});
+    }
+    std::sort(fr.begin(), fr.end());
+    for (auto &f : fr) v.push_back(f.second);
+    v.push_back(-1);
+    return v;
+  }
+  int labPartner(const VillageCtx &c) const { return sweet >= 0 && size_t(sweet) < c.names.size() && !passed(sweet) ? sweet : -1; }
+  int labDraftBearer(const VillageCtx &c) {  // (the one being chosen, kept to who can)
+    const int a = labWith == 0 ? labPartner(c) : kYou;
+    const std::vector<int> v = bearers(c, a >= 0 ? a : -1, -1);
+    if (std::find(v.begin(), v.end(), labBearer) == v.end()) labBearer = v[0];
+    return labBearer;
+  }
+  std::string bearerName(const VillageCtx &c, int who, int a, int b) const {
+    if (who == kYou) return "YOU";
+    if (who == -1) return "THE LAB'S TANK";
+    std::string n = size_t(who) < c.names.size() ? c.names[size_t(who)] : "?";
+    for (char &ch : n) ch = char(std::toupper((unsigned char)ch));
+    return who == a || who == b ? n : n + ", A FRIEND WHO OFFERS";
+  }
+  int labCareRows(const VillageCtx &c) const { return labCareOf(c) >= 0 ? 6 : 3; }
   int labCareAct(const VillageCtx &c, int i, SocialResult &r) {  // (main.cpp opens the choices when it can: here, only why not)
     const int why = labCareCan(c, i);
     r.res = why ? 2 : 0; r.npcExpr = why ? kExprNeutral : kExprHappy; r.npcGest = why ? kGestShrug : kGestNod;
@@ -10302,9 +10365,15 @@ struct Village {
     return e.pace == 1 ? std::max(2, base / 2) : e.pace == 2 ? base + 3 : base;
   }
   // The choices, as main.cpp lists them (opt 0 how many, 1 boys or girls, 2 pace, 3 comfort, 4 the belly)
-  std::string labCareRow(const VillageCtx &c, int opt) const {
+  std::string labCareRow(const VillageCtx &c, int opt) {
     const int k = labCareOf(c);
-    if (k < 0) return "";
+    if (k < 0) {  // (nothing on the way: help having one)
+      const int pt = labPartner(c);
+      if (labWith == 0 && pt < 0) labWith = 1;
+      if (opt == 0) return labWith == 0 ? "WITH: YOUR SWEETHEART, " + bearerName(c, pt, pt, -1) : std::string(pt >= 0 ? "WITH: ON YOUR OWN" : "WITH: ON YOUR OWN (NO SWEETHEART)");
+      if (opt == 1) return "WHO CARRIES: " + bearerName(c, labDraftBearer(c), labWith == 0 ? pt : -1, -1);
+      return creative ? "BEGIN" : "BEGIN - 2 HERBS";
+    }
     const Expecting &e = expecting[size_t(k)];
     static const char *kN[4] = {"ONE", "TWINS", "TRIPLETS", "FOUR"}, *kSex[4] = {"AS CHANCE HAS IT", "ALL GIRLS", "ALL BOYS", "ONE OF EACH"},
                       *kShow[3] = {"AS IT COMES", "A LITTLE", "NOT AT ALL"};
@@ -10318,14 +10387,15 @@ struct Village {
       break;
     }
     case 3: snprintf(w, sizeof w, "COMFORT: %s", e.eased ? "EASED - NO SICKNESS, CRAVINGS OR WEARINESS" : "AS NATURE"); break;
-    default: snprintf(w, sizeof w, "THE BELLY SHOWS: %s", kShow[e.show]); break;
+    case 4: snprintf(w, sizeof w, "THE BELLY SHOWS: %s", kShow[e.show]); break;
+    default: return "WHO CARRIES: " + bearerName(c, carrierOf(c, e), e.a, e.b) + " (PRESS TO MOVE)";
     }
     return w;
   }
   // Change choice opt to its next setting; the staff's word on it (villager i: who's speaking)
   std::string labCareSet(const VillageCtx &c, int i, int opt) {
     const int k = labCareOf(c);
-    if (k < 0) return "There's nothing to change.";
+    if (k < 0) return labStart(c, i, opt);
     Expecting &e = expecting[size_t(k)];
     const int st = std::max(labAt(i), 0);
     switch (opt) {
@@ -10358,12 +10428,70 @@ struct Village {
       e.eased = !e.eased;
       return e.eased ? "A tonic each morning, and a charm against the aches. No sickness, no cravings, no heavy feet. Easy days from here."
                      : "No more tonic, then - let nature have its say. Come to us if anything aches.";
+    case 5: {  // move the little one to another carrier
+      const std::vector<int> v = bearers(c, e.cloneOf >= 0 ? -1 : e.a, e.cloneOf >= 0 ? -1 : e.b, k);
+      const int now = carrierOf(c, e);
+      auto at = std::find(v.begin(), v.end(), now);
+      const int next = at == v.end() || at + 1 == v.end() ? v[0] : *(at + 1);
+      if (next == now) return "There's no one else to carry them just now.";
+      e.bearer = next; e.crave = -1; e.restDay = -1;
+      if (next >= 0 && size_t(next) < mem.size()) { e.saidDay = -1; mem[size_t(next)].kidHeard = std::max(mem[size_t(next)].kidHeard, e.due + 1); addLift(next, float(c.day) * 24.f + c.hour, 20, kMoodHappy); }
+      if (next == -1) return "Into the tank, then - warm and safe, and I'll sing to them. They'll grow just as well in the glow.";
+      if (next == kYou) return "To you, then. Lie back - Aurelia's hands, a little light, and it's done. You'll feel them soon.";
+      char w[220];
+      snprintf(w, sizeof w, now == -1 ? "Out of the tank and to %s, then - she's offered, bless her. A baby does like a heartbeat to listen to."
+                                      : "To %s, then - gently, by Aurelia's art. Nothing's lost; the little one won't even notice.", c.names[size_t(next)]);
+      return w;
+    }
+    case 4:
     default:
       e.show = (e.show + 1) % 3;
       return e.show == 0 ? "Let it show as it comes, then. You'll be round as a moon by the end!"
            : e.show == 1 ? "Just a little, then - a gentle glamour. Close friends will notice; nobody else need know yet."
                          : "Not at all - a glamour over the belly. You'll look just as ever, right up to the day.";
     }
+  }
+  // Help having a baby, being chosen (nothing of yours on the way): opt 0 with your sweetheart or on your own, 1 who carries,
+  // 2 begin (2 herbs; creative: free). Your sweetheart of any sex and at any stage: the lab makes it possible
+  std::string labStart(const VillageCtx &c, int i, int opt) {
+    const int pt = labPartner(c);
+    if (opt == 0) {
+      if (pt < 0) { labWith = 1; return "On your own, then - that's no barrier here. A little of your pattern, a donor's to go with it, and a child of your own."; }
+      labWith = 1 - labWith;
+      return labWith == 0 ? std::string("With ") + c.names[size_t(pt)] + ", then. A little of each of you - whatever nature says, the lab can make it so."
+                          : "On your own, then - that's no barrier here. A little of your pattern, a donor's to go with it, and a child of your own.";
+    }
+    const int a = labWith == 0 && pt >= 0 ? pt : kYou;
+    if (opt == 1) {
+      labDraftBearer(c);
+      const std::vector<int> v = bearers(c, a >= 0 ? a : -1, -1);
+      auto at = std::find(v.begin(), v.end(), labBearer);
+      labBearer = at == v.end() || at + 1 == v.end() ? v[0] : *(at + 1);
+      if (labBearer == -1) return "The tank, then. It's warm, it's watched day and night, and it never gets tired feet.";
+      if (labBearer == kYou) return "You'll carry them yourself, then. We'll be here every step.";
+      if (labBearer == a) return std::string(c.names[size_t(labBearer)]) + " will carry them, then. She'll want looking after.";
+      return std::string(c.names[size_t(labBearer)]) + " has offered to carry for you - a true friend. We'll look after her as our own.";
+    }
+    const int who = labDraftBearer(c);
+    if (labAt(i) < 0) return "You'll want the lab for that.";
+    if (!creative && have(kItemHerbs) < 2) return "Two bundles of herbs for the growing broth, and that's all it takes. Bring them, and we'll begin.";
+    if (!creative) bag[size_t(kItemHerbs)] -= 2;
+    Expecting e; e.a = a; e.b = kYou; e.told = c.day; e.bearer = who;
+    e.due = c.day + carryLen(c, e);
+    if (who >= 0 && size_t(who) < mem.size()) { mem[size_t(who)].kidHeard = e.due + 1; addLift(who, float(c.day) * 24.f + c.hour, 30, kMoodElated); }
+    if (a >= 0 && a != who && size_t(a) < mem.size()) { mem[size_t(a)].kidHeard = e.due + 1; addLift(a, float(c.day) * 24.f + c.hour, 40, kMoodElated); }
+    expecting.push_back(e);
+    const int days = e.due - c.day;
+    char w[300];
+    if (who == -1) snprintf(w, sizeof w, "There - it's begun, in the warm. %d days in the tank, and %s will come home with you.", days, a >= 0 ? "your little one" : "a child of your very own");
+    else if (who == kYou) snprintf(w, sizeof w, "There. It's begun - you're carrying %s. %d days; come to us if anything feels wrong.", a >= 0 ? (std::string(c.names[size_t(a)]) + "'s baby and yours").c_str() : "a baby of your very own", days);
+    else snprintf(w, sizeof w, "There. It's begun - %s is carrying %s. %d days, and they'll be born at home.", c.names[size_t(who)],
+                  who == a ? "your baby" : a >= 0 ? (std::string("the baby for you and ") + c.names[size_t(a)]).c_str() : "your baby for you", days);
+    labToast = who == -1 ? "A BABY OF YOURS IS GROWING IN THE LAB - READY IN " + std::to_string(days) + " DAYS"
+             : who == kYou ? "YOU'RE CARRYING A BABY - DUE IN " + std::to_string(days) + " DAYS"
+                           : bearerName(c, who, a, -1) + " IS CARRYING YOUR BABY - DUE IN " + std::to_string(days) + " DAYS";
+    if (const size_t at = labToast.find(", A FRIEND WHO OFFERS"); at != std::string::npos) labToast.erase(at, 21);
+    return w;
   }
   // How round who looks (0..1: main.cpp's CharacterParams::bump): how far along, more with more than one, less as the lab chose
   float carryShow(const VillageCtx &c, int who) const {
@@ -10379,7 +10507,8 @@ struct Village {
     const int k = expectOf(c, i);
     if (k < 0 || size_t(i) >= mem.size() || upset(i) || mem[size_t(i)].talks == 0) return false;
     Expecting &e = expecting[size_t(k)];
-    if (e.saidDay == c.day || (c.day == e.told && e.cloneOf < 0)) return false;
+    const bool surro = e.cloneOf < 0 && i != e.a && i != e.b;  // (carrying for you, as the lab arranged)
+    if (e.saidDay == c.day || (c.day == e.told && e.cloneOf < 0 && !surro)) return false;
     e.saidDay = c.day;
     const int tr = c.traitOf(i) % 10;
     const float p = carryProgress(c, i);
@@ -10443,6 +10572,13 @@ struct Village {
                                      "Sometimes I just sit with my hands on it and think about who they'll be."};
       snprintf(w, sizeof w, "%s", kMid[tr]);
       snprintf(t, sizeof t, "you are half way through carrying a baby; tell the traveller how it's going, by your nature.");
+      s = {w, t, {"baby"}, -1};
+    }
+    if (surro && c.day == e.told) {  // (carrying your baby for you: her own word of it, the day she offered)
+      const char *o = e.a >= 0 && size_t(e.a) < c.names.size() ? c.names[size_t(e.a)] : nullptr;
+      if (o) snprintf(w, sizeof w, "I'm carrying the little one for you and %s - can you believe it? I'll look after them like my own until they're yours.", o);
+      else snprintf(w, sizeof w, "I'm carrying your little one for you - can you believe it? I'll look after them like my own until they're yours.");
+      snprintf(t, sizeof t, "you've offered to carry the traveller's baby for them, as the lab arranged; tell them you're glad to.");
       s = {w, t, {"baby"}, -1};
     }
     if (e.cloneOf >= 0 && c.day == e.told) {  // (a clone she's carrying for you: her own word of it, the day she offered)

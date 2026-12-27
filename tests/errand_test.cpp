@@ -4717,7 +4717,7 @@ int main() {
     { VillageCtx dc = cc; dc.day = v.expecting[0].due; const size_t k0 = v.children.size(); v.famNews.clear(); v.kidsNewDay(dc);
       CHECK(v.children.size() == k0 + 2 && v.expecting.empty() && !v.famNews.empty() && v.famNews.back().find("TWINS") != npos && v.famNews.back().find("BABIES") != npos);
       printf("  %s\n", v.famNews.back().c_str()); }
-    CHECK(v.labCareCan(cc, 3) == 71);  // (nothing on the way)
+    CHECK(v.labCareCan(cc, 3) == 0 && v.labCareRows(cc) == 3);  // (nothing on the way: help having one)
     // your wife's own baby: the choices
     VillageCtx yc = cc; yc.day = 11;
     Village y; y.resize(4); for (auto &m : y.mem) { m.talks = 3; m.friendship = 50; } y.labJoin = 0; y.labNpc[0] = 3; y.sweet = 2; y.sweetStage = kMarried;
@@ -4745,6 +4745,52 @@ int main() {
     Village u; u.resize(4); u.labJoin = 0; u.labNpc[0] = 3; VillageCtx uc = cc; uc.youWoman = true; Expecting ue; ue.a = 0; ue.b = kYou; ue.told = 10; ue.due = 16; ue.eased = 1; u.expecting.push_back(ue);
     CHECK(u.labCareOf(uc) == 0 && u.carryEased(uc, kYou));
     uc.day = 11; u.carryNewDay(uc); CHECK(u.famNews.size() == 1 && u.famNews[0].find("TONIC") != npos && u.expecting[0].craveDay != 11);
+  }
+  {  // the lab's help having a baby: with your sweetheart (any sex) or on your own; who carries (you, her, a friend, the tank);
+     // moving a baby on the way to another carrier; the births
+    const auto npos = std::string::npos;
+    VillageCtx cc = c; cc.day = 10; cc.hour = 12.f; cc.traits.assign(4, int(kTraitCheerful)); cc.group.assign(4, 0); cc.ages.assign(4, 30.f); cc.women = {1, 0, 1, 0};
+    auto fresh = [&]() { Village v; v.resize(4); for (auto &m : v.mem) { m.talks = 3; m.friendship = 50; } v.labJoin = 0; v.labNpc[0] = 3; v.bag[kItemHerbs] = 10; return v; };
+    {  // two men: you and Bram (a man player); a friend offers, or the tank
+      Village v = fresh(); v.sweet = 1; v.sweetStage = kCourting;
+      CHECK(v.labCareRows(cc) == 3 && v.labCareRow(cc, 0).find("BRAM") != npos);
+      CHECK(v.labCareRow(cc, 1).find("TANK") != npos);  // (no woman among you, no friend close enough)
+      v.mem[2].friendship = 85;
+      v.labBearer = -3; CHECK(v.labCareRow(cc, 1).find("IDA, A FRIEND") != npos);
+      printf("  %s\n", v.labCareSet(cc, 3, 2).c_str());
+      CHECK(v.expecting.size() == 1 && v.expecting[0].a == 1 && v.expecting[0].b == kYou && v.expecting[0].bearer == 2 && v.carrierOf(cc, v.expecting[0]) == 2 && v.bag[kItemHerbs] == 8);
+      CHECK(!v.labToast.empty() && v.labToast.find("IDA IS CARRYING") != npos && v.labToast.find("FRIEND") == npos);
+      CHECK(v.expectOf(cc, 2) == 0 && v.labCareRows(cc) == 6 && v.labCareRow(cc, 5).find("IDA") != npos);
+      { TalkSpecial t; CHECK(v.pregLine(cc, 2, t) && t.written.find("Bram") != npos); printf("  Ida: %s\n", t.written.c_str()); }
+      printf("  %s\n", v.labCareSet(cc, 3, 5).c_str()); CHECK(v.expecting[0].bearer == -1 && v.expectOf(cc, 2) == -1);  // (moved to the tank)
+      CHECK(v.carryShow(cc, 2) == 0.f);
+      VillageCtx dc = cc; dc.day = v.expecting[0].due; v.famNews.clear(); v.kidsNewDay(dc);
+      CHECK(v.children.size() == 1 && v.children[0].pa == 1 && v.children[0].pb == kYou && !v.famNews.empty() && v.famNews.back().find("READY AT THE LAB") != npos);
+      printf("  %s\n", v.famNews.back().c_str());
+    }
+    {  // on your own, a woman: you carry; moved to a friend; born to her at home
+      Village v = fresh(); VillageCtx yc = cc; yc.youWoman = true; v.mem[0].friendship = 90;
+      CHECK(v.labCareRow(yc, 0).find("NO SWEETHEART") != npos && v.labCareRow(yc, 1) == "WHO CARRIES: YOU");
+      v.labCareSet(yc, 3, 2);
+      CHECK(v.expecting.size() == 1 && v.expecting[0].a == kYou && v.expecting[0].bearer == kYou && v.expectOf(yc, kYou) == 0 && v.labCareOf(yc) == 0);
+      { TalkSpecial t; CHECK(v.kidGossip(yc, 1, t) && t.written.find("your very own") != npos); }
+      printf("  %s\n", v.labCareSet(yc, 3, 5).c_str()); CHECK(v.expecting[0].bearer == 0 && v.expectOf(yc, 0) == 0 && v.expectOf(yc, kYou) == -1);
+      VillageCtx dc = yc; dc.day = v.expecting[0].due; v.famNews.clear(); v.kidsNewDay(dc);
+      CHECK(v.children.size() == 1 && v.children[0].pa == kYou && v.children[0].pb == kYou && (v.children[0].firsts & kFirstLab) && v.yours(v.children[0]));
+      CHECK(!v.famNews.empty() && v.famNews.back().find("ROSA GAVE BIRTH TO YOUR BABY") != npos); printf("  %s\n", v.famNews.back().c_str());
+    }
+    {  // with your wife (a woman): she carries by default, or you hand it to the tank before it begins
+      Village v = fresh(); v.sweet = 2; v.sweetStage = kMarried;
+      CHECK(v.labCareRow(cc, 1) == "WHO CARRIES: IDA");
+      v.labCareSet(cc, 3, 1); CHECK(v.labBearer == -1);
+      v.labCareSet(cc, 3, 0); CHECK(v.labWith == 1 && v.labCareRow(cc, 1).find("TANK") != npos);  // (on your own, a man: only the tank)
+      v.bag[kItemHerbs] = 0; CHECK(v.labCareSet(cc, 3, 2).find("herbs") != npos && v.expecting.empty());
+    }
+    {  // a saved surrogate comes back; one who's gone hands it to the tank
+      Village v = fresh(); v.sweet = 1; Expecting e; e.a = 1; e.b = kYou; e.told = 10; e.due = 16; e.bearer = 2; v.expecting.push_back(e);
+      CHECK(v.carrierOf(cc, v.expecting[0]) == 2);
+      v.passOn(cc, 2, 80); CHECK(v.expecting.size() == 1 && v.expecting[0].bearer == -1);
+    }
   }
   {  // open play: unlimited supplies (the bag topped up, room for plenty) and everything known
     Village o; o.resize(4);

@@ -1,0 +1,16 @@
+# test fixture for tests/golden.sh (clone_tank): in the lab, a grown clone of Felix part-grown in the middle tank
+pos 4.61 3.25 31.17
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 0
+view 0.9 -0.05
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+labjoin 0
+labtold 7
+expect -2 -2 -3 2 0 -1 -1 -1 0 -1 -1 0 1 0 0 0 0 -1

@@ -1066,6 +1066,17 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **The lab's help having a baby, stage 2 (2026-12-27).** Host-side; the baby in the tank reuses the clone's
+  shape (`cloneTank`), so no kernel change. Lessons:
+  - Who carries had been worked out from the parents' sexes every time. A surrogate or the tank needed it
+    stored, so `Expecting::bearer` overrides that when set; -3 (the default, and what older saves load as)
+    keeps the old rule, so nothing already saved changes.
+  - A baby that's yours alone (`a = b = kYou`) broke three assumptions that a parent is a villager: the
+    village's gossip indexed the names with it, births skipped it, and the load-time check that drops
+    babies with unknown parents dropped it. Clone children were already `kYou`'s alone but carried
+    `kFirstClone`; the new `kFirstLab` lets the same checks through.
+  - `birthNote` indexed the carrier's name with -1 when a clone was moved to the tank. It now handles the
+    tank first.
 - **The lab's choices, stage 1 (2026-12-27).** Host-side; no kernel change. Twins and the belly's
   "a little" setting change only the number `CharacterParams::bump` is set to (`Village::carryShow`).
   Lessons:

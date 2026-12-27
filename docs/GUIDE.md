@@ -1506,9 +1506,24 @@ A carried baby takes 6 days instead of 5 (a game day is as long as your Pace of 
   days). You carry it if your character is a woman; else your wife; else the closest friend who'd offer
   (a woman of 18 to 44, friendship 75 or more). It's born like a baby clone from the tank, yours alone.
 
-**The lab's baby care.** While a baby of yours is on the way (yours and your partner's, or a clone carried
-for you), DO SOMETHING... THE LAB'S BABY CARE with any of the lab's staff opens their choices. Press 1-5 to
-change one; the staff tell you what it means; E when you're done. They're saved with the game.
+**The lab's help having a baby.** With nothing of yours on the way, DO SOMETHING... THE LAB'S BABY CARE
+with any of the lab's staff offers to help you have one, whatever nature says:
+- **1 With:** your sweetheart (a man or a woman, at any stage), or on your own (your pattern and a donor's;
+  the child looks like you).
+- **2 Who carries:** you (if your character is a woman), your sweetheart (if she's a woman), a friend who
+  offers (a woman of 18 to 44, friendship 75 or more, not carrying already; press again for the next), or
+  the lab's tank, where you can watch the little shape grow in the middle tank. Two men, or a man on his
+  own, can use a friend or the tank.
+- **3 Begin:** 2 bundles of herbs (creative: free). Carried, 6 days; in the tank, 5. A friend carrying for
+  you tells you so the first time you talk, and has her days like any mother-to-be; the birth is at her
+  home, word comes that she gave birth to your baby, and you name them. From the tank, Seraphine brings
+  the baby home the morning they're ready.
+
+Villager couples already have babies of their own; this help is for you.
+
+**The lab's baby care.** While a baby of yours is on the way (yours and your partner's, yours alone, or a
+clone carried for you), the same choice opens the lab's choices for it. Press 1-6 to change one; the staff
+tell you what it means; E when you're done. They're saved with the game.
 - **1 How many:** one, twins, triplets or four. All are born the same morning, each with their own name and
   nature (yours: you name them one after another). More than one shows sooner.
 - **2 Boys or girls:** as chance has it, all girls, all boys, or one of each (girls and boys in turn). A
@@ -1518,6 +1533,9 @@ change one; the staff tell you what it means; E when you're done. They're saved 
 - **4 Comfort:** as nature, or eased: a tonic each morning, so no sickness, cravings, weariness or slow
   steps, and an easy birth.
 - **5 The belly shows:** as it comes, a little, or not at all.
+- **6 Who carries:** move the little one to another carrier (by Aurelia's art; nothing is lost): you, the
+  mother-to-be, a friend who offers, or the lab's tank, in turn. If a friend carrying for you passes on or
+  leaves, the tank takes over.
 
 `PVC_EXPECT=a,b,d,ago` puts a baby on the way to a and b (-2: you), due in d days, told ago days back (test aid).
 
