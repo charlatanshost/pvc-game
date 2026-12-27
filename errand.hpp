@@ -123,7 +123,7 @@ struct NpcMemory {
   int lift = 0, liftKind = 0;  // how much (-40..40), and the mood it brings (kMood)
   float liftAt = -1e9f;        // when (hours since the game began: day * 24 + hour)
   int socialDay = -1, socialN = 0, socialGain = 0;  // doing things together today: how many, the friendship from them
-  int socialTimes[56] = {};    // ... and how many times each (kSoc)
+  int socialTimes[64] = {};    // ... and how many times each (kSoc)
   int spark = 0, sparkDay = -1;  // flirting that went well: readier to walk out with you (fades kSparkFade a day; not saved)
   int dateDay = -1;              // the last day you went on a date or outing together (one a day; not saved)
   // the first time you met (saved: impress): how it went (-2..2), why (bits: your opener + 1 in the low 3, 8 their color, 16 your
@@ -213,8 +213,9 @@ enum { kSocChat = 0, kSocJoke, kSocCompliment, kSocHug, kSocDance, kSocCheer, kS
        kSocLoveYou, kSocLoveNote, kSocVows,  // (deeper romance, your sweetheart's: Village::loveAct)
        kSocIntroduce, kSocGroupPicnic, kSocSpeech,  // (group moments: Village::groupAct)
        kSocPlay, kSocRead, kSocTeach, kSocPraise, kSocScold, kSocHold,
-       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocReminisce, kSocTend, kSocKinds };  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
+       kSocJoinGame, kSocFamMeal, kSocAdopt, kSocSpill, kSocCallFavour, kSocReminisce, kSocTend, kSocAskHair, kSocTakeHair, kSocKinds };  // (a hair for the lab: Village::sampleAct)  // (join the children's game of tag or hide and seek)  // (your own child; HOLD THE BABY: your partner's arms. Village::parentAct)
 static inline bool socParent(int a) { return a >= kSocPlay && a <= kSocAdopt; }
+static inline bool socSample(int a) { return a == kSocAskHair || a == kSocTakeHair; }
 static inline bool socSecret(int a) { return a == kSocSpill || a == kSocCallFavour; }
 static inline bool socAge(int a) { return a == kSocReminisce || a == kSocTend; }  // (growing old together: Village::ageAct)  // (secrets and favours: Village::secretAct)
 // What you teach your child (TEACH THEM, from 4): skills 0..kKidSkillMax, saved with them
@@ -226,7 +227,7 @@ constexpr int kHoneymoonDays = 3;
 static inline bool socBond(int a) { return a >= kSocBestAsk && a <= kSocMoveIn; }
 static inline bool socGroup(int a) { return a >= kSocIntroduce && a <= kSocSpeech; }
 constexpr int kLessonsFor[4] = {0, 2, 5, 9};  // lessons from your teacher to be an apprentice, skilled, a master (Village::tradeSkill)
-static_assert(kSocKinds <= 56, "NpcMemory::socialTimes");
+static_assert(kSocKinds <= 64, "NpcMemory::socialTimes");
 // Villagers bring you their lives (Village::propose; not on the social menu): a problem they want your advice
 // on, supper at their home tonight, their birthday party tonight, being their best friend, godparent to their baby
 enum { kAskAdvice = 100, kAskSupper, kAskParty, kAskBest, kAskGodparent, kAskQuestion, kAskJoin, kAskCrush, kAskScrape, kAskIntro, kAskSecret, kAskFavour, kAskSide, kAskHost, kAskComfort };  // (intro: meeting someone for the first time)  // (join: two chatting, you joined them; crush: your teen's)
@@ -314,7 +315,7 @@ constexpr int kSparkMax = 20, kSparkFade = 4, kSparkGain = 7;  // flirting's spa
                                                   "FLIRT", "SHARE A SECRET", "SWAP GOSSIP", "TALK ABOUT LIFE", "ASK ON A DATE",
                                                   "HOLD HANDS", "KISS", "CUDDLE", "SLOW DANCE", "SPEND THE NIGHT", "ARGUE", "SHOVE",
                                                   "PLAY A BOARD GAME", "SHARE STORIES", "COOK TOGETHER", "TEND THE GARDEN", "SPAR", "PLAY A PRANK", "ASK TO BE BEST FRIENDS", "ASK TO LEARN THEIR TRADE", "ASK TO SHARE YOUR HOME", "SAY \"I LOVE YOU\"", "SLIP THEM A LOVE NOTE", "RENEW YOUR VOWS", "INTRODUCE A FRIEND", "PICNIC WITH FRIENDS", "SAY A FEW WORDS",
-                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR", "REMINISCE", "LOOK AFTER THEM"};
+                                                  "PLAY TOGETHER", "READ A STORY", "TEACH THEM", "PRAISE THEM", "TELL THEM OFF", "HOLD THE BABY", "JOIN THEIR GAME", "A FAMILY MEAL", "ADOPT A CHILD", "LET A SECRET SLIP", "CALL IN A FAVOUR", "REMINISCE", "LOOK AFTER THEM", "ASK FOR A HAIR", "TAKE A HAIR, SECRETLY"};
 // Dates and outings (Village::dateCan..dateEnd; main.cpp walks you there and runs the moments): a place, its hours
 // (to < from: past midnight), three moments each with three choices in a style; how a style lands goes by nature
 enum { kDateWalk = 0, kDateStars, kDateDinner, kDateDance, kDatePlaces };
@@ -392,7 +393,7 @@ struct SocialResult {
 static inline int friendLevel(int f) { return f >= 80 ? 3 : f >= 50 ? 2 : f >= 20 ? 1 : 0; }
 [[maybe_unused]] static const char *kFriendLevel[] = {"STRANGER", "FRIENDLY", "FRIEND", "CLOSE FRIEND"};
 // Falling out with you: hurt (0-100) from what they didn't like, fading kHurtFade a day; kUpsetAt and over: upset with you
-constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19, kWhyRude = 20, kWhySecret = 21;
+constexpr int kUpsetAt = 40, kHurtFade = 6, kWhyDeclined = 16, kWhyGift = 17, kWhyJealous = 18, kWhyForgot = 19, kWhyRude = 20, kWhySecret = 21, kWhySample = 22;
 // How a villager's heart goes (Village::heartOf): steady; slow to warm; bold; or they'd rather stay friends
 enum { kHeartSteady = 0, kHeartSlow, kHeartBold, kHeartFriends };
 // A villager's nature in their own words (Village::askSelf; c.traitOf % 10)
@@ -1510,6 +1511,9 @@ static const char *kNewSurnames[12] = {"Rook", "Quill", "Fenn", "Calder", "Merro
 // three people grown in a lab themselves, flawless to look at (main.cpp labLook): ordinary villagers otherwise (friends,
 // sweethearts), working at it by day. They join the day the lab is first seen (Village::labJoin, saved).
 constexpr int kLabStaff = 3;
+// A hair for the lab (Village::samples): whose, the day, taken without asking, found out since, shown to the lab's staff
+struct Sample { int who = -1, day = 0, secret = 0, found = 0, shown = 0; };
+struct Scandal { int who = -1, day = 0; };  // a hair taken without asking came out (Village::scandals)
 static const char *kLabFirst[kLabStaff] = {"Seraphine", "Lucien", "Aurelia"};
 static const char *kLabSurname[kLabStaff] = {"Vale", "Ardent", "Lumen"};
 static const int kLabWoman[kLabStaff] = {1, 0, 1};
@@ -1713,6 +1717,9 @@ struct Village {
   int labJoin = -1;                      // the day the lab's staff joined the villagers (saved)
   int labNpc[kLabStaff] = {-1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
   int labTold = 0;                       // which of them have introduced themselves (bit k; saved)
+  std::vector<Sample> samples;           // hairs you hold for the lab (saved: sample)
+  std::vector<Scandal> scandals;         // hairs taken without asking that came out (saved: scandal)
+  std::vector<int> scandalHeard;         // (who's said their piece on which: not saved)
   int labSaidDay[kLabStaff] = {-1, -1, -1};  // (the day each last spoke of the lab: not saved)
   // Which of the lab's staff villager i is (-1: not one)
   int labAt(int i) const { for (int k = 0; k < kLabStaff; ++k) if (i >= 0 && labNpc[k] == i) return k; return -1; }
@@ -2560,6 +2567,7 @@ struct Village {
     bondNewDay(c);
     repNewDay(c);
     secretsNewDay(c);
+    samplesNewDay(c);
     loveNewDay(c);
     kidsNewDay(c);
     hurtNewDay(c);
@@ -2647,6 +2655,9 @@ struct Village {
     if (mem.size() > size_t(b)) mem.insert(mem.begin() + b, size_t(d), NpcMemory{});
     if (needs.size() > size_t(b)) needs.insert(needs.begin() + b, size_t(d), NpcNeed{});
     for (NpcNeed &n : needs) f(n.other);
+    for (Sample &sm : samples) f(sm.who);
+    for (Scandal &sd : scandals) f(sd.who);
+    for (int &ln : labNpc) if (ln >= 0) f(ln);
     for (auto &pp : partyPairs) { f(pp.first); f(pp.second); }
     for (std::vector<char> *v : {&partyCame, &partyFed, &partyRow}) if (v->size() > size_t(b)) v->insert(v->begin() + b, size_t(d), char(0));
     for (NpcMemory &m : mem) {
@@ -2685,10 +2696,12 @@ struct Village {
     if (plotFor >= int(newcomers.size())) plotFor = -1;
     mem.resize(size_t(nNpc));
     auto who = [&](int i) { return i >= 0 && i < nNpc; };
-    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhySecret); if (m.jealousOf >= nNpc) m.jealousOf = -1; if (m.jealousBy >= nNpc || m.jealousOf < 0) m.jealousBy = -1; }
+    for (NpcMemory &m : mem) { m.hurt = std::clamp(m.hurt, 0, 100); if (m.upsetDay < -1) m.upsetDay = -1; m.upsetWhy = std::clamp(m.upsetWhy, 0, kWhySample); if (m.jealousOf >= nNpc) m.jealousOf = -1; if (m.jealousBy >= nNpc || m.jealousOf < 0) m.jealousBy = -1; }
     moves.erase(std::remove_if(moves.begin(), moves.end(), [&](const HomeMove &m) { return !who(m.i); }), moves.end());
     secrets.erase(std::remove_if(secrets.begin(), secrets.end(), [&](const Secret &e) { return !who(e.who) || (e.about >= 0 && !who(e.about)); }), secrets.end());
     covers.erase(std::remove_if(covers.begin(), covers.end(), [&](const Cover &e) { return !who(e.who) || !who(e.from); }), covers.end());
+    samples.erase(std::remove_if(samples.begin(), samples.end(), [&](const Sample &e) { return !who(e.who); }), samples.end());
+    scandals.erase(std::remove_if(scandals.begin(), scandals.end(), [&](const Scandal &e) { return !who(e.who); }), scandals.end());
     deeds.erase(std::remove_if(deeds.begin(), deeds.end(), [&](const Deed &e) { return e.who >= nNpc || e.who2 >= nNpc; }), deeds.end());
     if (!who(loveRival) || loveRival == sweet) loveRival = -1;
     sweetLowDays = std::clamp(sweetLowDays, 0, 30);
@@ -2955,7 +2968,8 @@ struct Village {
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
     if (tinkerLine(c, i, s)) return true;
-    if (labLine(c, i, s)) return true;         // the lab's staff: who they are, and what the lab does
+    if (labLine(c, i, s)) return true;         // the lab's staff: who they are, what the lab does, the samples you bring
+    if (scandalLine(c, i, s)) return true;     // word that you took someone's hair for the lab
     if (millerLine(c, i, s)) return true;      // the miller: hello, then (FRIEND) a fourth sack a day      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
@@ -4293,6 +4307,7 @@ struct Village {
     if (act == kSocRomance) return romanceCan(c, i) ? 1 : 0;
     if (act == kSocPart) return sweet == i ? 0 : 1;
     if (upset(i)) return 6;  // (upset with you: SAY SORRY first)
+    if (socSample(act)) return sampleCan(c, i);
     if (act == kSocSpill) return spillPick(i) < 0 ? 31 : 0;
     if (act == kSocCallFavour) return owed(i) <= 0 ? 32 : 0;
     if (act == kSocReminisce) return reminisceCan(c, i) ? 0 : 34;
@@ -5627,6 +5642,7 @@ struct Village {
     if (socDrama(act)) return dramaAct(c, i, act, r, invited);
     if (socLove(act)) { const int f0 = m.friendship, res = loveAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socBond(act)) { const int f0 = m.friendship, res = bondAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
+    if (socSample(act)) { const int f0 = m.friendship, res = sampleAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socSecret(act)) { const int f0 = m.friendship, res = secretAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socAge(act)) { const int f0 = m.friendship, res = ageAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
     if (socParent(act)) { groupPick = picked; const int f0 = m.friendship, res = parentAct(c, i, act, r); r.friendDelta = m.friendship - f0; r.npcMood = mood(c, i).kind; return res; }
@@ -9662,6 +9678,127 @@ struct Village {
   }
   // The tinker teaches you, a step at a time as you get on: at FRIENDLY their old hammer and pick
   // (stone and iron ore) and the music box; at FRIEND the telescope.
+  // ---- samples for the lab (cloning, stage 2) ----
+  // A hair you ask for (they say yes by how close you are and their nature; some won't on principle) or take
+  // without asking (they may notice; else it may come out within ten days: a scandal). Saved: sample, scandal.
+  bool hasSample(int i) const { for (const Sample &sm : samples) if (sm.who == i) return true; return false; }
+  // 0: you can ask (or try to take one); else why not: 40 no lab yet, 41 you have theirs, 42 not them (a child, a spirit, the lab's own)
+  int sampleCan(const VillageCtx &c, int i) const {
+    if (labJoin < 0) return 40;
+    if (young(c, i) || c.spiritOf(i) >= 0 || labAt(i) >= 0 || passed(i)) return 42;
+    return hasSample(i) ? 41 : 0;
+  }
+  int sampleAct(const VillageCtx &c, int i, int act, SocialResult &r) {
+    NpcMemory &m = mem[size_t(i)];
+    const int tr = c.traitOf(i) % 10, lv = level(i);
+    const char *me = c.names[size_t(i)];
+    const uint32_t h = talkHash(c.seed * 0x5A3B1E9Du + uint32_t(c.day) * 7919u + uint32_t(i) * 104729u + uint32_t(act) * 31u + uint32_t(m.socialTimes[act]));
+    char w[300];
+    if (const int why = sampleCan(c, i)) {
+      r.res = 2; r.npcExpr = kExprSurprised; r.npcGest = kGestShrug;
+      r.line = why == 41 ? "You've already got one of mine! How many do you need?" : why == 40 ? "A hair? Whatever for?" : "Ha! Whatever would you want that for?";
+      return 2;
+    }
+    if (upset(i)) { r.res = 2; r.line = "After what you did? No. Absolutely not."; r.npcExpr = kExprCross; r.npcGest = kGestNone; return 2; }
+    ++m.socialTimes[act]; ++m.socialN;
+    if (act == kSocAskHair) {
+      if (m.socialTimes[act] > 1) { r.res = 1; r.line = "I said no. Asking again won't change it."; r.npcExpr = kExprCross; r.npcGest = kGestShrug; return 1; }
+      const bool principle = (tr == kTraitWise || tr == kTraitGrumpy || tr == kTraitWorrier) && (h >> 4) % 3u == 0u;  // (some won't, whoever asks)
+      float p = 0.1f + 0.2f * float(lv) + (i == sweet ? 0.35f : 0.f) + (familyFolk(i) ? 0.3f : 0.f);
+      p += tr == kTraitCurious ? 0.25f : tr == kTraitCheerful || tr == kTraitJoker || tr == kTraitDreamy ? 0.1f : tr == kTraitShy ? -0.05f : tr == kTraitGrumpy ? -0.2f : tr == kTraitWorrier ? -0.15f : 0.f;
+      const bool yes = !principle && float((h >> 8) % 1000u) < 1000.f * std::clamp(p, 0.f, 0.95f);
+      if (yes) {
+        samples.push_back({i, c.day, 0, 0, 0});
+        m.friendship = std::min(100, m.friendship + 1);
+        static const char *kYes[10] = {"For the lab? Ha! Go on then - here. Make the next one better-looking!", "Hmph. One hair. Don't make a habit of it.",
+                                       "Oh! I... suppose so. Here. Just the one?", "A whole other me? Oh, I have so many questions. Here - take two!",
+                                       "Imagine... another me, dreaming somewhere. Here.", "One hair, no more. And I want to know what they do with it.",
+                                       "For you? Of course. Here - and be gentle with it.", "Here you go. If it grows up handsome, tell everyone it was my idea.",
+                                       "I've thought about that lab a great deal. ...Very well. I trust you.", "Is it safe? You're sure? ...All right. Here. Ow."};
+        r.line = kYes[tr]; r.res = 0; r.npcExpr = tr == kTraitGrumpy ? kExprNeutral : kExprHappy; r.npcGest = kGestNod;
+        r.toast = std::string(me) + " GAVE YOU A HAIR FOR THE LAB";
+      } else {
+        m.friendship = std::max(0, m.friendship - (principle ? 3 : 1));
+        if (principle) r.line = tr == kTraitGrumpy ? "Grow another me in a jar? One of me is plenty, thank you." : tr == kTraitWorrier ? "No. No, no. What if it... no. I couldn't."
+                                                    : "Some things shouldn't be made in glass. No - and I'd think hard about it, if I were you.";
+        else r.line = lv < 2 ? "A hair? We hardly know each other! No." : "Hm. No - not yet. Ask me again when I know you better.";
+        r.res = 1; r.npcExpr = principle ? kExprCross : kExprSurprised; r.npcGest = kGestShrug;
+      }
+      for (char &q : r.toast) q = char(std::toupper((unsigned char)q));
+      return r.res;
+    }
+    // take one without asking: off a shoulder (easier just after a hug), a stray on their sleeve
+    const bool hugged = m.socialTimes[kSocHug] > 0;
+    float q = 0.38f - (hugged ? 0.22f : 0.f) + (tr == kTraitCurious || tr == kTraitWorrier ? 0.15f : tr == kTraitDreamy ? -0.12f : tr == kTraitShy ? -0.05f : 0.f) - (lv >= 3 ? 0.05f : 0.f);
+    const bool caught = float((h >> 8) % 1000u) < 1000.f * std::clamp(q, 0.06f, 0.7f);
+    if (!caught) {
+      samples.push_back({i, c.day, 1, 0, 0});
+      r.line = hugged ? "...Mm? Everything all right? You're looking at me oddly." : "Hm? Did you say something? ...No? All right, then.";
+      r.res = 0; r.npcExpr = kExprNeutral; r.npcGest = kGestNone;
+      snprintf(w, sizeof w, "YOU SLIP A HAIR FROM %s'S %s - THEY DIDN'T NOTICE", me, hugged ? "SHOULDER" : "SLEEVE");
+      r.toast = w;
+      for (char &ch : r.toast) ch = char(std::toupper((unsigned char)ch));
+      return 0;
+    }
+    caughtTaking(c, i);
+    static const char *kCaught[10] = {"Ow! Did you just - you pulled my hair! What on earth for?", "Oi! What do you think you're doing? Is that... my hair?",
+                                      "Ow! Wh- why would you... I don't understand. Leave me alone.", "Hang on. You took a hair. That's for the lab, isn't it? How dare you!",
+                                      "Ow... what? You took one of my hairs? That's... horrible. Why?", "That's my hair. For that lab, I'd wager. Not without asking, you don't.",
+                                      "Ow! ...You could have asked. You could have just asked me.", "Ha ha - wait. Ow! That's not funny. You pulled out my hair!",
+                                      "I felt that. A hair for the lab, behind my back. I thought better of you.", "Ow! What was that? My hair? What are you going to do with it?!"};
+    r.line = kCaught[tr]; r.res = 1; r.npcExpr = kExprCross; r.npcGest = kGestArgue;
+    r.toast = std::string(me) + " CAUGHT YOU TAKING A HAIR - THE VILLAGE WILL HEAR OF IT";
+    for (char &ch : r.toast) ch = char(std::toupper((unsigned char)ch));
+    return 1;
+  }
+  // Caught taking villager i's hair (or found out later): they're hurt and cross, you're a troublemaker, word goes round
+  void caughtTaking(const VillageCtx &c, int i) {
+    if (size_t(i) >= mem.size()) return;
+    NpcMemory &m = mem[size_t(i)];
+    m.friendship = std::max(0, m.friendship - 15);
+    hurtBy(c, i, 100, kWhySample);
+    repAdd(kRepTrouble, 6.f, c.groupOf(i));
+    repAdd(kRepGossip, 3.f, c.groupOf(i));
+    scandals.push_back({i, c.day});
+    if (scandals.size() > 6) scandals.erase(scandals.begin());
+  }
+  // Each morning: a hair taken without asking may come out (within ten days, more likely with a curious one)
+  void samplesNewDay(const VillageCtx &c) {
+    for (Sample &sm : samples) {
+      if (!sm.secret || sm.found || sm.who < 0 || size_t(sm.who) >= mem.size() || passed(sm.who) || c.day <= sm.day || c.day - sm.day > 10) continue;
+      const uint32_t h = talkHash(c.seed * 0x3C6EF372u + uint32_t(c.day) * 131u + uint32_t(sm.who) * 7u);
+      const int tr = c.traitOf(sm.who) % 10;
+      if (h % 100u < (tr == kTraitCurious || tr == kTraitWorrier ? 10u : 6u)) {
+        sm.found = 1;
+        caughtTaking(c, sm.who);
+        famNews.push_back(std::string(c.names[size_t(sm.who)]) + " FOUND OUT YOU TOOK A HAIR OF THEIRS FOR THE LAB - THE VILLAGE IS TALKING");
+        for (char &q : famNews.back()) q = char(std::toupper((unsigned char)q));
+      }
+    }
+  }
+  // Word of a scandal (the last three days, in their village): from anyone but the one wronged, once each
+  bool scandalLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    if (size_t(i) >= mem.size() || !mem[size_t(i)].talks || young(c, i) || c.spiritOf(i) >= 0) return false;
+    if (scandalHeard.size() < mem.size()) scandalHeard.resize(mem.size(), -1);
+    for (int k = int(scandals.size()) - 1; k >= 0; --k) {
+      const Scandal &sd = scandals[size_t(k)];
+      if (sd.who == i || sd.who < 0 || size_t(sd.who) >= c.names.size() || c.day - sd.day > 3 || c.groupOf(sd.who) != c.groupOf(i) || scandalHeard[size_t(i)] >= sd.day * 64 + k) continue;
+      scandalHeard[size_t(i)] = sd.day * 64 + k;
+      const char *o = c.names[size_t(sd.who)];
+      const int tr = c.traitOf(i) % 10;
+      const uint32_t h = talkHash(uint32_t(i) * 31u + uint32_t(sd.day));
+      char w[260], t[300];
+      if (labAt(i) >= 0) snprintf(w, sizeof w, "Everyone's talking about %s's hair. Please - we need this island to trust us. Ask, next time.", o);
+      else if (tr == kTraitCurious || tr == kTraitJoker) snprintf(w, sizeof w, "Is it true? You plucked a hair off %s for that lab? Ha! The whole village is talking. %s", o, h % 2u ? "What were you thinking?" : "Bold, I'll give you that.");
+      else if (tr == kTraitWarm || tr == kTraitShy) snprintf(w, sizeof w, "I heard about %s's hair. That wasn't kind. ...I'll be keeping an eye on mine.", o);
+      else snprintf(w, sizeof w, "So it's true about you and %s's hair. Stealing bits of people for the lab. People are talking, and not kindly.", o);
+      snprintf(t, sizeof t, "the village is gossiping that the traveller took a hair from %s for the lab without asking; tell them what you think of it.", o);
+      s = {w, t, {o, "hair"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    return false;
+  }
   bool labLine(const VillageCtx &c, int i, TalkSpecial &s) {
     const int k = labAt(i);
     if (k < 0 || size_t(i) >= mem.size() || upset(i)) return false;
@@ -9688,6 +9825,20 @@ struct Village {
       snprintf(t, sizeof t, "you are %s %s, %s, grown in a lab yourself and flawless to look at; greet the traveller and tell them what the lab is: science and magic making new life.",
                kLabFirst[k], kLabSurname[k], kLabRole[k]);
       s = {kHello[k], t, {kLabSurname[k], "lab"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    for (Sample &sm : samples) {  // a sample you've brought them that they haven't seen yet: where did it come from?
+      if (sm.shown || sm.who < 0 || size_t(sm.who) >= c.names.size()) continue;
+      sm.shown = 1; labSaidDay[k] = c.day;
+      const char *o = c.names[size_t(sm.who)];
+      char w[300];
+      if (sm.secret) snprintf(w, sizeof w, "%s's hair. ...They don't know, do they? I can tell. We'll keep it safe - but if they find out, this "
+                              "island won't be kind to you. Or to us.", o);
+      else snprintf(w, sizeof w, "%s's hair, freely given. Good. A life should begin with a yes. We'll keep it safe and cold till you're ready.", o);
+      snprintf(t, sizeof t, "you are %s %s, %s; the traveller has brought a sample of %s's hair for the lab%s.", kLabFirst[k], kLabSurname[k], kLabRole[k], o,
+               sm.secret ? ", taken without asking: you can tell, and you warn them" : ", given freely: you approve");
+      s = {w, t, {o}, -1};
       s.writtenOnly = true;
       return true;
     }
@@ -11251,6 +11402,7 @@ struct Village {
       else if (why == kWhyForgot) { snprintf(w, sizeof w, "Oh. It's you. Our anniversary came and went without a word from you. ...I'd rather not talk just now."); annivForgot = -1; }
       else if (why == kWhyRude) snprintf(w, sizeof w, "Oh. It's you. After what you said to me... I'd rather not talk just now.");
       else if (why == kWhySecret) snprintf(w, sizeof w, "Oh. It's you. I told you that in confidence, and you went and told. ...I'd rather not talk just now.");
+      else if (why == kWhySample) snprintf(w, sizeof w, "Oh. It's you. Pulling a hair off me for that lab, behind my back. ...I'd rather not talk just now.");
       else snprintf(w, sizeof w, "Oh. It's you. I don't care for %s, you know. I'd rather not talk just now.", kHateWords[std::clamp(why, 0, kSocKinds - 1)][0] ? kHateWords[std::clamp(why, 0, kSocKinds - 1)] : "that");
     } else {
       static const char *kCold[10] = {"Oh... hello. I'm not really myself today.", "Hmph. Still here, are you?", "Oh... hello.", "Hello. I'm not in the mood for questions.",

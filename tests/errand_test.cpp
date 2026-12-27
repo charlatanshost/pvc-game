@@ -4526,6 +4526,61 @@ int main() {
     l.mem[2].upsetDay = 60; l.mem[2].friendship = 5; lc.day = 61; TalkSpecial u;
     CHECK(!l.upset(2) || !l.labLine(lc, 2, u));  // (upset with you: not chatty about work)
   }
+  {  // samples for the lab: asking (by closeness and nature), taking (a hug first helps), caught, found out later, gossip
+    VillageCtx sc = c; sc.day = 4; sc.traits.assign(4, int(kTraitCheerful)); sc.group.assign(4, 0); sc.ages.assign(4, 35.f);
+    Village b; b.resize(4); for (auto &m : b.mem) m.talks = 3;
+    CHECK(b.sampleCan(sc, 1) == 40);  // (no lab yet)
+    b.labJoin = 0; b.labNpc[0] = 3;
+    CHECK(b.sampleCan(sc, 1) == 0 && b.sampleCan(sc, 3) == 42);
+    auto askRate = [&](int fr, int tr) {
+      int yes = 0;
+      for (uint32_t sd = 1; sd <= 200; ++sd) {
+        Village x = b; VillageCtx xc = sc; xc.seed = sd; xc.traits[1] = tr; x.mem[1].friendship = fr; SocialResult r;
+        if (x.social(xc, 1, kSocAskHair, r) == 0) { ++yes; CHECK(x.hasSample(1) && !x.samples.back().secret && x.sampleCan(xc, 1) == 41); }
+      }
+      return yes;
+    };
+    const int lowY = askRate(5, kTraitCheerful), highY = askRate(80, kTraitCheerful), curiousY = askRate(30, kTraitCurious), grumpyY = askRate(30, kTraitGrumpy);
+    printf("hair given of 200: a stranger %d, a close friend %d, curious %d, grumpy %d\n", lowY, highY, curiousY, grumpyY);
+    CHECK(lowY < 60 && highY > 120 && curiousY > grumpyY + 30);
+    {  // no, then asking again the same day: still no
+      Village x = b; VillageCtx xc = sc; x.mem[1].friendship = 0; xc.traits[1] = kTraitGrumpy; SocialResult r;
+      int got = -1; for (uint32_t sd = 1; sd < 50 && got != 1; ++sd) { x = b; x.mem[1].friendship = 0; xc.seed = sd; got = x.social(xc, 1, kSocAskHair, r); }
+      CHECK(got == 1 && x.social(xc, 1, kSocAskHair, r) == 1 && r.line.find("said no") != std::string::npos);
+    }
+    int caughtPlain = 0, caughtHug = 0;
+    for (uint32_t sd = 1; sd <= 200; ++sd) {
+      Village x = b; VillageCtx xc = sc; xc.seed = sd; x.mem[1].friendship = 40; SocialResult r;
+      if (x.social(xc, 1, kSocTakeHair, r) == 1) {
+        ++caughtPlain;
+        CHECK(!x.hasSample(1) && x.upset(1) && x.scandals.size() == 1 && x.repLevel(0, kRepTrouble) >= 0);
+        if (caughtPlain == 1) {  // the others hear of it, once each, but not the one wronged
+          TalkSpecial t1, t2;
+          CHECK(x.scandalLine(xc, 2, t1) && t1.written.find("Ida") == std::string::npos && t1.written.find("Bram") != std::string::npos && !x.scandalLine(xc, 2, t2) && !x.scandalLine(xc, 1, t2));
+          printf("  %s\n", t1.written.c_str());
+          xc.day += 4; CHECK(!x.scandalLine(xc, 0, t2));  // (old news by then)
+        }
+      } else CHECK(x.hasSample(1) && x.samples.back().secret);
+      Village y = b; y.mem[1].friendship = 40; y.mem[1].socialDay = xc.day; y.mem[1].socialTimes[kSocHug] = 1;
+      if (y.social(xc, 1, kSocTakeHair, r) == 1) ++caughtHug;
+    }
+    printf("caught taking a hair, of 200: %d, just after a hug %d\n", caughtPlain, caughtHug);
+    CHECK(caughtPlain > 40 && caughtPlain < 110 && caughtHug + 20 < caughtPlain);
+    int found = 0;  // a hair taken unseen: found out within ten days, now and then
+    for (uint32_t sd = 1; sd <= 100; ++sd) {
+      Village x = b; x.samples.push_back({1, 4, 1, 0, 0}); VillageCtx xc = sc; xc.seed = sd;
+      for (int d = 5; d <= 20; ++d) { xc.day = d; x.famNews.clear(); x.samplesNewDay(xc); if (!x.famNews.empty()) { ++found; CHECK(x.samples[0].found && x.upset(1) && d <= 14); break; } }
+    }
+    printf("found out within ten days, of 100: %d\n", found);
+    CHECK(found > 25 && found < 75);
+    {  // the lab's staff: a sample they haven't seen yet, given or taken
+      Village x = b; x.labTold = 7; x.samples.push_back({1, 4, 0, 0, 0}); x.samples.push_back({2, 4, 1, 0, 0}); TalkSpecial t;
+      CHECK(x.labLine(sc, 3, t) && x.samples[0].shown && t.written.find("freely given") != std::string::npos);
+      VillageCtx nc = sc; nc.day = 5;
+      CHECK(x.labLine(nc, 3, t) && x.samples[1].shown && t.written.find("don't know") != std::string::npos);
+      printf("  %s\n", t.written.c_str());
+    }
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

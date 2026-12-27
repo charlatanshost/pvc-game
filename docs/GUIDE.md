@@ -1444,7 +1444,24 @@ tend the tanks. They work there from 9 to 5 and otherwise live as villagers of t
 friends, sweethearts, everything anyone else can be. The first time you talk with each, they say who
 they are and what the lab does; after that, now and then (a day in three or so), a word on its work.
 They join a new game on its first day, and an older save on the day it first loads with the lab.
-Sampling and cloning come next (ROADMAP.md). `PVC_LABAT=x,z` puts the lab there (test aid).
+Cloning comes next (ROADMAP.md). `PVC_LABAT=x,z` puts the lab there (test aid).
+
+**A hair for the lab.** Once the lab is there, the last page of DO SOMETHING... with a grown villager
+(not a child, a spirit or the lab's own staff) offers two more things, until you have a hair of theirs:
+- **ASK FOR A HAIR.** They say yes by how close you are (a stranger about one time in five, a close friend
+  three in four), more readily if they're your sweetheart or family, or curious; less if grumpy or a
+  worrier. Some (wise, grumpy or worried natures, now and then) refuse on principle, whoever asks. A no
+  costs a little friendship, and asking again the same day gets the same answer.
+- **TAKE A HAIR, SECRETLY.** A stray off their sleeve, or their shoulder just after a hug (much safer:
+  caught about 15% of the time against 37%; curious and worrying natures notice more, dreamy ones less).
+  Unseen, you have it. Caught, it's a scandal: they lose 15 friendship and are upset with you (SAY
+  SORRY), you're more of a troublemaker in that village's eyes (Reputation), and for three days others
+  there tell you what they think of it, once each. A hair taken unseen can still come out: each morning
+  for ten days there's a small chance (6%, 10% with a curious or worrying one), with the same scandal and
+  word in the morning news.
+
+The lab's staff notice each sample you hold the next time you talk with one of them: glad of one
+freely given, wary of one taken without asking (they can tell). Your samples are saved with the game.
 
 **Lamp posts along the paths.** Once the workshop's up and the tinker has taught you the weathervane,
 they want to light the village's footpaths after dark: 4 lumps of iron ore and 4 bundles of firewood.

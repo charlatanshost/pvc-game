@@ -312,6 +312,27 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/206_lumen_lab.png" && echo "wrote $OUT/206_lumen_lab.png"
 fi
 
+# 207_hair_samples: a hair for the lab (cloning, stage 2): asked for and given; caught taking one; the lab's director
+# sees one was taken without asking; the village gossips about it
+if [ -z "$FILTER" ] || [[ 207_hair_samples == *"$FILTER"* ]]; then
+  i=0
+  for c in "tests/golden/social_save.txt PVC_AUTOSOCIAL=57 115" "tests/golden/social_save.txt PVC_AUTOSOCIAL=58 115" \
+           "tests/golden/sample_save.txt PVC_ATWORK=1 115" "tests/golden/scandal_save.txt PVC_NOTHING=1 90"; do
+    read -r sv extra fr <<<"$c"; cp "$sv" "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_DUMP_FRAMES=$fr PVC_DUMP="$TMP/h$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NOINTRO=1 \
+        PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 $extra \
+        timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 207_hair_samples (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 1080))
+for i in range(4):
+    W.paste(Image.open(sys.argv[1] + '/h%d.ppm' % i).resize((960, 540), Image.LANCZOS), ((i % 2) * 960, (i // 2) * 540))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/207_hair_samples.png" && echo "wrote $OUT/207_hair_samples.png"
+fi
+
 # 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
 if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
   env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \

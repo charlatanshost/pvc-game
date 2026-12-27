@@ -2588,7 +2588,7 @@ int main(int argc, char **argv) {
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
         if (itemSpot[k] == -3) continue;  // (indoors: no grass)
-        const float rt = is.it[k].kind == 71 ? 3.6f : is.it[k].kind == 66 ? 2.3f : is.it[k].kind == 67 ? 1.3f : is.it[k].kind == 65 ? 1.25f : itemSpot[k] == -2 ? 1.1f : itemSpot[k] == -4 ? 1.f : itemSpot[k] < 0 ? 0.9f : 0.8f;  // (the workshop, the cart: their footprints)
+        const float rt = is.it[k].kind == 71 ? 4.3f : is.it[k].kind == 66 ? 2.3f : is.it[k].kind == 67 ? 1.3f : is.it[k].kind == 65 ? 1.25f : itemSpot[k] == -2 ? 1.1f : itemSpot[k] == -4 ? 1.f : itemSpot[k] < 0 ? 0.9f : 0.8f;  // (the workshop, the cart: their footprints)
         const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
         const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
         for (int jj = std::max(j0, 0); jj <= std::min(j1, kTrampleN - 1); ++jj)
@@ -3519,6 +3519,8 @@ int main(int argc, char **argv) {
       }
     }
     bridgeReady = bridge.on && village.projReady();
+    for (int k = 0; k < kLabStaff && lab.on; ++k)  // the lab's staff at the console and the tanks by day (settleAge clears everyone's work first)
+      if (const int li = village.labNpc[k]; li >= 0 && li < crowd->count() && crowd->workKind(li) != kWorkTend) crowd->setJob(li, kWorkTend, 9.f, 17.f, &lab.work[k], &lab.face[k], 1);
     if (shop.on && village.shopOpen() && shop.who >= 0 && shop.who < crowd->count() && village.job(shop.who) == kJobNone && !village.passed(shop.who)) {
       crowd->setJob(shop.who, kWorkHammer, 9.5f, 16.f, &shop.work, &shop.face, 1);  // the tinker at their workshop's bench by day
       if (getenv("PVC_NPCLOG")) printf("workshop: %s works there, at %.1f %.1f\n", crowd->name(shop.who), shop.work.x, shop.work.z);
@@ -4003,6 +4005,7 @@ int main(int argc, char **argv) {
       if (k == kSocFamMeal && !village.familyFolk(w)) continue;  // (your partner or child)
       if (k == kSocAdopt && (village.sweet != w || village.sweetStage != kMarried)) continue;  // (your partner)
       if (k == kSocSpill && village.spillPick(w) < 0) continue;     // (a secret you know that isn't theirs)
+      if (socSample(k) && village.sampleCan(villageCtx(), w) != 0) continue;  // (a hair for the lab: once there is one, not a child's, a spirit's or the staff's, not twice)
       if (k == kSocCallFavour && village.owed(w) <= 0) continue;    // (they owe you)
       if (k == kSocReminisce && !village.reminisceCan(villageCtx(), w)) continue;  // (your partner, or a close friend with memories)
       if (k == kSocTend && !(w == village.sweet && village.ailDay >= 0)) continue;  // (your partner, poorly)
@@ -7426,7 +7429,7 @@ int main(int argc, char **argv) {
                      : st0 == kCourting ? "ENGAGED! THE WEDDING IS IN " + std::to_string(village.sweetWed - day) + " DAYS, AT 3 ON THE GREEN"
                      : std::string(crowd->name(w)) + " BLUSHES"), 4.f);
           else if (act == kSocPart && r.res == 1) say(caps("YOU AND " + std::string(crowd->name(w)) + " ARE FRIENDS AGAIN"), 3.5f);
-          else if (socGroup(act0) || (socParent(act0) && !r.toast.empty())) {}  // (group moments: their own toast, said above)
+          else if (socGroup(act0) || ((socParent(act0) || socSample(act0)) && !r.toast.empty())) {}  // (group moments, a hair for the lab: their own toast, said above)
           else if (act == kSocFamily && r.res == 0) say("A BABY ON THE WAY - IN " + std::to_string(Village::kExpectDays) + " DAYS", 4.f);
           else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
           else if (r.res == 0 && r.food >= 0 && act == kSocCook) say(caps(std::string("YOU MADE ") + kErrandItems[r.food][0] + " WITH " + crowd->name(w)), 3.f);

@@ -202,8 +202,10 @@ More character detail comes later.
        found out); the lab grows a baby (slow, cheap) or force-grows an adult (costly, needs magic); the lab run
        by new, flawless-looking people; pregnancy visible and cared for (any carrier, couples' babies too). In
        stages. Stage 1 done (2026-12-26): the Lumen Lab (scene.hpp shape 71) out past the first village, and its
-       three staff as villagers working there by day, who introduce themselves and the lab. Next: samples,
-       then cloning, then pregnancy.
+       three staff as villagers working there by day, who introduce themselves and the lab. Stage 2 done
+       (2026-12-27): samples: ask for a hair (by closeness and nature; some refuse on principle) or take one
+       secretly (safer after a hug); caught or found out later (within ten days), a scandal: upset, a
+       troublemaker's name, gossip; the staff react to each sample. Next: cloning, then pregnancy.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

@@ -130,7 +130,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
   for (const Deed &dd : v.deeds) fprintf(f, "deed %d %d %d %d %d\n", dd.kind, dd.day, dd.group, dd.who, dd.who2);  // notable deeds (kDeed, day, village, whom)
   for (const Secret &sc : v.secrets)  // secrets confided in you: whose, what, about whom, the day, how it stands, told whom (or how it went), when, news for you
     fprintf(f, "secret %d %d %d %d %d %d %d %d\n", sc.who, sc.kind, sc.about, sc.day, sc.state, sc.told, sc.toldDay, int(sc.news));
-  for (const Cover &cv : v.covers) fprintf(f, "cover %d %d %d %d %d\n", cv.who, cv.from, cv.day, cv.state, int(cv.news));  // you covered for who with from
+  for (const Cover &cv : v.covers) fprintf(f, "cover %d %d %d %d %d\n", cv.who, cv.from, cv.day, cv.state, int(cv.news));
+  for (const Sample &sm : v.samples) fprintf(f, "sample %d %d %d %d %d\n", sm.who, sm.day, sm.secret, sm.found, sm.shown);  // hairs for the lab: whose, the day, taken without asking, found out, shown to the staff
+  for (const Scandal &sd : v.scandals) fprintf(f, "scandal %d %d\n", sd.who, sd.day);  // a hair taken without asking that came out  // you covered for who with from
   for (size_t i = 0; i < v.mem.size(); ++i)  // favours of theirs you've called in; the last day they confided in you, asked a favour
     if (v.mem[i].calledIn || v.mem[i].secretDay >= 0 || v.mem[i].favourDay >= 0) fprintf(f, "favour %zu %d %d %d\n", i, v.mem[i].calledIn, v.mem[i].secretDay, v.mem[i].favourDay);
   for (size_t i = 0; i < v.mem.size(); ++i)  // what they've told you of your name, the last deed they spoke of
@@ -555,6 +557,14 @@ inline bool readSave(SaveData &d, const std::string &path) {
     else if (!strcmp(key, "deed")) {
       Deed dd;
       if (sscanf(v, "%d %d %d %d %d", &dd.kind, &dd.day, &dd.group, &dd.who, &dd.who2) == 5 && dd.kind >= 0 && dd.kind < kDeedKinds) d.village.deeds.push_back(dd);
+    }
+    else if (!strcmp(key, "sample")) {
+      Sample sm;
+      if (sscanf(v, "%d %d %d %d %d", &sm.who, &sm.day, &sm.secret, &sm.found, &sm.shown) == 5 && sm.who >= 0) d.village.samples.push_back(sm);
+    }
+    else if (!strcmp(key, "scandal")) {
+      Scandal sd;
+      if (sscanf(v, "%d %d", &sd.who, &sd.day) == 2 && sd.who >= 0) d.village.scandals.push_back(sd);
     }
     else if (!strcmp(key, "secret")) {
       Secret sc; int nw = 0;

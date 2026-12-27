@@ -305,6 +305,9 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <td><a href="screenshots/life_sim/205_vrm_avatars.png"><img src="screenshots/thumbs/205_vrm_avatars.jpg" alt="Two VRoid avatars smiling, walking, cheering and running"></a><br>VRM avatars</td>
 <td><a href="screenshots/life_sim/206_lumen_lab.png"><img src="screenshots/thumbs/206_lumen_lab.jpg" alt="A white lab with glowing tanks inside, two staff at work, the director's face, the lab at night"></a><br>The Lumen Lab</td>
 </tr>
+<tr>
+<td><a href="screenshots/life_sim/207_hair_samples.png"><img src="screenshots/thumbs/207_hair_samples.jpg" alt="A villager gives a hair, another catches you taking one, the lab director notices, a neighbour gossips"></a><br>Hair samples for the lab</td>
+</tr>
 </table>
 
 Villagers can optionally word their lines with a 1-bit language model running on the CPU ([how](docs/GUIDE.md#talking-villagers-optional-language-model)).

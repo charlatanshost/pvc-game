@@ -1058,6 +1058,13 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **Hair samples, cloning stage 2 (2026-12-27).** Host-side; no render cost. Two lessons from staging it:
+  - `settleAge` (on a load and each new season) clears the work of everyone without a trade, so a job set once when a
+    villager joins is lost. The lab's staff kept theirs in a new game only by the order things happened to run; on a
+    loaded save they stood idle at the door. Their work is now set again in `applySeason`, like the tinker's.
+  - The grass clearing round an item is a circle (`rt` in the item pass's trample mask): for a box-shaped building it
+    must reach the corners (the lab's 3.6 m left grass through its floor in the corners; 4.3 now).
+  - The social menu was at its limit (`NpcMemory::socialTimes[56]`, per day, not saved): raised to 64.
 - **The lab, cloning stage 1 (2026-12-26).** Item shape 71 (a white shell with a doorway, glass bands, a canopy, a dome,
   three tanks, a console, ceiling panels) and its three staff as villagers. 1080p, paused, `PVC_LABAT=900,900` (the lab and its
   staff out of sight) as the A/B: the lab filling a third of the view 11.81 against 11.00 ms, of which the item pass 0.52
