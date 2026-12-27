@@ -422,7 +422,7 @@ static GltfMove gltfMoveOf(const CharacterAnim &a) {
   }
   if (m.act < 0 && a.workAmt > 0.5f) switch (a.workKind) {
     case kWorkChop: case kWorkSplit: case kWorkPick: case kWorkHammer: case kWorkHoe: case kWorkShovel: m.act = kGChop; break;
-    case kWorkSweep: case kWorkSow: case kWorkHarvest: m.act = kGInteract; break;
+    case kWorkSweep: case kWorkSow: case kWorkHarvest: case kWorkTend: m.act = kGInteract; break;
     default: break;
   }
   if (m.act < 0 && a.talkT > 0.f) m.act = kGTalk;
@@ -1184,6 +1184,11 @@ int main(int argc, char **argv) {
   Pump pump;
   bool pumpCrowdOn = false;  // (what the crowd's been told: Crowd::setPump)
   Shop shop;
+  // The lab (scene.hpp shape 71; errand.hpp kLabStaff): white walls and glass on clear level ground out past the first
+  // village, its doorway toward that green. ax, az: its local +x and +z (the doorway's way); work, face: where each of
+  // its staff stands by day and what they face (the console, the left tank, the right tank).
+  struct Lab { bool on = false; V3 c{}, ax{}, az{}, door{}; float yaw = 0.f; V3 work[kLabStaff] = {}, face[kLabStaff] = {}; };
+  Lab lab;
   constexpr float kGrowDays = 2.5f, kPileMax = 15.f, kRackMax = 6.f;
   int workDay = 0;
   int homeIdx = -1, nearFurn = -1;
@@ -2022,6 +2027,21 @@ int main(int argc, char **argv) {
       if (shop.forgeOk && village.forgeUp())  // the forge, its bellows and its tub (scene.hpp shape 67)
         box(shop.forge + V3{0.f, 0.45f, 0.f}, shop.ax, 1.1f, 0.45f, 0.45f, 0.3f);
     }
+    if (lab.on) {  // the lab: its walls either side of the doorway, the tanks, the console (scene.hpp shape 71's measures)
+      auto box = [&](V3 c, V3 ax, float hx, float hy, float hz, float r) {
+        if (ss.n < kMaxSolids) ss.s[ss.n++] = Solid{c, ax.x, ax.z, hx, hy, hz};
+        blocks.push_back({c - ax * hx, c + ax * hx, r});
+      };
+      const V3 up{0.f, 1.6f, 0.f};
+      box(lab.c + lab.az * -2.5f + up, lab.ax, 3.55f, 1.6f, 0.12f, 0.2f);  // the back wall
+      for (float sg : {-1.f, 1.f}) {
+        box(lab.c + lab.ax * (3.5f * sg) + up, lab.az, 2.55f, 1.6f, 0.12f, 0.2f);  // a side wall
+        box(lab.c + lab.ax * (2.25f * sg) + lab.az * 2.5f + up, lab.ax, 1.3f, 1.6f, 0.12f, 0.2f);  // the front, beside the doorway
+        box(lab.c + lab.ax * (1.75f * sg) + lab.az * -1.75f + V3{0.f, 1.3f, 0.f}, lab.ax, 0.5f, 1.3f, 0.5f, 0.3f);  // a tank
+      }
+      box(lab.c + lab.az * -1.75f + V3{0.f, 1.3f, 0.f}, lab.ax, 0.5f, 1.3f, 0.5f, 0.3f);  // the middle tank
+      box(lab.c + lab.ax * 2.8f + lab.az * 0.6f + V3{0.f, 0.5f, 0.f}, lab.az, 0.8f, 0.5f, 0.38f, 0.3f);  // the console
+    }
     if (pump.on && village.pumpUp()) {  // the village pump and its trough (scene.hpp shape 68's measures)
       const V3 side{pump.fwd.z, 0.f, -pump.fwd.x};
       const V3 c = pump.p + pump.fwd * 0.15f + V3{0.f, 0.4f, 0.f};
@@ -2455,6 +2475,7 @@ int main(int argc, char **argv) {
     }
     if (shop.on && village.shopOpen() && std::hypot(at.x - shop.c.x, at.z - shop.c.z) < 160.f) push(shop.c.x, shop.c.y, shop.c.z, shop.yaw, 66, -4);  // the tinker's workshop
     if (pump.on && village.pumpUp() && std::hypot(at.x - pump.p.x, at.z - pump.p.z) < 160.f) push(pump.p.x, pump.p.y, pump.p.z, pump.yaw, 68, -4);  // the village pump
+    if (lab.on && std::hypot(at.x - lab.c.x, at.z - lab.c.z) < 180.f) push(lab.c.x, lab.c.y, lab.c.z, lab.yaw, 71, -4);  // the lab
     if (shop.on && shop.forgeOk && village.forgeUp() && std::hypot(at.x - shop.forge.x, at.z - shop.forge.z) < 160.f)  // its forge: roaring while
       push(shop.forge.x, shop.forge.y, shop.forge.z, shop.yaw, 67, -4, hour > 9.5f && hour < 16.f ? 1.f : 0.f);          // the tinker works, banked after
     if (mill.on && village.millStage >= 0 && std::hypot(at.x - mill.o.x, at.z - mill.o.z) < 160.f) {  // the tinker's mill, as far as it stands
@@ -2567,7 +2588,7 @@ int main(int argc, char **argv) {
       for (int k = 0; k < is.n; ++k) {
         const V3 p = is.it[k].pos;
         if (itemSpot[k] == -3) continue;  // (indoors: no grass)
-        const float rt = is.it[k].kind == 66 ? 2.3f : is.it[k].kind == 67 ? 1.3f : is.it[k].kind == 65 ? 1.25f : itemSpot[k] == -2 ? 1.1f : itemSpot[k] == -4 ? 1.f : itemSpot[k] < 0 ? 0.9f : 0.8f;  // (the workshop, the cart: their footprints)
+        const float rt = is.it[k].kind == 71 ? 3.6f : is.it[k].kind == 66 ? 2.3f : is.it[k].kind == 67 ? 1.3f : is.it[k].kind == 65 ? 1.25f : itemSpot[k] == -2 ? 1.1f : itemSpot[k] == -4 ? 1.f : itemSpot[k] < 0 ? 0.9f : 0.8f;  // (the workshop, the cart: their footprints)
         const int i0 = int(std::floor((p.x - rt - is.trampleX0) / kTrampleTexel)), i1 = int(std::floor((p.x + rt - is.trampleX0) / kTrampleTexel));
         const int j0 = int(std::floor((p.z - rt - is.trampleZ0) / kTrampleTexel)), j1 = int(std::floor((p.z + rt - is.trampleZ0) / kTrampleTexel));
         for (int jj = std::max(j0, 0); jj <= std::min(j1, kTrampleN - 1); ++jj)
@@ -3547,6 +3568,35 @@ int main(int argc, char **argv) {
     else if (age < 14.f) { wake = 7.f; bed = 21.f; speed = 1.15f; } else { wake = 6.5f; bed = 22.f; speed = 1.2f; }
   };
   auto newcomerLook = [](const Newcomer &nc, float age) { CharacterParams p = randomCharacter(nc.seed); p.age = std::fmin(age, 99.f); return p; };
+  // The lab's staff (errand.hpp kLabStaff): grown in a lab themselves, and it shows: late twenties forever, tall, even
+  // features, clear skin, bright eyes and hair; in the lab's white (MakeHuman suits, tinted). Each its own coloring.
+  auto labLook = [](int k) {
+    CharacterParams p = randomCharacter(0x1AB5u + uint32_t(k) * 104729u);
+    const Wardrobe &wr = wardrobe();
+    auto wear = [&](int slot, const char *name) { p.wear[slot] = wr.find(slot, name); };
+    for (int &w : p.wear) w = 0;
+    for (int &sh : p.shape) sh = 0;
+    const bool woman = kLabWoman[k] != 0;
+    p.sex = woman ? 1.f : 0.f; p.age = 28.f; p.asMade = 0;
+    p.height = woman ? 1.74f : 1.88f; p.build = 1.f; p.weight = 0.f; p.belly = 0.f; p.muscle = woman ? 0.35f : 0.62f;
+    p.shoulders = woman ? 0.98f : 1.08f; p.hips = woman ? 1.04f : 0.97f; p.headSize = 1.f; p.armLength = 1.01f; p.legLength = 1.05f;
+    p.eyeSize = 1.08f; p.eyeSpacing = 1.f; p.brows = woman ? 0.8f : 1.05f; p.noseSize = woman ? 0.86f : 0.97f; p.earSize = 0.95f;
+    p.mouthWidth = 1.02f; p.smile = 0.4f; p.jaw = woman ? 0.95f : 1.1f; p.chin = woman ? 0.95f : 1.08f;
+    p.facialHair = kFaceNone; p.hat = kHatNone; p.glasses = kGlassesNone; p.scarf = false; p.shoes = kShoeBare;
+    static const V3 kSkin[kLabStaff] = {{0.9f, 0.72f, 0.6f}, {0.62f, 0.43f, 0.3f}, {0.4f, 0.26f, 0.18f}};
+    static const V3 kHair[kLabStaff] = {{0.88f, 0.8f, 0.62f}, {0.03f, 0.025f, 0.02f}, {0.85f, 0.85f, 0.88f}};  // platinum, black, silver
+    static const V3 kEyes[kLabStaff] = {{0.25f, 0.45f, 0.7f}, {0.55f, 0.35f, 0.08f}, {0.45f, 0.3f, 0.6f}};    // ice blue, amber, violet
+    static const char *kHairStyle[kLabStaff] = {"punkduck_alpha7_long", "short02", "long01"};
+    p.colors[kPartSkin] = kSkin[k]; p.colors[kPartHair] = kHair[k]; p.colors[kPartEyes] = kEyes[k];
+    p.colors[kPartShirt] = V3{0.9f, 0.91f, 0.92f}; p.colors[kPartPants] = V3{0.86f, 0.87f, 0.89f}; p.colors[kPartShoes] = V3{0.85f, 0.85f, 0.86f};
+    p.colors[kPartAccent] = V3{0.3f, 0.75f, 0.72f};
+    p.hairStyle = woman ? kHairLong : kHairShort; p.top = 0; p.bottom = 0;
+    wear(kWHair, kHairStyle[k]);
+    static const char *kSkinTex[kLabStaff] = {"young_caucasian_female", "young_caucasian_male2", "young_african_female"};
+    wear(kWSkin, kSkinTex[k]);
+    wear(kWOutfit, woman ? "toigo_female_suit_2" : "toigo_male_suit_tie_and_jacket");
+    return p;
+  };
   // The spirits' shapes (errand.hpp kSpiritPerson): MakeHuman pieces by name (none of them without the assets: then
   // just tall, tinted people). The forest's antlered, moth-winged, in a long green dress; the lake's pale blue, in a
   // robe; the hearth's a short, ember-skinned woman with faun horns.
@@ -3609,6 +3659,7 @@ int main(int argc, char **argv) {
       for (Child &k : all) k.npc = -1;
       for (Newcomer &nc : village.newcomers) nc.npc = -1;
       for (int &sn : village.spiritNpc) sn = -1;
+      for (int &ln : village.labNpc) ln = -1;
       village.newcomers.erase(std::remove_if(village.newcomers.begin(), village.newcomers.end(), [&](const Newcomer &nc) {
         return nc.house < 0 || nc.house >= int(world.houses.size()) || nc.group < 0 || nc.group >= crowd->groups() || nc.name.empty(); }), village.newcomers.end());
       for (Newcomer &nc : village.newcomers) if (nc.partner >= int(village.newcomers.size())) nc.partner = -1;
@@ -3631,8 +3682,22 @@ int main(int argc, char **argv) {
       const int jd = k < kSpiritsOld ? village.spiritJoin : village.spiritJoin2;
       if (jd >= 0 && jd <= day && village.spiritNpc[k] < 0) order.push_back({jd, -100000 - k});
     }
+    for (int k = 0; k < kLabStaff; ++k)  // the lab's staff, the day it was first seen: after the others that day
+      if (lab.on && village.labJoin >= 0 && village.labJoin <= day && village.labNpc[k] < 0) order.push_back({village.labJoin, -200000 - k});
     std::stable_sort(order.begin(), order.end(), [](const std::pair<int, int> &a, const std::pair<int, int> &b) { return a.first < b.first || (a.first == b.first && a.second >= 0 && b.second < 0); });
     for (const auto &[jd, k] : order) {
+      if (k <= -200000) {  // one of the lab's staff: no house (they sleep at the lab: the edge of the green), a family of their own
+        const int lk = -200000 - k;
+        const int i = crowd->addNpc(labLook(lk), kLabFirst[lk], 0, -1, lab.door + lab.ax * (1.2f * float(lk - 1)), 6.5f, 22.5f, 1.15f);
+        if (i < 0) break;
+        village.labNpc[lk] = i;
+        if (getenv("PVC_TALKLOG") || getenv("PVC_NPCLOG")) printf("lab: %s %s joins as villager %d (day %d)\n", kLabFirst[lk], kLabSurname[lk], i, village.labJoin);
+        crowd->setJob(i, kWorkTend, 9.f, 17.f, &lab.work[lk], &lab.face[lk], 1);
+        families.addNewcomer(i, kLabSurname[lk], -1);
+        npcHouse0.push_back(-1);
+        village.resize(std::max(crowd->count(), int(village.mem.size())));
+        continue;
+      }
       if (k <= -100000) {  // a spirit: no house, no family, no day of its own (shown at night, at its place)
         const int sk = -100000 - k;
         const int i = crowd->addNpc(spiritLook(sk), kSpiritPerson[sk], 0, -1, spiritOk[sk] ? spiritHome[sk] : crowd->group(0).home, 0.f, 24.f, 1.f);
@@ -3968,6 +4033,7 @@ int main(int argc, char **argv) {
     if (crowd && village.base > 0 && village.base < crowd->baseCount()) village.shiftFrom(village.base, crowd->baseCount() - village.base);  // (villages added since)
     if (crowd) village.base = crowd->baseCount();
     syncKids(true);  // (the children of this save, walking in the order they did)
+    if (lab.on && village.labJoin < 0) { village.labJoin = day; syncKids(false); }  // (an older save: the lab's staff join today)
     if (getenv("PVC_TALKLOG")) printf("load: %zu triangles, %d villagers (base %d), spirits joined day %d as %d %d %d, day %d\n", village.triangles.size(), crowd ? crowd->count() : 0, crowd ? crowd->baseCount() : 0, village.spiritJoin, village.spiritNpc[0], village.spiritNpc[1], village.spiritNpc[2], day);
     village.validate(crowd ? crowd->count() : 0, int(pois.size()));
     settleAge(false);  // (their ages, work and passings as of this save's day)
@@ -3984,12 +4050,62 @@ int main(int argc, char **argv) {
     say("GAME LOADED");
     return true;
   };
+  std::vector<std::vector<V3>> shopPaths;
+  for (const SceneEntry &e : entries) if (e.path) shopPaths.push_back(e.points);
+  // The lab: 26-50 m from the first green's middle, 4.5 m clear all round of the houses, the paths, the props, the lamps,
+  // the fires, the trees, the mill and the bridge (before the workshop and pump, which keep clear of it; before a save
+  // loads: its staff are villagers), on ground level within 0.6 m; its doorway toward the green.
+  if (openWorld && crowd && terrain) {
+    V3 green{}; bool haveGreen = false;
+    for (const SceneEntry &e : entries) if (e.npc && !haveGreen) { green = e.pos; haveGreen = true; }
+    if (const char *lp = getenv("PVC_LABAT")) {  // test aid: the lab here (x,z)
+      float x = 0.f, z = 0.f;
+      if (sscanf(lp, "%f,%f", &x, &z) == 2) { lab.on = true; lab.c = {x, terrain->heightAt(x, z), z}; }
+    }
+    for (float r = 26.f; r <= 50.f && haveGreen && !lab.on; r += 3.f)
+      for (int a = 0; a < 32 && !lab.on; ++a) {
+        const float an = 6.2831853f * (float(a) + 0.5f) / 32.f, x = green.x + r * std::cos(an), z = green.z + r * std::sin(an);
+        if (!terrain->clearSpot(x, z, 4.2f, 0.6f) || terrain->heightAt(x, z) < terrain->waterLevel() + 0.6f || nearFireAt(x, z, 9.f)) continue;
+        bool ok = true;
+        for (int j = -2; j <= 2 && ok; ++j)
+          for (int i = -2; i <= 2 && ok; ++i) ok = terrain->trunkClear(x + 2.f * float(i), z + 2.f * float(j), 1.6f);
+        for (const auto &pl : shopPaths)
+          for (size_t k = 0; ok && k + 1 < pl.size(); ++k) {
+            const V3 a0 = pl[k], b0 = pl[k + 1];
+            const float bx = b0.x - a0.x, bz = b0.z - a0.z, l2 = std::max(bx * bx + bz * bz, 1e-4f);
+            const float t = std::clamp(((x - a0.x) * bx + (z - a0.z) * bz) / l2, 0.f, 1.f);
+            if (std::hypot(x - a0.x - bx * t, z - a0.z - bz * t) < 6.f) ok = false;
+          }
+        for (const HousePlaced &o : world.houses) if (std::hypot(x - o.center.x, z - o.center.z) < std::hypot(o.info.w, o.info.d) * 0.5f + 10.f) ok = false;  // (room for the tinker's workshop beside a house)
+        for (int k = 0; k < world.state.nProps; ++k) { const PropInstance &pr = world.state.props[k]; if (std::hypot(x - pr.pos.x, z - pr.pos.z) < pr.radius + 5.f) ok = false; }
+        for (const StoryThing &t : storyThings) if (std::hypot(x - t.p.x, z - t.p.z) < 7.f) ok = false;
+        for (const WorkThing &t : workThings) if (std::hypot(x - t.p.x, z - t.p.z) < 6.f) ok = false;
+        for (const SceneEntry &e : entries) if (e.lamp && std::hypot(x - e.pos.x, z - e.pos.z) < 5.5f) ok = false;
+        for (const V3 &q : pathLampAt) if (std::hypot(x - q.x, z - q.z) < 5.5f) ok = false;
+        for (int k = 0; k < crowd->groups(); ++k) { const NpcGroup &g = crowd->group(k); if (std::hypot(x - g.home.x, z - g.home.z) < g.radius + 8.f) ok = false; }
+        if (mill.on && std::hypot(x - mill.o.x, z - mill.o.z) < 14.f) ok = false;
+        if (bridge.on && std::hypot(x - bridge.mid.x, z - bridge.mid.z) < bridge.half + 10.f) ok = false;
+        if (!ok) continue;
+        lab.on = true; lab.c = {x, terrain->heightAt(x, z), z};
+      }
+    if (lab.on) {
+      lab.az = norm(V3{green.x - lab.c.x, 0.f, green.z - lab.c.z}); lab.yaw = std::atan2(lab.az.x, lab.az.z);
+      lab.ax = V3{std::cos(lab.yaw), 0.f, -std::sin(lab.yaw)};
+      lab.door = lab.c + lab.az * 3.6f; lab.door.y = terrain->heightAt(lab.door.x, lab.door.z);
+      auto at = [&](float lx, float lz) { V3 w = lab.c + lab.ax * lx + lab.az * lz; w.y = lab.c.y + 0.1f; return w; };
+      lab.work[0] = at(1.95f, 0.6f); lab.face[0] = at(2.8f, 0.6f);     // the director at the console
+      lab.work[1] = at(-1.75f, -0.95f); lab.face[1] = at(-1.75f, -1.75f);  // the geneticist at the left tank
+      lab.work[2] = at(1.75f, -0.95f); lab.face[2] = at(1.75f, -1.75f);    // the biomancer at the right tank
+      printf("Lab: at %.1f %.1f (ground %.2f), facing %.2f %.2f\n", lab.c.x, lab.c.z, lab.c.y, lab.az.x, lab.az.z);
+    } else printf("Lab: no room near the first village\n");
+  }
   if (crowd)  // day 0's grown villagers and their work, for growing old (settleAge)
     for (int i = 0; i < crowd->baseCount(); ++i) {
       look0.push_back(crowd->look(i)); age0.push_back(crowd->age(i));
       walk0.push_back(crowd->brain(i).walkSpeed); bed0.push_back(crowd->brain(i).bed); wake0.push_back(crowd->brain(i).wake);
     }
   jobs0 = village.jobs; jobPlace0 = jobPlace;
+  if (lab.on) village.labJoin = day;  // (a new game: the lab's staff are there from the first day)
   syncKids(true);
   if (saveOn && !getenv("PVC_NEWGAME") && !savePath.empty() && loadGame(true)) printf("Game: loaded %s\n", savePath.c_str());
   else settleAge(false);
@@ -4014,8 +4130,6 @@ int main(int argc, char **argv) {
   // The tinker's workshop: beside their house, its front the way the door faces, on clear level ground off the
   // paths, clear of the other houses, props and story things (and the mill and the bridge). Placed again if the
   // tinker changes (or moves house).
-  std::vector<std::vector<V3>> shopPaths;
-  for (const SceneEntry &e : entries) if (e.path) shopPaths.push_back(e.points);
   auto placeShop = [&]() {
     const int who = village.tinker, h = crowd && who >= 0 ? crowd->house(who) : -1;
     if (who == shop.who && h == shop.house) return;
@@ -4043,6 +4157,7 @@ int main(int argc, char **argv) {
       if (nearFireAt(c.x, c.z, 5.f)) return false;
       if (mill.on && std::hypot(c.x - mill.o.x, c.z - mill.o.z) < 9.f) return false;
       if (bridge.on && std::hypot(c.x - bridge.mid.x, c.z - bridge.mid.z) < bridge.half + 6.f) return false;
+      if (lab.on && std::hypot(c.x - lab.c.x, c.z - lab.c.z) < 8.5f) return false;  // (the forge beside it too)
       return true;
     };
     const float hw = 0.5f * hp.info.w + 2.4f;  // (beside it: the house's side, then a little forward or back; then further out)
@@ -4077,6 +4192,7 @@ int main(int argc, char **argv) {
         for (const StoryThing &t : storyThings) if (std::hypot(f.x - t.p.x, f.z - t.p.z) < 2.5f) fo = false;
         for (const WorkThing &t : workThings) if (std::hypot(f.x - t.p.x, f.z - t.p.z) < 2.f) fo = false;
         if (nearFireAt(f.x, f.z, 3.f)) fo = false;
+        if (lab.on && std::hypot(f.x - lab.c.x, f.z - lab.c.z) < 6.f) fo = false;
         if (fo) { shop.forgeOk = true; shop.forge = f; break; }
       }
       break;
@@ -4117,6 +4233,7 @@ int main(int argc, char **argv) {
     if (pump.on) printf("Pump: on the green at %.1f %.1f (ground %.2f), facing %.2f %.2f\n", pump.p.x, pump.p.z, pump.p.y, pump.fwd.x, pump.fwd.z);
     else printf("Pump: no room on the green\n");
   }
+
   if (getenv("PVC_PICK")) { village.pick = true; village.tinkerTold |= atoi(getenv("PVC_PICK")) & 31; }  // test aid: the pick (and what's taught: 1, 3; 4 the clock, 8 the weathervane, 16 the cart)
   if (getenv("PVC_SHOP") && shop.on && !village.shopOpen()) village.shopDay = day;  // test aid: the tinker's workshop up already
   if (crowd && openWorld && getenv("PVC_NEWCOMERS")) {  // test aid: newcomers today, to the first empty house of village n (1, 2...)
@@ -5310,7 +5427,7 @@ int main(int argc, char **argv) {
         gameQ.memcpy(gameDev, &gameStart, sizeof(GameState));
         discovered = 0; day = 0;
         std::fill(forage.picked.begin(), forage.picked.end(), -1);
-        village.reset(); syncKids(true); village.resize(crowd ? crowd->count() : 0); settleAge(false);
+        village.reset(); if (lab.on) village.labJoin = day; syncKids(true); village.resize(crowd ? crowd->count() : 0); settleAge(false);
         village.chemSeed = talkHash(uint32_t(std::chrono::steady_clock::now().time_since_epoch().count()) * 2654435761u + 1u) | 1u;  // (a new game: new chemistry)
         if (petsOn) { pets.strays(petStrayAt[0], petStrayAt[1], petStrayAt[2], petStrayAt[3], petStrayAt[4], petStrayAt[5]); petOpen = -1; naming = false; }
         uint32_t all = (1u << kOrbs) - 1;

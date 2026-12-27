@@ -1506,6 +1506,14 @@ struct HomeMove { int i = -1, house = -1, day = 0; };
 static const char *kNewNames[2][12] = {{"Ole", "Edvin", "Birger", "Folke", "Holger", "Ture", "Valter", "Elof", "Sten", "Alvar", "Gunnar", "Knut"},
                                        {"Ylva", "Frida", "Sigrid", "Thea", "Ronja", "Linnea", "Elsie", "Juni", "Maja", "Stina", "Hilde", "Wilma"}};
 static const char *kNewSurnames[12] = {"Rook", "Quill", "Fenn", "Calder", "Merrow", "Ashdown", "Sedge", "Hallam", "Corrie", "Bramwell", "Tennant", "Lisle"};
+// The lab (main.cpp Lab, scene.hpp shape 71): science and magic side by side, out past the first village. Run by
+// three people grown in a lab themselves, flawless to look at (main.cpp labLook): ordinary villagers otherwise (friends,
+// sweethearts), working at it by day. They join the day the lab is first seen (Village::labJoin, saved).
+constexpr int kLabStaff = 3;
+static const char *kLabFirst[kLabStaff] = {"Seraphine", "Lucien", "Aurelia"};
+static const char *kLabSurname[kLabStaff] = {"Vale", "Ardent", "Lumen"};
+static const int kLabWoman[kLabStaff] = {1, 0, 1};
+static const char *kLabRole[kLabStaff] = {"the lab's director", "the lab's geneticist", "the lab's biomancer"};
 struct Expecting { int a = -1, b = -1, told = 0, due = 0; };  // a baby on the way to a and b (b may be kYou), born on day due
 static inline float childAgeAt(const Child &k, int day, float hour) { return (float(day - k.born) + hour / 24.f) / float(kSeasonDays); }
 static inline int childWalkDay(const Child &k) { return k.born + kSeasonDays; }  // (one year old)
@@ -1702,6 +1710,12 @@ struct Village {
   int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9, -9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
   int spiritJoin = -1, spiritJoin2 = -1;  // (spiritJoin2: the day the later three joined: the mountain, wind and moon)  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
   int spiritNpc[kSpirits] = {-1, -1, -1, -1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
+  int labJoin = -1;                      // the day the lab's staff joined the villagers (saved)
+  int labNpc[kLabStaff] = {-1, -1, -1};  // (main.cpp: each one's villager index, once joined; not saved)
+  int labTold = 0;                       // which of them have introduced themselves (bit k; saved)
+  int labSaidDay[kLabStaff] = {-1, -1, -1};  // (the day each last spoke of the lab: not saved)
+  // Which of the lab's staff villager i is (-1: not one)
+  int labAt(int i) const { for (int k = 0; k < kLabStaff; ++k) if (i >= 0 && labNpc[k] == i) return k; return -1; }
   std::string spiritWhere, lakeWhere, farWhere[kSpirits - kSpiritsOld];  // (farWhere: the later three's: "on the summit of Grey Crags")
   std::vector<int> dreamDay;  // sweet dreams: villager i wakes happy on this day (the morning after the spell; not saved)  // where villagers say the forest and lake spirits are ("in the woods north-east of the village"; main.cpp, not saved)
   int glowDay = -1, anglerDay = -1;  // the day a glow / angler's charm was used (-1: never)
@@ -2410,7 +2424,7 @@ struct Village {
     int best = -1, bestScore = -1;
     for (int i = 0; i < int(c.names.size()); ++i) {
       const float age = ageOf(c, i);
-      if (i == tinker || c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || age < 20.f || age > 70.f || passed(i) || job(i) != kJobNone) continue;
+      if (i == tinker || c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || labAt(i) >= 0 || age < 20.f || age > 70.f || passed(i) || job(i) != kJobNone) continue;
       if (size_t(i) < retiredJob.size() && retiredJob[size_t(i)] != kJobNone) continue;  // (they've done their work)
       const int t = c.traitOf(i) % 10;
       const int score = t == kTraitPractical ? 3 : t == kTraitCheerful ? 2 : t == kTraitShy ? 1 : 0;
@@ -2422,7 +2436,7 @@ struct Village {
     int best = -1, bestScore = -1;
     for (int i = 0; i < int(c.names.size()); ++i) {
       const float age = ageOf(c, i);
-      if (c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || age < 22.f || age > 80.f || passed(i)) continue;
+      if (c.groupOf(i) != 0 || c.spiritOf(i) >= 0 || labAt(i) >= 0 || age < 22.f || age > 80.f || passed(i)) continue;
       const int t = c.traitOf(i) % 10;  // (a tinkering nature first; then someone with time for it: retired, or no trade)
       const int score = 2 * (t == kTraitPractical ? 3 : t == kTraitCurious ? 2 : t == kTraitWise ? 1 : 0) + (job(i) == kJobNone ? 1 : 0);
       if (score > bestScore) { best = i; bestScore = score; }
@@ -2941,6 +2955,7 @@ struct Village {
     if (c.spiritOf(i) >= 0) return spiritHello(c, i, s);  // a spirit: its own words (no work, no errands, no news of the village)
     if (spiritLoveLine(c, i, s)) return true;  // what they make of you courting (or marrying) a spirit
     if (tinkerLine(c, i, s)) return true;
+    if (labLine(c, i, s)) return true;         // the lab's staff: who they are, and what the lab does
     if (millerLine(c, i, s)) return true;      // the miller: hello, then (FRIEND) a fourth sack a day      // the tinker: the pick and the music box (FRIENDLY), the telescope (FRIEND)
     if (kidNews(c, i, s)) return true;        // a baby on the way, or born
     if (lossLine(c, i, s)) return true;       // someone has passed on
@@ -5481,8 +5496,10 @@ struct Village {
     if (kind == 1) { lostKid = k; lostDay = c.day; return ch.name + " DIDN'T COME HOME - THEY WANDERED INTO THE WOODS. FIND THEM BEFORE DARK!"; }
     if (kind == 2) {
       int by = -1;
-      for (int j = 0; j < int(c.names.size()) && by < 0; ++j) {
-        const int jj = int((uint32_t(j) + (h >> 4)) % uint32_t(c.names.size()));
+      std::vector<int> who;  // (not the lab's staff: no window of their own; left out of the count too, so the pick is as it was)
+      for (int j = 0; j < int(c.names.size()); ++j) if (labAt(j) < 0) who.push_back(j);
+      for (int j = 0; j < int(who.size()) && by < 0; ++j) {
+        const int jj = who[(uint32_t(j) + (h >> 4)) % uint32_t(who.size())];
         if (jj == ch.npc || passed(jj) || young(c, jj) || c.spiritOf(jj) >= 0 || c.groupOf(jj) != c.groupOf(ch.npc) || familyFolk(jj) || size_t(jj) >= mem.size() || !mem[size_t(jj)].talks) continue;
         by = jj;
       }
@@ -9645,6 +9662,43 @@ struct Village {
   }
   // The tinker teaches you, a step at a time as you get on: at FRIENDLY their old hammer and pick
   // (stone and iron ore) and the music box; at FRIEND the telescope.
+  bool labLine(const VillageCtx &c, int i, TalkSpecial &s) {
+    const int k = labAt(i);
+    if (k < 0 || size_t(i) >= mem.size() || upset(i)) return false;
+    static const char *kHello[kLabStaff] = {
+        "Welcome to the Lumen Lab. I'm Seraphine Vale, its director. We came to this island because it's quiet, and because the old magic "
+        "runs close to the surface here. Science and spirit, side by side - that's how new life is made.",
+        "Lucien Ardent, geneticist. Don't mind the tanks - they hum when they're happy. Every living thing carries its whole pattern in a "
+        "single hair. Give me one, and I can read it like a book.",
+        "Aurelia Lumen. They call me the lab's biomancer: I do the part machines can't - the spark. Lucien grows the body; I wake it. "
+        "Between us, very little is impossible."};
+    static const char *kSay[kLabStaff][3] = {
+        {"Some here think we're too perfect to trust. I don't blame them - we were made with great care, in a lab much like this one.",
+         "Every life in those tanks begins with a sample: a hair, a drop, a breath of someone. Then patience. Then a little magic.",
+         "I love the evenings on this island. The fire on the green, the singing... we never had that where we come from."},
+        {"The tanks keep the liquid at body warmth to a tenth of a degree. Life is fussy. So am I.",
+         "A clone isn't a copy, you know. The same face, the same hair - but their own heart, their own mind. Nature still gets a say.",
+         "I tried the fish stew at the fire last night. Unscientific, but excellent."},
+        {"Machines can grow a body, but they can't give it a soul. That part takes a spell - and a little of my own light.",
+         "A baby can grow here in the tanks, or be carried by a mother who wants to. A mother's warmth does what no glass can.",
+         "The spirits of this island were wary of us at first. The lake's still is."}};
+    char t[320];
+    if (!(labTold & (1 << k))) {
+      labTold |= 1 << k; labSaidDay[k] = c.day;
+      snprintf(t, sizeof t, "you are %s %s, %s, grown in a lab yourself and flawless to look at; greet the traveller and tell them what the lab is: science and magic making new life.",
+               kLabFirst[k], kLabSurname[k], kLabRole[k]);
+      s = {kHello[k], t, {kLabSurname[k], "lab"}, -1};
+      s.writtenOnly = true;
+      return true;
+    }
+    if (labSaidDay[k] == c.day || talkHash(uint32_t(c.day) * 31u + uint32_t(k) * 7u) % 3u != 0u) return false;
+    labSaidDay[k] = c.day;
+    const char *w = kSay[k][talkHash(uint32_t(c.day) * 17u + uint32_t(k)) % 3u];
+    snprintf(t, sizeof t, "you are %s %s, %s; talk with the traveller about the lab's work.", kLabFirst[k], kLabSurname[k], kLabRole[k]);
+    s = {w, t, {"lab"}, -1};
+    s.writtenOnly = true;
+    return true;
+  }
   bool tinkerLine(const VillageCtx &c, int i, TalkSpecial &s) {
     if (i != tinker || size_t(i) >= mem.size() || upset(i)) return false;
     NpcMemory &m = mem[size_t(i)];

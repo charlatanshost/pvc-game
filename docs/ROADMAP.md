@@ -197,6 +197,13 @@ More character detail comes later.
          things while foraging.
        - A map and a journal: a drawn map of the island that fills in as you explore (villages, places, your home,
          where friends live), and a diary of each day (who you met, what happened, the news), in the book.
+     - Cloning and pregnancy (asked 2026-12-26: a cloning facility; a sample from the person; a woman may carry
+       the clone instead of the lab growing it). Chosen: ask for a sample or take one secretly (a scandal if
+       found out); the lab grows a baby (slow, cheap) or force-grows an adult (costly, needs magic); the lab run
+       by new, flawless-looking people; pregnancy visible and cared for (any carrier, couples' babies too). In
+       stages. Stage 1 done (2026-12-26): the Lumen Lab (scene.hpp shape 71) out past the first village, and its
+       three staff as villagers working there by day, who introduce themselves and the lab. Next: samples,
+       then cloning, then pregnancy.
      - Family life (chosen 2026-12-25): being a parent, growing up, family events. In stages. Stage 1 done
        (2026-12-25): being a parent: hold the baby, play, read a story, teach fishing, cooking, gardening or magic
        (saved, to 10), praise and telling off (mischief days), milestones told in the morning (first word, first

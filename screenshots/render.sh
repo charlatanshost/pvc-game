@@ -292,6 +292,26 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/205_vrm_avatars.png" && echo "wrote $OUT/205_vrm_avatars.png"
 fi
 
+# 206_lumen_lab: the lab out past the first village (cloning, stage 1): by day; inside, the tanks and two of its staff
+# at work; Seraphine, its director, at the console; and by night, glowing
+if [ -z "$FILTER" ] || [[ 206_lumen_lab == *"$FILTER"* ]]; then
+  i=0
+  for c in "-1.92,4.9,22.55,44.6,-5 11" "2.0,4.5,30.1,73,-10 11" "5.63,4.5,33.63,163,-6 11" "-1.92,4.9,22.55,44.6,-5 21.5"; do
+    read -r cam tm <<<"$c"; rm -f "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=40 PVC_DUMP="$TMP/l$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NEWGAME=1 \
+        PVC_GAME=0 PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_ATWORK=1 PVC_CAM=$cam PVC_TIME=$tm \
+        timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 206_lumen_lab (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 1080))
+for i in range(4):
+    W.paste(Image.open(sys.argv[1] + '/l%d.ppm' % i).resize((960, 540), Image.LANCZOS), ((i % 2) * 960, (i // 2) * 540))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/206_lumen_lab.png" && echo "wrote $OUT/206_lumen_lab.png"
+fi
+
 # 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
 if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
   env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \

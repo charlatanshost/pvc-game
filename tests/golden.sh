@@ -182,6 +182,8 @@ VIEWS=(
   "miller|GOLDEN_SAVE=screenshots/fixtures/miller_save.txt PVC_ATWORK=1"
   "forge|GOLDEN_SAVE=screenshots/fixtures/forge_save.txt PVC_ATWORK=1"
   "pump|GOLDEN_SAVE=tests/golden/pump_save.txt"
+  "lab|PVC_GAME=0 PVC_CAM=-4.6,5.2,28,73,-8 PVC_TIME=11 PVC_ATWORK=1"
+  "lab_inside|PVC_GAME=0 PVC_CAM=2.0,4.5,30.1,73,-10 PVC_TIME=11 PVC_ATWORK=1"
   "spell_swap|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_DUMP_FRAMES=60"
   "spell_call|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=11 PVC_DUMP_FRAMES=60"
   "spell_aim|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_AUTOAIM=0 PVC_DUMP_FRAMES=60"

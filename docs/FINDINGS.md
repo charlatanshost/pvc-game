@@ -1058,6 +1058,23 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **The lab, cloning stage 1 (2026-12-26).** Item shape 71 (a white shell with a doorway, glass bands, a canopy, a dome,
+  three tanks, a console, ceiling panels) and its three staff as villagers. 1080p, paused, `PVC_LABAT=900,900` (the lab and its
+  staff out of sight) as the A/B: the lab filling a third of the view 11.81 against 11.00 ms, of which the item pass 0.52
+  against 0.41 and the rest the three staff in view (npcHit 0.12 → 0.66, shadowNpc 0.07 → 0.46: what any three villagers
+  at 12 m cost). The village green, with the staff at work out of sight: 10.75 against 10.73 (no cost).
+  - Its staff are villagers, so they must exist before a save loads: their indices are keys in the save (memories,
+    relationships). The lab is placed before `loadGame` and joins on `labJoin` in `syncKids`'s order, after the spirits.
+    A game-only hook (set while playing) missed `PVC_GAME=0` runs and would have joined them after a save's own villagers
+    were already indexed.
+  - Three more villagers move every pick made `% names.size()`: the broken-window scrape fell on a different neighbour
+    (who was busy, so the scrape golden showed a different visit). The scrape now picks among everyone but the staff
+    (no window of their own), which keeps the old picks. Other goldens changed in who turns up (party and wedding
+    guests): accepted.
+  - The inside of a dark interior lit only through a doorway came out yellow-green from the sunlit grass's bounce
+    light. Ceiling light panels, even at emit 9, barely changed it: a glowing part lights its surroundings only through
+    bounce rays that happen to hit it, few at 1 spp. A faint glow on the ceiling itself (itemGlow, part 0 above 2.6 m
+    inside) fixed how it looks at no cost.
 - **A crash clicking a settings tab (2026-12-26).** The settings page makes this tab's rows, draws the tab buttons,
   then draws the rows; a click on a tab changed it in between, so clicking from Display (no rows: its own three)
   to another drew the other tab's rows from Display's empty list (a segfault at 0x58, found from the kernel log's

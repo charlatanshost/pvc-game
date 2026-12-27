@@ -314,6 +314,7 @@ Set them in front of the command, e.g. `PVC_MODEL=assets/DamagedHelmet.glb ./pla
 | `PVC_LIST_AGES` | off | `1`: print every villager's age and work at startup, who has passed on (and when), and who retired, handing their work to whom (with `PVC_DAY` to look ahead) |
 | `PVC_LIST_HOUSES` | off | `1`: print who lives in each house at startup (yours marked; empty ones blank) |
 | `PVC_LIST_HEARTS` | off | `1`: print every villager's heart at startup (steady, slow to warm, bold, or would rather stay friends) |
+| `PVC_LABAT` | unset | `x,z`: the lab there instead of where it's found (test aid) |
 | `PVC_NEWCOMERS` | off | `n`: newcomers come over the water today to the first empty house of village `n` (1 Oakhollow, 2 Willowmere, 3 Brackenford, 4 Heronwick, 5 Ashcombe; test aid) |
 | `PVC_HOMELOG` | off | `1`: print each move into a house of their own and each household of newcomers as it happens |
 | `PVC_AGELOG` | off | `1`: print passings, retirements and your age at each turn of a season |
@@ -1431,6 +1432,19 @@ stump and a barrel of iron rods (the startup log prints `Workshop:`). By day (9:
 its bench, if they've no other trade. There they teach you, a step at a time: once you're FRIENDS the
 clock; once you've made the clock, the weathervane; once you're CLOSE FRIENDS, the cart. `PVC_SHOP=1`
 puts the workshop up already, once the mill's done (test aid).
+
+**The lab.** Out past the first village, 26 to 50 m from its green on clear level ground, stands the
+Lumen Lab: a white building with rounded corners, glass along the front and an open doorway facing the
+green, a glowing band round its foot and a glass dome on the roof (the startup log prints `Lab:`).
+Inside, three growth tanks glow along the back wall and a console stands by the right wall. It is run by
+three people who were grown in a lab themselves, and it shows: flawless, tall and ageless, in the lab's
+white. **Seraphine Vale**, the director (platinum hair, ice-blue eyes), works the console; **Lucien
+Ardent**, the geneticist, and **Aurelia Lumen**, the biomancer (silver hair: the magic half of the lab),
+tend the tanks. They work there from 9 to 5 and otherwise live as villagers of the first village:
+friends, sweethearts, everything anyone else can be. The first time you talk with each, they say who
+they are and what the lab does; after that, now and then (a day in three or so), a word on its work.
+They join a new game on its first day, and an older save on the day it first loads with the lab.
+Sampling and cloning come next (ROADMAP.md). `PVC_LABAT=x,z` puts the lab there (test aid).
 
 **Lamp posts along the paths.** Once the workshop's up and the tinker has taught you the weathervane,
 they want to light the village's footpaths after dark: 4 lumps of iron ore and 4 bundles of firewood.

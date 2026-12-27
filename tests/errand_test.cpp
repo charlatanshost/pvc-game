@@ -4509,6 +4509,23 @@ int main() {
       }
       CHECK(madeP > made + 10); printf("peace made of 100: %d, after promising %d\n", made, madeP); }
   }
+  {  // the lab's staff: who they are (labAt), each one's hello once, then now and then a word on the lab's work
+    Village l; l.resize(4); VillageCtx lc = c; lc.day = 5; lc.seed = 3;
+    l.labNpc[0] = 1; l.labNpc[1] = 2; l.labNpc[2] = 3;
+    CHECK(l.labAt(0) == -1 && l.labAt(1) == 0 && l.labAt(3) == 2 && l.labAt(-1) == -1);
+    TalkSpecial ls;
+    CHECK(!l.labLine(lc, 0, ls));  // (not one of them)
+    CHECK(l.labLine(lc, 1, ls) && (l.labTold & 1) && ls.written.find("Seraphine Vale") != std::string::npos && ls.writtenOnly);
+    printf("  %s\n", ls.written.c_str());
+    CHECK(!l.labLine(lc, 1, ls));  // (said her hello today: nothing more of the lab today)
+    CHECK(l.labLine(lc, 3, ls) && (l.labTold & 4) && ls.written.find("Aurelia") != std::string::npos);
+    int said = 0, days = 0;
+    for (int d = 6; d < 66; ++d) { lc.day = d; TalkSpecial x; if (l.labLine(lc, 2, x)) { ++said; CHECK(!l.labLine(lc, 2, x)); } else if (!(l.labTold & 2)) ++days; }
+    CHECK(l.labTold & 2);  // (Lucien's hello: the first day)
+    CHECK(said > 10 && said < 40); printf("lab lines over 60 days: %d\n", said);
+    l.mem[2].upsetDay = 60; l.mem[2].friendship = 5; lc.day = 61; TalkSpecial u;
+    CHECK(!l.upset(2) || !l.labLine(lc, 2, u));  // (upset with you: not chatty about work)
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

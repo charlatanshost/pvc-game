@@ -213,6 +213,7 @@ Each is `PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP=out.ppm PVC_
 | 203_gltf_villagers.png | Villagers as glTF characters (Settings, Interface, Villagers' bodies: All): the market's keepers and shoppers knights and robots, each playing its own clips |
 | 204_gltf_paints.png | A glTF model on the character screen (Body row: RobotExpressive): its three materials recoloured from the palette, saved with the character |
 | 205_vrm_avatars.png | VRM avatars as your body (CC0 VRoid samples, tools/get_vrm_samples.sh): Vita smiling and cheering, Shino walking and running, moving with the Knight's clips carried over by humanoid role, their own expressions on their faces |
+| 206_lumen_lab.png | The Lumen Lab out past the first village (cloning, stage 1): by day; inside, its glowing growth tanks with Lucien and Aurelia at work; Seraphine Vale, its director, at the console; the lab by night |
 | 199_settings_challenge.png | Settings, the Challenge page: things wear out, food spoils, friends drift, winter wolves (creative mode and the orb hunt are on Play style) |
 | 197_comfort.png | Growing old together: a friend comes with soup after your partner has passed on |
 | 196_looking_after.png | Growing old together: looking after your poorly partner |

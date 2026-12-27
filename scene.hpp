@@ -752,7 +752,7 @@ static inline float itemBound(int kind, float scale) {
        : kind == 55 ? 1.05f : kind == 56 ? 0.65f : kind == 57 ? 0.5f : kind == 58 ? 0.62f
        : kind == 59 ? 0.8f : kind == 60 ? 1.55f : kind == 61 ? 0.85f : kind == 62 ? 4.6f
        : kind == 63 ? 1.7f : kind == 64 ? 2.3f : kind == 65 ? 1.5f : kind == 66 ? 3.5f : kind == 67 ? 2.6f : kind == 68 ? 1.25f
-       : kind == 69 ? 0.75f : kind == 70 ? 1.45f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
+       : kind == 69 ? 0.75f : kind == 70 ? 1.45f : kind == 71 ? 5.6f : kItemBoundU * scale;  // (42-44: the animals, at kFurnScale)
 }
 static inline float sdCyl(V3 p, float r, float y0, float y1) {  // vertical cylinder
   float dx = sycl::sqrt(p.x * p.x + p.z * p.z) - r, dy = sycl::fmax(y0 - p.y, p.y - y1);
@@ -2095,6 +2095,43 @@ static inline float itemShape(int kind, V3 q, float amt, int &part) {
       add(sycl::fmax(e + 0.035f, sycl::fabs(p.z + 0.016f) - 0.011f) * u, 0);  // its wooden backing
       break;
     }
+    case 71: { // the lab (main.cpp Lab), in meters, its doorway in front (+z): a white building with rounded corners on a steel plinth, a
+               // band of glass along the front either side of the open doorway, a light strip over it; a flat roof with a glass dome.
+               // Inside, three growth tanks along the back wall (steel base and cap, glowing liquid between) and a console by the right
+               // wall; light panels in the ceiling. Parts: 0 white panels, 1 glass (a dark mirror: itemShine), 2 steel, 3 light (it glows: itemGlow)
+      const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
+      const float far = sdBox(p - V3{0.f, 1.85f, 0.4f}, {3.75f, 2.f, 3.2f});
+      if (far > 0.05f) { d = far * u; break; }
+      add(sdBox(p - V3{0.f, -0.2f, 0.f}, {3.7f, 0.3f, 2.7f}) * u, 2);  // the plinth (into the ground)
+      const float outer = sdBox(p - V3{0.f, 1.65f, 0.f}, {3.4f, 1.55f, 2.4f}) - 0.18f;  // the shell: rounded, walls 0.16 thick
+      const float inner = sdBox(p - V3{0.f, 1.6f, 0.f}, {3.25f, 1.5f, 2.25f}) - 0.18f;
+      const float door = sdBox(p - V3{0.f, 1.15f, 2.5f}, {0.95f, 1.15f, 0.6f});  // the doorway
+      add(sycl::fmax(sycl::fmax(outer, -inner), -door) * u, 0);
+      add(sycl::fmax(sdBox(V3{sycl::fabs(p.x) - 2.25f, p.y - 1.55f, p.z - 2.58f}, {1.05f, 0.75f, 0.02f}), -door) * u, 1);  // the glass bands
+      add(sdBox(p - V3{0.f, 2.48f, 2.6f}, {1.05f, 0.05f, 0.03f}) * u, 3);   // the light strip over the doorway
+      add(sdBox(p - V3{0.f, 2.78f, 3.05f}, {1.35f, 0.06f, 0.75f}) * u, 0);  // the canopy over it
+      add(sycl::fmax(sycl::fmax(sycl::fabs(outer + 0.01f) - 0.03f, sycl::fabs(p.y - 0.34f) - 0.04f), -door) * u, 3);  // a light band round the foot of the walls
+      add(sdBox(p - V3{0.f, 0.12f, 0.f}, {3.3f, 0.02f, 2.3f}) * u, 0);  // the floor
+      for (int k = -1; k <= 1; k += 2) add(sdBox(p - V3{1.6f * float(k), 3.25f, 0.f}, {1.1f, 0.03f, 1.4f}) * u, 3);  // two light panels in the ceiling
+      add(sdBox(p - V3{0.f, 3.4f, 0.f}, {3.7f, 0.07f, 2.7f}) * u, 0);       // the roof slab, overhanging
+      add(sycl::fmax(len(p - V3{0.f, 3.45f, -0.2f}) - 1.3f, 3.45f - p.y) * u, 1);  // the dome
+      add(sdCyl(p - V3{0.f, 0.f, -0.2f}, 1.34f, 3.45f, 3.55f) * u, 2);      // its steel ring
+      // inside (each group only when its box is nearer than what's found)
+      if (sdBox(p - V3{0.f, 1.35f, -1.75f}, {2.4f, 1.35f, 0.55f}) * u < d) {
+        for (int k = -1; k <= 1; ++k) {
+          const V3 t = p - V3{1.75f * float(k), 0.f, -1.75f};
+          add((sdCyl(t, 0.5f, 0.f, 0.38f) - 0.02f) * u, 2);   // a tank's base
+          add((sdCyl(t, 0.5f, 2.3f, 2.62f) - 0.02f) * u, 2);  // its cap
+          add(sdCyl(t, 0.42f, 0.38f, 2.3f) * u, 3);           // the liquid in its glass
+          add(sdRoundCone(p, V3{1.75f * float(k), 2.62f, -1.75f}, V3{1.75f * float(k), 3.1f, -2.05f}, 0.05f, 0.05f) * u, 2);  // its pipe up
+        }
+      }
+      if (sdBox(p - V3{2.75f, 0.7f, 0.6f}, {0.45f, 0.75f, 0.85f}) * u < d) {
+        add((sdBox(p - V3{2.8f, 0.45f, 0.6f}, {0.35f, 0.45f, 0.8f}) - 0.02f) * u, 2);  // the console
+        add(sdBox(p - V3{2.42f, 1.05f, 0.6f}, {0.03f, 0.3f, 0.6f}) * u, 3);  // its screen
+      }
+      break;
+    }
     case 68: { // the village pump (main.cpp Pump), in meters: a cast-iron pump on a stone block, its spout over a stone trough to
                // +z, the handle swept back to -z. Parts: 0 stone, 1 iron (painted dark green), 2 water
       const V3 p = q * kFurnScale; const float u = 1.f / kFurnScale;
@@ -2233,9 +2270,23 @@ static inline V3 itemAlbedo(V3 p, int which) {
 // a crystal ball's (69) mist, slowly turning
 static inline V3 itemGlow(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
-  if (which < 0 || which >= is.n || (is.it[which].kind != 67 && is.it[which].kind != 69)) return {0.f, 0.f, 0.f};
+  if (which < 0 || which >= is.n || (is.it[which].kind != 67 && is.it[which].kind != 69 && is.it[which].kind != 71)) return {0.f, 0.f, 0.f};
   const ItemState &it = is.it[which];
   const V3 m = itemLocal(it, p) * kFurnScale;
+  if (it.kind == 71) {  // the lab: the tanks' liquid (slow rising bubbles), the strip over the door, the console's screen
+    int part; itemShape(71, itemLocal(it, p), it.amt, part);
+    if (part == 0 && m.y > 2.6f && m.y < 3.3f && sycl::fabs(m.x) < 3.3f && sycl::fabs(m.z) < 2.3f) return V3{0.55f, 0.56f, 0.58f};  // the ceiling and the walls' tops inside, lit by the panels
+    if (part != 3) return {0.f, 0.f, 0.f};
+    const float t = gWorld.get().sky.cloudTime;
+    if (m.y < 0.4f) return V3{0.1f, 0.9f, 0.8f} * 1.2f;  // the band round the foot
+    if (m.y > 3.f && m.y < 3.3f) return V3{1.f, 0.98f, 0.95f} * 9.f;  // the ceiling's light panels
+    if (m.z < -1.f) {
+      const float b = 0.5f + 0.5f * sycl::sin(m.y * 9.f - t * 1.6f + sycl::sin(m.x * 13.f + m.z * 11.f) * 2.f);
+      return V3{0.15f, 0.95f, 0.8f} * (0.55f + 0.45f * b * b);
+    }
+    if (m.x > 2.f) return V3{0.3f, 0.6f, 1.f} * (0.7f + 0.3f * sycl::step(0.5f, m.y * 14.f - sycl::floor(m.y * 14.f)));
+    return V3{0.9f, 0.97f, 1.f} * 1.5f;
+  }
   if (it.kind == 69) {
     const V3 b = m - V3{0.f, 0.92f, 0.f};
     if (len(b) > 0.135f || it.amt > 0.5f) return {0.f, 0.f, 0.f};
@@ -2252,6 +2303,10 @@ static inline V3 itemGlow(V3 p, int which) {
 // A true mirror on an item: the magic mirror's glass (shape 70, part 2): metallic 1, else 0
 static inline float itemShine(V3 p, int which) {
   const ItemsState &is = gWorld.get().items;
+  if (which >= 0 && which < is.n && is.it[which].kind == 71) {  // the lab's glass: a dark half-mirror
+    int part; itemShape(71, itemLocal(is.it[which], p), is.it[which].amt, part);
+    return part == 1 ? 0.6f : 0.f;
+  }
   if (which < 0 || which >= is.n || is.it[which].kind != 70 || is.it[which].amt > 0.5f) return 0.f;
   const V3 m = itemLocal(is.it[which], p) * kFurnScale;
   const float ex = m.x / 0.29f, ey = (m.y - 1.f) / 0.53f;
@@ -2384,6 +2439,14 @@ static inline V3 itemAlbedoOf(V3 p, int which) {
       return V3{0.42f, 0.29f, 0.16f} * (0.82f + 0.3f * v);
     }
     return part == 0 ? V3{0.26f, 0.25f, 0.23f} : part == 2 ? V3{0.3f, 0.22f, 0.17f} : V3{0.08f, 0.08f, 0.085f};
+  }
+  if (it.kind == 71) {  // the lab: white panels (seams every 1.2 m), dark teal glass, brushed steel, the light (pale: the glow is itemGlow)
+    if (part == 0) {
+      const V3 m = lq * kFurnScale;
+      const float a = sycl::fabs(m.z) > 2.3f ? m.x : m.z, sa = a / 1.2f - sycl::floor(a / 1.2f), sy = m.y / 1.05f - sycl::floor(m.y / 1.05f);
+      return sycl::fmin(sycl::fmin(sa, 1.f - sa), sycl::fmin(sy, 1.f - sy)) < 0.012f ? V3{0.55f, 0.56f, 0.58f} : V3{0.86f, 0.87f, 0.88f};
+    }
+    return part == 1 ? V3{0.1f, 0.2f, 0.22f} : part == 2 ? V3{0.5f, 0.52f, 0.55f} : V3{0.7f, 0.9f, 0.88f};
   }
   if (it.kind == 69 || it.kind == 70) {  // the enchanted pieces: dark polished wood, brass or gilt, the ball (lilac) or the glass (silver)
     const V3 c = part == 0 ? V3{0.2f, 0.11f, 0.06f} : part == 1 ? V3{0.8f, 0.62f, 0.25f} : it.kind == 69 ? V3{0.62f, 0.52f, 0.85f} : V3{0.9f, 0.9f, 0.92f};

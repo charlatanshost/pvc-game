@@ -99,7 +99,9 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "pump %d %d %d %d %d %d %d\n", v.pumpStage, v.pumpGot[0], v.pumpGot[1], v.pumpReadyDay, v.pumpDay, v.pumpTold, v.pumpWaterDay);
   if (v.forgeStage >= 0 || v.iron)  // the forge: stage, what's been brought, the day the last came, the day it was built, the tinker's word said, iron tools
     fprintf(f, "forge %d %d %d %d %d %d %d\n", v.forgeStage, v.forgeGot[0], v.forgeGot[1], v.forgeReadyDay, v.forgeDay, v.forgeTold, v.iron);
-  if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);  // the day the spirits joined the villagers
+  if (v.spiritJoin >= 0) fprintf(f, "spiritjoin %d\n", v.spiritJoin);
+  if (v.labJoin >= 0) fprintf(f, "labjoin %d\n", v.labJoin);  // the day the lab's staff joined the villagers
+  if (v.labTold) fprintf(f, "labtold %d\n", v.labTold);  // the day the spirits joined the villagers
   if (v.spiritJoin2 >= 0) fprintf(f, "spiritjoin2 %d\n", v.spiritJoin2);  // the day the mountain, wind and moon spirits joined
   for (int k = 0; k < kSpirits; ++k)
     if (v.spiritTrust[k] || v.spiritNight[k] >= 0) fprintf(f, "spirit %d %d %d\n", k, v.spiritTrust[k], v.spiritNight[k]);  // a spirit: trust, the night of your last gift
@@ -664,6 +666,8 @@ inline bool readSave(SaveData &d, const std::string &path) {
       for (int k = 0, n = 0; k < kInterests && sscanf(q, "%d%n", &d.village.did[k], &n) == 1; ++k) { d.village.did[k] = std::max(d.village.did[k], 0); q += n; }
     }
     else if (!strcmp(key, "spiritjoin")) sscanf(v, "%d", &d.village.spiritJoin);
+    else if (!strcmp(key, "labjoin")) sscanf(v, "%d", &d.village.labJoin);
+    else if (!strcmp(key, "labtold")) sscanf(v, "%d", &d.village.labTold);
     else if (!strcmp(key, "spiritjoin2")) sscanf(v, "%d", &d.village.spiritJoin2);
     else if (!strcmp(key, "spirit")) {
       int k = -1, t = 0, n = -9;
