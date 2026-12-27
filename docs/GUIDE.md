@@ -1483,6 +1483,30 @@ village or theirs say what they make of it once each, within two seasons: some f
 grumpy and the worried find it uncanny (and like you a little less), and the original's kin feel the clone
 is family. Clones and a clone in the tank are saved with the game.
 
+**Carrying a baby.** A baby on the way is now carried, and it shows: by the woman of the two (you, if your
+character is a woman; your wife; in a villager couple, the wife). Two men's baby simply arrives, as before.
+A carried baby takes 6 days instead of 5 (a game day is as long as your Pace of life setting makes it).
+- **Her belly grows** day by day (MakeHuman's own pregnant shape; the simple bodies too). Carrying
+  yourself, you walk more slowly near the end.
+- **Her days:** the first time you talk with her each day (from the day after the news) she tells you how
+  it's going, by her nature: queasy and sleepy early on, a craving now and then (berries, fish, mushrooms,
+  tomatoes, carrots, flour), tired and slow near the end.
+- **Looking after her:** give her what she's craving (that day or the next) for a delighted thank-you;
+  DO SOMETHING... TELL HER TO PUT HER FEET UP (once a day); and if the baby's yours and the lab is there,
+  TAKE HER FOR A CHECK-UP (once): Aurelia listens to the heartbeat and tells you whether it's a girl or a boy.
+  Each counts as care: the more, the easier the birth.
+- **Carrying yourself:** each morning's news tells you the day and today's craving; have it in your bag by
+  the next morning and you eat it. Your wife makes you breakfast and has you put your feet up every
+  other day.
+- **The birth** is at home, with Aurelia at her side once the lab is there (the midwife before), and word of
+  how it went. Yours, you name the baby. For three days after, friends call to meet them, each with a
+  little something for you (a scarf, honey, jam, eggs).
+- **A clone carried instead of grown:** at the lab, GROW A CLONE: CARRIED (2 bundles of herbs, born in 6
+  days). You carry it if your character is a woman; else your wife; else the closest friend who'd offer
+  (a woman of 18 to 44, friendship 75 or more). It's born like a baby clone from the tank, yours alone.
+
+`PVC_EXPECT=a,b,d,ago` puts a baby on the way to a and b (-2: you), due in d days, told ago days back (test aid).
+
 **Lamp posts along the paths.** Once the workshop's up and the tinker has taught you the weathervane,
 they want to light the village's footpaths after dark: 4 lumps of iron ore and 4 bundles of firewood.
 Hand them over as you talk with the tinker, or press E at the workshop when they're not there. The

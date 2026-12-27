@@ -4628,6 +4628,68 @@ int main() {
       CHECK(w.social(cc, 3, kSocCloneAdult, r) == 0 && w.cloning.size() == 1);
     }
   }
+  {  // carrying a baby: who carries, how far along, her days (sick, cravings, tired), looking after her, the birth, gifts for the baby
+    const auto npos = std::string::npos;
+    VillageCtx pc = c; pc.day = 20; pc.hour = 12.f; pc.traits.assign(4, int(kTraitCheerful)); pc.group.assign(4, 0); pc.ages.assign(4, 30.f);
+    pc.women = {1, 0, 1, 0};  // (Rosa and Ida women; Bram and Olav men)
+    Village v; v.resize(4); for (auto &m : v.mem) { m.talks = 3; m.friendship = 50; }
+    Expecting e1; e1.a = 1; e1.b = 0; CHECK(v.carrierOf(pc, e1) == 0);              // (the woman of the two)
+    Expecting e2; e2.a = 1; e2.b = 3; CHECK(v.carrierOf(pc, e2) == -1 && v.expectDays(pc, 1, 3) == Village::kExpectDays);  // (two men: it simply arrives)
+    Expecting e3; e3.a = 2; e3.b = kYou; CHECK(v.carrierOf(pc, e3) == 2 && v.expectDays(pc, 2, kYou) == kCarryDays);
+    pc.youWoman = true; Expecting e4; e4.a = 1; e4.b = kYou; CHECK(v.carrierOf(pc, e4) == kYou); pc.youWoman = false;
+    v.sweet = 2; v.sweetStage = kMarried;
+    Expecting e; e.a = 2; e.b = kYou; e.told = 18; e.due = 24; v.expecting.push_back(e);
+    CHECK(v.expectOf(pc, 2) == 0 && v.expectOf(pc, 0) == -1 && v.expectOf(pc, kYou) == -1);
+    const float pr = v.carryProgress(pc, 2); CHECK(pr > 0.35f && pr < 0.45f);
+    TalkSpecial t; int crave = -1;
+    for (int d = 19; d < 24; ++d) {  // her days: a line each day (none the day of the news), a craving now and then
+      VillageCtx dc = pc; dc.day = d;
+      CHECK(v.pregLine(dc, 2, t) && !v.pregLine(dc, 2, t));
+      printf("  day %d: %s\n", d, t.written.c_str());
+      if (v.expecting[0].craveDay == d) crave = v.expecting[0].crave;
+    }
+    CHECK(crave >= 0);
+    { VillageCtx dc = pc; dc.day = 23; v.expecting[0].crave = crave; v.expecting[0].craveDay = 23; v.bag[size_t(crave)] = 2; const int c0 = v.expecting[0].care;
+      CHECK(v.give(dc, 2, crave, t) && v.expecting[0].care == c0 + 3 && v.expecting[0].crave == -1); printf("  craving met: %s\n", t.written.c_str()); }
+    SocialResult r;
+    CHECK(v.socialCan(pc, 0, kSocRest) == 60);  // (not carrying)
+    CHECK(v.social(pc, 2, kSocRest, r) == 0 && v.expecting[0].restDay == pc.day && v.social(pc, 2, kSocRest, r) == 2);
+    CHECK(v.carryCan(pc, 2, kSocCheckup) == 62);  // (no lab yet)
+    v.labJoin = 0; v.labNpc[0] = 3;
+    CHECK(v.social(pc, 2, kSocCheckup, r) == 0 && v.expecting[0].checkup && v.expecting[0].woman >= 0 && r.line.find(v.expecting[0].woman ? "girl" : "boy") != npos);
+    printf("  check-up: %s\n", r.line.c_str());
+    const int sex = v.expecting[0].woman;
+    { VillageCtx dc = pc; dc.day = 24; v.famNews.clear(); v.kidsNewDay(dc);
+      CHECK(v.expecting.empty() && v.children.size() == 1 && v.children[0].woman == sex && v.yours(v.children[0]));
+      CHECK(!v.famNews.empty() && v.famNews.back().find("AURELIA") != std::string::npos && v.famNews.back().find("EASY") != std::string::npos); printf("  %s\n", v.famNews.back().c_str()); }
+    { VillageCtx dc = pc; dc.day = 25; v.children[0].name = "Wren"; v.famNews.clear(); const int b0 = v.bag[4] + v.bag[0] + v.bag[6] + v.bag[2]; v.carryNewDay(dc);
+      CHECK(v.famNews.size() == 1 && v.famNews[0].find("WREN") != std::string::npos && v.bag[4] + v.bag[0] + v.bag[6] + v.bag[2] == b0 + 1); printf("  %s\n", v.famNews[0].c_str());
+      dc.day = 29; v.famNews.clear(); v.carryNewDay(dc); CHECK(v.famNews.empty()); }  // (three days of callers)
+    // a clone carried: you (a woman), your wife, a friend who offers, or nobody
+    Village w; w.resize(4); for (auto &m : w.mem) { m.talks = 3; m.friendship = 50; } w.labJoin = 0; w.labNpc[0] = 3;
+    CHECK(w.cloneCarrier(pc) == -1);
+    w.mem[2].friendship = 80; CHECK(w.cloneCarrier(pc) == 2);
+    w.sweet = 0; w.sweetStage = kMarried; CHECK(w.cloneCarrier(pc) == 0);
+    { VillageCtx yc = pc; yc.youWoman = true; CHECK(w.cloneCarrier(yc) == kYou); }
+    w.samples.push_back({1, 4, 1, 0, 1}); w.socTopic = 0;
+    CHECK(w.social(pc, 3, kSocCloneCarry, r) == 1 && r.line.find("herbs") != npos);
+    w.bag[kItemHerbs] = 2; w.socTopic = 0;
+    CHECK(w.social(pc, 3, kSocCloneCarry, r) == 0 && w.expecting.size() == 1 && w.expecting[0].a == 0 && w.expecting[0].cloneOf == 1 && w.expecting[0].cloneSecret == 1 && w.samples.empty());
+    printf("  %s | %s\n", r.line.c_str(), r.toast.c_str());
+    CHECK(w.carrierOf(pc, w.expecting[0]) == 0 && w.carryCan(pc, 0, kSocCheckup) == 0);
+    { VillageCtx dc = pc; dc.day = pc.day + kCarryDays; w.kidsNewDay(dc); w.clonesNewDay(dc);
+      CHECK(w.expecting.empty() && w.children.size() == 1 && (w.children[0].firsts & kFirstClone) && w.clones.size() == 1 && w.clones[0].of == 1 && w.clones[0].secret == 1 && w.children[0].woman == 0); }
+    // you, carrying: your craving each morning, eaten if you have it; your wife looks after you
+    Village y; y.resize(4); for (auto &m : y.mem) m.talks = 3; y.sweet = 0; y.sweetStage = kMarried;
+    VillageCtx yc = pc; yc.youWoman = true;
+    Expecting ye; ye.a = 0; ye.b = kYou; ye.told = 20; ye.due = 26; y.expecting.push_back(ye);
+    CHECK(y.expectOf(yc, kYou) == 0);
+    yc.day = 21; y.carryNewDay(yc); CHECK(!y.famNews.empty() && y.famNews[0].find("DAY 1 OF 6") != std::string::npos && y.expecting[0].craveDay == 21);
+    for (const std::string &n : y.famNews) printf("  %s\n", n.c_str());
+    y.bag[size_t(y.expecting[0].crave)] = 1; const int yc0 = y.expecting[0].care;
+    yc.day = 22; y.famNews.clear(); y.carryNewDay(yc); CHECK(y.expecting[0].care > yc0 && y.famNews[0].find("CRAVING") != std::string::npos);
+    for (const std::string &n : y.famNews) printf("  %s\n", n.c_str());
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

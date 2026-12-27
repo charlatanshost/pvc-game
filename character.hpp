@@ -38,6 +38,7 @@ struct CharacterParams {
   float shoulders = 1.f;   // 0.8 .. 1.25
   float hips = 1.f;        // 0.8 .. 1.3
   float belly = 0.f;       // 0 .. 1
+  float bump = 0.f;        // 0 .. 1: with child, how far along (not saved: main.cpp sets it from Village::carryProgress)
   float headSize = 1.f;    // 0.8 .. 1.25
   float armLength = 1.f;   // 0.85 .. 1.15
   float legLength = 1.f;   // 0.85 .. 1.15
@@ -761,6 +762,9 @@ inline void buildCharacter(const CharacterParams &cpIn, const CharacterAnim &an,
   if (cp.belly > 0.01f)
     ell(kPartShirt, V3{0, waistY - 0.035f * s, 0.03f * s + 0.045f * cp.belly * s},
         V3{(0.085f + 0.05f * cp.belly) * w, 0.075f + 0.045f * cp.belly, (0.065f + 0.055f * cp.belly) * std::sqrt(w)} * s, 0.1f);  // (wide and soft, not a ball)
+  if (cp.bump > 0.01f)  // with child: round, high and forward (not a soft belly)
+    ell(kPartShirt, V3{0, waistY + 0.01f * s, (0.035f + 0.09f * cp.bump) * s},
+        V3{(0.07f + 0.04f * cp.bump) * w, 0.07f + 0.05f * cp.bump, (0.05f + 0.085f * cp.bump)} * s, 0.06f);
   if (!skirted && (fat > 0.25f || cp.belly > 0.4f))  // fuller figures: the shirt hangs over the top of the hips (no trousers showing through)
     ell(kPartShirt, V3{0, pelvisY + 0.035f * s, -0.004f * s}, V3{0.152f * w * hp + 0.012f, 0.07f, 0.1f * std::sqrt(w) + 0.014f} * s, 0.04f);
   int skirtAt = -1;

@@ -1,0 +1,16 @@
+# test fixture for tests/golden.sh (carry_you, with PVC_CHAR_SEED=2 PVC_DAY=1): outside the lab, you five days into carrying a clone of Felix
+pos 4.61 3.25 31.17
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+labjoin 0
+labtold 7
+view 4.04 -0.05
+thirdperson 1
+expect -2 -2 -4 2 0 -1 -1 -1 0 -1 0 0

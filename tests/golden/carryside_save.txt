@@ -1,0 +1,19 @@
+# test fixture for tests/golden.sh (carry_bump): in the lab beside Seraphine, side on, four days into carrying your baby
+pos 7.3 3.25 33.3
+vel 0 0 0
+orbs 0 33554431
+won 0
+timer 0
+hour 10.5
+weather 1
+fly 0
+thirdperson 0
+view -1.5708 -0.1
+discovered 0
+friend 8 90 -1 0 -1 -1 -1 -1
+labjoin 0
+labtold 7
+friend 42 92 -1 0 -1 -1 -1 -1
+villager 42 6 0 0 0 0 0 -1
+expect 42 -2 -4 2 0 -1 -1 -1 0 -1 -1 0
+sweet 42 2 -20 -10 -1 -1 -1 0

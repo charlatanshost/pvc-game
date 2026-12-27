@@ -354,6 +354,27 @@ for i in range(4):
 W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/208_clones.png" && echo "wrote $OUT/208_clones.png"
 fi
 
+# 209_pregnancy: cloning, stage 4: Seraphine, your wife, four days into carrying your baby, craving mushrooms; side on, the
+# belly showing; a check-up at the lab (a boy); the morning he's born at home
+if [ -z "$FILTER" ] || [[ 209_pregnancy == *"$FILTER"* ]]; then
+  i=0
+  for c in "tests/golden/carry_save.txt PVC_AUTOTALK=1 90" "tests/golden/carryside_save.txt PVC_PAUSE=1 120" \
+           "tests/golden/carry_save.txt PVC_AUTOTALK=1,PVC_AUTOSOCIAL=63 130" "tests/golden/carry_save.txt PVC_DAY=2,PVC_PAUSE=1 40"; do
+    read -r sv extra fr <<<"$c"; cp "$sv" "$TMP/save.txt"
+    env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_DUMP_FRAMES=$fr PVC_DUMP="$TMP/p$i.ppm" PVC_SAVE="$TMP/save.txt" PVC_NOINTRO=1 \
+        PVC_LLM=0 PVC_HUMAN_SYNC=1 PVC_AUTOTALK_N=1 PVC_ATWORK=1 PVC_CHAR_SEED=1 ${extra//,/ } \
+        timeout 300 ./pvcgame 1920 1080 >"$TMP/log" 2>&1 || { echo "FAIL 209_pregnancy (log below)"; tail -5 "$TMP/log"; break; }
+    i=$((i + 1))
+  done
+  python3 -c "
+import sys
+from PIL import Image
+W = Image.new('RGB', (1920, 1080))
+for i in range(4):
+    W.paste(Image.open(sys.argv[1] + '/p%d.ppm' % i).resize((960, 540), Image.LANCZOS), ((i % 2) * 960, (i // 2) * 540))
+W.save(sys.argv[2], optimize=True)" "$TMP" "$OUT/209_pregnancy.png" && echo "wrote $OUT/209_pregnancy.png"
+fi
+
 # 203_gltf_villagers: every villager at the market one of the glTF characters (Settings, Interface, Villagers' bodies)
 if [ -z "$FILTER" ] || [[ 203_gltf_villagers == *"$FILTER"* ]]; then
   env PVC_SCENE=assets/open.txt PVC_MODE=pt PVC_PAUSE=1 PVC_DUMP_FRAMES=200 PVC_DUMP="$TMP/v.ppm" PVC_LLM=0 PVC_HUMAN_SYNC=1 \

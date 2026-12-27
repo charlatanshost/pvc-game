@@ -3678,7 +3678,7 @@ int main(int argc, char **argv) {
       for (Newcomer &nc : village.newcomers) if (nc.partner >= int(village.newcomers.size())) nc.partner = -1;
       auto parentOk = [&](int p, bool you) { return (p >= 0 && p < kMaxVillagers) || (you && p == kYou); };  // (a newcomer's: checked as they join)
       all.erase(std::remove_if(all.begin(), all.end(), [&](const Child &k) { return !k.island && (!parentOk(k.pa, (k.firsts & kFirstClone) != 0) || !parentOk(k.pb, true) || k.name.empty()); }), all.end());
-      village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, false) || !parentOk(e.b, true); }), village.expecting.end());
+      village.expecting.erase(std::remove_if(village.expecting.begin(), village.expecting.end(), [&](const Expecting &e) { return !parentOk(e.a, e.cloneOf >= 0) || !parentOk(e.b, true) || (e.cloneOf >= 0 && !parentOk(e.cloneOf, false)); }), village.expecting.end());
       village.children = all;
     }
     kidGrown.resize(village.children.size());
@@ -4021,6 +4021,7 @@ int main(int argc, char **argv) {
       if (k == kSocSpill && village.spillPick(w) < 0) continue;     // (a secret you know that isn't theirs)
       if (socSample(k) && village.sampleCan(villageCtx(), w) != 0) continue;  // (a hair for the lab: once there is one, not a child's, a spirit's or the staff's, not twice)
       if (socClone(k) && village.labAt(w) < 0) continue;  // (a clone: the lab's staff grow it)
+      if (socCarry(k) && (village.carryCan(villageCtx(), w, k) == 60 || village.carryCan(villageCtx(), w, k) == 62)) continue;  // (with child: rest; a check-up, yours)
       if (k == kSocCallFavour && village.owed(w) <= 0) continue;    // (they owe you)
       if (k == kSocReminisce && !village.reminisceCan(villageCtx(), w)) continue;  // (your partner, or a close friend with memories)
       if (k == kSocTend && !(w == village.sweet && village.ailDay >= 0)) continue;  // (your partner, poorly)
@@ -4321,9 +4322,9 @@ int main(int argc, char **argv) {
   if (getenv("PVC_CHEM")) village.forceChem = std::clamp(atoi(getenv("PVC_CHEM")), -2, 2);
   if (crowd && (getenv("PVC_EXPECT") || getenv("PVC_BABY"))) {  // test aids: a baby on the way to a and b (-2: you) in d days (0: tomorrow
     // morning's newDay; -1: at once); a child of a and b already d days old (PVC_BABY=a,b,d: 7 a day a year)
-    int a = -1, b = -1, d = 0;
-    if (getenv("PVC_EXPECT") && sscanf(getenv("PVC_EXPECT"), "%d,%d,%d", &a, &b, &d) >= 2 && a >= 0 && a < crowd->count()) {
-      village.expecting.push_back({a, b, day, day + std::max(d, 0)});
+    int a = -1, b = -1, d = 0, ago = 0;  // (PVC_EXPECT=a,b,d,ago: told ago days back, to see a carried baby part way along)
+    if (getenv("PVC_EXPECT") && sscanf(getenv("PVC_EXPECT"), "%d,%d,%d,%d", &a, &b, &d, &ago) >= 2 && a >= 0 && a < crowd->count()) {
+      village.expecting.push_back({a, b, day - std::max(ago, 0), day + std::max(d, 0)});
       village.kidsBegun = 1;
       if (d < 0) village.needDay = -1;  // (born when the day's first done: now)
     }
@@ -5393,6 +5394,7 @@ int main(int argc, char **argv) {
     if (!fly && windT > 0.f) moveSpeed *= kTailwind;           // the tailwind spell
     if (!fly && village.windFriend()) moveSpeed *= 1.15f;      // the wind spirit's friend
     if (!fly && swimming) moveSpeed = std::fmin(moveSpeed, 2.6f);  // swimming: slower
+    if (!fly && charParams.bump > 0.55f) moveSpeed *= 1.f - 0.35f * (charParams.bump - 0.5f);  // with child, near the end: slower
     float sp = moveSpeed * dt;
     // the game step: input -> player physics and camera on the GPU (game.hpp), read back into gameNext
     auto submitTick = [&](bool early) {
@@ -7467,8 +7469,8 @@ int main(int argc, char **argv) {
                      : st0 == kCourting ? "ENGAGED! THE WEDDING IS IN " + std::to_string(village.sweetWed - day) + " DAYS, AT 3 ON THE GREEN"
                      : std::string(crowd->name(w)) + " BLUSHES"), 4.f);
           else if (act == kSocPart && r.res == 1) say(caps("YOU AND " + std::string(crowd->name(w)) + " ARE FRIENDS AGAIN"), 3.5f);
-          else if (socGroup(act0) || ((socParent(act0) || socSample(act0) || socClone(act0)) && !r.toast.empty())) {}  // (group moments, a hair for the lab, a clone: their own toast, said above)
-          else if (act == kSocFamily && r.res == 0) say("A BABY ON THE WAY - IN " + std::to_string(Village::kExpectDays) + " DAYS", 4.f);
+          else if (socGroup(act0) || ((socParent(act0) || socSample(act0) || socClone(act0) || socCarry(act0)) && !r.toast.empty())) {}  // (group moments, a hair for the lab, a clone: their own toast, said above)
+          else if (act == kSocFamily && r.res == 0) say("A BABY ON THE WAY - IN " + std::to_string(village.expecting.empty() ? Village::kExpectDays : village.expecting.back().due - day) + " DAYS", 4.f);
           else if (r.res == 0 && r.other >= 0) say(caps(std::string(crowd->name(w)) + " WILL MAKE IT UP WITH " + crowd->name(r.other)), 3.f);
           else if (r.res == 0 && r.food >= 0 && act == kSocCook) say(caps(std::string("YOU MADE ") + kErrandItems[r.food][0] + " WITH " + crowd->name(w)), 3.f);
           else if (r.res == 0 && act == kSocGarden) say(caps(std::string(crowd->name(w)) + " HELPED WATER YOUR GARDEN (" + std::to_string(r.count) + (r.count == 1 ? " BED)" : " BEDS)")), 3.f);
@@ -8657,6 +8659,23 @@ int main(int argc, char **argv) {
         if (hk != grownAt) {
           grownAt = hk; syncKids(false); kidsGrow();
           if (village.holdKid >= 0 && size_t(village.holdKid) < village.children.size()) village.children[size_t(village.holdKid)].care = std::min(60, village.children[size_t(village.holdKid)].care + 1);  // (an hour in your arms)
+        }
+        {  // with child: the belly shows as she goes along (CharacterParams::bump, in sixteenths: a body rebuilt now and then)
+          static bool anyBump = false;
+          if (!village.expecting.empty() || anyBump) {
+            VillageCtx bc; bc.day = day; bc.hour = hour; bc.youWoman = charParams.sex > 0.5f;
+            for (int i = 0; i < crowd->count(); ++i) bc.women.push_back(crowd->look(i).sex > 0.5f ? 1 : 0);
+            auto q = [](float p) { return std::floor(p * 16.f) / 16.f; };
+            anyBump = false;
+            for (int i = 0; i < crowd->count(); ++i) {
+              const float bp = village.passed(i) ? 0.f : q(village.carryProgress(bc, i));
+              anyBump = anyBump || bp > 0.f;
+              if (crowd->look(i).bump != bp) { CharacterParams lk = crowd->look(i); lk.bump = bp; crowd->setLook(i, lk); }
+            }
+            const float yb = q(village.carryProgress(bc, kYou));
+            anyBump = anyBump || yb > 0.f;
+            if (charParams.bump != yb) charParams.bump = yb;
+          }
         }
         static std::vector<std::string> passNews;  // (said once the screen is clear: the season's own word comes first)
         if (!passNews.empty() && toastT <= 0.f) { say(passNews.front(), 7.f); passNews.erase(passNews.begin()); }
@@ -11140,7 +11159,7 @@ int main(int argc, char **argv) {
             } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
-              lines.push_back(std::string(socClone(topicAct) ? (topicAct == kSocCloneAdult ? "WHOSE HAIR? (GROWN OVERNIGHT: 3 IRON ORE, A PEARL, ALL YOUR POWER)" : "WHOSE HAIR? (A BABY IN 3 DAYS: 2 IRON ORE, 2 HERBS)") : topicAct == kSocSpeech ? "SAY WHAT TO EVERYONE?" : topicAct == kSocTeach ? "TEACH THEM WHAT?" : topicAct == kSocTease ? "TEASE THEM ABOUT WHAT?" : "COMPLIMENT WHAT?") + "  E: BACK"); cols.push_back(0xffd040);
+              lines.push_back(std::string(socClone(topicAct) ? (topicAct == kSocCloneAdult ? "WHOSE HAIR? (GROWN OVERNIGHT: 3 IRON ORE, A PEARL, ALL YOUR POWER)" : topicAct == kSocCloneCarry ? "WHOSE HAIR? (CARRIED, BORN IN 6 DAYS: 2 HERBS)" : "WHOSE HAIR? (A BABY IN 3 DAYS: 2 IRON ORE, 2 HERBS)") : topicAct == kSocSpeech ? "SAY WHAT TO EVERYONE?" : topicAct == kSocTeach ? "TEACH THEM WHAT?" : topicAct == kSocTease ? "TEASE THEM ABOUT WHAT?" : "COMPLIMENT WHAT?") + "  E: BACK"); cols.push_back(0xffd040);
               const bool known = village.mem.size() > size_t(talkNpc) && (village.mem[size_t(talkNpc)].tasteKnown & 256);
               const int pr = village.prideOf(villageCtx(), talkNpc);
               for (int k = 0; k < (socClone(topicAct) ? std::min(8, int(village.samples.size())) : kTopics); ++k) {

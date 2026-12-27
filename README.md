@@ -308,6 +308,7 @@ Ten villagers each have a home, a job, needs and a memory. They walk the island 
 <tr>
 <td><a href="screenshots/life_sim/207_hair_samples.png"><img src="screenshots/thumbs/207_hair_samples.jpg" alt="A villager gives a hair, another catches you taking one, the lab director notices, a neighbour gossips"></a><br>Hair samples for the lab</td>
 <td><a href="screenshots/life_sim/208_clones.png"><img src="screenshots/thumbs/208_clones.jpg" alt="The lab director starts a clone, a figure grows in a glowing tank, a baby clone is born, a grown clone greets you"></a><br>Clones</td>
+<td><a href="screenshots/life_sim/209_pregnancy.png"><img src="screenshots/thumbs/209_pregnancy.jpg" alt="A wife expecting craves mushrooms, side on her belly shows, a check-up says it's a boy, the morning he's born"></a><br>Carrying a baby</td>
 </tr>
 </table>
 

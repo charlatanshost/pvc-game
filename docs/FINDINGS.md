@@ -1058,6 +1058,16 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **Carrying a baby, cloning stage 4 (2026-12-27).** No kernel change: the belly is a body shape (`CharacterParams::bump`),
+  so it costs a body rebuild when it changes, not render time. It's set in sixteenths of the way along (about every 9 game
+  hours over 6 days), not each frame: a MakeHuman body rebuild is far too slow to redo continuously. Lessons:
+  - Who carries is worked out from the two people's sexes rather than saved, so it follows the player's character. The
+    screenshot script runs with your own character unless told otherwise, and with a woman as the player the wife in the
+    fixture didn't carry: you did. The script now pins `PVC_CHAR_SEED=1`, as the goldens do.
+  - `greetingLine` takes the first line that has something to say, so a new kind of line has to go in the right place: below
+    the lab's small talk it never showed for the staff, and below a sweetheart's "Good morning, love" never for a wife. It
+    sits just above the sweetheart lines now.
+  - The save's `expect` line grew eight fields at its end; older saves (four) still load, since the parse needs only four.
 - **Clones, cloning stage 3 (2026-12-27).** The only kernel change is the figure in the middle tank: `itemGlow` for shape 71
   darkens the liquid's glow inside a 2D silhouette (a few circles and boxes in the tank's x, y), driven by the item's `amt`.
   It costs nothing measurable: 1080p, paused, in the lab facing the tanks, a clone in the tank 11.90 and 11.91 ms against

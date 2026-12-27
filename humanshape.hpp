@@ -58,7 +58,7 @@ inline HumanShape humanShapeOf(const CharacterParams &c) {
   id("measure", "measure-upperarm-circ", (c.upperArms - 1.f) / 0.3f);
   id("measure", "measure-calf-circ", (c.calves - 1.f) / 0.3f);
   id("armslegs", "l-leg-valgus", c.knees);
-  id("stomach", "stomach-pregnant", 0.5f * c.belly);
+  id("stomach", "stomach-pregnant", std::fmin(0.5f * c.belly + c.bump, 1.f));  // (bump: with child)
   id("torso", "torso-scale-vert", (c.torso - 1.f) / 0.12f);
   id("measure", "measure-neck-circ", (c.neck - 1.f) / 0.3f);
   id("measure", "measure-neck-height", (c.neckLength - 1.f) / 0.3f);
