@@ -4893,6 +4893,11 @@ int main(int argc, char **argv) {
                                        "The picture fills the screen, its shape kept (black bars if it differs)."};
       static const char *kWinCon[2] = {"The desktop's panels stay in view.", "Switch back here, or press Alt+Tab to reach other windows."};
       const int k = scaleIndex(), rk = resIndex();
+      static int clickedTab = -1;  // a tab clicked last frame: changed here, before this frame's rows are made (not between making and drawing them)
+      if (clickedTab >= 0) { setTab = clickedTab; menuSel = 0; clickedTab = -1; }
+      if (const char *cy = getenv("PVC_SETCYCLE")) {  // test: the tabs in turn, a few frames each (as Tab does)
+        static int f = 0; if (++f % std::max(1, atoi(cy)) == 0) { setTab = (setTab + 1) % kSetTabs; menuSel = 0; }
+      }
       const std::vector<SetOpt> opts = setTab == kSetDisplay ? std::vector<SetOpt>{} : setOpts(setTab);
       const int nRows = setTab == kSetDisplay ? 3 : int(opts.size());
       menuSel = std::min(std::max(menuSel, 0), nRows - 1);
@@ -4911,7 +4916,7 @@ int main(int argc, char **argv) {
         const int ty = y0 + 21 * u;
         for (int t = 0; t < kSetTabs; ++t) {
           const int w = UiList::textWidth(kSetTabName[t], u) + 10 * u;
-          if (ui.hover(tx, ty, w, 12 * u) && mouse.pressed) { setTab = t; menuSel = 0; }
+          if (ui.hover(tx, ty, w, 12 * u) && mouse.pressed) clickedTab = t;
           if (t == setTab) L.round(tx, ty, w, 12 * u, 6 * u, 0x3a6ea8, 0x2c5a8c, 240, std::max(1, u / 2), 0x8ab8e8, 220);
           L.bold(tx + 5 * u, ty + 3 * u, u, kSetTabName[t], t == setTab ? 0xffffff : uicol::kMuted);
           tx += w + 4 * u;

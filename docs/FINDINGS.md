@@ -1058,6 +1058,12 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     row's text pointed into a static `std::string` that was assigned again (a move from a temporary
     frees the old buffer), so the copy drawn showed garbage (a heart, `n *<`). Now assigned only when
     the text changes; the file list behind the Your body row, too.
+- **A crash clicking a settings tab (2026-12-26).** The settings page makes this tab's rows, draws the tab buttons,
+  then draws the rows; a click on a tab changed it in between, so clicking from Display (no rows: its own three)
+  to another drew the other tab's rows from Display's empty list (a segfault at 0x58, found from the kernel log's
+  address in a rebuilt copy of that binary). A click now changes the tab at the start of the next frame. The rule:
+  don't change what a frame's drawing depends on in the middle of drawing it. `PVC_SETCYCLE=N` (test) steps
+  through the tabs every N frames.
 - **VRM avatars (2026-12-26).** Host-side; no render cost (the market with VRoid, Knight and robot villagers:
   12.10 ms against 12.18 with MakeHuman ones).
   - **Bones: 625 to 113.** VRoid's three skins list the same 155 joints, and every node got a bone of its own
