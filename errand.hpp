@@ -1646,6 +1646,14 @@ struct Village {
   // E mends), food spoils (shelfLife days in the bag, twice that in the chest), friends drift sooner and faster, and
   // wolves are bolder in winter (out from dusk, coming closer to the village and from further: main.cpp, creatures.hpp)
   bool creative = false, noOrbs = false, wearOut = false, spoilFood = false, fadeFast = false, boldWolves = false;
+  // (settings: open play) allSupplies: every kind of thing in the bag, topped up to kSupplyN each frame (stockUp), room for
+  // kBagCreative; allKnown: every spell, brew, enchantment and invention known, your magic awake (saved: openplay)
+  bool allSupplies = false, allKnown = false;
+  static constexpr int kSupplyN = 20;
+  void stockUp() {
+    if (!allSupplies) return;
+    for (int k = 0; k < kItemKinds && size_t(k) < bag.size(); ++k) if (k != 1 && bag[size_t(k)] < kSupplyN) bag[size_t(k)] = kSupplyN;  // (not the letter: errands' own)
+  }
   int gearHeld = 0;  // kGear: what you have on that helps, worn out or not (main.cpp sets it; gear = gearHeld minus the worn out)
   int gearWear[kGearKinds] = {};  // days each kind of gear has been carried (saved)
   int spoilBag[kItemKinds] = {}, spoilChest[kItemKinds] = {};  // days the food in the bag and the chest has kept (saved)
@@ -1730,7 +1738,7 @@ struct Village {
   int tended = 0;
   int hunted = 0, wolvesOff = 0, snatched = 0;  // animals you've hunted; times you drove wolves off; food they snatched from you    // the sick you've tended this session
   int cookN = 0;     // dishes cooked this session (an apron or a chef's hat: an extra one every other)
-  int bagMax() const { return creative ? kBagCreative : gear & kGearBag ? kBagBig : kBagMax; }
+  int bagMax() const { return creative || allSupplies ? kBagCreative : gear & kGearBag ? kBagBig : kBagMax; }
   int spellCost(int k) const { return kSpellCost[k] - (gear & kGearSceptre && kSpellCost[k] > 1 ? 1 : 0); }  // (a sceptre: the dear ones cheaper)
   int spiritTrust[kSpirits] = {}, spiritNight[kSpirits] = {-9, -9, -9, -9, -9, -9};  // the spirits: trust (0..kSpiritMax), the night of your last gift
   int spiritJoin = -1, spiritJoin2 = -1;  // (spiritJoin2: the day the later three joined: the mountain, wind and moon)  // the day the spirits joined the villagers (your magic woke; saved): their places in the list
@@ -2211,7 +2219,7 @@ struct Village {
   // Enchanting: known after kEnchantAfter brews; what can be enchanted (you own one: the caller says
   // which you own, `owns`), and doing it: 0 done, 1 not known, 2 none to enchant, 3 done already,
   // 4 no such charm in the bag, 5 not enough power. day: today (power comes back first).
-  bool enchantKnown() const { return brewed >= kEnchantAfter; }
+  bool enchantKnown() const { return allKnown || brewed >= kEnchantAfter; }
   bool isEnchanted(int k) const { return k >= 0 && k < kEnchKinds && (enchanted >> k) & 1; }
   int canEnchant(int k, bool owns, int day) {
     refill(day);
@@ -2231,7 +2239,7 @@ struct Village {
     enchanted |= 1 << k;
     return 0;
   }
-  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (creative || ((kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r])); }
+  bool brewKnown(int r) const { return r >= 0 && r < kPotionCount && (creative || allKnown || ((kBrewTeacher[r] < 0 || spiritTrust[kBrewTeacher[r]] >= kSpiritMax) && brewed >= kBrewAfter[r])); }
   // The brew you work out with the brews made now (brewed: already counted), else -1
   int brewLearnedNow() const { for (int r = 0; r < kPotionCount; ++r) if (kBrewAfter[r] > 0 && kBrewAfter[r] == brewed) return r; return -1; }
   bool canBrew(int r) const { return brewKnown(r) && canMake(kBrews[r]); }
@@ -2274,8 +2282,9 @@ struct Village {
     return 0;
   }
   // Spells: known (after kSpellLearn brews); power back to full on a new day (overnight).
-  bool magicAwake() const { return brewed >= kSpellLearn[0]; }
+  bool magicAwake() const { return allKnown || brewed >= kSpellLearn[0]; }
   bool spellKnown(int k) const {
+    if (allKnown) return k >= 0 && k < kSpells;
     if (k == kSpellBeasts) return spiritTrust[kSpiritForest] >= 2;
     if (k == kSpellSky) return spiritTrust[kSpiritLake] >= 2;
     if (k == kSpellUnearth) return spiritTrust[kSpiritMountain] >= 2;
@@ -2445,7 +2454,7 @@ struct Village {
   }
   bool canMakePiece(int k) const { return k >= 0 && k < kPieceKinds && inventKnown(k) && canMake(kPieceRecipe[k]); }
   // The inventions the tinker has taught you (other pieces: always)
-  bool inventKnown(int k) const { return !pieceInvention(k) || creative || (pieceMagic(k) ? enchantKnown() : (tinkerTold & (1 << (k - kPieceInvent0))) != 0); }
+  bool inventKnown(int k) const { return !pieceInvention(k) || creative || allKnown || (pieceMagic(k) ? enchantKnown() : (tinkerTold & (1 << (k - kPieceInvent0))) != 0); }
   bool hasCart() const { for (const HomePiece &p : pieces) if (p.kind == kPieceCart && p.placed) return true; return false; }  // (firewood, stone and ore come two at a time)
   bool shopOpen() const { return shopDay >= 0; }
   // Who's the tinker: a grown villager (22-80) of the first village, the practical first, then the

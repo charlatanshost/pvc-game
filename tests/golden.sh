@@ -197,6 +197,7 @@ VIEWS=(
   "carry_bump|GOLDEN_SAVE=tests/golden/carryside_save.txt PVC_NOINTRO=1 PVC_ATWORK=1 PVC_DUMP_FRAMES=40"
   "carry_born|GOLDEN_SAVE=tests/golden/carry_save.txt PVC_NOINTRO=1 PVC_DAY=2 PVC_DUMP_FRAMES=40"
   "carry_you|GOLDEN_SAVE=tests/golden/carryyou_save.txt PVC_NOINTRO=1 PVC_CHAR_SEED=2 PVC_DAY=1 PVC_DUMP_FRAMES=60"
+  "openplay|GOLDEN_SAVE=tests/golden/openplay_save.txt PVC_NOINTRO=1 PVC_SPELLS=1 PVC_DUMP_FRAMES=60"
   "carry_clone|GOLDEN_SAVE=tests/golden/clone_save.txt PVC_NOINTRO=1 NOPAUSE=1 PVC_CHAR_SEED=2 PVC_AUTOTALK=1 PVC_AUTOTALK_N=1 PVC_AUTOSOCIAL=61 PVC_SOCTOPIC=1 PVC_ATWORK=1 PVC_DUMP_FRAMES=130"
   "spell_swap|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=12 PVC_DUMP_FRAMES=60"
   "spell_call|GOLDEN_SAVE=screenshots/fixtures/magic_more_save.txt PVC_AUTOCAST=11 PVC_DUMP_FRAMES=60"

@@ -110,6 +110,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     fprintf(f, "options %d %d %d %d %d %d %d %d %d\n", int(v.noWolves), int(v.freeMagic), int(v.noDrama), v.dayMinutes, v.friendPace, v.askPace, v.romanceOpt, int(v.noGrowth), int(v.noIllness));
   if (v.creative || v.noOrbs || v.wearOut || v.spoilFood || v.fadeFast || v.boldWolves)  // (settings, stage 2: how you play)
     fprintf(f, "play %d %d %d %d %d %d\n", int(v.creative), int(v.noOrbs), int(v.wearOut), int(v.spoilFood), int(v.fadeFast), int(v.boldWolves));
+  if (v.allSupplies || v.allKnown) fprintf(f, "openplay %d %d\n", int(v.allSupplies), int(v.allKnown));  // (settings: unlimited supplies, everything known)
   {
     bool any = false;
     for (int k = 0; k < kGearKinds; ++k) any = any || v.gearWear[k];
@@ -710,6 +711,11 @@ inline bool readSave(SaveData &d, const std::string &path) {
       sscanf(v, "%d %d %d %d %d %d", &a, &b, &cc, &e, &g, &h);
       Village &vg = d.village;
       vg.creative = a; vg.noOrbs = b; vg.wearOut = cc; vg.spoilFood = e; vg.fadeFast = g; vg.boldWolves = h;
+    }
+    else if (!strcmp(key, "openplay")) {
+      int a = 0, b = 0;
+      sscanf(v, "%d %d", &a, &b);
+      d.village.allSupplies = a != 0; d.village.allKnown = b != 0;
     }
     else if (!strcmp(key, "wear")) {
       const char *q = v;

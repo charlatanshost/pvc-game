@@ -977,6 +977,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
   load; one copied from a full fixture kept them. Not looked into.) The orb hunt switch hides the count, the
   compass ticks and orb errands but leaves the GPU's orb state alone, so the orbs still glow and
   turning it back on loses nothing.
+- **Open-play options: Supplies and Learning (2026-12-27).** CPU-side only. Unlimited supplies is
+  `Village::stockUp()`, called once a frame: it raises every item kind (not the letter) to 20, so
+  nothing that takes from the bag needed changing, and counts above 20 are never lowered. All known
+  is one check at the top of `spellKnown`, `brewKnown`, `inventKnown`, `enchantKnown` and
+  `magicAwake`. With every kind in the bag there are more than the 9 slots the HUD shows, so the bag
+  now has pages (0 turns them, also while giving or swapping). Lesson: the bag strip overflowed at
+  960 wide once it held many kinds; it now fits itself to the screen, first by dropping trailing slots
+  (down to 5, keeping the counts), then the counts, so check HUD strips at the smallest size as well as at 1080p.
 - **Controls: rebinding and the field of view (2026-12-26).** Rebinding is one translation of the
   keysym where key presses arrive (after the menu, typing and pet-naming branches), built as a
   permutation: the key you chose gives the action's default key, and whatever key gave that default

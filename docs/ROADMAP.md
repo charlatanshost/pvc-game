@@ -181,6 +181,8 @@ More character detail comes later.
        Stage 2 done (2026-12-26): creative mode and the orb hunt on the Play style page; a Challenge page with things
        wearing out (tools by days carried, inventions by uses; mended with firewood), food spoiling, friends drifting
        faster, and bolder wolves in winter.
+       Later (2026-12-27): Supplies (unlimited: 20 of everything, topped up) and Learning (all known: every
+       spell, brew, enchantment and invention) on the Play style page; the bag shows in pages (0 turns).
        Stage 3 done (2026-12-26): a Controls page (for every game): mouse sensitivity, invert Y, field of view, and
        16 actions you can rebind (swapping on a clash), with the hints on screen in your keys.
        Stage 4 done (2026-12-26): an Interface page (for every game): text size, message time, key hints, a minimal

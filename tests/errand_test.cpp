@@ -4690,6 +4690,20 @@ int main() {
     yc.day = 22; y.famNews.clear(); y.carryNewDay(yc); CHECK(y.expecting[0].care > yc0 && y.famNews[0].find("CRAVING") != std::string::npos);
     for (const std::string &n : y.famNews) printf("  %s\n", n.c_str());
   }
+  {  // open play: unlimited supplies (the bag topped up, room for plenty) and everything known
+    Village o; o.resize(4);
+    CHECK(!o.magicAwake() && !o.spellKnown(0) && !o.enchantKnown() && !o.brewKnown(kPotLove));
+    o.allKnown = true;
+    bool all = o.magicAwake() && o.enchantKnown();
+    for (int k = 0; k < kSpells; ++k) all = all && o.spellKnown(k);
+    for (int r = 0; r < kPotionCount; ++r) all = all && o.brewKnown(r);
+    for (int k = kPieceInvent0; k < kPieceKinds; ++k) all = all && o.inventKnown(k);
+    CHECK(all && !o.spellKnown(kSpells));
+    o.stockUp(); CHECK(o.bag[0] == 0);  // (off: nothing)
+    o.allSupplies = true; o.stockUp();
+    CHECK(o.bag[1] == 0 && o.bag[0] == Village::kSupplyN && o.bag[kItemPearl] == Village::kSupplyN && o.bag[kItemKinds - 1] == Village::kSupplyN && o.bagMax() == kBagCreative);
+    o.bag[kItemFish] = 3; o.bag[kItemOre] = 60; o.stockUp(); CHECK(o.bag[kItemFish] == Village::kSupplyN && o.bag[kItemOre] == 60);  // (topped up, never taken away)
+  }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;
 }

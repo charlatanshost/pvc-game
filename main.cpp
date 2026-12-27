@@ -1534,6 +1534,7 @@ int main(int argc, char **argv) {
   std::unique_ptr<DialogueLLM> llm;
   TalkInfo talkInfo{};
   bool giftMode = false;               // talking: "Give a gift..." chosen, 1-9 give from the bag
+  int bagPage = 0;                     // the bag's page of 9 kinds shown (giving: 0 the next page)
   int swapK = -1;                      // talking at a market stall: swapping for their good k (errand.hpp stallGood), 1-9 from the bag
   bool socialMode = false;             // talking: "Do something..." chosen, 1-8 a social action (errand.hpp kSoc)
   bool zeroKey = false;                // 0 pressed (talking: ask them to your party)
@@ -4780,6 +4781,14 @@ int main(int argc, char **argv) {
       static const char *cp[2] = {"Gather, save up and trade for what you build and make.", "Build, craft, sew and dye for nothing; every recipe known; a bottomless bag."};
       static const char *cc[2] = {"It takes a while to have what you want.", "Nothing to work for: foraging, mining and trading matter less."};
       o.push_back({"Creative mode", "Making things for nothing, for decorating and stories.", int(v.creative), 2, cv, cp, cc, [&v](int k) { v.creative = k != 0; }});
+      static const char *sv[2] = {"Gathered", "Unlimited"};
+      static const char *sp[2] = {"What's in your bag is what you've gathered, grown, cooked and been given.", "Every kind of thing in your bag, 20 of each, topped up as you use it (0 pages the bag)."};
+      static const char *sc[2] = {"Running out is part of the game.", "Nothing to gather: give, cook, brew, build and plant as much as you like."};
+      o.push_back({"Supplies", "Everything in your bag, without end.", int(v.allSupplies), 2, sv, sp, sc, [&v](int k) { v.allSupplies = k != 0; v.stockUp(); }});
+      static const char *lv[2] = {"As you go", "All known"};
+      static const char *lp[2] = {"Spells, brews, enchanting and inventions come as you brew, cast and make friends.", "Every spell, brew, enchantment and invention known now, and your magic awake."};
+      static const char *lc[2] = {"Something new to learn as you play.", "Nothing to unlock (the spirits and the tinker still have their stories)."};
+      o.push_back({"Learning", "Knowing every spell and recipe from the start.", int(v.allKnown), 2, lv, lp, lc, [&v](int k) { v.allKnown = k != 0; }});
       static const char *op[2] = {"Glowing orbs to find all over the island, and a count of them.", "The orbs still glow at night, but no count, no orb errands."};
       static const char *oc[2] = {"The count on screen, and villagers send you looking.", "No orb hunt to finish (the ones you find still count)."};
       o.push_back({"Orb hunt", "The glowing orbs as a goal.", int(v.noOrbs), 2, wv, op, oc, [&v](int k) { v.noOrbs = k != 0; }});
@@ -8167,10 +8176,11 @@ int main(int argc, char **argv) {
           }
         }
         if (talkPressed && giftMode) { giftMode = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // E: back to the choices
+        if (zeroKey && (giftMode || swapK >= 0)) { bagPage = village.bagSlot((bagPage + 1) * 9) >= 0 ? bagPage + 1 : 0; zeroKey = false; talkT = std::max(talkT, kTalkHold); }  // 0: the bag's next page
         if (talkPressed && swapK >= 0) { swapK = -1; talkPressed = false; talkT = std::max(talkT, kTalkHold); }
         if (talkNpc < 0 || !crowd->atStall(talkNpc)) swapK = -1;
         if (swapK >= 0 && giveKey >= 0 && !talkReq) {  // at a market stall: swap that bag slot for their good
-          const int item = village.bagSlot(giveKey), w = talkNpc;
+          const int item = village.bagSlot(bagPage * 9 + giveKey), w = talkNpc;
           giveKey = -1;
           if (item >= 0) {
             int got = 0; std::string r;
@@ -8523,7 +8533,7 @@ int main(int argc, char **argv) {
           } else talkT = std::max(talkT, kTalkHold);
         }
         if (giveKey >= 0 && !talkReq) {  // a gift from the bag, to whoever you're talking to (or is in reach)
-          const int who = talkNpc >= 0 && talkT > 0.f ? talkNpc : nearNpc, item = village.bagSlot(giveKey);
+          const int who = talkNpc >= 0 && talkT > 0.f ? talkNpc : nearNpc, item = village.bagSlot(bagPage * 9 + giveKey);
           TalkSpecial gs;
           const int favorsBefore = village.favors;
           if (who >= 0 && item >= 0 && village.give(villageCtx(), who, item, gs)) {
@@ -8660,6 +8670,7 @@ int main(int argc, char **argv) {
           grownAt = hk; syncKids(false); kidsGrow();
           if (village.holdKid >= 0 && size_t(village.holdKid) < village.children.size()) village.children[size_t(village.holdKid)].care = std::min(60, village.children[size_t(village.holdKid)].care + 1);  // (an hour in your arms)
         }
+        village.stockUp();  // (settings, unlimited supplies: the bag topped up)
         {  // with child: the belly shows as she goes along (CharacterParams::bump, in sixteenths: a body rebuilt now and then)
           static bool anyBump = false;
           if (!village.expecting.empty() || anyBump) {
@@ -10779,17 +10790,25 @@ int main(int argc, char **argv) {
           const char *head = crowd && (giftMode || (talkNpc < 0 && nearNpc >= 0 && petOpen < 0 && !naming)) ? "GIVE" : "BAG";
           struct Slot { std::string key, what; };
           std::vector<Slot> sl;
-          for (int k = 0; k < 9; ++k) {
-            const int it = village.bagSlot(k);
-            if (it < 0) break;
-            std::string w = kErrandItems[it][1];
-            if (!w.empty()) w[0] = char(std::toupper((unsigned char)w[0]));
-            if (village.bag[size_t(it)] > 1) w += " x" + std::to_string(village.bag[size_t(it)]);
-            sl.push_back({std::to_string(k + 1), w});
+          if (village.bagSlot(bagPage * 9) < 0) bagPage = 0;
+          const bool paged = village.bagSlot(9) >= 0;
+          auto width = [&]() { int w = UiList::textWidth(head, u, 1) + 4 * u; for (const Slot &e : sl) w += UiList::hintWidth(u, e.key.c_str(), e.what.c_str()) + 4 * u; return w + 2 * u; };
+          for (int pass = 0; pass < 2; ++pass) {  // (too wide for the screen: fewer kinds, then without the counts)
+            sl.clear();
+            for (int k = 0; k < 9; ++k) {
+              const int it = village.bagSlot(bagPage * 9 + k);
+              if (it < 0) break;
+              std::string w = kErrandItems[it][1];
+              if (!w.empty()) w[0] = char(std::toupper((unsigned char)w[0]));
+              if (pass == 0 && village.bag[size_t(it)] > 1) w += " x" + std::to_string(village.bag[size_t(it)]);
+              sl.push_back({std::to_string(k + 1), w});
+            }
+            if (paged) sl.push_back({"0", giftMode ? "More" : std::to_string(bagPage + 1) + "/" + std::to_string([&] { int n = 0; while (village.bagSlot(n) >= 0) ++n; return (n + 8) / 9; }())});  // (pages: 0 turns them while giving)
+            const size_t keep = (pass == 0 ? 5u : 1u) + (paged ? 1u : 0u);  // (with counts: drop trailing kinds down to 5)
+            while (width() > W - 24 && sl.size() > keep) sl.erase(sl.end() - (paged ? 2 : 1));
+            if (width() <= W - 24) break;
           }
-          int bw = UiList::textWidth(head, u, 1) + 4 * u;
-          for (const Slot &e : sl) bw += UiList::hintWidth(u, e.key.c_str(), e.what.c_str()) + 4 * u;
-          bw += 2 * u;
+          int bw = width();
           const int bh = 12 * u;
           const bool beside = W - 12 - bw > 12 + tw + 6 * u + 4 * u;  // room right of the controls?
           const int bx = beside ? W - 12 - bw : 12, byy = beside ? H - 12 - bh : by - bh - 2 * u;
@@ -11204,14 +11223,16 @@ int main(int argc, char **argv) {
                 for (char &ch : head) ch = char(std::toupper((unsigned char)ch));
               }
               lines.push_back(head); cols.push_back(0xffd040);
+              if (village.bagSlot(bagPage * 9) < 0) bagPage = 0;
               for (int k = 0; k < 9; ++k) {
-                const int it = village.bagSlot(k);
+                const int it = village.bagSlot(bagPage * 9 + k);
                 if (it < 0) break;
                 std::string l = std::to_string(k + 1) + "  " + kErrandItems[it][0];
                 if (village.bag[size_t(it)] > 1) l += " X" + std::to_string(village.bag[size_t(it)]);
                 for (char &ch : l) ch = char(std::toupper((unsigned char)ch));
                 lines.push_back(l); cols.push_back(0xc8ffe0);
               }
+              if (village.bagSlot(9) >= 0) { lines.push_back("0  MORE..."); cols.push_back(0xc8ffe0); }  // (the bag's next page)
             } else if (partyPick && !talkReq && !talkBye) {  // your party: what kind?
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
