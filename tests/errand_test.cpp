@@ -4816,6 +4816,20 @@ int main() {
     VillageCtx dc = cc; dc.day = 16; v.kidsNewDay(dc);
     CHECK(v.children.size() == 1 && v.children[0].after == 2 && v.children[0].hair == 0 && v.children[0].eyes == -1 && v.children[0].lean == kTraitWarm);
     CHECK(childNature(v.children[0], kTraitGrumpy, kTraitGrumpy) == kTraitWarm);
+    {  // heard the news before the shaping: still a word on it, once
+      Village x; x.resize(4); for (auto &m : x.mem) { m.talks = 3; m.friendship = 50; } x.labJoin = 0; x.labNpc[0] = 3; x.sweet = 2; x.sweetStage = kMarried;
+      Expecting xe; xe.a = 2; xe.b = kYou; xe.told = 10; xe.due = 16; x.expecting.push_back(xe);
+      TalkSpecial t;
+      CHECK(x.kidGossip(cc, 1, t) && t.written.find("wonderful parents") != npos && !x.kidGossip(cc, 1, t));
+      x.labPage = 1; x.labCareSet(cc, 3, 1);
+      CHECK(x.kidGossip(cc, 1, t) && t.written.find("How does it work") != npos && !x.kidGossip(cc, 1, t));
+      x.labPage = 0; x.labCareSet(cc, 3, 2); x.labCareSet(cc, 3, 2); CHECK(x.expecting[0].due > 16 && !x.kidGossip(cc, 1, t));  // (slower: no telling again)
+      CHECK(x.labCareRows(cc) == 7);
+      x.labCareSet(cc, 3, 5);  // (from Ida to the tank, no friend close enough: no comfort or belly rows)
+      CHECK(x.expecting[0].bearer == -1);
+      const std::vector<int> o = x.labCareOpts(cc);
+      CHECK(o.size() == 5 && std::find(o.begin(), o.end(), 3) == o.end() && std::find(o.begin(), o.end(), 4) == o.end() && o.back() == 6);
+    }
     // a clone: no shaping
     Village w; w.resize(4); w.labJoin = 0; w.labNpc[0] = 3; Expecting ce; ce.a = 2; ce.b = kYou; ce.told = 10; ce.due = 16; ce.cloneOf = 1; w.expecting.push_back(ce);
     CHECK(w.labCareRows(cc) == 6);

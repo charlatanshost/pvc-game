@@ -207,7 +207,7 @@ inline bool writeSave(const SaveData &d, const std::string &path) {
     if (m.askNoDay >= 0 || m.romanceNo || m.sweetSeen || m.sweetGone) fprintf(f, "heart %zu %d %d %d %d %d\n", i, m.askNoDay, m.romanceNo, m.sweetSeen, m.sweetGone, m.youNoDay);
     if (m.heartDay >= 0 || m.youSaid) fprintf(f, "broke %zu %d %d %d %d\n", i, m.heartDay, m.heartBy, m.heartSaid, m.youSaid);
     if (m.knowBits || m.saidBits || m.opinionOf >= 0 || m.jokeK >= 0) fprintf(f, "talkq %zu %d %d %d %d %d\n", i, m.knowBits, m.saidBits, m.opinionOf, m.jokeK, m.jokeN);
-    if (m.kidHeard || m.kidBorn) fprintf(f, "kidnews %zu %d %d\n", i, m.kidHeard, m.kidBorn);
+    if (m.kidHeard || m.kidBorn || m.shapeHeard) fprintf(f, "kidnews %zu %d %d %d\n", i, m.kidHeard, m.kidBorn, m.shapeHeard);
   }
   // children: those born in play (the island's own aren't saved: worked out at the start), in order;
   // name, girl, looks seed, parents (-2 you), village, house, the day born. Babies on the way.
@@ -421,10 +421,10 @@ inline bool readSave(SaveData &d, const std::string &path) {
     }
     else if (!strcmp(key, "anniv")) sscanf(v, "%d %d", &d.village.annivDone, &d.village.annivForgot);
     else if (!strcmp(key, "kidnews")) {
-      int i = -1, a = 0, b = 0;
-      if (sscanf(v, "%d %d %d", &i, &a, &b) >= 2 && i >= 0 && i < 256) {
+      int i = -1, a = 0, b = 0, sh = 0;
+      if (sscanf(v, "%d %d %d %d", &i, &a, &b, &sh) >= 2 && i >= 0 && i < 256) {
         if (d.village.mem.size() <= size_t(i)) d.village.mem.resize(size_t(i) + 1);
-        d.village.mem[size_t(i)].kidHeard = a; d.village.mem[size_t(i)].kidBorn = b;
+        d.village.mem[size_t(i)].kidHeard = a; d.village.mem[size_t(i)].kidBorn = b; d.village.mem[size_t(i)].shapeHeard = sh;
       }
     }
     else if (!strcmp(key, "base")) sscanf(v, "%d", &d.village.base);

@@ -1074,6 +1074,14 @@ Newer PrismML models, tried 2026-12-21 on typed dialogue (`tests/chat_try.sh`, t
     without finding the child on screen (children wander; `PVC_TALKTO=-1` talks to them wherever they are).
   - The nine-key panel had no room for four more rows, so shaping is a second page (`labPage`), with E
     going back a page before closing.
+  - Follow-up: at the goldens' 640x360 the seven-row panel ran off the top of the screen. The talk box
+    now never goes above the top (it covers the controls instead; the portrait already shrank to stay
+    on screen), for every dialog, and a baby in the tank lists only the rows that apply
+    (`labCareOpts`: main.cpp's keys pick from it).
+  - Follow-up: "heard the news" was marked by the due day, so a villager who heard before the shaping
+    never gave a view on it, and choosing a slower pace (a later due day) made everyone tell the news
+    again. The view on shaping has its own marker (`NpcMemory::shapeHeard`, saved in `kidnews`), and a
+    change of pace moves the news markers with the due day.
 - **The lab's help having a baby, stage 2 (2026-12-27).** Host-side; the baby in the tank reuses the clone's
   shape (`cloneTank`), so no kernel change. Lessons:
   - Who carries had been worked out from the parents' sexes every time. A surrogate or the tank needed it

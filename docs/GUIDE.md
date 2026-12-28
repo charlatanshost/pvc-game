@@ -1522,7 +1522,8 @@ with any of the lab's staff offers to help you have one, whatever nature says:
 Villager couples already have babies of their own; this help is for you.
 
 **The lab's baby care.** While a baby of yours is on the way (yours and your partner's, yours alone, or a
-clone carried for you), the same choice opens the lab's choices for it. Press 1-7 to change one; the staff
+clone carried for you), the same choice opens the lab's choices for it (growing in the tank, comfort and the
+belly aren't listed, and the rest move up). Press a row's number to change it; the staff
 tell you what it means; E when you're done. They're saved with the game.
 - **1 How many:** one, twins, triplets or four. All are born the same morning, each with their own name and
   nature (yours: you name them one after another). More than one shows sooner.
@@ -1544,8 +1545,9 @@ tell you what it means; E when you're done. They're saved with the game.
   - **4 A leaning in their nature:** cheerful, warm and caring, curious, practical, a dreamer, a joker, wise,
     or gentle and shy. They're born with it, saved with them, and it shows at three like any child's nature.
 
-  Not everyone likes it: once the baby's on the way, the grumpy, the worriers, the wise and the shy tell you
-  they're uneasy (and like you a little less); others are curious, amused or warm about it.
+  Not everyone likes it: the grumpy, the worriers, the wise and the shy tell you they're uneasy (and like
+  you a little less); others are curious, amused or warm about it. Each says so once, even if they'd heard
+  about the baby before you chose.
 
 `PVC_EXPECT=a,b,d,ago` puts a baby on the way to a and b (-2: you), due in d days, told ago days back (test aid).
 

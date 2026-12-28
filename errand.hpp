@@ -159,6 +159,7 @@ struct NpcMemory {
   int annivTold = -1;          // the day they last told you it's their own wedding anniversary (not saved)
   int sweetGone = 0;           // your courting ended: they've a word to say about it
   int kidHeard = 0, kidBorn = 0; // baby news they've told you: on the way (the latest due day + 1), born (the latest child + 1)
+  int shapeHeard = 0;          // their word on the lab shaping a baby of yours (that baby's news day + 1)
   int lossHeard = 0;           // passings they've spoken of (Village::passings, how many)
   int habitDay = -1, coupleDay = -1, griefDay = -1, lossYear = -1, remDay = -1;  // growing old together: your partner spoke of your ways; an old villager of how they met; came to comfort you; spoke of your loss a year on; you last reminisced
   int homeHeard = 0;           // moves and newcomers they've spoken of (Village::homeNews, how many)
@@ -7880,9 +7881,12 @@ struct Village {
     NpcMemory &m = mem[size_t(i)];
     char w[200], t[260];
     for (const Expecting &e : expecting) {
-      if (e.cloneOf >= 0 || e.a == i || e.b == i || m.kidHeard >= e.due + 1) continue;
-      m.kidHeard = e.due + 1;
-      if (shaped(e) && (e.a == kYou || e.b == kYou)) {  // (the lab's shaping it: folk have views)
+      if (e.cloneOf >= 0 || e.a == i || e.b == i) continue;
+      const bool shape = shaped(e) && (e.a == kYou || e.b == kYou) && m.shapeHeard < e.told + 1;  // (their word on the shaping: even if they'd heard the news before it)
+      if (!shape && m.kidHeard >= e.due + 1) continue;
+      m.kidHeard = std::max(m.kidHeard, e.due + 1);
+      if (shape) {  // (the lab's shaping it: folk have views)
+        m.shapeHeard = e.told + 1;
         const int tr = c.traitOf(i) % 10;
         if (tr == kTraitGrumpy || tr == kTraitWorrier || tr == kTraitWise || tr == kTraitShy) {
           static const char *kUneasy[4] = {"Choosing a baby's eyes like ribbons at the market. Hmph. In my day you got what you got, and loved them for it.",
@@ -10385,12 +10389,20 @@ struct Village {
     for (char &ch : n) ch = char(std::toupper((unsigned char)ch));
     return who == a || who == b ? n : n + ", A FRIEND WHO OFFERS";
   }
-  int labCareRows(const VillageCtx &c) const {
+  // The choices shown, in order (each a labCareRow/labCareSet opt; main.cpp's keys 1.. pick from it): help having one (3); its
+  // choices (comfort and the belly only when someone carries it, shaping not for a clone); shaping's page (4)
+  std::vector<int> labCareOpts(const VillageCtx &c) const {
     const int k = labCareOf(c);
-    if (k < 0) return 3;
-    if (expecting[size_t(k)].cloneOf >= 0) return 6;  // (a clone isn't shaped)
-    return labPage == 1 ? 4 : 7;
+    if (k < 0) return {0, 1, 2};
+    const Expecting &e = expecting[size_t(k)];
+    if (labPage == 1 && e.cloneOf < 0) return {0, 1, 2, 3};
+    std::vector<int> v = {0, 1, 2};
+    if (carrierOf(c, e) != -1) { v.push_back(3); v.push_back(4); }  // (the tank: no comfort or belly to choose)
+    v.push_back(5);
+    if (e.cloneOf < 0) v.push_back(6);
+    return v;
   }
+  int labCareRows(const VillageCtx &c) const { return int(labCareOpts(c).size()); }
   static bool shaped(const Expecting &e) { return e.after != 0 || e.eyes >= 0 || e.hair >= 0 || e.lean >= 0; }
   int labCareAct(const VillageCtx &c, int i, SocialResult &r) {  // (main.cpp opens the choices when it can: here, only why not)
     const int why = labCareCan(c, i);
@@ -10475,7 +10487,9 @@ struct Village {
                                    : "One of each - well, girls and boys in turn. A family in one go.";
     case 2: {
       e.pace = (e.pace + 1) % 3;
+      const int was = e.due;
       e.due = std::max(c.day + 1, e.told + carryLen(c, e));
+      for (NpcMemory &mm : mem) if (mm.kidHeard == was + 1) mm.kidHeard = e.due + 1;  // (who's heard the news: still heard, whatever the day)
       const int left = std::max(1, e.due - c.day);
       const std::string when = left == 1 ? "Born tomorrow." : "Born in " + std::to_string(left) + " days.";
       return std::string(e.pace == 1 ? "Quicker, then: a warm tonic, a little of Aurelia's magic, and the days fold up. "

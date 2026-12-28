@@ -7707,12 +7707,12 @@ int main(int argc, char **argv) {
         if (talkNpc < 0 || (labMenu && village.labCareCan(villageCtx(), talkNpc))) labMenu = false;
         if (labMenu && labKeysPending) {
           labKeysPending = false;
-          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (*q >= '1' && *q <= '7') { talkText = village.labCareSet(villageCtx(), talkNpc, *q - '1'); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
+          if (autoLabKeys) for (const char *q = autoLabKeys; *q; ++q) if (const std::vector<int> o = village.labCareOpts(villageCtx()); *q >= '1' && *q - '1' < int(o.size())) { talkText = village.labCareSet(villageCtx(), talkNpc, o[size_t(*q - '1')]); if (talkLog) printf("lab care %c: %s\n", *q, talkText.c_str()); }
         }
         if (labMenu && talkPressed && village.labPage == 1) { village.labPage = 0; talkPressed = false; talkT = std::max(talkT, kTalkHold); }  // (shaping: E back to the choices)
         else if (labMenu && talkPressed) { labMenu = false; talkPressed = false; talkT = std::max(talkT, kTalkHold); socialMode = true; }
         if (labMenu && giveKey >= 0 && giveKey < village.labCareRows(villageCtx()) && !talkReq) {
-          talkText = village.labCareSet(villageCtx(), talkNpc, giveKey); talkT = kTalkHold;
+          talkText = village.labCareSet(villageCtx(), talkNpc, village.labCareOpts(villageCtx())[size_t(giveKey)]); talkT = kTalkHold;
           if (talkLog) printf("lab care %d: %s\n", giveKey + 1, talkText.c_str());
           giveKey = -1;
         }
@@ -11251,9 +11251,10 @@ int main(int argc, char **argv) {
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
               const VillageCtx sc = villageCtx();
-              const int rows = village.labCareRows(sc);
-              lines.push_back(rows == 3 ? "THE LAB'S HELP HAVING A BABY - PRESS TO CHOOSE  E: BACK" : rows == 4 ? "SHAPING THE BABY - PRESS TO CHANGE  E: BACK" : "THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
-              for (int k = 0; k < rows; ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, k)); cols.push_back(0xc8ffe0); }
+              const std::vector<int> opts = village.labCareOpts(sc);
+              const bool start = village.labCareOf(sc) < 0, shaping = !start && village.labPage == 1 && opts.size() == 4;
+              lines.push_back(start ? "THE LAB'S HELP HAVING A BABY - PRESS TO CHOOSE  E: BACK" : shaping ? "SHAPING THE BABY - PRESS TO CHANGE  E: BACK" : "THE LAB'S BABY CARE - PRESS TO CHANGE  E: DONE"); cols.push_back(0xffd040);
+              for (size_t k = 0; k < opts.size(); ++k) { lines.push_back(std::to_string(k + 1) + "  " + village.labCareRow(sc, opts[k])); cols.push_back(0xc8ffe0); }
             } else if (!talkReq && topicAct >= 0) {  // a compliment or a tease: on what
               lines.push_back(""); cols.resize(lines.size(), 0xffffff);
               cols[nameAt] = 0xffd040;
@@ -11429,8 +11430,9 @@ int main(int argc, char **argv) {
           const bool petBox = talkNpc < 0 && (petOpen >= 0 || naming);  // (up on the left: the pet's on the ground near you, low on the screen)
           const int lh = 11 * u, headH = talkNpc >= 0 ? 4 * u : 0, bh = int(lines.size()) * lh + 5 * u + headH,
                     bx = petBox ? std::max(4 * u, W / 4 - tw / 2 - 6 * u) : W / 2 - tw / 2 - 6 * u,
-                    by = petBox ? std::min(112 * u, bottomTop - 2 * u - bh)  // (below the top lines and messages)
-                                : std::min(int(H * 0.72f), bottomTop - 2 * u - bh);  // above the controls and bag
+                    by = std::max(petBox ? std::min(112 * u, bottomTop - 2 * u - bh)  // (below the top lines and messages)
+                                         : std::min(int(H * 0.72f), bottomTop - 2 * u - bh),  // above the controls and bag
+                                  2 * u);  // (a tall box on a small screen: never off the top, over the controls instead; the portrait shrinks to fit)
           L.panel(bx, by, tw + 12 * u, bh, 215);
           boxes.push_back({bx, by, bx + tw + 12 * u, by + bh});
           int y = by + 3 * u;
